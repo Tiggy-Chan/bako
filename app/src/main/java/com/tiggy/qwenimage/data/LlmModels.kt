@@ -32,12 +32,16 @@ data class LlmModelSpec(
     val totalBytes: Long get() = artifacts.sumOf { it.size }
     val isGgufChat: Boolean get() = kind == LlmModelKind.Chat && engine == LlmModelEngine.LlamaGguf
     val ggufEntryFile: String?
-        get() = artifacts.firstOrNull {
-            it.path.endsWith(".gguf", ignoreCase = true) && !it.path.startsWith("mmproj", ignoreCase = true)
-        }?.path
+        get() {
+            val weights = artifacts.filter {
+                it.path.endsWith(".gguf", ignoreCase = true) && !it.path.substringAfterLast('/').startsWith("mmproj", ignoreCase = true)
+            }
+            return weights.firstOrNull { it.path.contains("-00001-of-", ignoreCase = true) }?.path
+                ?: weights.firstOrNull()?.path
+        }
     val ggufMmprojFile: String?
         get() = artifacts.firstOrNull {
-            it.path.endsWith(".gguf", ignoreCase = true) && it.path.startsWith("mmproj", ignoreCase = true)
+            it.path.endsWith(".gguf", ignoreCase = true) && it.path.substringAfterLast('/').startsWith("mmproj", ignoreCase = true)
         }?.path
 
     fun toJson() = JSONObject().apply {
@@ -66,7 +70,7 @@ data class LlmModelSpec(
         val DECISION_REQUIRED_FILES = listOf(
             "config.json", "llm_config.json", "decision.json", "provenance.json", DECISION_WEIGHTS
         )
-        private val SUPPORTED_FAMILIES = setOf("qwen3_5", "inkling2")
+        private val SUPPORTED_FAMILIES = setOf("qwen3_5", "inkling2", "qwen4")
 
         fun fromJson(json: JSONObject): LlmModelSpec {
             val kind = when (json.optString("kind", LlmModelKind.Chat.json)) {
@@ -83,7 +87,7 @@ data class LlmModelSpec(
             val idValid = when (kind) {
                 LlmModelKind.Chat -> when (engine) {
                     LlmModelEngine.Mnn -> id.matches(Regex("qwen35-(0\\.8b|2b|4b)"))
-                    LlmModelEngine.LlamaGguf -> id.matches(Regex("inkling2-mini"))
+                    LlmModelEngine.LlamaGguf -> id.matches(Regex("inkling2-mini|qwen4-35b-a3b"))
                 }
                 LlmModelKind.Decision -> id == "elephant-1"
             }
@@ -102,7 +106,7 @@ data class LlmModelSpec(
             val isGgufBuiltInChat = kind == LlmModelKind.Chat && engine == LlmModelEngine.LlamaGguf
             val requiredFiles = if (kind == LlmModelKind.Decision) DECISION_REQUIRED_FILES else REQUIRED_FILES
             if (isGgufBuiltInChat) {
-                require(files.length() in 1..2) { "内置 GGUF 模型文件数量错误" }
+                require(files.length() in 1..8) { "内置 GGUF 模型文件数量错误" }
             } else {
                 require(files.length() == requiredFiles.size) { "LLM 清单文件数量错误" }
             }
@@ -112,7 +116,11 @@ data class LlmModelSpec(
                 val sha256 = file.getString("sha256").lowercase()
                 val url = file.getString("url")
                 if (isGgufBuiltInChat) {
-                    require(path.matches(Regex("[A-Za-z0-9._-]+\\.gguf")) && !path.contains("..")) {
+                    require(
+                        path.matches(Regex("[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*\\.gguf")) &&
+                            !path.contains("..") &&
+                            !path.startsWith("/")
+                    ) {
                         "未知 GGUF 模型文件：$path"
                     }
                 } else {
@@ -126,8 +134,8 @@ data class LlmModelSpec(
                 LlmModelArtifact(path, file.getLong("size"), sha256, url)
             }
             if (isGgufBuiltInChat) {
-                val weights = artifacts.count { !it.path.startsWith("mmproj", ignoreCase = true) }
-                require(weights == 1) { "内置 GGUF 模型必须包含单个主权重文件" }
+                val weights = artifacts.count { !it.path.substringAfterLast('/').startsWith("mmproj", ignoreCase = true) }
+                require(weights >= 1) { "内置 GGUF 模型至少需要一个主权重文件" }
                 require(artifacts.map { it.path }.distinct().size == artifacts.size) { "GGUF 文件重复" }
             } else {
                 require(artifacts.map { it.path }.toSet() == requiredFiles.toSet()) { "LLM 文件不完整" }

@@ -1,6 +1,7 @@
 #include "LlamaChatSession.h"
 
 #include "ggml-backend.h"
+#include "ggml-cpu.h"
 #include "llama.h"
 #if defined(OMNI_LLAMA_HAS_HEXAGON)
 #include "ggml-hexagon.h"
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -76,7 +78,10 @@ void LlamaAndroidLog(ggml_log_level level, const char* text, void*) {
                 std::strstr(text, "ggml_vulkan") != nullptr ||
                 std::strstr(text, "ggml_hexagon") != nullptr ||
                 std::strstr(text, "ggml-hex") != nullptr ||
-                std::strstr(text, "kleidiai") != nullptr)) {
+                std::strstr(text, "kleidiai") != nullptr ||
+                std::strstr(text, "lazy") != nullptr ||
+                std::strstr(text, "nextn") != nullptr ||
+                std::strstr(text, "mtp") != nullptr)) {
         __android_log_print(ANDROID_LOG_INFO, kLogTag, "%s", text);
     }
 }
@@ -111,32 +116,107 @@ std::string DeviceDisplayLabel(ggml_backend_dev_t dev, const char* fallback) {
     return fallback;
 }
 
-int DetectRecommendedPerfThreads() {
-    std::vector<long> maxFreqs;
-    for (int cpu = 0; cpu < 16; ++cpu) {
+struct PerfCoreTopology {
+    bool cpumask[GGML_MAX_N_THREADS] = {};
+    int perfCoreCount = 0;
+    int totalCoreCount = 0;
+    bool hasHeterogeneousMask = false;
+};
+
+PerfCoreTopology DetectPerfCoreTopology() {
+    PerfCoreTopology topo;
+    struct CpuFreq {
+        int cpu;
+        long khz;
+    };
+    std::vector<CpuFreq> freqs;
+    for (int cpu = 0; cpu < 16 && cpu < GGML_MAX_N_THREADS; ++cpu) {
         std::ifstream f("/sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/cpufreq/cpuinfo_max_freq");
         long khz = 0;
         if (f >> khz && khz > 0) {
-            maxFreqs.push_back(khz);
+            freqs.push_back({cpu, khz});
         }
     }
-    if (maxFreqs.size() >= 6) {
-        const long minFreq = *std::min_element(maxFreqs.begin(), maxFreqs.end());
-        const long maxFreq = *std::max_element(maxFreqs.begin(), maxFreqs.end());
+    topo.totalCoreCount = static_cast<int>(freqs.size());
+    if (freqs.size() >= 6) {
+        long minFreq = freqs.front().khz;
+        long maxFreq = freqs.front().khz;
+        for (const auto& entry : freqs) {
+            minFreq = std::min(minFreq, entry.khz);
+            maxFreq = std::max(maxFreq, entry.khz);
+        }
         if (maxFreq > minFreq) {
-            int fastCores = 0;
-            for (long khz : maxFreqs) {
-                if (khz > minFreq) ++fastCores;
+            int fastCount = 0;
+            for (const auto& entry : freqs) {
+                if (entry.khz > minFreq) {
+                    topo.cpumask[entry.cpu] = true;
+                    ++fastCount;
+                }
             }
-            if (fastCores >= 4) {
-                return std::clamp(fastCores, 4, 6);
+            if (fastCount >= 4) {
+                topo.perfCoreCount = fastCount;
+                topo.hasHeterogeneousMask = true;
+                return topo;
             }
         }
     }
     const unsigned int hw = std::thread::hardware_concurrency();
-    if (hw >= 8) return 6;
-    if (hw >= 4) return 4;
-    return 4;
+    topo.perfCoreCount = hw >= 8 ? 6 : (hw >= 4 ? 4 : std::max(2u, hw));
+    return topo;
+}
+
+int DetectRecommendedPerfThreads() {
+    const auto topo = DetectPerfCoreTopology();
+    return std::clamp(topo.perfCoreCount, 4, 6);
+}
+
+bool IsSplitGgufPath(const std::string& path, std::string& prefixOut, int& totalShardsOut) {
+    // Matches "...-00001-of-00002.gguf" (case-insensitive ".gguf")
+    constexpr size_t kSuffixLen = 20; // "-00001-of-00002.gguf"
+    if (path.size() <= kSuffixLen) return false;
+    const size_t pos = path.size() - kSuffixLen;
+    if (path[pos] != '-' || path.compare(pos + 6, 4, "-of-") != 0 || path[pos + 15] != '.') return false;
+    auto isDigits = [&](size_t off, size_t n) {
+        for (size_t i = 0; i < n; ++i) {
+            if (path[off + i] < '0' || path[off + i] > '9') return false;
+        }
+        return true;
+    };
+    if (!isDigits(pos + 1, 5) || !isDigits(pos + 10, 5)) return false;
+    if (!StartsWithCaseInsensitive(path.c_str() + pos + 16, "gguf")) return false;
+    const int total = std::atoi(path.substr(pos + 10, 5).c_str());
+    if (total < 2 || total > 64) return false;
+    prefixOut = path.substr(0, pos);
+    totalShardsOut = total;
+    return true;
+}
+
+uint64_t ComputeModelTotalBytes(const std::string& modelPath, std::error_code& ec) {
+    std::string prefix;
+    int totalShards = 0;
+    if (IsSplitGgufPath(modelPath, prefix, totalShards)) {
+        uint64_t sum = 0;
+        const std::string ext = modelPath.substr(modelPath.size() - 5);
+        for (int i = 1; i <= totalShards; ++i) {
+            char shardSuffix[32];
+            std::snprintf(shardSuffix, sizeof(shardSuffix), "-%05d-of-%05d", i, totalShards);
+            std::error_code sEc;
+            const auto sz = std::filesystem::file_size(prefix + shardSuffix + ext, sEc);
+            if (!sEc) sum += sz;
+        }
+        if (sum > 0) return sum;
+    }
+    return std::filesystem::file_size(modelPath, ec);
+}
+
+std::string ReadModelArchitecture(const llama_model* model) {
+    if (model == nullptr) return {};
+    char buf[64] = {};
+    const int32_t len = llama_model_meta_val_str(model, "general.architecture", buf, sizeof(buf));
+    if (len > 0) {
+        return std::string(buf, static_cast<size_t>(std::min<int32_t>(len, static_cast<int32_t>(sizeof(buf) - 1))));
+    }
+    return {};
 }
 
 bool ProbeHexagonFastRpcAvailable() {
@@ -526,6 +606,9 @@ std::string FallbackFormatMessages(const LlamaChatMessages& messages, const std:
 struct LlamaChatSession::Impl {
     llama_model* model = nullptr;
     llama_context* context = nullptr;
+    llama_context* mtpContext = nullptr;
+    ggml_threadpool* decodeThreadpool = nullptr;
+    ggml_threadpool* batchThreadpool = nullptr;
     const llama_vocab* vocab = nullptr;
 #if defined(OMNI_LLAMA_HAS_MTMD)
     mtmd_context* mtmdCtx = nullptr;
@@ -536,6 +619,10 @@ struct LlamaChatSession::Impl {
     int threadCount = 4;
     int kvQuantMode = 0;
     int32_t batchSize = kDefaultBatchSize;
+    int32_t mtpEmbdDim = 0;
+    bool mtpKvSynced = false;
+    std::vector<float> mtpPendingH;
+    std::string modelArch;
     std::string loadedModelPath;
     std::string activeBackendLabel = "CPU";
     std::string conversationId;
@@ -560,15 +647,37 @@ struct LlamaChatSession::Impl {
         }
 #endif
         hasVision.store(false);
+        if (llama_context* mctx = mtpContext; mctx != nullptr) {
+            mtpContext = nullptr;
+            try {
+                llama_detach_threadpool(mctx);
+                llama_free(mctx);
+            } catch (const std::exception& e) {
+                __android_log_print(ANDROID_LOG_WARN, kLogTag, "mtp llama_free exception suppressed: %s", e.what());
+            } catch (...) {
+                __android_log_print(ANDROID_LOG_WARN, kLogTag, "mtp llama_free unknown exception suppressed");
+            }
+        }
         if (llama_context* ctx = context; ctx != nullptr) {
             context = nullptr;
             try {
+                llama_detach_threadpool(ctx);
                 llama_free(ctx);
             } catch (const std::exception& e) {
                 __android_log_print(ANDROID_LOG_WARN, kLogTag, "llama_free exception suppressed: %s", e.what());
             } catch (...) {
                 __android_log_print(ANDROID_LOG_WARN, kLogTag, "llama_free unknown exception suppressed");
             }
+        }
+        if (ggml_threadpool* bp = batchThreadpool; bp != nullptr) {
+            batchThreadpool = nullptr;
+            if (bp != decodeThreadpool) {
+                ggml_threadpool_free(bp);
+            }
+        }
+        if (ggml_threadpool* dp = decodeThreadpool; dp != nullptr) {
+            decodeThreadpool = nullptr;
+            ggml_threadpool_free(dp);
         }
         if (llama_model* mdl = model; mdl != nullptr) {
             model = nullptr;
@@ -581,6 +690,10 @@ struct LlamaChatSession::Impl {
             }
         }
         vocab = nullptr;
+        mtpEmbdDim = 0;
+        mtpKvSynced = false;
+        mtpPendingH.clear();
+        modelArch.clear();
         conversationId.clear();
         kvTokens.clear();
     }
@@ -703,12 +816,49 @@ struct LlamaChatSession::Impl {
         return heapBuf;
     }
 
-    bool DecodeTokens(const llama_token* tokens, size_t count, int32_t startPos, std::string& error) {
+    bool SyncMtpBatch(const llama_token* tokens, const float* hStates, size_t count, int32_t startPos) {
+        if (mtpContext == nullptr || mtpEmbdDim <= 0 || count == 0) return false;
+        llama_batch_ext* ext = llama_batch_ext_init(mtpContext);
+        if (ext == nullptr) return false;
+        struct ExtGuard {
+            llama_batch_ext* b;
+            ~ExtGuard() { if (b) llama_batch_ext_free(b); }
+        } guard{ext};
+        const size_t maxChunk = static_cast<size_t>(std::max<int32_t>(32, batchSize));
+        size_t offset = 0;
+        while (offset < count) {
+            if (cancelled.load()) return false;
+            const size_t chunk = std::min(maxChunk, count - offset);
+            llama_batch_ext_clear(ext);
+            for (size_t i = 0; i < chunk; ++i) {
+                const int32_t idx = llama_batch_ext_add_token(ext, 0, tokens[offset + i]);
+                if (idx < 0) return false;
+                const llama_pos p = static_cast<llama_pos>(startPos + static_cast<int32_t>(offset + i));
+                llama_batch_ext_set_pos(ext, idx, &p);
+                llama_embd embd{
+                    hStates + (offset + i) * static_cast<size_t>(mtpEmbdDim),
+                    1,
+                    static_cast<size_t>(mtpEmbdDim)
+                };
+                if (!llama_batch_ext_set_embd_state(ext, idx, embd)) return false;
+                llama_batch_ext_set_output_logits(ext, idx, false);
+            }
+            if (llama_process(mtpContext, LLAMA_PROCESS_TYPE_DECODE, ext) != 0) {
+                return false;
+            }
+            offset += chunk;
+        }
+        return true;
+    }
+
+    bool DecodeTokens(const llama_token* tokens, size_t count, int32_t startPos, std::string& error,
+                      bool syncMtp = false, bool logitsAll = false) {
         try {
             const int32_t maxChunk = std::max<int32_t>(32, batchSize);
             BatchGuard guard(maxChunk);
             llama_batch& batch = guard.batch;
             size_t offset = 0;
+            std::vector<float> mtpStates;
             while (offset < count) {
                 if (cancelled.load()) {
                     return false;
@@ -720,7 +870,7 @@ struct LlamaChatSession::Impl {
                     batch.pos[i] = startPos + static_cast<int32_t>(offset + i);
                     batch.n_seq_id[i] = 1;
                     batch.seq_id[i][0] = 0;
-                    batch.logits[i] = (offset + i == count - 1) ? 1 : 0;
+                    batch.logits[i] = (logitsAll || (offset + i == count - 1)) ? 1 : 0;
                 }
                 const int status = llama_decode(context, batch);
                 if (cancelled.load()) {
@@ -731,6 +881,27 @@ struct LlamaChatSession::Impl {
                     error = "GGUF 推理前向计算失败（状态码 " + std::to_string(status) + "）" +
                             (detail.empty() ? "" : ("：" + detail));
                     return false;
+                }
+                if (syncMtp && mtpContext != nullptr && mtpEmbdDim > 0 && mtpKvSynced) {
+                    const float* hBase = llama_get_embeddings_nextn(context);
+                    if (hBase != nullptr) {
+                        const size_t dim = static_cast<size_t>(mtpEmbdDim);
+                        if (mtpPendingH.size() != dim) mtpPendingH.assign(dim, 0.0f);
+                        mtpStates.resize(chunk * dim);
+                        // Pair token k with hidden state from k-1 (and token 0 with mtpPendingH).
+                        std::memcpy(mtpStates.data(), mtpPendingH.data(), dim * sizeof(float));
+                        if (chunk > 1) {
+                            std::memcpy(mtpStates.data() + dim, hBase, (chunk - 1) * dim * sizeof(float));
+                        }
+                        if (!SyncMtpBatch(tokens + offset, mtpStates.data(), chunk,
+                                          startPos + static_cast<int32_t>(offset))) {
+                            mtpKvSynced = false;
+                        } else {
+                            std::memcpy(mtpPendingH.data(), hBase + (chunk - 1) * dim, dim * sizeof(float));
+                        }
+                    } else {
+                        mtpKvSynced = false;
+                    }
                 }
                 offset += chunk;
             }
@@ -851,9 +1022,13 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             ? static_cast<GgufBackendPref>(backendPrefRaw)
             : GgufBackendPref::Auto;
 
-        const uint64_t modelFileBytes = std::filesystem::file_size(modelPath, ec);
+        const uint64_t modelFileBytes = ComputeModelTotalBytes(modelPath, ec);
+        std::string splitPrefix;
+        int splitShardCount = 0;
+        const bool isSplitModel = IsSplitGgufPath(modelPath, splitPrefix, splitShardCount);
         auto modelParams = llama_model_default_params();
         std::vector<ggml_backend_dev_t> selectedDevs;
+        std::vector<llama_model_tensor_buft_override> buftOverrides;
         bool offloadActive = false;
         std::string backendLabel =
 #if defined(OMNI_LLAMA_HAS_KLEIDIAI)
@@ -907,16 +1082,34 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
                 modelParams.n_gpu_layers = -1;
                 offloadActive = true;
                 const char* prefix = (pref == GgufBackendPref::Vulkan) ? "Vulkan" : "OpenCL";
-                backendLabel = std::string(prefix) + " · " + DeviceDisplayLabel(matched.front(), prefix);
+                // For massive MoE models (> 8 GiB, e.g. Qwen4-35B-A3B / Inkling-2-Mini), keep sparse
+                // routed MoE expert tensors and lazy PLE tables on KleidiAI CPU while offloading
+                // dense attention / DeltaNet / shared-expert layers to GPU (Strata-style hybrid split).
+                if (!ec && modelFileBytes > 8ULL * 1024ULL * 1024ULL * 1024ULL) {
+                    ggml_backend_buffer_type_t cpuBuft = ggml_backend_cpu_buffer_type();
+                    buftOverrides.push_back({"per_layer_token_embd.*", cpuBuft});
+                    buftOverrides.push_back({"\\.ffn_.*_exps\\.", cpuBuft});
+                    buftOverrides.push_back({nullptr, nullptr});
+                    modelParams.tensor_buft_overrides = buftOverrides.data();
+                    backendLabel = std::string(prefix) + " 混合 · " + DeviceDisplayLabel(matched.front(), prefix);
+                } else {
+                    backendLabel = std::string(prefix) + " · " + DeviceDisplayLabel(matched.front(), prefix);
+                }
             }
         } else {
-            // Auto & Cpu: run on CPU (KleidiAI + FP16) which delivers the highest decode stability
-            // and lowest driver-fault risk across Snapdragon/Dimensity/Exynos quantizations.
+            // Auto & Cpu: run on CPU (KleidiAI + FP16 + big-core threadpool) which delivers the
+            // highest decode stability and lowest driver-fault risk across mobile SoCs.
             modelParams.n_gpu_layers = 0;
             offloadActive = false;
         }
 
         modelParams.load_mode = LLAMA_LOAD_MODE_MMAP;
+        // Keep massive arch-marked tables (e.g. Qwen4-35B-A3B's 11.5 GB per_layer_token_embd PLE)
+        // on UFS flash and read rows on demand instead of bloating RAM.
+        modelParams.lazy_mode = isSplitModel ? LLAMA_LAZY_MODE_ON : LLAMA_LAZY_MODE_AUTO;
+        modelParams.use_extra_bufts = true;
+        // Load in-file NextN/MTP speculative draft block (e.g. Qwen4-35B-A3B blk.40) when present.
+        modelParams.load_mtp = true;
         modelParams.progress_callback = [](float, void* data) -> bool {
             return !static_cast<std::atomic<bool>*>(data)->load();
         };
@@ -940,22 +1133,40 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             return false;
         }
 
+        impl_->modelArch = ReadModelArchitecture(impl_->model);
+        const bool isQwen4 = (impl_->modelArch == "qwen4exp");
+        const int32_t nMtpLayers = llama_model_n_layer_nextn(impl_->model);
+
         const int trainCtx = llama_model_n_ctx_train(impl_->model);
         impl_->trainContextTokens = trainCtx;
         int effectiveCtx = trainCtx > 0 ? std::min(contextTokens, std::max(512, trainCtx)) : contextTokens;
 
-        const int perfThreads = DetectRecommendedPerfThreads();
-        // Use performance core count for batched prompt prefill (pp) even when decode uses fewer threads.
-        const int batchThreads = std::clamp(std::max(threadCount, perfThreads), 2, 8);
+        const PerfCoreTopology coreTopo = DetectPerfCoreTopology();
+        // Pin worker threads strictly to Prime + Performance cores on heterogeneous big.LITTLE SoCs
+        // (e.g. 6 big cores on Snapdragon 8 Gen 3) so 40-layer MoE barriers never stall on tiny E-cores.
+        const int effectiveDecodeThreads = coreTopo.hasHeterogeneousMask
+            ? std::clamp(threadCount, 2, coreTopo.perfCoreCount)
+            : std::clamp(threadCount, 2, 8);
+        const int batchThreads = coreTopo.hasHeterogeneousMask
+            ? coreTopo.perfCoreCount
+            : std::clamp(std::max(threadCount, coreTopo.perfCoreCount), 2, 8);
 
-        auto tryInitContext = [&](int ctxLen, int kvMode, int32_t batchLen) -> llama_context* {
+        // Qwen4-35B-A3B has only 10 full-attention layers (30 Gated DeltaNet layers); Q8_0 KV cache
+        // delivers optimal memory (~0.32 GiB @ 32K ctx) and fastest prompt prefill.
+        int preferredKvMode = kvQuantMode;
+        if (isQwen4 && preferredKvMode == 0) {
+            preferredKvMode = 1;
+        }
+
+        auto tryInitContext = [&](int ctxLen, int kvMode, int32_t batchLen, uint32_t rsRollback) -> llama_context* {
             auto cp = llama_context_default_params();
             cp.n_ctx = static_cast<uint32_t>(ctxLen);
             cp.n_batch = static_cast<uint32_t>(batchLen);
             cp.n_ubatch = static_cast<uint32_t>(batchLen);
-            cp.n_threads = threadCount;
+            cp.n_rs_seq = rsRollback;
+            cp.n_threads = effectiveDecodeThreads;
             cp.n_threads_batch = batchThreads;
-            cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
+            cp.flash_attn_type = isQwen4 ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
             if (kvMode == 1) {
                 cp.type_k = GGML_TYPE_Q8_0;
                 cp.type_v = GGML_TYPE_Q8_0;
@@ -972,28 +1183,29 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             return llama_init_from_model(impl_->model, cp);
         };
 
-        int actualKvMode = kvQuantMode;
+        const uint32_t targetRsSeq = (nMtpLayers > 0) ? 4u : 0u;
+        int actualKvMode = preferredKvMode;
         int32_t actualBatch = kDefaultBatchSize;
         ClearLastNativeError();
-        impl_->context = tryInitContext(effectiveCtx, actualKvMode, actualBatch);
+        impl_->context = tryInitContext(effectiveCtx, actualKvMode, actualBatch, targetRsSeq);
 
         // Some hybrid/SSM architectures reject quantized KV cache; retry cleanly with F16 first.
         if (impl_->context == nullptr && actualKvMode != 0) {
             actualKvMode = 0;
-            impl_->context = tryInitContext(effectiveCtx, 0, actualBatch);
+            impl_->context = tryInitContext(effectiveCtx, 0, actualBatch, targetRsSeq);
         }
         // On memory-constrained phones or large-vocab models (e.g. 130K vocab MiniCPM5),
         // automatically try Q8_0 KV cache and compact batch size (256) before giving up.
-        if (impl_->context == nullptr && kvQuantMode == 0) {
+        if (impl_->context == nullptr && preferredKvMode == 0) {
             actualKvMode = 1;
-            impl_->context = tryInitContext(effectiveCtx, 1, actualBatch);
+            impl_->context = tryInitContext(effectiveCtx, 1, actualBatch, targetRsSeq);
         }
         if (impl_->context == nullptr) {
             actualBatch = kCompactBatchSize;
-            impl_->context = tryInitContext(effectiveCtx, actualKvMode, actualBatch);
+            impl_->context = tryInitContext(effectiveCtx, actualKvMode, actualBatch, targetRsSeq);
             if (impl_->context == nullptr && actualKvMode != 0) {
                 actualKvMode = 0;
-                impl_->context = tryInitContext(effectiveCtx, 0, actualBatch);
+                impl_->context = tryInitContext(effectiveCtx, 0, actualBatch, targetRsSeq);
             }
         }
         // Progressive context step-down so large default context budgets never falsely block small models.
@@ -1007,11 +1219,11 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             };
             for (int candidate : stepCandidates) {
                 if (candidate >= effectiveCtx || candidate < 512) continue;
-                int tryKv = (kvQuantMode == 0) ? 1 : kvQuantMode;
-                impl_->context = tryInitContext(candidate, tryKv, kCompactBatchSize);
+                int tryKv = (preferredKvMode == 0) ? 1 : preferredKvMode;
+                impl_->context = tryInitContext(candidate, tryKv, kCompactBatchSize, targetRsSeq);
                 if (impl_->context == nullptr && tryKv != 0) {
                     tryKv = 0;
-                    impl_->context = tryInitContext(candidate, 0, kCompactBatchSize);
+                    impl_->context = tryInitContext(candidate, 0, kCompactBatchSize, targetRsSeq);
                 }
                 if (impl_->context != nullptr) {
                     __android_log_print(ANDROID_LOG_WARN, kLogTag,
@@ -1032,8 +1244,87 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             return false;
         }
         llama_set_causal_attn(impl_->context, true);
+
+        // Attach big-core pinned ggml threadpool with low-latency polling across layers.
+        {
+            auto makePool = [&](int nThreads) -> ggml_threadpool* {
+                auto tp = ggml_threadpool_params_default(nThreads);
+                tp.prio = GGML_SCHED_PRIO_MEDIUM;
+                tp.poll = 50;
+                if (coreTopo.hasHeterogeneousMask) {
+                    std::memcpy(tp.cpumask, coreTopo.cpumask, sizeof(tp.cpumask));
+                    tp.strict_cpu = true;
+                }
+                return ggml_threadpool_new(&tp);
+            };
+            impl_->decodeThreadpool = makePool(effectiveDecodeThreads);
+            if (batchThreads == effectiveDecodeThreads) {
+                impl_->batchThreadpool = impl_->decodeThreadpool;
+            } else {
+                impl_->batchThreadpool = makePool(batchThreads);
+            }
+            if (impl_->decodeThreadpool != nullptr) {
+                llama_attach_threadpool(impl_->context, impl_->decodeThreadpool,
+                                        impl_->batchThreadpool ? impl_->batchThreadpool : impl_->decodeThreadpool);
+                if (coreTopo.hasHeterogeneousMask) {
+                    backendLabel += " · P" + std::to_string(effectiveDecodeThreads);
+                }
+            }
+        }
+
+        // Auto-initialize in-file NextN/MTP speculative draft context (e.g. Qwen4-35B-A3B blk.40).
+        if (nMtpLayers > 0) {
+            auto mp = llama_context_default_params();
+            mp.ctx_type = LLAMA_CONTEXT_TYPE_MTP;
+            mp.n_ctx = static_cast<uint32_t>(effectiveCtx);
+            mp.n_batch = static_cast<uint32_t>(actualBatch);
+            mp.n_ubatch = static_cast<uint32_t>(actualBatch);
+            mp.n_threads = effectiveDecodeThreads;
+            mp.n_threads_batch = batchThreads;
+            mp.flash_attn_type = isQwen4 ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
+            if (actualKvMode == 1) {
+                mp.type_k = GGML_TYPE_Q8_0;
+                mp.type_v = GGML_TYPE_Q8_0;
+            } else if (actualKvMode == 2) {
+                mp.type_k = GGML_TYPE_Q4_0;
+                mp.type_v = GGML_TYPE_Q4_0;
+            }
+            mp.offload_kqv = offloadActive;
+            mp.op_offload = offloadActive;
+            mp.abort_callback = [](void* data) -> bool {
+                return static_cast<std::atomic<bool>*>(data)->load();
+            };
+            mp.abort_callback_data = &impl_->cancelled;
+            llama_context* mctx = llama_init_from_model(impl_->model, mp);
+            if (mctx == nullptr && actualKvMode != 0) {
+                mp.type_k = GGML_TYPE_F16;
+                mp.type_v = GGML_TYPE_F16;
+                mctx = llama_init_from_model(impl_->model, mp);
+            }
+            if (mctx != nullptr) {
+                const int32_t embdOut = llama_model_n_embd_out(impl_->model);
+                if (embdOut > 0) {
+                    impl_->mtpContext = mctx;
+                    impl_->mtpEmbdDim = embdOut;
+                    impl_->mtpPendingH.assign(static_cast<size_t>(embdOut), 0.0f);
+                    if (impl_->decodeThreadpool != nullptr) {
+                        llama_attach_threadpool(mctx, impl_->decodeThreadpool,
+                                                impl_->batchThreadpool ? impl_->batchThreadpool : impl_->decodeThreadpool);
+                    }
+                    llama_set_embeddings_nextn(impl_->context, true, /*masked*/ false);
+                    llama_set_embeddings_nextn(mctx, true, /*masked*/ true);
+                    backendLabel += " · MTP";
+                    __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                                        "Enabled in-file MTP speculative decoding (layers=%d embd_out=%d n_rs_seq=%u)",
+                                        nMtpLayers, embdOut, llama_n_rs_seq(impl_->context));
+                } else {
+                    llama_free(mctx);
+                }
+            }
+        }
+
         impl_->contextTokens = effectiveCtx;
-        impl_->threadCount = threadCount;
+        impl_->threadCount = effectiveDecodeThreads;
         impl_->kvQuantMode = actualKvMode;
         impl_->batchSize = actualBatch;
         impl_->loadedModelPath = modelPath;
@@ -1072,9 +1363,10 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
         }
 #endif
         __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                            "Loaded GGUF model on [%s] n_ctx=%d kv=%d batch=%d threads=%d batch_threads=%d vision=%d",
-                            backendLabel.c_str(), effectiveCtx, actualKvMode, actualBatch, threadCount, batchThreads,
-                            impl_->hasVision.load() ? 1 : 0);
+                            "Loaded GGUF model arch=%s on [%s] n_ctx=%d kv=%d batch=%d threads=%d batch_threads=%d vision=%d mtp=%d",
+                            impl_->modelArch.c_str(), backendLabel.c_str(), effectiveCtx, actualKvMode, actualBatch,
+                            effectiveDecodeThreads, batchThreads, impl_->hasVision.load() ? 1 : 0,
+                            impl_->mtpContext != nullptr ? 1 : 0);
         return true;
     } catch (const std::exception& e) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Load exception: %s", e.what());
@@ -1219,6 +1511,10 @@ LlamaChatResult LlamaChatSession::Generate(
         result.promptTokens = static_cast<int>(totalVisionTokens);
 
         llama_memory_clear(memory, true);
+        if (impl_->mtpContext != nullptr) {
+            llama_memory_clear(llama_get_memory(impl_->mtpContext), true);
+            impl_->mtpKvSynced = false;
+        }
         impl_->kvTokens.clear();
         impl_->conversationId = request.conversationId;
         impl_->thinking = request.thinking;
@@ -1288,6 +1584,7 @@ LlamaChatResult LlamaChatSession::Generate(
             std::to_string(impl_->kvQuantMode) + "|" + request.conversationId + "|" + (request.thinking ? "1" : "0"));
         const std::string kvFilePath = kvDir.empty() ? std::string() : (kvDir + "/" + kvKey + ".kv");
 
+        bool restoredFromDisk = false;
         if (impl_->conversationId == request.conversationId && impl_->thinking == request.thinking) {
             while (common < impl_->kvTokens.size() &&
                    common + 1 < promptTokens.size() &&
@@ -1298,6 +1595,7 @@ LlamaChatResult LlamaChatSession::Generate(
             impl_->conversationId = request.conversationId;
             impl_->thinking = request.thinking;
             impl_->kvTokens.clear();
+            impl_->mtpKvSynced = false;
             // Try restoring persisted session KV cache snapshot on cold restart or conversation switch.
             if (!kvFilePath.empty()) {
                 std::error_code fEc;
@@ -1311,6 +1609,7 @@ LlamaChatResult LlamaChatSession::Generate(
                     if (readBytes > 0 && nRestored > 0 && nRestored <= restored.size()) {
                         restored.resize(nRestored);
                         impl_->kvTokens = std::move(restored);
+                        restoredFromDisk = true;
                         while (common < impl_->kvTokens.size() &&
                                common + 1 < promptTokens.size() &&
                                impl_->kvTokens[common] == promptTokens[common]) {
@@ -1329,21 +1628,36 @@ LlamaChatResult LlamaChatSession::Generate(
         if (common == 0) {
             llama_memory_clear(memory, true);
             impl_->kvTokens.clear();
+            if (impl_->mtpContext != nullptr) {
+                llama_memory_clear(llama_get_memory(impl_->mtpContext), true);
+                impl_->mtpPendingH.assign(static_cast<size_t>(impl_->mtpEmbdDim), 0.0f);
+                impl_->mtpKvSynced = true;
+            }
         } else if (common < impl_->kvTokens.size()) {
             if (!llama_memory_seq_rm(memory, 0, static_cast<llama_pos>(common), -1)) {
                 // Recurrent / hybrid SSM models may reject partial KV eviction; clear cleanly.
                 llama_memory_clear(memory, true);
                 impl_->kvTokens.clear();
                 common = 0;
+                if (impl_->mtpContext != nullptr) {
+                    llama_memory_clear(llama_get_memory(impl_->mtpContext), true);
+                    impl_->mtpPendingH.assign(static_cast<size_t>(impl_->mtpEmbdDim), 0.0f);
+                    impl_->mtpKvSynced = true;
+                }
             } else {
                 impl_->kvTokens.resize(common);
+                // Partial rewind invalidates cached mtpPendingH for pos common-1; disable MTP for this turn.
+                impl_->mtpKvSynced = false;
             }
+        } else if (restoredFromDisk) {
+            impl_->mtpKvSynced = false;
         }
 
         const int64_t prefillStart = NowUs();
         std::string decodeError;
         if (!impl_->DecodeTokens(promptTokens.data() + common, promptTokens.size() - common,
-                                 static_cast<int32_t>(common), decodeError)) {
+                                 static_cast<int32_t>(common), decodeError,
+                                 /*syncMtp=*/impl_->mtpKvSynced)) {
             if (impl_->cancelled.load()) {
                 result.finish = LlamaChatFinish::Cancelled;
             } else {
@@ -1403,69 +1717,246 @@ LlamaChatResult LlamaChatSession::Generate(
     const bool isInklingModel = impl_->IsInklingModel();
     bool inInklingThink = false;
 
-    try {
-        while (!impl_->cancelled.load() && generated < request.maxNewTokens && currentPos < impl_->contextTokens) {
-            const llama_token nextToken = llama_sampler_sample(sampler, impl_->context, -1);
-            if (llama_vocab_is_eog(impl_->vocab, nextToken)) {
+    auto emitSampledToken = [&](llama_token tok) -> bool {
+        if (llama_vocab_is_eog(impl_->vocab, tok)) {
+            hitEog = true;
+            return false;
+        }
+        const std::string specialPiece = impl_->TokenToPiece(tok, /*special=*/true);
+        for (const char* marker : kStopMarkers) {
+            if (specialPiece == marker) {
                 hitEog = true;
-                break;
+                return false;
             }
-            const std::string specialPiece = impl_->TokenToPiece(nextToken, /*special=*/true);
-            bool hitStopText = false;
-            for (const char* marker : kStopMarkers) {
-                if (specialPiece == marker) {
-                    hitStopText = true;
-                    break;
+        }
+        std::string piece;
+        if (isInklingModel) {
+            if (specialPiece == "<|content_thinking|>") {
+                if (!inInklingThink) {
+                    inInklingThink = true;
+                    piece = "<think>\n";
                 }
-            }
-            if (hitStopText) {
-                hitEog = true;
-                break;
-            }
-            std::string piece;
-            if (isInklingModel) {
-                if (specialPiece == "<|content_thinking|>") {
-                    if (!inInklingThink) {
-                        inInklingThink = true;
-                        piece = "<think>\n";
-                    }
-                } else if (specialPiece == "<|end_message|>") {
-                    if (inInklingThink) {
-                        inInklingThink = false;
-                        piece = "\n</think>\n\n";
-                    }
-                } else if (specialPiece == "<|message_model|>" || specialPiece == "<|content_text|>") {
-                    // Structural Inkling block header; suppress from visible output.
-                } else {
-                    piece = impl_->TokenToPiece(nextToken, /*special=*/false);
+            } else if (specialPiece == "<|end_message|>") {
+                if (inInklingThink) {
+                    inInklingThink = false;
+                    piece = "\n</think>\n\n";
                 }
+            } else if (specialPiece == "<|message_model|>" || specialPiece == "<|content_text|>") {
+                // Structural Inkling block header; suppress from visible output.
             } else {
-                piece = (specialPiece == "<think>" || specialPiece == "</think>")
-                    ? specialPiece
-                    : impl_->TokenToPiece(nextToken, /*special=*/false);
+                piece = impl_->TokenToPiece(tok, /*special=*/false);
             }
-            if (!piece.empty()) {
-                if (!emitter.Feed(piece.data(), piece.size())) {
-                    stoppedByCallback = true;
-                    impl_->cancelled.store(true);
+        } else {
+            piece = (specialPiece == "<think>" || specialPiece == "</think>")
+                ? specialPiece
+                : impl_->TokenToPiece(tok, /*special=*/false);
+        }
+        if (!piece.empty()) {
+            if (!emitter.Feed(piece.data(), piece.size())) {
+                stoppedByCallback = true;
+                impl_->cancelled.store(true);
+                return false;
+            }
+        }
+        ++generated;
+        return generated < request.maxNewTokens && currentPos < impl_->contextTokens;
+    };
+
+    const bool useMtpSpec = !isVisionTurn &&
+                            impl_->mtpContext != nullptr &&
+                            impl_->mtpKvSynced &&
+                            impl_->mtpEmbdDim > 0 &&
+                            llama_n_rs_seq(impl_->context) > 0;
+
+    try {
+        if (useMtpSpec && !impl_->cancelled.load() && generated < request.maxNewTokens && currentPos < impl_->contextTokens) {
+            // In-file NextN/MTP speculative decoding (e.g. Qwen4-35B-A3B blk.40):
+            // drafts up to 3 high-confidence tokens per step and verifies them in ONE trunk forward pass.
+            constexpr int kMaxDrafts = 3;
+            constexpr float kDraftMinProb = 0.55f;
+            const int32_t nVocab = llama_vocab_n_tokens(impl_->vocab);
+            const size_t embdDim = static_cast<size_t>(impl_->mtpEmbdDim);
+            auto* mtpMem = llama_get_memory(impl_->mtpContext);
+            llama_batch_ext* draftExt = llama_batch_ext_init(impl_->mtpContext);
+            struct DraftExtGuard {
+                llama_batch_ext* b;
+                ~DraftExtGuard() { if (b) llama_batch_ext_free(b); }
+            } draftExtGuard{draftExt};
+
+            int mtpDraftsTotal = 0;
+            int mtpAcceptedTotal = 0;
+            int mtpPasses = 0;
+
+            llama_token curToken = llama_sampler_sample(sampler, impl_->context, -1);
+            bool keepGoing = emitSampledToken(curToken);
+            std::vector<llama_token> drafts;
+            std::vector<llama_token> verifyTokens;
+            std::vector<float> draftH(embdDim, 0.0f);
+            std::vector<float> verifyH;
+            std::vector<float> syncH;
+
+            while (keepGoing && !impl_->cancelled.load() &&
+                   generated < request.maxNewTokens && currentPos + 1 < impl_->contextTokens) {
+                drafts.clear();
+                const int maxStepDrafts = std::min({
+                    kMaxDrafts,
+                    request.maxNewTokens - generated,
+                    impl_->contextTokens - currentPos - 2
+                });
+                if (draftExt != nullptr && maxStepDrafts >= 1 && impl_->mtpKvSynced) {
+                    for (int d = 0; d < maxStepDrafts; ++d) {
+                        if (impl_->cancelled.load()) break;
+                        llama_batch_ext_clear(draftExt);
+                        const llama_token tokIn = (d == 0) ? curToken : drafts[static_cast<size_t>(d - 1)];
+                        const int32_t idx = llama_batch_ext_add_token(draftExt, 0, tokIn);
+                        if (idx < 0) break;
+                        const llama_pos p = static_cast<llama_pos>(currentPos + d);
+                        llama_batch_ext_set_pos(draftExt, idx, &p);
+                        llama_embd embd{
+                            (d == 0) ? impl_->mtpPendingH.data() : draftH.data(),
+                            1,
+                            embdDim
+                        };
+                        if (!llama_batch_ext_set_embd_state(draftExt, idx, embd)) break;
+                        llama_batch_ext_set_output_logits(draftExt, idx, true);
+                        if (llama_process(impl_->mtpContext, LLAMA_PROCESS_TYPE_DECODE, draftExt) != 0) break;
+
+                        const float* logits = llama_get_logits_ith(impl_->mtpContext, 0);
+                        const float* hNext = llama_get_embeddings_nextn_ith(impl_->mtpContext, 0);
+                        if (logits == nullptr || hNext == nullptr || nVocab <= 0) break;
+
+                        // Fast argmax + exact top-1 softmax probability gate.
+                        int32_t bestId = 0;
+                        float maxLogit = logits[0];
+                        for (int32_t v = 1; v < nVocab; ++v) {
+                            if (logits[v] > maxLogit) {
+                                maxLogit = logits[v];
+                                bestId = v;
+                            }
+                        }
+                        double sumExp = 0.0;
+                        for (int32_t v = 0; v < nVocab; ++v) {
+                            const float diff = logits[v] - maxLogit;
+                            if (diff > -16.0f) sumExp += std::exp(static_cast<double>(diff));
+                        }
+                        const float bestProb = (sumExp > 0.0) ? static_cast<float>(1.0 / sumExp) : 0.0f;
+                        if (bestProb < kDraftMinProb || llama_vocab_is_eog(impl_->vocab, bestId)) break;
+
+                        drafts.push_back(static_cast<llama_token>(bestId));
+                        std::memcpy(draftH.data(), hNext, embdDim * sizeof(float));
+                    }
+                    // Discard tentative draft KV cells in mtpContext; committed tokens will sync cleanly below.
+                    llama_memory_seq_rm(mtpMem, 0, static_cast<llama_pos>(currentPos), -1);
+                }
+
+                verifyTokens.clear();
+                verifyTokens.push_back(curToken);
+                for (llama_token dt : drafts) verifyTokens.push_back(dt);
+                const size_t nVerify = verifyTokens.size();
+                mtpDraftsTotal += static_cast<int>(drafts.size());
+                ++mtpPasses;
+
+                if (!impl_->DecodeTokens(verifyTokens.data(), nVerify, currentPos, decodeError,
+                                         /*syncMtp=*/false, /*logitsAll=*/true)) {
+                    if (!impl_->cancelled.load()) result.error = decodeError;
                     break;
                 }
-            }
-            ++generated;
-            // Stop BEFORE pushing to kvTokens if we won't decode this final token into KV memory,
-            // keeping impl_->kvTokens strictly identical to the tokens actually stored in the KV cache.
-            if (generated >= request.maxNewTokens || currentPos + 1 >= impl_->contextTokens) break;
 
-            if (!impl_->DecodeTokens(&nextToken, 1, currentPos, decodeError)) {
-                if (!impl_->cancelled.load()) {
-                    result.error = decodeError;
+                // Snapshot all target NextN hidden states before verifying/rolling back.
+                const float* hVerifyBase = llama_get_embeddings_nextn(impl_->context);
+                const bool haveVerifyH = (hVerifyBase != nullptr);
+                if (haveVerifyH) {
+                    verifyH.resize(nVerify * embdDim);
+                    std::memcpy(verifyH.data(), hVerifyBase, nVerify * embdDim * sizeof(float));
                 }
-                break;
+
+                size_t nAccepted = 0;
+                bool mismatch = false;
+                llama_token nextCurToken = LLAMA_TOKEN_NULL;
+                for (size_t j = 0; j < drafts.size(); ++j) {
+                    const llama_token targetTok = llama_sampler_sample(sampler, impl_->context, static_cast<int32_t>(j));
+                    if (targetTok == drafts[j]) {
+                        ++nAccepted;
+                        ++mtpAcceptedTotal;
+                        keepGoing = emitSampledToken(targetTok);
+                        if (!keepGoing) break;
+                    } else {
+                        mismatch = true;
+                        nextCurToken = targetTok;
+                        keepGoing = emitSampledToken(targetTok);
+                        break;
+                    }
+                }
+                if (!mismatch && keepGoing && !hitEog) {
+                    // All drafts accepted: claim the free bonus token from the final verify position.
+                    const llama_token bonusTok = llama_sampler_sample(
+                        sampler, impl_->context, static_cast<int32_t>(drafts.size()));
+                    nextCurToken = bonusTok;
+                    keepGoing = emitSampledToken(bonusTok);
+                }
+
+                const size_t nCommitted = 1 + nAccepted;
+                if (nCommitted < nVerify) {
+                    if (!llama_memory_seq_rm(memory, 0, static_cast<llama_pos>(currentPos + static_cast<int32_t>(nCommitted)), -1)) {
+                        // Rollback refused; cleanly end speculative mode for subsequent turns.
+                        impl_->mtpKvSynced = false;
+                        impl_->kvTokens.clear();
+                        break;
+                    }
+                }
+                for (size_t k = 0; k < nCommitted; ++k) {
+                    impl_->kvTokens.push_back(verifyTokens[k]);
+                }
+
+                if (haveVerifyH && impl_->mtpKvSynced) {
+                    syncH.resize(nCommitted * embdDim);
+                    std::memcpy(syncH.data(), impl_->mtpPendingH.data(), embdDim * sizeof(float));
+                    if (nCommitted > 1) {
+                        std::memcpy(syncH.data() + embdDim, verifyH.data(), (nCommitted - 1) * embdDim * sizeof(float));
+                    }
+                    if (!impl_->SyncMtpBatch(verifyTokens.data(), syncH.data(), nCommitted, currentPos)) {
+                        impl_->mtpKvSynced = false;
+                    } else {
+                        std::memcpy(impl_->mtpPendingH.data(),
+                                    verifyH.data() + (nCommitted - 1) * embdDim,
+                                    embdDim * sizeof(float));
+                    }
+                } else {
+                    impl_->mtpKvSynced = false;
+                }
+
+                currentPos += static_cast<int32_t>(nCommitted);
+                if (!keepGoing || nextCurToken == LLAMA_TOKEN_NULL) break;
+                curToken = nextCurToken;
             }
-            if (!isVisionTurn) {
-                impl_->kvTokens.push_back(nextToken);
+            if (mtpPasses > 0) {
+                const float avgTokPerPass = static_cast<float>(generated) / static_cast<float>(mtpPasses);
+                const float acceptPct = mtpDraftsTotal > 0
+                    ? (100.0f * static_cast<float>(mtpAcceptedTotal) / static_cast<float>(mtpDraftsTotal))
+                    : 0.0f;
+                __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                                    "MTP stats: accepted %d/%d drafts (%.1f%%), %.2f tok/pass (%d passes)",
+                                    mtpAcceptedTotal, mtpDraftsTotal, acceptPct, avgTokPerPass, mtpPasses);
             }
-            ++currentPos;
+        } else {
+            while (!impl_->cancelled.load() && generated < request.maxNewTokens && currentPos < impl_->contextTokens) {
+                const llama_token nextToken = llama_sampler_sample(sampler, impl_->context, -1);
+                if (!emitSampledToken(nextToken)) break;
+                // Stop BEFORE pushing to kvTokens if we won't decode this final token into KV memory,
+                // keeping impl_->kvTokens strictly identical to the tokens actually stored in the KV cache.
+                if (generated >= request.maxNewTokens || currentPos + 1 >= impl_->contextTokens) break;
+
+                if (!impl_->DecodeTokens(&nextToken, 1, currentPos, decodeError)) {
+                    if (!impl_->cancelled.load()) {
+                        result.error = decodeError;
+                    }
+                    break;
+                }
+                if (!isVisionTurn) {
+                    impl_->kvTokens.push_back(nextToken);
+                }
+                ++currentPos;
+            }
         }
     } catch (const std::exception& e) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Generate exception: %s", e.what());
@@ -1528,6 +2019,10 @@ void LlamaChatSession::Reset() {
     std::lock_guard<std::mutex> lock(impl_->executionMutex);
     if (impl_->context != nullptr) {
         llama_memory_clear(llama_get_memory(impl_->context), true);
+    }
+    if (impl_->mtpContext != nullptr) {
+        llama_memory_clear(llama_get_memory(impl_->mtpContext), true);
+        impl_->mtpKvSynced = false;
     }
     impl_->kvTokens.clear();
     impl_->conversationId.clear();

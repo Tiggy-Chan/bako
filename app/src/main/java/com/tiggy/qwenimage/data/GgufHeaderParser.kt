@@ -63,7 +63,8 @@ object GgufHeaderParser {
 
     private val LLM_ARCHS = setOf(
         "llama", "qwen", "qwen2", "qwen2moe", "qwen3", "qwen3moe", "qwen35", "qwen35moe",
-        "qwen3next", "gemma", "gemma2", "gemma3", "gemma3n", "gemma4",
+        "qwen3next", "qwen4", "qwen4exp", "qwen4moe", "inkling2",
+        "gemma", "gemma2", "gemma3", "gemma3n", "gemma4",
         "mistral", "mixtral", "mistral3", "ministral", "phi2", "phi3", "phi4",
         "deepseek", "deepseek2", "internlm2", "chatglm", "glm4", "baichuan",
         "starcoder", "starcoder2", "command-r", "cohere2", "smollm3", "lfm2",

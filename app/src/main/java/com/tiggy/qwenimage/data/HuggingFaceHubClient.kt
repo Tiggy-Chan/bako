@@ -450,6 +450,8 @@ object HuggingFaceHubClient {
                 !lower.contains("mmproj") &&
                 !lower.contains("imatrix") &&
                 !fileName.startsWith("dspark") &&
+                !fileName.startsWith("mtp-") &&
+                !lower.startsWith("mtp/") &&
                 !fileName.endsWith("-lora.gguf") &&
                 !lower.startsWith("experimental/") &&
                 !lower.startsWith("research/")
@@ -471,24 +473,44 @@ object HuggingFaceHubClient {
             val fileName = m.path.substringAfterLast('/')
             m.copy(sharedCompanionKey = "mmproj/${safeRepo}_${fileName}")
         }
-        return ggufs.map { file ->
+
+        val singleFiles = mutableListOf<HfDownloadFile>()
+        data class SplitShard(val file: HfDownloadFile, val dirPrefix: String, val baseName: String, val index: Int, val total: Int)
+        val splitGroups = linkedMapOf<Triple<String, String, Int>, MutableList<SplitShard>>()
+        for (file in ggufs) {
+            val slash = file.path.lastIndexOf('/')
+            val dirPrefix = if (slash >= 0) file.path.substring(0, slash + 1) else ""
+            val fileName = if (slash >= 0) file.path.substring(slash + 1) else file.path
+            val m = SPLIT_GGUF_CAPTURE_REGEX.matchEntire(fileName)
+            if (m != null) {
+                val baseName = m.groupValues[1]
+                val idx = m.groupValues[2].toIntOrNull() ?: 0
+                val tot = m.groupValues[3].toIntOrNull() ?: 0
+                splitGroups.getOrPut(Triple(dirPrefix, baseName, tot)) { mutableListOf() }
+                    .add(SplitShard(file, dirPrefix, baseName, idx, tot))
+            } else {
+                singleFiles += file
+            }
+        }
+
+        val options = mutableListOf<HfRepoOption>()
+        singleFiles.forEach { file ->
             val fileName = file.path.substringAfterLast('/')
-            val isSplit = SPLIT_GGUF_REGEX.containsMatchIn(fileName)
             val quant = extractQuantTag(fileName)
-            val optionFiles = if (preferredMmproj != null && !isSplit) listOf(file, preferredMmproj) else listOf(file)
-            val mmprojMeta = if (preferredMmproj != null && !isSplit) {
+            val optionFiles = if (preferredMmproj != null) listOf(file, preferredMmproj) else listOf(file)
+            val mmprojMeta = if (preferredMmproj != null) {
                 mapOf("mmprojFile" to (preferredMmproj.sharedCompanionKey ?: preferredMmproj.path))
             } else {
                 emptyMap()
             }
             val mmprojSummary = when {
-                preferredMmproj != null && !isSplit ->
+                preferredMmproj != null ->
                     "含视觉组件 ${preferredMmproj.path.substringAfterLast('/')}（支持看图对话）"
                 quant == "Q4_0" ->
                     "Q4_0 · 优先命中 Arm KleidiAI I8MM 与高通 Hexagon NPU 加速"
                 else -> null
             }
-            HfRepoOption(
+            options += HfRepoOption(
                 id = sanitizeModelId("gguf", repo, file.path),
                 label = fileName,
                 repo = repo,
@@ -499,12 +521,85 @@ object HuggingFaceHubClient {
                 files = optionFiles,
                 totalBytes = optionFiles.sumOf { it.size },
                 quantTag = quant,
-                splitWarning = if (isSplit) "分片 GGUF 文件暂不支持单文件直接加载，请选择单文件版本" else null,
+                splitWarning = null,
                 companionSummary = mmprojSummary,
                 metadata = mmprojMeta,
-                splitWarningKey = if (isSplit) HubSplitWarning.SplitGguf else null
+                splitWarningKey = null
             )
-        }.sortedWith(compareBy<HfRepoOption> { it.splitWarning != null }.thenBy { quantPriority(it.quantTag) }.thenBy { it.totalBytes })
+        }
+
+        splitGroups.forEach { (_, shards) ->
+            val ordered = shards.sortedBy { it.index }
+            val expected = ordered.first().total
+            val isComplete = expected >= 2 &&
+                ordered.size == expected &&
+                ordered.map { it.index } == (1..expected).toList()
+            val entry = ordered.first().file
+            val baseLabel = "${ordered.first().baseName}.gguf"
+            val quant = extractQuantTag(baseLabel)
+            if (isComplete) {
+                val shardFiles = ordered.map { it.file }
+                val optionFiles = if (preferredMmproj != null) shardFiles + preferredMmproj else shardFiles
+                val isQwen4LazyPle = repo.contains("qwen4", ignoreCase = true) &&
+                    expected == 2 &&
+                    shardFiles[1].size in 10_000_000_000L..25_000_000_000L
+                val shardDesc = if (isQwen4LazyPle) {
+                    val trunkGb = String.format(Locale.US, "%.1f GB", shardFiles[0].size / 1_000_000_000.0)
+                    val pleGb = String.format(Locale.US, "%.1f GB", shardFiles[1].size / 1_000_000_000.0)
+                    "2 分片 · 主干 $trunkGb + 闪存按需 PLE $pleGb（内置 MTP 投机加速）"
+                } else {
+                    "$expected 分片自动合并加载"
+                }
+                val summary = if (preferredMmproj != null) {
+                    "$shardDesc · 含视觉 ${preferredMmproj.path.substringAfterLast('/')}"
+                } else {
+                    shardDesc
+                }
+                val meta = buildMap {
+                    put("splitShards", expected.toString())
+                    if (preferredMmproj != null) {
+                        put("mmprojFile", preferredMmproj.sharedCompanionKey ?: preferredMmproj.path)
+                    }
+                    if (isQwen4LazyPle) {
+                        put("arch", "qwen4exp")
+                    }
+                }
+                options += HfRepoOption(
+                    id = sanitizeModelId("gguf", repo, entry.path),
+                    label = baseLabel,
+                    repo = repo,
+                    revision = revision,
+                    type = HubModelType.GgufChat,
+                    format = HfFileFormat.Gguf,
+                    entryFile = entry.path,
+                    files = optionFiles,
+                    totalBytes = optionFiles.sumOf { it.size },
+                    quantTag = quant,
+                    splitWarning = null,
+                    companionSummary = summary,
+                    metadata = meta,
+                    splitWarningKey = null
+                )
+            } else {
+                options += HfRepoOption(
+                    id = sanitizeModelId("gguf", repo, entry.path),
+                    label = entry.path.substringAfterLast('/'),
+                    repo = repo,
+                    revision = revision,
+                    type = HubModelType.GgufChat,
+                    format = HfFileFormat.Gguf,
+                    entryFile = entry.path,
+                    files = ordered.map { it.file },
+                    totalBytes = ordered.sumOf { it.file.size },
+                    quantTag = quant,
+                    splitWarning = "分片 GGUF 文件不完整（缺少部分分片），无法直接加载",
+                    companionSummary = null,
+                    metadata = emptyMap(),
+                    splitWarningKey = HubSplitWarning.SplitGguf
+                )
+            }
+        }
+        return options.sortedWith(compareBy<HfRepoOption> { it.splitWarning != null }.thenBy { quantPriority(it.quantTag) }.thenBy { it.totalBytes })
     }
 
     private fun extractDecisionGgufOptions(
@@ -1292,7 +1387,7 @@ object HuggingFaceHubClient {
     }
 
     fun quickSearchKeywords(category: HubSearchCategory): List<String> = when (category) {
-        HubSearchCategory.GgufChat -> listOf("Inkling-2", "Qwen3.5", "MiniCPM5", "Gemma 4", "Qwen3", "DeepSeek-R1", "Llama-3.2")
+        HubSearchCategory.GgufChat -> listOf("Qwen4-35B", "Inkling-2", "Qwen3.5", "MiniCPM5", "Gemma 4", "Qwen3", "DeepSeek-R1", "Llama-3.2")
         HubSearchCategory.MnnChat -> listOf("Qwen3.5", "MiniCPM5", "Qwen3", "DeepSeek", "Qwen2.5", "Gemma")
         HubSearchCategory.DecisionGguf -> listOf("OneJev1.6", "elephant-1", "System-One")
         HubSearchCategory.SdImage -> listOf("FLUX.3", "ERNIE-Image", "Z-Image", "FLUX.2-klein", "SDXL-Turbo")
@@ -1307,6 +1402,7 @@ object HuggingFaceHubClient {
 
     fun curatedRecommendations(category: HubSearchCategory): List<HfRepoSummary> = when (category) {
         HubSearchCategory.GgufChat -> listOf(
+            HfRepoSummary("unsloth/Qwen4-35B-A3B-GGUF", "unsloth", "Qwen4-35B-A3B-GGUF", 0, 0, "image-text-to-text", listOf("gguf", "qwen4", "qwen4exp", "moe"), false, "Qwen4 35B-A3B 旗舰混合 MoE，1M 上下文 + 识图 + 内置 MTP 投机加速 + 闪存按需 PLE（建议 16–24 GB 内存）", "curated_qwen4_35b_a3b"),
             HfRepoSummary("unsloth/Inkling-2-Mini-GGUF", "unsloth", "Inkling-2-Mini-GGUF", 0, 0, "image-text-to-text", listOf("gguf", "inkling2", "moe"), false, "Thinking Machines 26B-A4B 循环 MoE，1M 上下文 + 识图（建议 16 GB+ 内存）", "curated_inkling2_mini"),
             HfRepoSummary("AtomicChat/Inkling-2-Mini-Uncensored-GGUF", "AtomicChat", "Inkling-2-Mini-Uncensored-GGUF", 0, 0, "image-text-to-text", listOf("gguf", "inkling2", "moe"), false, "Inkling-2-Mini 26B-A4B MoE 社区去限制微调版，支持识图（建议 16 GB+ 内存）", "curated_inkling2_mini_uncensored"),
             HfRepoSummary("unsloth/Qwen3.5-4B-GGUF", "unsloth", "Qwen3.5-4B-GGUF", 0, 0, "text-generation", listOf("gguf", "qwen3.5"), false, "Qwen3.5 4B 混合线性注意力架构，长上下文内存增长平缓", "curated_qwen35_4b"),
@@ -1431,4 +1527,5 @@ object HuggingFaceHubClient {
 
     private val QUANT_REGEX = Regex("""(?i)\b((?:UD-)?(?:IQ[1-4]_[A-Z0-9]+|Q[2-8]_[01K](?:_(?:XL|[SML]))?)|F16|BF16|FP16|FP32)\b""")
     private val SPLIT_GGUF_REGEX = Regex("""-\d{5}-of-\d{5}\.gguf$""", RegexOption.IGNORE_CASE)
+    private val SPLIT_GGUF_CAPTURE_REGEX = Regex("""^(.+)-(\d{5})-of-(\d{5})\.gguf$""", RegexOption.IGNORE_CASE)
 }

@@ -174,6 +174,22 @@ object ModelBenchmarkCatalog {
             aliases = listOf("qwen3.5-9b", "qwen3.5 9b", "qwen3_5-9b", "qwen3-5-9b", "qwen35-9b")
         ),
         ModelBenchmarkEntry(
+            id = "qwen4-35b-a3b",
+            familyName = "Qwen4-35B-A3B",
+            modality = BenchmarkModality.Chat,
+            paramScale = "35B Total / ~3B Active (Hybrid MoE + PLE + MTP)",
+            evidenceTier = EvidenceTier.OfficialReport,
+            source = "Qwen4 Technical Report / llama.cpp qwen4exp (2026)",
+            primaryScoreLabel = "1M Native Context · Vision",
+            secondaryScoreLabel = "Lazy Flash PLE · In-file MTP · Q8_0 KV",
+            strengths = "30 层 Gated DeltaNet + 10 层稀疏注意力 + 闪存按需 PLE 表（省 11.5 GB 内存）+ 内置 MTP 投机解码 + 大核绑核加速，16–24 GB 手机可跑 35B 旗舰多模态",
+            recommendedQuant = "UD-IQ2_XXS (主干 11.9 GB + 懒加载 PLE 11.5 GB) / UD-IQ1_S (主干 9.8 GB)",
+            minRamGb = 16,
+            recommendedRepo = "unsloth/Qwen4-35B-A3B-GGUF",
+            searchCategory = HubSearchCategory.GgufChat,
+            aliases = listOf("qwen4-35b-a3b", "qwen4 35b a3b", "qwen4-35b", "qwen4exp")
+        ),
+        ModelBenchmarkEntry(
             id = "inkling-2-mini",
             familyName = "Inkling-2-Mini (MoE)",
             modality = BenchmarkModality.Chat,

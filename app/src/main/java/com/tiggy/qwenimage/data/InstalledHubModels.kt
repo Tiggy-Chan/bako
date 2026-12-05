@@ -563,8 +563,22 @@ class InstalledHubModelsRepository(private val context: Context) {
             ) {
                 namesLower["default-voice.safetensors"]
             } else null
+            val siblingShards = if (ext == "gguf") {
+                val shardMatch = Regex("""^(.+)-00001-of-(\d{5})\.gguf$""", RegexOption.IGNORE_CASE).matchEntire(file.name)
+                if (shardMatch != null) {
+                    val prefix = shardMatch.groupValues[1]
+                    val total = shardMatch.groupValues[2].toIntOrNull() ?: 1
+                    (2..total).mapNotNull { idx ->
+                        val name = String.format(java.util.Locale.US, "%s-%05d-of-%05d.gguf", prefix, idx, total)
+                        namesLower[name.lowercase(java.util.Locale.ROOT)]
+                    }
+                } else emptyList()
+            } else emptyList()
             val files = buildList {
                 add(InstalledHubFile(file.name, file.length(), sha256 = null))
+                siblingShards.forEach { shard ->
+                    add(InstalledHubFile(shard.name, shard.length(), sha256 = null))
+                }
                 if (pairMmproj != null) {
                     add(InstalledHubFile(pairMmproj.name, pairMmproj.length(), sha256 = null))
                 }

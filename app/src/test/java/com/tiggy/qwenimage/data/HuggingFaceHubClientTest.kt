@@ -38,6 +38,34 @@ class HuggingFaceHubClientTest {
     }
 
     @Test
+    fun groupsCompleteQwen4MultiShardGgufWithVisionMmprojAndSkipsStandaloneMtp() {
+        val hash1 = "1".repeat(64)
+        val hash2 = "2".repeat(64)
+        val hashMm = "3".repeat(64)
+        val json = """
+            [
+              {"type":"file","path":"MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf","size":2006805984},
+              {"type":"file","path":"mmproj-F16.gguf","size":899283200,"lfs":{"oid":"$hashMm","size":899283200}},
+              {"type":"file","path":"UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf","size":11876524128,"lfs":{"oid":"$hash1","size":11876524128}},
+              {"type":"file","path":"UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf","size":11520258240,"lfs":{"oid":"$hash2","size":11520258240}}
+            ]
+        """.trimIndent()
+        val options = HuggingFaceHubClient.parseRepoTree("unsloth/Qwen4-35B-A3B-GGUF", "main", json, HubSearchCategory.GgufChat)
+        assertEquals(1, options.size)
+        val opt = options.single()
+        assertNull(opt.splitWarning)
+        assertEquals("UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf", opt.entryFile)
+        assertEquals("UD-IQ2_XXS", opt.quantTag)
+        assertEquals(3, opt.files.size)
+        assertEquals("UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf", opt.files[1].path)
+        assertEquals("mmproj-F16.gguf", opt.files[2].path)
+        assertEquals("qwen4exp", opt.metadata["arch"])
+        assertEquals("2", opt.metadata["splitShards"])
+        assertTrue(opt.companionSummary.orEmpty().contains("PLE"))
+        assertTrue(opt.companionSummary.orEmpty().contains("MTP"))
+    }
+
+    @Test
     fun detectsCompleteMnnPackageBundle() {
         val json = """
             [

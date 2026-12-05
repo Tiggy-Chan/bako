@@ -16,16 +16,24 @@ class LlmModelsTest {
         val ggufChat = chat.filter { it.engine == LlmModelEngine.LlamaGguf }
         val decision = models.single { it.kind == LlmModelKind.Decision }
 
-        assertEquals(listOf("qwen35-0.8b", "qwen35-2b", "qwen35-4b", "inkling2-mini"), chat.map { it.id })
+        assertEquals(listOf("qwen35-0.8b", "qwen35-2b", "qwen35-4b", "inkling2-mini", "qwen4-35b-a3b"), chat.map { it.id })
         assertTrue(models.all { it.revision.matches(Regex("[0-9a-f]{40}")) })
         assertTrue(mnnChat.all { it.artifacts.map(LlmModelArtifact::path).toSet() == LlmModelSpec.REQUIRED_FILES.toSet() })
-        val inkling = ggufChat.single()
+        val inkling = ggufChat.single { it.id == "inkling2-mini" }
         assertEquals("inkling2-mini", inkling.id)
         assertEquals("inkling2", inkling.family)
         assertEquals("unsloth/Inkling-2-Mini-GGUF", inkling.repo)
         assertEquals("Inkling-2-Mini-UD-Q2_K_XL.gguf", inkling.ggufEntryFile)
         assertEquals("mmproj-F16.gguf", inkling.ggufMmprojFile)
         assertEquals(inkling, LlmCatalog.parse(LlmCatalog.manifest(inkling)).single())
+
+        val qwen4 = ggufChat.single { it.id == "qwen4-35b-a3b" }
+        assertEquals("qwen4", qwen4.family)
+        assertEquals("unsloth/Qwen4-35B-A3B-GGUF", qwen4.repo)
+        assertEquals("UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf", qwen4.ggufEntryFile)
+        assertEquals("mmproj-F16.gguf", qwen4.ggufMmprojFile)
+        assertEquals(3, qwen4.artifacts.size)
+        assertEquals(qwen4, LlmCatalog.parse(LlmCatalog.manifest(qwen4)).single())
         assertEquals("elephant-1", decision.id)
         assertEquals("baselabs/elephant-1", decision.repo)
         assertTrue(decision.localOnly)
