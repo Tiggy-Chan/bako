@@ -1030,8 +1030,8 @@ class LlmViewModel(
                                     ?.takeIf { File(it).isFile }
                             )
                             val requestedBackend = snapshot.ggufBackend
-                            var activeBackendPref = requestedBackend
-                            var fellBackToCpu = false
+                            var activeBackendPref = LocalLlamaChatEngine.resolveEffectiveBackend(requestedBackend)
+                            var fellBackToCpu = activeBackendPref != requestedBackend
                             var fallbackReason: String? = null
                             var error = llamaEngine.load(
                                 modelFile = entry,
@@ -1043,6 +1043,7 @@ class LlmViewModel(
                                 mmprojFile = mmprojFile
                             )
                             if (error != null && activeBackendPref != GgufComputeBackend.Cpu && activeBackendPref != GgufComputeBackend.Auto && !cancelRequested) {
+                                LocalLlamaChatEngine.recordFailedBackend(activeBackendPref)
                                 fallbackReason = error
                                 llamaEngine.unload()
                                 activeBackendPref = GgufComputeBackend.Cpu
@@ -1094,6 +1095,7 @@ class LlmViewModel(
                             // reload cleanly on CPU and retry once so driver quirks never break chat.
                             if (nativeResult.finish == 3 && raw.isEmpty() &&
                                 activeBackendPref != GgufComputeBackend.Cpu && activeBackendPref != GgufComputeBackend.Auto && !cancelRequested) {
+                                LocalLlamaChatEngine.recordFailedBackend(activeBackendPref)
                                 llamaEngine.unload()
                                 val cpuErr = llamaEngine.load(
                                     modelFile = entry,
@@ -1294,7 +1296,7 @@ class LlmViewModel(
                     mnnEngine.unload()
                     activeBackend = ChatEngineBackend.LlamaGguf
                     if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
-                    var activeBackendPref = snapshot.ggufBackend
+                    var activeBackendPref = LocalLlamaChatEngine.resolveEffectiveBackend(snapshot.ggufBackend)
                     var error = llamaEngine.load(
                         modelFile = entry,
                         modelKey = modelKey,
@@ -1304,6 +1306,7 @@ class LlmViewModel(
                         backend = activeBackendPref
                     )
                     if (error != null && activeBackendPref != GgufComputeBackend.Cpu && activeBackendPref != GgufComputeBackend.Auto && !cancelRequested) {
+                        LocalLlamaChatEngine.recordFailedBackend(activeBackendPref)
                         llamaEngine.unload()
                         activeBackendPref = GgufComputeBackend.Cpu
                         error = llamaEngine.load(

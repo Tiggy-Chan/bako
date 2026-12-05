@@ -334,7 +334,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                 mnnChat.unload()
                 LocalLlamaChatEngine.configureCacheDir(File(appContext.cacheDir, "llama-cl"))
                 LocalLlamaChatEngine.configureKvCacheDir(File(appContext.cacheDir, "llama-kv"))
-                var activeBackend = backend
+                var activeBackend = LocalLlamaChatEngine.resolveEffectiveBackend(backend)
                 var err = llamaChat.load(
                     modelFile = target.entryFile,
                     modelKey = target.id,
@@ -345,6 +345,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                     mmprojFile = target.mmprojFile
                 )
                 if (err != null && activeBackend != GgufComputeBackend.Cpu) {
+                    LocalLlamaChatEngine.recordFailedBackend(activeBackend)
                     runCatching { llamaChat.unload() }
                     activeBackend = GgufComputeBackend.Cpu
                     err = llamaChat.load(
@@ -378,10 +379,11 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                 }
                 // Mirror LlmViewModel's Adreno Vulkan/NPU fallback: if GPU/NPU fails before emitting any
                 // token (e.g. vk::Device::createComputePipeline shader link error), destroy the broken
-                // context immediately and retry cleanly on CPU so the handle is never poisoned.
+                // context immediately, blacklist that backend for this process, and retry cleanly on CPU.
                 val runningOnNonCpu = activeBackend != GgufComputeBackend.Cpu &&
                     !llamaChat.activeBackendLabel.startsWith("CPU", ignoreCase = true)
                 if (nativeResult.finish == 3 && !emittedAny && runningOnNonCpu) {
+                    LocalLlamaChatEngine.recordFailedBackend(activeBackend)
                     runCatching { llamaChat.unload() }
                     val cpuErr = llamaChat.load(
                         modelFile = target.entryFile,

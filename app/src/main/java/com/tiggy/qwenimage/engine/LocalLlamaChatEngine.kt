@@ -126,6 +126,23 @@ class LocalLlamaChatEngine : AutoCloseable {
     companion object {
         init { System.loadLibrary("omni_decision") }
 
+        private val failedBackends: MutableSet<GgufComputeBackend> =
+            java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
+
+        /**
+         * Remembers a GPU/NPU backend that failed at load or first-decode (e.g. Adreno Vulkan shader
+         * link error) for the remainder of the process so we never re-initialize a poisoned driver
+         * and keep the working CPU model warm in memory across consecutive turns/API requests.
+         */
+        fun recordFailedBackend(backend: GgufComputeBackend) {
+            if (backend != GgufComputeBackend.Cpu && backend != GgufComputeBackend.Auto) {
+                failedBackends.add(backend)
+            }
+        }
+
+        fun resolveEffectiveBackend(requested: GgufComputeBackend): GgufComputeBackend =
+            if (requested in failedBackends) GgufComputeBackend.Cpu else requested
+
         fun configureCacheDir(cacheDir: File) {
             runCatching {
                 cacheDir.mkdirs()
