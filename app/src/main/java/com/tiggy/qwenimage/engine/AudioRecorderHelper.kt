@@ -200,17 +200,23 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
     private var recordJob: Job? = null
     private var currentOutputFile: File? = null
     @Volatile private var recordedSamples = 0L
+    @Volatile private var activeSampleRate = SAMPLE_RATE
 
     @SuppressLint("MissingPermission")
-    fun start(outputWav: File): Result<Unit> {
+    fun start(outputWav: File, sampleRate: Int = SAMPLE_RATE): Result<Unit> {
         if (_isRecording.value) return Result.failure(IllegalStateException("正在录音中"))
-        val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
+        var chosenRate = sampleRate.coerceIn(16_000, 48_000)
+        var minBuf = AudioRecord.getMinBufferSize(chosenRate, CHANNEL_CONFIG, AUDIO_FORMAT)
+        if (minBuf <= 0 && chosenRate != SAMPLE_RATE) {
+            chosenRate = SAMPLE_RATE
+            minBuf = AudioRecord.getMinBufferSize(chosenRate, CHANNEL_CONFIG, AUDIO_FORMAT)
+        }
         if (minBuf <= 0) return Result.failure(IllegalStateException("无法初始化麦克风录音缓冲"))
-        val bufferSize = maxOf(minBuf * 2, SAMPLE_RATE) // >= 0.5s buffer
+        val bufferSize = maxOf(minBuf * 2, chosenRate) // >= 0.5s buffer
         val recorder = try {
             AudioRecord(
                 MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                SAMPLE_RATE,
+                chosenRate,
                 CHANNEL_CONFIG,
                 AUDIO_FORMAT,
                 bufferSize
@@ -227,6 +233,7 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
 
         outputWav.parentFile?.mkdirs()
         currentOutputFile = outputWav
+        activeSampleRate = chosenRate
         recordedSamples = 0L
         recordingActive = true
         _isRecording.value = true
@@ -234,11 +241,11 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
         _elapsedSec.value = 0
 
         recordJob = scope.launch(Dispatchers.IO) {
-            val shortBuf = ShortArray(1600) // 100 ms chunks at 16 kHz
+            val shortBuf = ShortArray((chosenRate / 10).coerceAtLeast(1600)) // 100 ms chunks
             val byteBuf = ByteArray(shortBuf.size * 2)
             try {
                 FileOutputStream(outputWav).use { out ->
-                    out.write(buildWavHeader(0L, SAMPLE_RATE, 1, 16))
+                    out.write(buildWavHeader(0L, chosenRate, 1, 16))
                     recorder.startRecording()
                     val startedAt = System.currentTimeMillis()
                     while (isActive && recordingActive) {
@@ -263,7 +270,7 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
             } finally {
                 runCatching { recorder.stop() }
                 runCatching { recorder.release() }
-                patchWavHeader(outputWav, recordedSamples * 2L)
+                patchWavHeader(outputWav, recordedSamples * 2L, chosenRate)
                 _amplitude.value = 0f
             }
         }
@@ -277,7 +284,7 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
         recordJob = null
         _isRecording.value = false
         val file = currentOutputFile ?: return null
-        val duration = recordedSamples.toFloat() / SAMPLE_RATE.toFloat()
+        val duration = recordedSamples.toFloat() / activeSampleRate.toFloat()
         return if (file.isFile && duration >= 0.25f) file to duration else null
     }
 
@@ -292,12 +299,12 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
         currentOutputFile = null
     }
 
-    private fun patchWavHeader(wavFile: File, dataBytes: Long) {
+    private fun patchWavHeader(wavFile: File, dataBytes: Long, sampleRate: Int) {
         if (!wavFile.isFile || wavFile.length() < 44L) return
         runCatching {
             RandomAccessFile(wavFile, "rw").use { raf ->
                 raf.seek(0L)
-                raf.write(buildWavHeader(dataBytes, SAMPLE_RATE, 1, 16))
+                raf.write(buildWavHeader(dataBytes, sampleRate, 1, 16))
             }
         }
     }

@@ -465,6 +465,7 @@ private fun Destination(
             )
             AppDomain.VoiceStudio -> SpeechWorkspace(
                 viewModel = speechViewModel,
+                transcribeViewModel = transcribeViewModel,
                 onMenu = onMenu,
                 onModels = { onPage(AppPage.Models) },
                 onSwitchMode = onSwitchMode

@@ -959,4 +959,28 @@
     <string name="tour_settings_tabs_body">设置页按通用与各模态分页，支持切换主题与语言、调节上下文长度、CPU 线程、KV 缓存精度与硬件后端。</string>
     <string name="tour_settings_replay_title">随时可在设置中重看导览</string>
     <string name="tour_settings_replay_body">完整导览到此结束。日后随时可以在「设置 → 通用 → 新手使用引导」再次查看全部界面说明。</string>
+
+    <string name="voice_live_record_short">录音克隆</string>
+    <string name="voice_live_record_btn">现场录音</string>
+    <string name="voice_preview_ref">试听参考音频</string>
+    <string name="voice_live_clone_sheet_title">现场录音与音色克隆</string>
+    <string name="voice_live_clone_subtitle">在安静环境下清晰朗读下方 1–2 句话（建议 5–10 秒），即可本地即时提取音色并开始克隆。</string>
+    <string name="voice_prompt_zh_natural">中文自然</string>
+    <string name="voice_prompt_zh_broadcast">中文播报</string>
+    <string name="voice_prompt_en_balanced">英文朗读</string>
+    <string name="voice_prompt_free">自由朗读</string>
+    <string name="voice_prompt_free_hint">自由清晰地说 1–2 句自然的话（建议 5–10 秒），录完可手动填或离线转写参考文本。</string>
+    <string name="voice_live_read_label">朗读引导句</string>
+    <string name="voice_live_start_record">开始朗读录音</string>
+    <string name="voice_live_stop_record">完成录音</string>
+    <string name="voice_live_duration_tip">建议 5–10 秒</string>
+    <string name="voice_live_recorded_ready">已完成录音采样</string>
+    <string name="voice_live_rerecord">重录</string>
+    <string name="voice_live_auto_transcribe">离线识别参考文本</string>
+    <string name="voice_save_profile_toggle">保存为常用音色</string>
+    <string name="voice_save_profile_hint">本地持久保留，下次一键切换复用</string>
+    <string name="voice_profile_name_label">音色名称</string>
+    <string name="voice_profile_name_hint">例如：我的声音</string>
+    <string name="voice_live_apply_only">仅设为音色</string>
+    <string name="voice_live_start_clone">立即开始克隆</string>
 </resources>

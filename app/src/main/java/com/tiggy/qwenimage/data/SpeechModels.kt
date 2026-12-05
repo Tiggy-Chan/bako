@@ -274,3 +274,83 @@ data class SpeechJob(
         put("createdAt", createdAt)
     }
 }
+
+/** A locally saved voice-cloning reference sample (live recorded or imported) for 1-tap reuse. */
+data class SpeechVoiceProfile(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val audioPath: String,
+    val referenceText: String = "",
+    val durationSec: Float = 0f,
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("audioPath", audioPath)
+        put("referenceText", referenceText)
+        put("durationSec", durationSec.toDouble())
+        put("createdAt", createdAt)
+    }
+
+    companion object {
+        const val MAX_PROFILES = 32
+
+        fun fromJson(json: JSONObject): SpeechVoiceProfile? {
+            val path = json.optString("audioPath").trim()
+            val name = json.optString("name").trim()
+            if (path.isEmpty() || name.isEmpty()) return null
+            return SpeechVoiceProfile(
+                id = json.optString("id").ifBlank { UUID.randomUUID().toString() },
+                name = name.take(40),
+                audioPath = path,
+                referenceText = json.optString("referenceText").take(800),
+                durationSec = json.optDouble("durationSec", 0.0).toFloat().coerceAtLeast(0f),
+                createdAt = json.optLong("createdAt", System.currentTimeMillis())
+            )
+        }
+
+        fun parseList(raw: String?): List<SpeechVoiceProfile> {
+            if (raw.isNullOrBlank()) return emptyList()
+            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+            return (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let(::fromJson)
+            }.take(MAX_PROFILES)
+        }
+
+        fun serializeList(profiles: List<SpeechVoiceProfile>): String =
+            JSONArray().apply { profiles.take(MAX_PROFILES).forEach { put(it.toJson()) } }.toString()
+    }
+}
+
+/** Curated short reading prompts for live microphone voice cloning (5-8 seconds each). */
+data class VoiceClonePrompt(
+    val id: String,
+    val script: String,
+    val sampleCloneText: String
+)
+
+object VoiceClonePrompts {
+    val Presets: List<VoiceClonePrompt> = listOf(
+        VoiceClonePrompt(
+            id = "zh_natural",
+            script = "今天的微风很舒服，我刚刚泡了一杯热茶，窗外的光线柔和地洒在桌面上，一切都很安静。",
+            sampleCloneText = "你好，这是我在手机本地刚刚克隆出来的声音，全程离线完成，听起来自然吗？"
+        ),
+        VoiceClonePrompt(
+            id = "zh_broadcast",
+            script = "欢迎使用离线语音克隆功能，声音特征完全在手机本地实时提取，不需要上传任何个人录音。",
+            sampleCloneText = "各位听众大家好，现在由我的本地克隆音色为你播报今日要点，清晰稳定且零延迟上传。"
+        ),
+        VoiceClonePrompt(
+            id = "en_balanced",
+            script = "The morning light felt calm and crisp as I read a few clear sentences to capture my natural voice.",
+            sampleCloneText = "Hello! This voice was cloned locally right on my phone in seconds, completely offline."
+        ),
+        VoiceClonePrompt(
+            id = "free",
+            script = "",
+            sampleCloneText = ""
+        )
+    )
+}

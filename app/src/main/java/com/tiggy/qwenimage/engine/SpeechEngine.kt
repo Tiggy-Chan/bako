@@ -83,6 +83,11 @@ class SpeechEngine(
 
     private val speechDir = File(context.filesDir, "omni_speech").apply { mkdirs() }
     private val refDir = File(context.filesDir, "omni_speech_refs").apply { mkdirs() }
+
+    fun createRecordedRefFile(): File {
+        refDir.mkdirs()
+        return File(refDir, "rec_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.wav")
+    }
     private val storageConfig = ModelStorageConfig.get(context)
     private val builtInModelDir: File get() = storageConfig.resolveModalityDirForRead("ming3_tts")
 

@@ -959,4 +959,28 @@
     <string name="tour_settings_tabs_body">設定頁依通用與各模態分頁，支援切換主題與語言、調節上下文長度、CPU 執行緒、KV 快取精度與硬體後端。</string>
     <string name="tour_settings_replay_title">隨時可在設定中重看導覽</string>
     <string name="tour_settings_replay_body">完整導覽到此結束。日後隨時可以在「設定 → 通用 → 新手使用引導」再次查看全部介面說明。</string>
+
+    <string name="voice_live_record_short">錄音複製</string>
+    <string name="voice_live_record_btn">現場錄音</string>
+    <string name="voice_preview_ref">試聽參考音訊</string>
+    <string name="voice_live_clone_sheet_title">現場錄音與音色複製</string>
+    <string name="voice_live_clone_subtitle">在安靜環境下清晰朗讀下方 1–2 句話（建議 5–10 秒），即可本機即時提取音色並開始複製。</string>
+    <string name="voice_prompt_zh_natural">中文自然</string>
+    <string name="voice_prompt_zh_broadcast">中文播報</string>
+    <string name="voice_prompt_en_balanced">英文朗讀</string>
+    <string name="voice_prompt_free">自由朗讀</string>
+    <string name="voice_prompt_free_hint">自由清晰地說 1–2 句自然的話（建議 5–10 秒），錄完可手動填或離線轉寫參考文字。</string>
+    <string name="voice_live_read_label">朗讀引導句</string>
+    <string name="voice_live_start_record">開始朗讀錄音</string>
+    <string name="voice_live_stop_record">完成錄音</string>
+    <string name="voice_live_duration_tip">建議 5–10 秒</string>
+    <string name="voice_live_recorded_ready">已完成錄音取樣</string>
+    <string name="voice_live_rerecord">重錄</string>
+    <string name="voice_live_auto_transcribe">離線辨識參考文字</string>
+    <string name="voice_save_profile_toggle">儲存為常用音色</string>
+    <string name="voice_save_profile_hint">本機持久保留，下次一鍵切換複用</string>
+    <string name="voice_profile_name_label">音色名稱</string>
+    <string name="voice_profile_name_hint">例如：我的聲音</string>
+    <string name="voice_live_apply_only">僅設為音色</string>
+    <string name="voice_live_start_clone">立即開始複製</string>
 </resources>

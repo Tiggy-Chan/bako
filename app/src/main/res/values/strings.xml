@@ -959,4 +959,28 @@
     <string name="tour_settings_tabs_body">Switch tabs to customize theme, language, context window, CPU threads, KV cache quantization, and GPU/CPU backends.</string>
     <string name="tour_settings_replay_title">Replay Anytime in Settings</string>
     <string name="tour_settings_replay_body">You’re all set. Reopen this complete walkthrough anytime under Settings → General → Getting Started Guide.</string>
+
+    <string name="voice_live_record_short">Record</string>
+    <string name="voice_live_record_btn">Record Voice</string>
+    <string name="voice_preview_ref">Preview reference</string>
+    <string name="voice_live_clone_sheet_title">Live Record &amp; Clone</string>
+    <string name="voice_live_clone_subtitle">Read a short prompt clearly (5–10s) to capture your voice locally for instant cloning.</string>
+    <string name="voice_prompt_zh_natural">Chinese Natural</string>
+    <string name="voice_prompt_zh_broadcast">Chinese Studio</string>
+    <string name="voice_prompt_en_balanced">English</string>
+    <string name="voice_prompt_free">Free Speech</string>
+    <string name="voice_prompt_free_hint">Speak any 1–2 natural sentences clearly for 5–10 seconds.</string>
+    <string name="voice_live_read_label">Read aloud</string>
+    <string name="voice_live_start_record">Start Recording</string>
+    <string name="voice_live_stop_record">Stop Recording</string>
+    <string name="voice_live_duration_tip">5–10s ideal</string>
+    <string name="voice_live_recorded_ready">Sample recorded</string>
+    <string name="voice_live_rerecord">Re-record</string>
+    <string name="voice_live_auto_transcribe">Auto-transcribe offline</string>
+    <string name="voice_save_profile_toggle">Save to Voice Profiles</string>
+    <string name="voice_save_profile_hint">Keep locally for 1-tap reuse next time</string>
+    <string name="voice_profile_name_label">Voice name</string>
+    <string name="voice_profile_name_hint">e.g. My Voice</string>
+    <string name="voice_live_apply_only">Use Voice</string>
+    <string name="voice_live_start_clone">Clone Now</string>
 </resources>

@@ -2,6 +2,7 @@ package com.tiggy.qwenimage
 
 import android.app.Application
 import android.content.Context
+import android.media.MediaPlayer
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,6 +17,8 @@ import com.tiggy.qwenimage.data.SpeechFamily
 import com.tiggy.qwenimage.data.SpeechJob
 import com.tiggy.qwenimage.data.SpeechSettings
 import com.tiggy.qwenimage.data.SpeechTaskMode
+import com.tiggy.qwenimage.data.SpeechVoiceProfile
+import com.tiggy.qwenimage.engine.AudioRecorderHelper
 import com.tiggy.qwenimage.engine.InferenceKeepAliveManager
 import com.tiggy.qwenimage.engine.LocalInferenceCoordinator
 import com.tiggy.qwenimage.engine.SpeechEngine
@@ -54,7 +57,14 @@ data class SpeechUiState(
     val modelProgressMessage: String? = null,
     val error: String? = null,
     /** Message ID currently being synthesized/played via Chat read-aloud, if any. */
-    val chatReadAloudMessageId: String? = null
+    val chatReadAloudMessageId: String? = null,
+    val isRecordingRef: Boolean = false,
+    val refAmplitude: Float = 0f,
+    val refRecordingSec: Int = 0,
+    val pendingRecordedPath: String = "",
+    val pendingRecordedDurationSec: Float = 0f,
+    val previewingRefPath: String? = null,
+    val savedProfiles: List<SpeechVoiceProfile> = emptyList()
 )
 
 class SpeechViewModel(
@@ -70,14 +80,35 @@ class SpeechViewModel(
         displayName = "Ming-3.0-tts 0.5B"
     )
     private val engine = SpeechEngine(application, hubRepo)
+    private val refRecorder = AudioRecorderHelper(viewModelScope)
+    private var refPreviewPlayer: MediaPlayer? = null
 
-    private val _state = MutableStateFlow(SpeechUiState(settings = loadSavedSettings()))
+    private val _state = MutableStateFlow(
+        SpeechUiState(
+            settings = loadSavedSettings(),
+            savedProfiles = loadSavedProfiles()
+        )
+    )
     val state: StateFlow<SpeechUiState> = _state.asStateFlow()
 
     private var synthesisJob: Job? = null
     private var modelActionJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            refRecorder.isRecording.collect { rec -> _state.update { it.copy(isRecordingRef = rec) } }
+        }
+        viewModelScope.launch {
+            refRecorder.amplitude.collect { amp -> _state.update { it.copy(refAmplitude = amp) } }
+        }
+        viewModelScope.launch {
+            refRecorder.elapsedSec.collect { sec ->
+                _state.update { it.copy(refRecordingSec = sec) }
+                if (sec >= MAX_LIVE_REF_SECONDS && _state.value.isRecordingRef) {
+                    stopRecordingCloneSample()
+                }
+            }
+        }
         viewModelScope.launch {
             hubRepo.models.collect { all ->
                 val ttsModels = all.filter { it.type == HubModelType.SpeechTts }
@@ -193,9 +224,190 @@ class SpeechViewModel(
 
     fun clearReferenceAudio() {
         val old = _state.value.settings.referenceAudioPath
+        val keptByProfile = _state.value.savedProfiles.any { it.audioPath == old }
         updateSettings { it.copy(referenceAudioPath = "", referenceAudioLabel = "", referenceText = "") }
-        if (old.isNotBlank()) {
+        if (old.isNotBlank() && !keptByProfile) {
             viewModelScope.launch(Dispatchers.IO) { runCatching { File(old).delete() } }
+        }
+    }
+
+    fun startRecordingCloneSample() {
+        if (_state.value.isRecordingRef || _state.value.running) return
+        stopPreviewReferenceAudio()
+        engine.stopPlayback()
+        discardPendingRecording()
+        val dest = engine.createRecordedRefFile()
+        val res = refRecorder.start(dest, sampleRate = CLONE_RECORD_SAMPLE_RATE)
+        res.onFailure { err ->
+            _state.update { it.copy(error = err.message ?: "无法启动麦克风录音") }
+        }.onSuccess {
+            _state.update { it.copy(error = null) }
+        }
+    }
+
+    fun stopRecordingCloneSample() {
+        if (!_state.value.isRecordingRef) return
+        viewModelScope.launch {
+            val captured = refRecorder.stop()
+            if (captured == null) {
+                _state.update { it.copy(error = "录音时长过短，请清晰朗读至少 2 秒") }
+                return@launch
+            }
+            val (wavFile, durationSec) = captured
+            if (durationSec < 1.2f) {
+                withContext(Dispatchers.IO) { wavFile.delete() }
+                _state.update { it.copy(error = "录音过短（${String.format(java.util.Locale.US, "%.1f", durationSec)}s），建议朗读 4–10 秒") }
+                return@launch
+            }
+            _state.update {
+                it.copy(
+                    pendingRecordedPath = wavFile.absolutePath,
+                    pendingRecordedDurationSec = durationSec,
+                    error = null
+                )
+            }
+        }
+    }
+
+    fun cancelRecordingCloneSample() {
+        viewModelScope.launch {
+            refRecorder.cancel()
+        }
+    }
+
+    fun discardPendingRecording() {
+        stopPreviewReferenceAudio()
+        val pending = _state.value.pendingRecordedPath
+        val inUse = _state.value.settings.referenceAudioPath == pending ||
+            _state.value.savedProfiles.any { it.audioPath == pending }
+        _state.update { it.copy(pendingRecordedPath = "", pendingRecordedDurationSec = 0f) }
+        if (pending.isNotBlank() && !inUse) {
+            viewModelScope.launch(Dispatchers.IO) { runCatching { File(pending).delete() } }
+        }
+    }
+
+    fun togglePreviewReferenceAudio(path: String) {
+        if (path.isBlank() || !File(path).isFile) return
+        if (_state.value.previewingRefPath == path) {
+            stopPreviewReferenceAudio()
+            return
+        }
+        stopPreviewReferenceAudio()
+        engine.stopPlayback()
+        runCatching {
+            val player = MediaPlayer().apply {
+                setDataSource(path)
+                setOnCompletionListener { stopPreviewReferenceAudio() }
+                setOnErrorListener { _, _, _ ->
+                    stopPreviewReferenceAudio()
+                    true
+                }
+                prepare()
+                start()
+            }
+            refPreviewPlayer = player
+            _state.update { it.copy(previewingRefPath = path) }
+        }.onFailure { err ->
+            stopPreviewReferenceAudio()
+            _state.update { it.copy(error = err.message ?: "无法试听参考录音") }
+        }
+    }
+
+    fun stopPreviewReferenceAudio() {
+        refPreviewPlayer?.let { p ->
+            runCatching { if (p.isPlaying) p.stop() }
+            runCatching { p.release() }
+        }
+        refPreviewPlayer = null
+        _state.update { it.copy(previewingRefPath = null) }
+    }
+
+    fun applyRecordedCloneSample(
+        referenceText: String,
+        profileName: String = "",
+        saveAsProfile: Boolean = false,
+        defaultSampleText: String = "",
+        startImmediately: Boolean = false
+    ) {
+        stopPreviewReferenceAudio()
+        val snap = _state.value
+        val path = snap.pendingRecordedPath
+        if (path.isBlank() || !File(path).isFile) return
+        val cleanRefText = referenceText.trim().take(800)
+        val durLabel = String.format(java.util.Locale.US, "%.1fs", snap.pendingRecordedDurationSec)
+        val label = profileName.trim().take(40).ifBlank { "现场录音 ($durLabel)" }
+        val oldPath = snap.settings.referenceAudioPath
+        val oldKeptByProfile = snap.savedProfiles.any { it.audioPath == oldPath }
+
+        if (saveAsProfile) {
+            val profile = SpeechVoiceProfile(
+                name = label,
+                audioPath = path,
+                referenceText = cleanRefText,
+                durationSec = snap.pendingRecordedDurationSec
+            )
+            persistProfiles((listOf(profile) + snap.savedProfiles).take(SpeechVoiceProfile.MAX_PROFILES))
+        }
+
+        val nextText = if (snap.settings.text.isBlank() && defaultSampleText.isNotBlank()) {
+            defaultSampleText
+        } else {
+            snap.settings.text
+        }
+        updateSettings { cur ->
+            cur.copy(
+                mode = if (_state.value.activeFamily.supportsClone) SpeechTaskMode.Clone else cur.mode,
+                referenceAudioPath = path,
+                referenceAudioLabel = label,
+                referenceText = cleanRefText,
+                text = nextText
+            )
+        }
+        _state.update { it.copy(pendingRecordedPath = "", pendingRecordedDurationSec = 0f) }
+        if (oldPath.isNotBlank() && oldPath != path && !oldKeptByProfile) {
+            viewModelScope.launch(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
+        }
+        if (startImmediately && nextText.isNotBlank() && missingComponents().isEmpty() && !_state.value.running) {
+            startSynthesis()
+        }
+    }
+
+    fun selectVoiceProfile(profile: SpeechVoiceProfile) {
+        if (!File(profile.audioPath).isFile) {
+            deleteVoiceProfile(profile.id)
+            return
+        }
+        updateSettings { cur ->
+            cur.copy(
+                mode = if (_state.value.activeFamily.supportsClone) SpeechTaskMode.Clone else cur.mode,
+                referenceAudioPath = profile.audioPath,
+                referenceAudioLabel = profile.name,
+                referenceText = profile.referenceText
+            )
+        }
+    }
+
+    fun saveCurrentReferenceAsProfile(name: String) {
+        val cur = _state.value.settings
+        val cleanName = name.trim().take(40)
+        if (cleanName.isEmpty() || cur.referenceAudioPath.isBlank() || !File(cur.referenceAudioPath).isFile) return
+        val existing = _state.value.savedProfiles.filterNot { it.audioPath == cur.referenceAudioPath }
+        val profile = SpeechVoiceProfile(
+            name = cleanName,
+            audioPath = cur.referenceAudioPath,
+            referenceText = cur.referenceText
+        )
+        persistProfiles((listOf(profile) + existing).take(SpeechVoiceProfile.MAX_PROFILES))
+        updateSettings { it.copy(referenceAudioLabel = cleanName) }
+    }
+
+    fun deleteVoiceProfile(id: String) {
+        val target = _state.value.savedProfiles.firstOrNull { it.id == id } ?: return
+        val updated = _state.value.savedProfiles.filterNot { it.id == id }
+        persistProfiles(updated)
+        val stillSelected = _state.value.settings.referenceAudioPath == target.audioPath
+        if (!stillSelected) {
+            viewModelScope.launch(Dispatchers.IO) { runCatching { File(target.audioPath).delete() } }
         }
     }
 
@@ -214,7 +426,7 @@ class SpeechViewModel(
                         mode = if (_state.value.activeFamily.supportsClone) SpeechTaskMode.Clone else cur.mode
                     )
                 }
-                if (old.isNotBlank() && old != wavFile.absolutePath) {
+                if (old.isNotBlank() && old != wavFile.absolutePath && _state.value.savedProfiles.none { it.audioPath == old }) {
                     withContext(Dispatchers.IO) { runCatching { File(old).delete() } }
                 }
                 _state.update { it.copy(importingRef = false) }
@@ -497,10 +709,26 @@ class SpeechViewModel(
         return runCatching { SpeechSettings.fromJson(JSONObject(raw)) }.getOrDefault(SpeechSettings())
     }
 
+    private fun loadSavedProfiles(): List<SpeechVoiceProfile> {
+        val parsed = SpeechVoiceProfile.parseList(prefs.getString("voice_profiles_json", null))
+        return parsed.filter { File(it.audioPath).isFile }
+    }
+
+    private fun persistProfiles(profiles: List<SpeechVoiceProfile>) {
+        _state.update { it.copy(savedProfiles = profiles) }
+        prefs.edit().putString("voice_profiles_json", SpeechVoiceProfile.serializeList(profiles)).apply()
+    }
+
     override fun onCleared() {
         synthesisJob?.cancel()
         modelActionJob?.cancel()
+        stopPreviewReferenceAudio()
         engine.close()
         super.onCleared()
+    }
+
+    companion object {
+        private const val MAX_LIVE_REF_SECONDS = 30
+        private const val CLONE_RECORD_SAMPLE_RATE = 24_000
     }
 }

@@ -1,8 +1,11 @@
 package com.tiggy.qwenimage.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -28,17 +31,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -47,6 +55,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -73,11 +82,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiggy.qwenimage.R
 import com.tiggy.qwenimage.SpeechUiState
 import com.tiggy.qwenimage.SpeechViewModel
+import com.tiggy.qwenimage.TranscribeViewModel
 import com.tiggy.qwenimage.data.SpeechClip
 import com.tiggy.qwenimage.data.SpeechFamily
 import com.tiggy.qwenimage.data.SpeechJob
 import com.tiggy.qwenimage.data.SpeechSettings
 import com.tiggy.qwenimage.data.SpeechTaskMode
+import com.tiggy.qwenimage.data.SpeechVoiceProfile
+import com.tiggy.qwenimage.data.VoiceClonePrompts
 import com.tiggy.qwenimage.data.formatBytesCompact
 import com.tiggy.qwenimage.engine.MediaExportBridge
 import kotlinx.coroutines.launch
@@ -86,7 +98,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-private enum class SpeechSheet { Model, Voice, Params }
+private enum class SpeechSheet { Model, Voice, Params, LiveRecord }
 
 private sealed interface SpeechBlock {
     val key: String
@@ -106,10 +118,12 @@ private sealed interface SpeechBlock {
 @Composable
 fun SpeechWorkspace(
     viewModel: SpeechViewModel,
+    transcribeViewModel: TranscribeViewModel? = null,
     onMenu: (() -> Unit)?,
     onModels: () -> Unit,
     onSwitchMode: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val settings = state.settings
     val family = state.activeFamily
@@ -126,6 +140,23 @@ fun SpeechWorkspace(
 
     val refAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.importReferenceAudio(uri)
+    }
+    val micDeniedMsg = tr(R.string.asr_mic_permission_denied)
+    val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            sheet = SpeechSheet.LiveRecord
+        } else {
+            Toast.makeText(context, micDeniedMsg, Toast.LENGTH_SHORT).show()
+        }
+    }
+    val openLiveRecordSheet = {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            sheet = SpeechSheet.LiveRecord
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     val blocks = remember(state.clips, state.activeJob) {
@@ -168,10 +199,16 @@ fun SpeechWorkspace(
                     if (settings.mode == SpeechTaskMode.Clone) {
                         SpeechCloneStrip(
                             label = settings.referenceAudioLabel,
-                            hasAudio = settings.referenceAudioPath.isNotBlank(),
+                            audioPath = settings.referenceAudioPath,
                             importing = state.importingRef,
+                            previewingPath = state.previewingRefPath,
                             referenceText = settings.referenceText,
+                            savedProfiles = state.savedProfiles,
+                            onRecordLive = openLiveRecordSheet,
                             onPick = { refAudioPicker.launch(arrayOf("audio/*")) },
+                            onTogglePreview = { viewModel.togglePreviewReferenceAudio(settings.referenceAudioPath) },
+                            onSelectProfile = viewModel::selectVoiceProfile,
+                            onDeleteProfile = viewModel::deleteVoiceProfile,
                             onClear = viewModel::clearReferenceAudio,
                             onReferenceTextChange = viewModel::setReferenceText,
                             transcriptRequired = family == SpeechFamily.BreezeTts
@@ -209,12 +246,12 @@ fun SpeechWorkspace(
                         icon = Icons.Outlined.RecordVoiceOver,
                         selected = hasVoiceCustomization
                     )
-                    if (settings.mode == SpeechTaskMode.Clone) {
+                    if (family.supportsClone) {
                         ComposerChip(
-                            label = if (settings.referenceAudioPath.isNotBlank()) settings.referenceAudioLabel.take(10) else tr(R.string.voice_pick_ref),
-                            onClick = { refAudioPicker.launch(arrayOf("audio/*")) },
-                            icon = Icons.Outlined.AudioFile,
-                            selected = settings.referenceAudioPath.isNotBlank()
+                            label = tr(R.string.voice_live_record_short),
+                            onClick = openLiveRecordSheet,
+                            icon = Icons.Outlined.Mic,
+                            selected = settings.mode == SpeechTaskMode.Clone && settings.referenceAudioPath.isNotBlank()
                         )
                     }
                     ComposerChip(
@@ -318,6 +355,7 @@ fun SpeechWorkspace(
         SpeechSheet.Voice -> SpeechVoiceSheet(
             state = state,
             viewModel = viewModel,
+            onRecordLive = openLiveRecordSheet,
             onPickRef = { refAudioPicker.launch(arrayOf("audio/*")) },
             onDismiss = { sheet = null }
         )
@@ -325,6 +363,17 @@ fun SpeechWorkspace(
             state = state,
             viewModel = viewModel,
             onDismiss = { sheet = null }
+        )
+        SpeechSheet.LiveRecord -> LiveRecordCloneSheet(
+            state = state,
+            viewModel = viewModel,
+            transcribeViewModel = transcribeViewModel,
+            readyToSynthesize = ready,
+            onDismiss = {
+                if (state.isRecordingRef) viewModel.cancelRecordingCloneSample()
+                viewModel.stopPreviewReferenceAudio()
+                sheet = null
+            }
         )
         null -> Unit
     }
@@ -373,52 +422,150 @@ private fun SpeechModelNote(
 @Composable
 private fun SpeechCloneStrip(
     label: String,
-    hasAudio: Boolean,
+    audioPath: String,
     importing: Boolean,
+    previewingPath: String?,
     referenceText: String,
+    savedProfiles: List<SpeechVoiceProfile>,
     transcriptRequired: Boolean,
+    onRecordLive: () -> Unit,
     onPick: () -> Unit,
+    onTogglePreview: () -> Unit,
+    onSelectProfile: (SpeechVoiceProfile) -> Unit,
+    onDeleteProfile: (String) -> Unit,
     onClear: () -> Unit,
     onReferenceTextChange: (String) -> Unit
 ) {
+    val hasAudio = audioPath.isNotBlank()
+    val previewing = hasAudio && previewingPath == audioPath
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Surface(
-            onClick = onPick,
-            shape = RoundedCornerShape(10.dp),
-            color = OmniColors.Field,
-            border = BorderStroke(0.5.dp, OmniColors.Line),
-            modifier = Modifier.fillMaxWidth()
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Surface(
+                onClick = onRecordLive,
+                shape = RoundedCornerShape(10.dp),
+                color = OmniColors.AccentSoft,
+                border = BorderStroke(0.6.dp, OmniColors.Accent.copy(alpha = 0.4f)),
+                modifier = Modifier.weight(1f).heightIn(min = 38.dp)
             ) {
-                if (importing) {
-                    CircularProgressIndicator(Modifier.size(16.dp), color = OmniColors.Accent, strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Outlined.AudioFile, null, tint = if (hasAudio) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(18.dp))
+                Row(
+                    Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Outlined.Mic, null, tint = OmniColors.Accent, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        tr(R.string.voice_live_record_btn),
+                        color = OmniColors.Accent,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
                 }
-                Text(
-                    text = when {
-                        importing -> tr(R.string.voice_ref_decoding)
-                        hasAudio -> tr(R.string.voice_ref_selected_fmt, label.ifBlank { "reference.wav" })
-                        else -> tr(R.string.voice_ref_pick_hint)
-                    },
-                    color = if (hasAudio) OmniColors.Ink else OmniColors.Muted,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (hasAudio && !importing) {
-                    IconButton(onClick = onClear, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Outlined.Close, tr(R.string.common_clear), tint = OmniColors.Dim, modifier = Modifier.size(16.dp))
+            }
+            Surface(
+                onClick = onPick,
+                shape = RoundedCornerShape(10.dp),
+                color = OmniColors.Field,
+                border = BorderStroke(0.5.dp, OmniColors.Line),
+                modifier = Modifier.weight(1f).heightIn(min = 38.dp)
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (importing) {
+                        CircularProgressIndicator(Modifier.size(15.dp), color = OmniColors.Accent, strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Outlined.AudioFile, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp))
+                    }
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        if (importing) tr(R.string.voice_ref_decoding) else tr(R.string.voice_pick_ref),
+                        color = OmniColors.Ink,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        if (savedProfiles.isNotEmpty()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(savedProfiles, key = { it.id }) { profile ->
+                    val active = profile.audioPath == audioPath
+                    Surface(
+                        onClick = { onSelectProfile(profile) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (active) OmniColors.AccentSoft else OmniColors.Field,
+                        border = BorderStroke(0.5.dp, if (active) OmniColors.Accent.copy(alpha = 0.45f) else OmniColors.Line)
+                    ) {
+                        Row(
+                            Modifier.padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.BookmarkBorder,
+                                null,
+                                tint = if (active) OmniColors.Accent else OmniColors.Muted,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                profile.name,
+                                color = if (active) OmniColors.Accent else OmniColors.Ink,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
+                            )
+                            IconButton(
+                                onClick = { onDeleteProfile(profile.id) },
+                                modifier = Modifier.size(22.dp)
+                            ) {
+                                Icon(Icons.Outlined.Close, tr(R.string.common_delete), tint = OmniColors.Dim, modifier = Modifier.size(13.dp))
+                            }
+                        }
                     }
                 }
             }
         }
         if (hasAudio) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = OmniColors.Field,
+                border = BorderStroke(0.5.dp, OmniColors.Line),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    IconButton(onClick = onTogglePreview, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            if (previewing) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
+                            tr(R.string.voice_preview_ref),
+                            tint = OmniColors.Accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Text(
+                        text = tr(R.string.voice_ref_selected_fmt, label.ifBlank { "reference.wav" }),
+                        color = OmniColors.Ink,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onClear, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Outlined.Close, tr(R.string.common_clear), tint = OmniColors.Dim, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
             OmniTextField(
                 value = referenceText,
                 onValueChange = onReferenceTextChange,
@@ -426,6 +573,339 @@ private fun SpeechCloneStrip(
                 placeholder = tr(R.string.voice_ref_text_hint),
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+}
+
+@Composable
+private fun LiveRecordCloneSheet(
+    state: SpeechUiState,
+    viewModel: SpeechViewModel,
+    transcribeViewModel: TranscribeViewModel?,
+    readyToSynthesize: Boolean,
+    onDismiss: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var selectedPresetId by remember { mutableStateOf(VoiceClonePrompts.Presets.first().id) }
+    val preset = remember(selectedPresetId) {
+        VoiceClonePrompts.Presets.firstOrNull { it.id == selectedPresetId } ?: VoiceClonePrompts.Presets.first()
+    }
+    var refText by remember(selectedPresetId) { mutableStateOf(preset.script) }
+    var saveProfile by remember { mutableStateOf(true) }
+    var profileName by remember { mutableStateOf("") }
+    var autoTranscribing by remember { mutableStateOf(false) }
+
+    val hasRecorded = state.pendingRecordedPath.isNotBlank() && File(state.pendingRecordedPath).isFile
+    val previewing = hasRecorded && state.previewingRefPath == state.pendingRecordedPath
+    val asrReady = transcribeViewModel?.state?.collectAsStateWithLifecycle()?.value?.activeModel?.ready == true
+
+    OmniSheet(title = tr(R.string.voice_live_clone_sheet_title), onDismiss = onDismiss) {
+        Column(
+            Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                tr(R.string.voice_live_clone_subtitle),
+                color = OmniColors.Muted,
+                style = MaterialTheme.typography.bodySmall
+            )
+
+            // Prompt script chips
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(VoiceClonePrompts.Presets, key = { it.id }) { item ->
+                    val chipLabel = when (item.id) {
+                        "zh_natural" -> tr(R.string.voice_prompt_zh_natural)
+                        "zh_broadcast" -> tr(R.string.voice_prompt_zh_broadcast)
+                        "en_balanced" -> tr(R.string.voice_prompt_en_balanced)
+                        else -> tr(R.string.voice_prompt_free)
+                    }
+                    ComposerChip(
+                        label = chipLabel,
+                        onClick = {
+                            if (!state.isRecordingRef) {
+                                selectedPresetId = item.id
+                                refText = item.script
+                            }
+                        },
+                        selected = selectedPresetId == item.id,
+                        enabled = !state.isRecordingRef
+                    )
+                }
+            }
+
+            // Guided reading card
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = OmniColors.Field,
+                border = BorderStroke(0.5.dp, OmniColors.Line),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        tr(R.string.voice_live_read_label),
+                        color = OmniColors.Dim,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Text(
+                        text = if (preset.script.isNotBlank()) preset.script else tr(R.string.voice_prompt_free_hint),
+                        color = OmniColors.Ink,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (preset.script.isNotBlank()) FontWeight.Medium else FontWeight.Normal
+                    )
+                }
+            }
+
+            // Live microphone capture / preview panel
+            when {
+                state.isRecordingRef -> {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = OmniColors.Raised,
+                        border = BorderStroke(0.75.dp, OmniColors.Danger.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(Modifier.size(9.dp).clip(CircleShape).background(OmniColors.Danger))
+                                Text(
+                                    String.format(
+                                        Locale.US,
+                                        "%s · %02d:%02d",
+                                        tr(R.string.asr_recording_now),
+                                        state.refRecordingSec / 60,
+                                        state.refRecordingSec % 60
+                                    ),
+                                    color = OmniColors.Ink,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    tr(R.string.voice_live_duration_tip),
+                                    color = OmniColors.Dim,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { state.refAmplitude.coerceIn(0.03f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                                color = OmniColors.Danger,
+                                trackColor = OmniColors.Line
+                            )
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = viewModel::cancelRecordingCloneSample,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(0.5.dp, OmniColors.Line),
+                                    modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+                                ) {
+                                    Text(tr(R.string.common_cancel), color = OmniColors.Muted)
+                                }
+                                Button(
+                                    onClick = viewModel::stopRecordingCloneSample,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = OmniColors.Danger,
+                                        contentColor = OmniColors.OnAccent
+                                    ),
+                                    modifier = Modifier.weight(1.4f).heightIn(min = 42.dp)
+                                ) {
+                                    Icon(Icons.Outlined.Stop, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(tr(R.string.voice_live_stop_record))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                hasRecorded -> {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = OmniColors.Raised,
+                        border = BorderStroke(0.5.dp, OmniColors.Line),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                onClick = { viewModel.togglePreviewReferenceAudio(state.pendingRecordedPath) },
+                                shape = CircleShape,
+                                color = OmniColors.AccentSoft,
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        if (previewing) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
+                                        tr(R.string.voice_preview_ref),
+                                        tint = OmniColors.Accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    tr(R.string.voice_live_recorded_ready),
+                                    color = OmniColors.Ink,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    String.format(Locale.US, "%.1fs · 24 kHz WAV", state.pendingRecordedDurationSec),
+                                    color = OmniColors.Dim,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            TextButton(onClick = viewModel::startRecordingCloneSample) {
+                                Text(tr(R.string.voice_live_rerecord), color = OmniColors.Muted)
+                            }
+                        }
+                    }
+
+                    // Reference transcript + optional offline SenseVoice auto-transcribe
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OmniTextField(
+                            value = refText,
+                            onValueChange = { refText = it.take(800) },
+                            label = tr(R.string.voice_ref_text_optional),
+                            placeholder = tr(R.string.voice_ref_text_hint),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (asrReady) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(
+                                    enabled = !autoTranscribing,
+                                    onClick = {
+                                        val wav = File(state.pendingRecordedPath)
+                                        if (!wav.isFile) return@TextButton
+                                        autoTranscribing = true
+                                        scope.launch {
+                                            try {
+                                                transcribeViewModel?.transcribeAudioDirect(wav)
+                                                    ?.onSuccess { text ->
+                                                        val clean = text.trim()
+                                                        if (clean.isNotEmpty() && !clean.startsWith("（未检测到")) {
+                                                            refText = clean
+                                                        }
+                                                    }
+                                                    ?.onFailure { err ->
+                                                        Toast.makeText(context, err.message ?: "转写失败", Toast.LENGTH_SHORT).show()
+                                                    }
+                                            } finally {
+                                                autoTranscribing = false
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    if (autoTranscribing) {
+                                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.8.dp, color = OmniColors.Accent)
+                                        Spacer(Modifier.width(6.dp))
+                                    }
+                                    Text(tr(R.string.voice_live_auto_transcribe), color = OmniColors.Accent)
+                                }
+                            }
+                        }
+                    }
+
+                    // Optional Save as reusable Voice Profile
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(tr(R.string.voice_save_profile_toggle), color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium)
+                            Text(tr(R.string.voice_save_profile_hint), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Switch(checked = saveProfile, onCheckedChange = { saveProfile = it })
+                    }
+                    if (saveProfile) {
+                        OmniTextField(
+                            value = profileName,
+                            onValueChange = { profileName = it.take(40) },
+                            label = tr(R.string.voice_profile_name_label),
+                            placeholder = tr(R.string.voice_profile_name_hint),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.applyRecordedCloneSample(
+                                    referenceText = refText,
+                                    profileName = profileName,
+                                    saveAsProfile = saveProfile,
+                                    defaultSampleText = "",
+                                    startImmediately = false
+                                )
+                                onDismiss()
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(0.5.dp, OmniColors.Line),
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                        ) {
+                            Text(tr(R.string.voice_live_apply_only), color = OmniColors.Ink, maxLines = 1)
+                        }
+                        Button(
+                            onClick = {
+                                viewModel.applyRecordedCloneSample(
+                                    referenceText = refText,
+                                    profileName = profileName,
+                                    saveAsProfile = saveProfile,
+                                    defaultSampleText = preset.sampleCloneText.ifBlank {
+                                        VoiceClonePrompts.Presets.first().sampleCloneText
+                                    },
+                                    startImmediately = readyToSynthesize
+                                )
+                                onDismiss()
+                            },
+                            enabled = !state.running,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = OmniColors.Accent,
+                                contentColor = OmniColors.OnAccent
+                            ),
+                            modifier = Modifier.weight(1.25f).heightIn(min = 44.dp)
+                        ) {
+                            Text(tr(R.string.voice_live_start_clone), maxLines = 1)
+                        }
+                    }
+                }
+
+                else -> {
+                    Button(
+                        onClick = viewModel::startRecordingCloneSample,
+                        enabled = !state.running,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = OmniColors.Accent,
+                            contentColor = OmniColors.OnAccent
+                        ),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Outlined.Mic, null, modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text(tr(R.string.voice_live_start_record))
+                    }
+                }
+            }
+
+            state.error?.let { err ->
+                Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
@@ -657,6 +1137,7 @@ private fun SpeechModelOptionRow(title: String, detail: String, selected: Boolea
 private fun SpeechVoiceSheet(
     state: SpeechUiState,
     viewModel: SpeechViewModel,
+    onRecordLive: () -> Unit,
     onPickRef: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -699,11 +1180,17 @@ private fun SpeechVoiceSheet(
                 SectionLabel(tr(R.string.voice_clone_section))
                 SpeechCloneStrip(
                     label = settings.referenceAudioLabel,
-                    hasAudio = settings.referenceAudioPath.isNotBlank(),
+                    audioPath = settings.referenceAudioPath,
                     importing = state.importingRef,
+                    previewingPath = state.previewingRefPath,
                     referenceText = settings.referenceText,
+                    savedProfiles = state.savedProfiles,
                     transcriptRequired = family == SpeechFamily.BreezeTts,
+                    onRecordLive = onRecordLive,
                     onPick = onPickRef,
+                    onTogglePreview = { viewModel.togglePreviewReferenceAudio(settings.referenceAudioPath) },
+                    onSelectProfile = viewModel::selectVoiceProfile,
+                    onDeleteProfile = viewModel::deleteVoiceProfile,
                     onClear = viewModel::clearReferenceAudio,
                     onReferenceTextChange = viewModel::setReferenceText
                 )
