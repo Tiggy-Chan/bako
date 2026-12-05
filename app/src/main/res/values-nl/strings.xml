@@ -106,10 +106,12 @@
     <string name="settings_gguf_backend_vulkan">Vulkan</string>
     <string name="settings_gguf_backend_opencl">OpenCL</string>
     <string name="settings_gguf_backend_hexagon">Hexagon NPU</string>
+    <string name="settings_gguf_backend_hetero">NPU + GPU + CPU</string>
     <string name="settings_gguf_backend_kleidiai_on">Arm KleidiAI actief</string>
     <string name="settings_gguf_backend_detail_auto">Gebruikt het snelste geverifieerde CPU-pad (Arm KleidiAI + FP16) met automatische terugval</string>
     <string name="settings_gguf_backend_detail_gpu">Zet GGUF-lagen op %1$s; valt automatisch terug op CPU bij een driverfout</string>
-    <string name="settings_gguf_backend_hexagon_ready">Zet ondersteunde Q4_0/Q8_0-lagen op Qualcomm Hexagon HTP NPU (experimenteel)</string>
+    <string name="settings_gguf_backend_hexagon_ready">Zet aaneengesloten lagen op Qualcomm Hexagon HTP NPU met CPU-fallback</string>
+    <string name="settings_gguf_backend_hetero_ready">Combineert Hexagon HTP NPU, OpenCL GPU en KleidiAI CPU voor lagen en visuele codering</string>
     <string name="settings_gguf_backend_hexagon_fastrpc">Qualcomm Hexagon FastRPC gedetecteerd; vereist een experimentele build met Hexagon SDK</string>
     <string name="settings_gguf_backend_active">Actief: %1$s</string>
     <string name="settings_decision_inference">Beslissingsinferentie</string>

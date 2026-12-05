@@ -49,6 +49,7 @@ enum class GgufBackendPref : int {
     Vulkan = 2,
     OpenCl = 3,
     HexagonNpu = 4,
+    HeteroNpuGpuCpu = 5,
 };
 
 struct BackendCapabilities {

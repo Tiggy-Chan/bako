@@ -334,6 +334,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                 mnnChat.unload()
                 LocalLlamaChatEngine.configureCacheDir(File(appContext.cacheDir, "llama-cl"))
                 LocalLlamaChatEngine.configureKvCacheDir(File(appContext.cacheDir, "llama-kv"))
+                LocalLlamaChatEngine.configureHexagonSkels(appContext, "burst")
                 var activeBackend = LocalLlamaChatEngine.resolveEffectiveBackend(backend)
                 var err = llamaChat.load(
                     modelFile = target.entryFile,

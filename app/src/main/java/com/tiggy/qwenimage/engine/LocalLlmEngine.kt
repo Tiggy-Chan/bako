@@ -42,7 +42,8 @@ enum class GgufComputeBackend(val nativeCode: Int, val prefKey: String) {
     Cpu(1, "cpu"),
     Vulkan(2, "vulkan"),
     OpenCl(3, "opencl"),
-    HexagonNpu(4, "hexagon");
+    HexagonNpu(4, "hexagon"),
+    HeteroNpuGpuCpu(5, "hetero");
 
     companion object {
         fun fromPref(raw: String?, legacyGpuFlag: Boolean = false): GgufComputeBackend {
@@ -71,6 +72,7 @@ data class GgufBackendCapabilities(
         GgufComputeBackend.Vulkan -> hasVulkan
         GgufComputeBackend.OpenCl -> hasOpenCl
         GgufComputeBackend.HexagonNpu -> hasHexagonRuntime
+        GgufComputeBackend.HeteroNpuGpuCpu -> hasHexagonRuntime && hasOpenCl
     }
 }
 

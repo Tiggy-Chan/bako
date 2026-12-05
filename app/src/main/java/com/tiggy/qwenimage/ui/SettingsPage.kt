@@ -520,6 +520,7 @@ fun SettingsPage(
                                                 GgufComputeBackend.Vulkan -> tr(R.string.settings_gguf_backend_vulkan)
                                                 GgufComputeBackend.OpenCl -> tr(R.string.settings_gguf_backend_opencl)
                                                 GgufComputeBackend.HexagonNpu -> tr(R.string.settings_gguf_backend_hexagon)
+                                                GgufComputeBackend.HeteroNpuGpuCpu -> tr(R.string.settings_gguf_backend_hetero)
                                             }
                                             val available = caps.isSelectable(backend)
                                             ComposerChip(
@@ -541,6 +542,8 @@ fun SettingsPage(
                                                 add(tr(R.string.settings_gguf_backend_detail_gpu, caps.openClName.ifBlank { "OpenCL GPU" }))
                                             GgufComputeBackend.HexagonNpu ->
                                                 add(tr(R.string.settings_gguf_backend_hexagon_ready))
+                                            GgufComputeBackend.HeteroNpuGpuCpu ->
+                                                add(tr(R.string.settings_gguf_backend_hetero_ready))
                                         }
                                         if (!caps.hasHexagonRuntime && caps.hasHexagonFastRpc) {
                                             add(tr(R.string.settings_gguf_backend_hexagon_fastrpc))

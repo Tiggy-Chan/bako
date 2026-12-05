@@ -197,7 +197,7 @@ class LlmViewModel(
             val hexPowerMode = when (_state.value.thermalProfile) {
                 ThermalPowerProfile.Eco -> "power_saver"
                 ThermalPowerProfile.Balanced -> "balanced"
-                ThermalPowerProfile.Performance -> "sustained_high_performance"
+                ThermalPowerProfile.Performance -> "burst"
             }
             LocalLlamaChatEngine.configureHexagonSkels(application, hexPowerMode)
             val caps = LocalLlamaChatEngine.probeBackends()

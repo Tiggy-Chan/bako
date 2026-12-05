@@ -2,6 +2,7 @@
 
 #include "ggml-backend.h"
 #include "ggml-cpu.h"
+#include "gguf.h"
 #include "llama.h"
 #if defined(OMNI_LLAMA_HAS_HEXAGON)
 #include "ggml-hexagon.h"
@@ -38,8 +39,8 @@ constexpr char kReplacement[] = "\xEF\xBF\xBD";
 constexpr int32_t kDefaultBatchSize = 512;
 constexpr int32_t kCompactBatchSize = 256;
 constexpr size_t kMaxHexagonSessions = 4;
-constexpr uint64_t kHexagonSafeBytesPerSession = 2200ULL * 1024ULL * 1024ULL;
-constexpr uint64_t kHexagonMaxBytesPerSession = 2650ULL * 1024ULL * 1024ULL;
+constexpr uint64_t kHexagonSafeBytesPerSession = 2000ULL * 1024ULL * 1024ULL;
+constexpr uint64_t kHexagonMaxBytesPerSession = 2250ULL * 1024ULL * 1024ULL;
 
 std::mutex gLastErrorMutex;
 std::string gLastNativeError;
@@ -81,7 +82,9 @@ void LlamaAndroidLog(ggml_log_level level, const char* text, void*) {
                 std::strstr(text, "kleidiai") != nullptr ||
                 std::strstr(text, "lazy") != nullptr ||
                 std::strstr(text, "nextn") != nullptr ||
-                std::strstr(text, "mtp") != nullptr)) {
+                std::strstr(text, "mtp") != nullptr ||
+                std::strstr(text, "offloaded") != nullptr ||
+                std::strstr(text, "buffer size") != nullptr)) {
         __android_log_print(ANDROID_LOG_INFO, kLogTag, "%s", text);
     }
 }
@@ -191,22 +194,139 @@ bool IsSplitGgufPath(const std::string& path, std::string& prefixOut, int& total
     return true;
 }
 
-uint64_t ComputeModelTotalBytes(const std::string& modelPath, std::error_code& ec) {
+struct ModelPreloadInfo {
+    uint64_t totalBytes = 0;
+    uint64_t activeTrunkBytes = 0;
+    uint64_t hexagonSupportedBytes = 0;
+    int32_t blockCount = 0;
+    int32_t expertCount = 0;
+    bool hasLazyPleShard = false;
+    std::string arch;
+};
+
+bool IsHexagonNativeTensorType(enum ggml_type t) {
+    switch (t) {
+        case GGML_TYPE_F32:
+        case GGML_TYPE_F16:
+        case GGML_TYPE_BF16:
+        case GGML_TYPE_Q4_0:
+        case GGML_TYPE_Q4_1:
+        case GGML_TYPE_Q5_0:
+        case GGML_TYPE_Q5_1:
+        case GGML_TYPE_Q8_0:
+        case GGML_TYPE_Q2_K:
+        case GGML_TYPE_Q3_K:
+        case GGML_TYPE_Q4_K:
+        case GGML_TYPE_Q5_K:
+        case GGML_TYPE_Q6_K:
+        case GGML_TYPE_IQ2_XXS:
+        case GGML_TYPE_IQ4_NL:
+        case GGML_TYPE_MXFP4:
+        case GGML_TYPE_NVFP4:
+        case GGML_TYPE_Q1_0:
+        case GGML_TYPE_Q2_0:
+            return true;
+        default:
+            return false;
+    }
+}
+
+uint64_t SumHexagonSupportedBytes(const gguf_context* ctx) {
+    if (ctx == nullptr) return 0;
+    uint64_t sum = 0;
+    const int64_t n = gguf_get_n_tensors(ctx);
+    for (int64_t i = 0; i < n; ++i) {
+        const char* name = gguf_get_tensor_name(ctx, i);
+        if (name == nullptr) continue;
+        if (std::strcmp(name, "per_layer_token_embd.weight") == 0 ||
+            std::strcmp(name, "token_embd.weight") == 0) {
+            continue;
+        }
+        if (IsHexagonNativeTensorType(gguf_get_tensor_type(ctx, i))) {
+            sum += static_cast<uint64_t>(gguf_get_tensor_size(ctx, i));
+        }
+    }
+    return sum;
+}
+
+int32_t ReadGgufIntMeta(const gguf_context* ctx, const char* key) {
+    if (ctx == nullptr || key == nullptr) return 0;
+    const int64_t id = gguf_find_key(ctx, key);
+    if (id < 0) return 0;
+    switch (gguf_get_kv_type(ctx, id)) {
+        case GGUF_TYPE_UINT32: return static_cast<int32_t>(gguf_get_val_u32(ctx, id));
+        case GGUF_TYPE_INT32:  return gguf_get_val_i32(ctx, id);
+        case GGUF_TYPE_UINT64: return static_cast<int32_t>(gguf_get_val_u64(ctx, id));
+        case GGUF_TYPE_INT64:  return static_cast<int32_t>(gguf_get_val_i64(ctx, id));
+        case GGUF_TYPE_UINT16: return static_cast<int32_t>(gguf_get_val_u16(ctx, id));
+        case GGUF_TYPE_INT16:  return static_cast<int32_t>(gguf_get_val_i16(ctx, id));
+        default: return 0;
+    }
+}
+
+bool IsDedicatedLazyPleShard(const std::string& shardPath) {
+    gguf_init_params params{/*no_alloc=*/true, /*ctx=*/nullptr};
+    gguf_context* ctx = gguf_init_from_file(shardPath.c_str(), params);
+    if (ctx == nullptr) return false;
+    const bool isPle = (gguf_get_n_tensors(ctx) == 1) &&
+                       (std::strcmp(gguf_get_tensor_name(ctx, 0), "per_layer_token_embd.weight") == 0);
+    gguf_free(ctx);
+    return isPle;
+}
+
+ModelPreloadInfo InspectModelPreloadInfo(const std::string& modelPath, std::error_code& ec) {
+    ModelPreloadInfo info;
+    {
+        gguf_init_params params{/*no_alloc=*/true, /*ctx=*/nullptr};
+        gguf_context* ctx = gguf_init_from_file(modelPath.c_str(), params);
+        if (ctx != nullptr) {
+            const int64_t archKey = gguf_find_key(ctx, "general.architecture");
+            if (archKey >= 0 && gguf_get_kv_type(ctx, archKey) == GGUF_TYPE_STRING) {
+                const char* archStr = gguf_get_val_str(ctx, archKey);
+                if (archStr != nullptr) {
+                    info.arch = archStr;
+                    info.blockCount = ReadGgufIntMeta(ctx, (info.arch + ".block_count").c_str());
+                    info.expertCount = ReadGgufIntMeta(ctx, (info.arch + ".expert_count").c_str());
+                }
+            }
+            info.hexagonSupportedBytes += SumHexagonSupportedBytes(ctx);
+            gguf_free(ctx);
+        }
+    }
+
     std::string prefix;
     int totalShards = 0;
     if (IsSplitGgufPath(modelPath, prefix, totalShards)) {
-        uint64_t sum = 0;
         const std::string ext = modelPath.substr(modelPath.size() - 5);
         for (int i = 1; i <= totalShards; ++i) {
             char shardSuffix[32];
             std::snprintf(shardSuffix, sizeof(shardSuffix), "-%05d-of-%05d", i, totalShards);
+            const std::string shardPath = prefix + shardSuffix + ext;
             std::error_code sEc;
-            const auto sz = std::filesystem::file_size(prefix + shardSuffix + ext, sEc);
-            if (!sEc) sum += sz;
+            const auto sz = std::filesystem::file_size(shardPath, sEc);
+            if (sEc) continue;
+            info.totalBytes += sz;
+            if (i > 1 && IsDedicatedLazyPleShard(shardPath)) {
+                info.hasLazyPleShard = true;
+            } else {
+                info.activeTrunkBytes += sz;
+                if (i > 1) {
+                    gguf_init_params sp{/*no_alloc=*/true, /*ctx=*/nullptr};
+                    if (gguf_context* sctx = gguf_init_from_file(shardPath.c_str(), sp)) {
+                        info.hexagonSupportedBytes += SumHexagonSupportedBytes(sctx);
+                        gguf_free(sctx);
+                    }
+                }
+            }
         }
-        if (sum > 0) return sum;
+        if (info.hexagonSupportedBytes == 0) info.hexagonSupportedBytes = info.activeTrunkBytes;
+        if (info.totalBytes > 0) return info;
     }
-    return std::filesystem::file_size(modelPath, ec);
+    const auto singleSz = std::filesystem::file_size(modelPath, ec);
+    info.totalBytes = singleSz;
+    info.activeTrunkBytes = singleSz;
+    if (info.hexagonSupportedBytes == 0) info.hexagonSupportedBytes = singleSz;
+    return info;
 }
 
 std::string ReadModelArchitecture(const llama_model* model) {
@@ -273,6 +393,7 @@ std::vector<ggml_backend_dev_t> CollectBackendDevices(GgufBackendPref pref) {
                 break;
             case GgufBackendPref::Auto:
             case GgufBackendPref::Cpu:
+            case GgufBackendPref::HeteroNpuGpuCpu:
                 break;
         }
     }
@@ -612,6 +733,7 @@ struct LlamaChatSession::Impl {
     const llama_vocab* vocab = nullptr;
 #if defined(OMNI_LLAMA_HAS_MTMD)
     mtmd_context* mtmdCtx = nullptr;
+    ggml_backend_t visionBackendKeepAlive = nullptr;
 #endif
     std::atomic<bool> hasVision{false};
     std::atomic<int> contextTokens{4096};
@@ -643,6 +765,13 @@ struct LlamaChatSession::Impl {
                 __android_log_print(ANDROID_LOG_WARN, kLogTag, "mtmd_free exception suppressed: %s", e.what());
             } catch (...) {
                 __android_log_print(ANDROID_LOG_WARN, kLogTag, "mtmd_free unknown exception suppressed");
+            }
+        }
+        if (ggml_backend_t vb = visionBackendKeepAlive; vb != nullptr) {
+            visionBackendKeepAlive = nullptr;
+            try {
+                ggml_backend_free(vb);
+            } catch (...) {
             }
         }
 #endif
@@ -843,7 +972,8 @@ struct LlamaChatSession::Impl {
             llama_batch_ext* b;
             ~ExtGuard() { if (b) llama_batch_ext_free(b); }
         } guard{ext};
-        const size_t maxChunk = static_cast<size_t>(std::max<int32_t>(32, batchSize));
+        const uint32_t mtpBatchCap = llama_n_batch(mtpContext);
+        const size_t maxChunk = static_cast<size_t>(std::max<uint32_t>(16u, mtpBatchCap > 0 ? mtpBatchCap : static_cast<uint32_t>(batchSize)));
         size_t offset = 0;
         while (offset < count) {
             if (cancelled.load()) return false;
@@ -956,8 +1086,11 @@ void LlamaChatSession::ConfigureHexagon(const std::string& skelDir, const std::s
     if (!skelDir.empty()) {
         std::error_code ec;
         std::filesystem::create_directories(skelDir, ec);
+        // ggml-hexagon checks GGML_HEXAGON_LIBHTP_DIR first when locating libggml-htp-v*.so skels.
+        setenv("GGML_HEXAGON_LIBHTP_DIR", skelDir.c_str(), 1);
         const std::string adspPath = skelDir + ";/vendor/lib/rfsa/adsp;/vendor/dsp/cdsp;/system/lib/rfsa/adsp";
         setenv("ADSP_LIBRARY_PATH", adspPath.c_str(), 1);
+        setenv("CDSP_LIBRARY_PATH", adspPath.c_str(), 1);
         setenv("DSP_LIBRARY_PATH", adspPath.c_str(), 1);
     }
     if (!powerMode.empty()) {
@@ -1037,18 +1170,22 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
         impl_->Clear();
         EnsureLlamaRuntimeInitialized();
 
-        const auto pref = (backendPrefRaw >= 0 && backendPrefRaw <= 4)
+        const auto pref = (backendPrefRaw >= 0 && backendPrefRaw <= 5)
             ? static_cast<GgufBackendPref>(backendPrefRaw)
             : GgufBackendPref::Auto;
 
-        const uint64_t modelFileBytes = ComputeModelTotalBytes(modelPath, ec);
+        const ModelPreloadInfo preload = InspectModelPreloadInfo(modelPath, ec);
+        const uint64_t activeTrunkBytes = preload.activeTrunkBytes;
         std::string splitPrefix;
         int splitShardCount = 0;
         const bool isSplitModel = IsSplitGgufPath(modelPath, splitPrefix, splitShardCount);
         auto modelParams = llama_model_default_params();
         std::vector<ggml_backend_dev_t> selectedDevs;
+        std::vector<float> tensorSplits;
         std::vector<llama_model_tensor_buft_override> buftOverrides;
+        ggml_backend_dev_t visionDev = nullptr;
         bool offloadActive = false;
+        bool usingHexagon = false;
         std::string backendLabel =
 #if defined(OMNI_LLAMA_HAS_KLEIDIAI)
             "CPU · KleidiAI";
@@ -1056,7 +1193,121 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             "CPU";
 #endif
 
-        if (pref == GgufBackendPref::Vulkan || pref == GgufBackendPref::OpenCl || pref == GgufBackendPref::HexagonNpu) {
+        auto configureContiguousHexagonOffload = [&](const std::vector<ggml_backend_dev_t>& htpDevs,
+                                                     ggml_backend_dev_t optionalOpenCl,
+                                                     bool allowOpenClOverflow) -> bool {
+            const size_t availSessions = std::min(htpDevs.size(), kMaxHexagonSessions);
+            if (availSessions == 0) return false;
+            const uint64_t maxSafeBytes = static_cast<uint64_t>(availSessions) * kHexagonMaxBytesPerSession;
+
+            const uint64_t hexBudgetBytes = preload.hexagonSupportedBytes > 0
+                ? preload.hexagonSupportedBytes
+                : activeTrunkBytes;
+            size_t neededSessions = 1;
+            if (hexBudgetBytes > kHexagonSafeBytesPerSession) {
+                neededSessions = static_cast<size_t>(
+                    (hexBudgetBytes + kHexagonSafeBytesPerSession - 1) / kHexagonSafeBytesPerSession);
+                neededSessions = std::clamp<size_t>(neededSessions, 1, availSessions);
+            }
+
+            for (size_t i = 0; i < neededSessions; ++i) {
+                selectedDevs.push_back(htpDevs[i]);
+            }
+
+            // Keep CPU-assigned weights (token_embd, lazy per_layer_token_embd) in regular CPU RAM
+            // instead of HTP*-HOST FastRPC buffers so large models stay well inside HTP 3.1 GiB/session IOVA.
+            modelParams.no_host = true;
+            usingHexagon = true;
+
+            // Only spill dense LLM layers onto OpenCL GPU when the dense model exceeds Hexagon NPU capacity;
+            // smaller dense models run much faster staying 100% on Hexagon HTP without OpenCL FlashAttn fallback.
+            const bool useOpenClLlmSplit = allowOpenClOverflow && optionalOpenCl != nullptr &&
+                                           preload.expertCount == 0 && activeTrunkBytes > maxSafeBytes;
+            if (useOpenClLlmSplit) {
+                selectedDevs.push_back(optionalOpenCl);
+                tensorSplits.assign(llama_max_devices(), 0.0f);
+                const float htpWeight = 2.2f;
+                const float gpuWeight = std::max(
+                    1.5f, static_cast<float>(activeTrunkBytes - maxSafeBytes) / (1024.0f * 1024.0f * 1024.0f));
+                for (size_t i = 0; i < neededSessions; ++i) {
+                    tensorSplits[i] = htpWeight;
+                }
+                tensorSplits[neededSessions] = gpuWeight;
+                selectedDevs.push_back(nullptr);
+                modelParams.devices = selectedDevs.data();
+                modelParams.tensor_split = tensorSplits.data();
+                modelParams.split_mode = LLAMA_SPLIT_MODE_LAYER;
+                modelParams.n_gpu_layers = -1;
+                visionDev = optionalOpenCl;
+                offloadActive = true;
+                backendLabel = "三端协同 · HTP×" + std::to_string(neededSessions) + " + OpenCL + CPU";
+                return true;
+            }
+
+            selectedDevs.push_back(nullptr);
+            modelParams.devices = selectedDevs.data();
+            modelParams.split_mode = neededSessions > 1 ? LLAMA_SPLIT_MODE_LAYER : LLAMA_SPLIT_MODE_NONE;
+            if (hexBudgetBytes > maxSafeBytes && preload.blockCount > 0) {
+                // Contiguous layer-block offload: keep early layers + lazy flash PLE on KleidiAI CPU
+                // and offload a single contiguous block to HTP0..HTP(k-1) (1 transition, zero per-layer ping-pong).
+                const uint64_t fittedLayers = (static_cast<uint64_t>(preload.blockCount) * maxSafeBytes) /
+                                              std::max<uint64_t>(hexBudgetBytes, 1ULL);
+                const int32_t offloadLayers = std::clamp<int32_t>(
+                    static_cast<int32_t>(fittedLayers), 4, preload.blockCount);
+                modelParams.n_gpu_layers = offloadLayers;
+                __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                                    "Hexagon contiguous layer split: offloading %d/%d layers across %zu HTP sessions (hexBytes=%.2f GiB, trunk=%.2f GiB, pleLazy=%d)",
+                                    offloadLayers, preload.blockCount, neededSessions,
+                                    static_cast<double>(hexBudgetBytes) / (1024.0 * 1024.0 * 1024.0),
+                                    static_cast<double>(activeTrunkBytes) / (1024.0 * 1024.0 * 1024.0),
+                                    preload.hasLazyPleShard ? 1 : 0);
+            } else {
+                modelParams.n_gpu_layers = -1;
+                __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                                    "Hexagon full-trunk offload across %zu HTP sessions (hexBytes=%.2f GiB, trunk=%.2f GiB, pleLazy=%d)",
+                                    neededSessions,
+                                    static_cast<double>(hexBudgetBytes) / (1024.0 * 1024.0 * 1024.0),
+                                    static_cast<double>(activeTrunkBytes) / (1024.0 * 1024.0 * 1024.0),
+                                    preload.hasLazyPleShard ? 1 : 0);
+            }
+            offloadActive = true;
+            if (optionalOpenCl != nullptr) {
+                // LLM trunk stays contiguous on HTP NPU + CPU; dense FP16 ViT runs on OpenCL GPU.
+                visionDev = optionalOpenCl;
+                backendLabel = "三端协同 · HTP×" + std::to_string(neededSessions) +
+                               (modelParams.n_gpu_layers > 0
+                                    ? ("(" + std::to_string(modelParams.n_gpu_layers) + "层)")
+                                    : "") +
+                               " + OpenCL(视觉) + CPU";
+            } else {
+                visionDev = htpDevs.front();
+                backendLabel = "Hexagon HTP · " + DeviceDisplayLabel(htpDevs.front(), "Hexagon") +
+                               (neededSessions > 1 ? (" (" + std::to_string(neededSessions) + "×会话)") : "") +
+                               (modelParams.n_gpu_layers > 0
+                                    ? (" · " + std::to_string(modelParams.n_gpu_layers) + "/" + std::to_string(preload.blockCount) + "层")
+                                    : "");
+            }
+            return true;
+        };
+
+        if (pref == GgufBackendPref::HeteroNpuGpuCpu) {
+            auto htpDevs = CollectBackendDevices(GgufBackendPref::HexagonNpu);
+            ggml_backend_dev_t clDev = FindBackendDevice(GgufBackendPref::OpenCl);
+            if (!htpDevs.empty()) {
+                configureContiguousHexagonOffload(htpDevs, clDev, /*allowOpenClLayerSplit=*/true);
+            } else if (clDev != nullptr) {
+                selectedDevs.push_back(clDev);
+                selectedDevs.push_back(nullptr);
+                modelParams.devices = selectedDevs.data();
+                modelParams.n_gpu_layers = -1;
+                visionDev = clDev;
+                offloadActive = true;
+                backendLabel = "OpenCL + CPU · " + DeviceDisplayLabel(clDev, "OpenCL");
+            } else {
+                error = "当前设备未检测到可用的 Hexagon NPU 或 OpenCL GPU 后端";
+                return false;
+            }
+        } else if (pref == GgufBackendPref::Vulkan || pref == GgufBackendPref::OpenCl || pref == GgufBackendPref::HexagonNpu) {
             auto matched = CollectBackendDevices(pref);
             if (matched.empty()) {
                 if (pref == GgufBackendPref::HexagonNpu) {
@@ -1071,40 +1322,16 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
                 return false;
             }
             if (pref == GgufBackendPref::HexagonNpu) {
-                const size_t availSessions = std::min(matched.size(), kMaxHexagonSessions);
-                const uint64_t maxSafeBytes = static_cast<uint64_t>(availSessions) * kHexagonMaxBytesPerSession;
-                if (!ec && modelFileBytes > maxSafeBytes) {
-                    error = "模型体积超过当前 Hexagon NPU 虚拟会话容量上限（" +
-                            std::to_string(availSessions) + " 会话），将自动回退 CPU 运行";
-                    return false;
-                }
-                size_t neededSessions = 1;
-                if (!ec && modelFileBytes > kHexagonSafeBytesPerSession) {
-                    neededSessions = static_cast<size_t>(
-                        (modelFileBytes + kHexagonSafeBytesPerSession - 1) / kHexagonSafeBytesPerSession);
-                    neededSessions = std::clamp<size_t>(neededSessions, 1, availSessions);
-                }
-                for (size_t i = 0; i < neededSessions; ++i) {
-                    selectedDevs.push_back(matched[i]);
-                }
-                selectedDevs.push_back(nullptr);
-                modelParams.devices = selectedDevs.data();
-                modelParams.split_mode = neededSessions > 1 ? LLAMA_SPLIT_MODE_LAYER : LLAMA_SPLIT_MODE_NONE;
-                modelParams.n_gpu_layers = -1;
-                offloadActive = true;
-                backendLabel = "Hexagon HTP · " + DeviceDisplayLabel(matched.front(), "Hexagon") +
-                               (neededSessions > 1 ? (" (" + std::to_string(neededSessions) + "×会话)") : "");
+                configureContiguousHexagonOffload(matched, /*optionalOpenCl=*/nullptr, /*allowOpenClLayerSplit=*/false);
             } else {
                 selectedDevs.push_back(matched.front());
                 selectedDevs.push_back(nullptr);
                 modelParams.devices = selectedDevs.data();
                 modelParams.n_gpu_layers = -1;
+                visionDev = matched.front();
                 offloadActive = true;
                 const char* prefix = (pref == GgufBackendPref::Vulkan) ? "Vulkan" : "OpenCL";
-                // For massive MoE models (> 8 GiB, e.g. Qwen4-35B-A3B / Inkling-2-Mini), keep sparse
-                // routed MoE expert tensors and lazy PLE tables on KleidiAI CPU while offloading
-                // dense attention / DeltaNet / shared-expert layers to GPU (Strata-style hybrid split).
-                if (!ec && modelFileBytes > 8ULL * 1024ULL * 1024ULL * 1024ULL) {
+                if (!ec && activeTrunkBytes > 8ULL * 1024ULL * 1024ULL * 1024ULL) {
                     ggml_backend_buffer_type_t cpuBuft = ggml_backend_cpu_buffer_type();
                     buftOverrides.push_back({"per_layer_token_embd.*", cpuBuft});
                     buftOverrides.push_back({"\\.ffn_.*_exps\\.", cpuBuft});
@@ -1116,8 +1343,13 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
                 }
             }
         } else {
-            // Auto & Cpu: run on CPU (KleidiAI + FP16 + big-core threadpool) which delivers the
-            // highest decode stability and lowest driver-fault risk across mobile SoCs.
+            // Auto & Cpu: run on CPU (KleidiAI + FP16 + big-core threadpool) and bind explicitly to CPU
+            // so idle Hexagon/OpenCL backend sessions are never initialized unnecessarily.
+            if (ggml_backend_dev_t cpuDev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU)) {
+                selectedDevs.push_back(cpuDev);
+                selectedDevs.push_back(nullptr);
+                modelParams.devices = selectedDevs.data();
+            }
             modelParams.n_gpu_layers = 0;
             offloadActive = false;
         }
@@ -1177,11 +1409,11 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             preferredKvMode = 1;
         }
 
-        auto tryInitContext = [&](int ctxLen, int kvMode, int32_t batchLen, uint32_t rsRollback) -> llama_context* {
+        auto tryInitContext = [&](int ctxLen, int kvMode, int32_t batchLen, int32_t ubatchLen, uint32_t rsRollback) -> llama_context* {
             auto cp = llama_context_default_params();
             cp.n_ctx = static_cast<uint32_t>(ctxLen);
             cp.n_batch = static_cast<uint32_t>(batchLen);
-            cp.n_ubatch = static_cast<uint32_t>(batchLen);
+            cp.n_ubatch = static_cast<uint32_t>(ubatchLen);
             cp.n_rs_seq = rsRollback;
             cp.n_threads = effectiveDecodeThreads;
             cp.n_threads_batch = batchThreads;
@@ -1204,27 +1436,35 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
 
         const uint32_t targetRsSeq = (nMtpLayers > 0) ? 4u : 0u;
         int actualKvMode = preferredKvMode;
-        int32_t actualBatch = kDefaultBatchSize;
+        // Large models on Hexagon HTP use ubatch=128 (batch=256) to balance HMX tile utilization
+        // while keeping per-session compute scratch well under the 3.1 GiB FastRPC IOVA ceiling.
+        int32_t actualBatch = (usingHexagon && activeTrunkBytes > 3ULL * 1024ULL * 1024ULL * 1024ULL)
+            ? 256
+            : kDefaultBatchSize;
+        int32_t actualUbatch = (usingHexagon && activeTrunkBytes > 3ULL * 1024ULL * 1024ULL * 1024ULL)
+            ? 128
+            : actualBatch;
         ClearLastNativeError();
-        impl_->context = tryInitContext(effectiveCtx, actualKvMode, actualBatch, targetRsSeq);
+        impl_->context = tryInitContext(effectiveCtx, actualKvMode, actualBatch, actualUbatch, targetRsSeq);
 
         // Some hybrid/SSM architectures reject quantized KV cache; retry cleanly with F16 first.
         if (impl_->context == nullptr && actualKvMode != 0) {
             actualKvMode = 0;
-            impl_->context = tryInitContext(effectiveCtx, 0, actualBatch, targetRsSeq);
+            impl_->context = tryInitContext(effectiveCtx, 0, actualBatch, actualUbatch, targetRsSeq);
         }
         // On memory-constrained phones or large-vocab models (e.g. 130K vocab MiniCPM5),
         // automatically try Q8_0 KV cache and compact batch size (256) before giving up.
         if (impl_->context == nullptr && preferredKvMode == 0) {
             actualKvMode = 1;
-            impl_->context = tryInitContext(effectiveCtx, 1, actualBatch, targetRsSeq);
+            impl_->context = tryInitContext(effectiveCtx, 1, actualBatch, actualUbatch, targetRsSeq);
         }
         if (impl_->context == nullptr) {
-            actualBatch = kCompactBatchSize;
-            impl_->context = tryInitContext(effectiveCtx, actualKvMode, actualBatch, targetRsSeq);
+            actualBatch = std::min(actualBatch, kCompactBatchSize);
+            actualUbatch = std::min(actualUbatch, usingHexagon ? 64 : actualBatch);
+            impl_->context = tryInitContext(effectiveCtx, actualKvMode, actualBatch, actualUbatch, targetRsSeq);
             if (impl_->context == nullptr && actualKvMode != 0) {
                 actualKvMode = 0;
-                impl_->context = tryInitContext(effectiveCtx, 0, actualBatch, targetRsSeq);
+                impl_->context = tryInitContext(effectiveCtx, 0, actualBatch, actualUbatch, targetRsSeq);
             }
         }
         // Progressive context step-down so large default context budgets never falsely block small models.
@@ -1239,18 +1479,21 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             for (int candidate : stepCandidates) {
                 if (candidate >= effectiveCtx || candidate < 512) continue;
                 int tryKv = (preferredKvMode == 0) ? 1 : preferredKvMode;
-                impl_->context = tryInitContext(candidate, tryKv, kCompactBatchSize, targetRsSeq);
+                const int32_t tryBatch = std::min(actualBatch, kCompactBatchSize);
+                const int32_t tryUbatch = std::min(actualUbatch, usingHexagon ? 64 : tryBatch);
+                impl_->context = tryInitContext(candidate, tryKv, tryBatch, tryUbatch, targetRsSeq);
                 if (impl_->context == nullptr && tryKv != 0) {
                     tryKv = 0;
-                    impl_->context = tryInitContext(candidate, 0, kCompactBatchSize, targetRsSeq);
+                    impl_->context = tryInitContext(candidate, 0, tryBatch, tryUbatch, targetRsSeq);
                 }
                 if (impl_->context != nullptr) {
                     __android_log_print(ANDROID_LOG_WARN, kLogTag,
                                         "Auto-adjusted context %d -> %d (kv=%d, batch=%d) to fit available RAM",
-                                        effectiveCtx, candidate, tryKv, kCompactBatchSize);
+                                        effectiveCtx, candidate, tryKv, tryBatch);
                     effectiveCtx = candidate;
                     actualKvMode = tryKv;
-                    actualBatch = kCompactBatchSize;
+                    actualBatch = tryBatch;
+                    actualUbatch = tryUbatch;
                     break;
                 }
             }
@@ -1296,8 +1539,8 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             auto mp = llama_context_default_params();
             mp.ctx_type = LLAMA_CONTEXT_TYPE_MTP;
             mp.n_ctx = static_cast<uint32_t>(effectiveCtx);
-            mp.n_batch = static_cast<uint32_t>(actualBatch);
-            mp.n_ubatch = static_cast<uint32_t>(actualBatch);
+            mp.n_batch = static_cast<uint32_t>(usingHexagon ? std::min<int32_t>(actualBatch, 64) : actualBatch);
+            mp.n_ubatch = static_cast<uint32_t>(usingHexagon ? std::min<int32_t>(actualUbatch, 32) : actualUbatch);
             mp.n_threads = effectiveDecodeThreads;
             mp.n_threads_batch = batchThreads;
             mp.flash_attn_type = isQwen4 ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
@@ -1353,17 +1596,27 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             std::error_code mmEc;
             if (std::filesystem::is_regular_file(mmprojPath, mmEc) && !mmEc) {
                 mtmd_helper_log_set(LlamaAndroidLog, nullptr);
+                // Ensure the target vision accelerator device (e.g. OpenCL GPU when LLM runs on Hexagon NPU)
+                // is initialized before mtmd_model_load queries its buffer alignment (avoids ggml-opencl NULL backend_ctx).
+                if (visionDev != nullptr) {
+                    impl_->visionBackendKeepAlive = ggml_backend_dev_init(visionDev, nullptr);
+                    if (impl_->visionBackendKeepAlive == nullptr) {
+                        __android_log_print(ANDROID_LOG_WARN, kLogTag,
+                                            "Vision offload device init failed; using CPU for mtmd");
+                        visionDev = nullptr;
+                    }
+                }
                 auto mparams = mtmd_context_params_default();
-                mparams.use_gpu = offloadActive;
-                mparams.device = (offloadActive && !selectedDevs.empty()) ? selectedDevs.front() : nullptr;
+                mparams.use_gpu = (visionDev != nullptr);
+                mparams.device = visionDev;
                 mparams.n_threads = batchThreads;
                 mparams.print_timings = false;
                 mparams.warmup = false;
                 mparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
                 impl_->mtmdCtx = mtmd_init_from_file(mmprojPath.c_str(), impl_->model, mparams);
-                if (impl_->mtmdCtx == nullptr && offloadActive) {
+                if (impl_->mtmdCtx == nullptr && visionDev != nullptr) {
                     __android_log_print(ANDROID_LOG_WARN, kLogTag,
-                                        "mtmd GPU init failed for %s; retrying on CPU", mmprojPath.c_str());
+                                        "mtmd offload init failed for %s; retrying on CPU", mmprojPath.c_str());
                     mparams.use_gpu = false;
                     mparams.device = nullptr;
                     impl_->mtmdCtx = mtmd_init_from_file(mmprojPath.c_str(), impl_->model, mparams);

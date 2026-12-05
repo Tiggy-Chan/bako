@@ -106,10 +106,12 @@
     <string name="settings_gguf_backend_vulkan">Vulkan</string>
     <string name="settings_gguf_backend_opencl">OpenCL</string>
     <string name="settings_gguf_backend_hexagon">Hexagon NPU</string>
+    <string name="settings_gguf_backend_hetero">NPU + GPU + CPU</string>
     <string name="settings_gguf_backend_kleidiai_on">Arm KleidiAI enabled</string>
     <string name="settings_gguf_backend_detail_auto">Uses the fastest verified CPU path (Arm KleidiAI + FP16) with automatic fallback</string>
     <string name="settings_gguf_backend_detail_gpu">Offloads GGUF layers to %1$s; falls back to CPU automatically if the driver rejects a shader</string>
-    <string name="settings_gguf_backend_hexagon_ready">Offloads supported Q4_0/Q8_0 layers to Qualcomm Hexagon HTP NPU (experimental) with CPU fallback</string>
+    <string name="settings_gguf_backend_hexagon_ready">Offloads contiguous model layers to Qualcomm Hexagon HTP NPU with CPU fallback</string>
+    <string name="settings_gguf_backend_hetero_ready">Coordinates Hexagon HTP NPU, OpenCL GPU, and KleidiAI CPU across layers and vision encoding</string>
     <string name="settings_gguf_backend_hexagon_fastrpc">Qualcomm Hexagon FastRPC detected; requires an experimental build compiled with Hexagon SDK</string>
     <string name="settings_gguf_backend_active">Active: %1$s</string>
     <string name="settings_decision_inference">Decision Inference</string>

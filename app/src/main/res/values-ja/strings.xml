@@ -106,10 +106,12 @@
     <string name="settings_gguf_backend_vulkan">Vulkan</string>
     <string name="settings_gguf_backend_opencl">OpenCL</string>
     <string name="settings_gguf_backend_hexagon">Hexagon NPU</string>
+    <string name="settings_gguf_backend_hetero">NPU + GPU + CPU</string>
     <string name="settings_gguf_backend_kleidiai_on">Arm KleidiAI 有効</string>
     <string name="settings_gguf_backend_detail_auto">安定した高速 CPU 経路（Arm KleidiAI + FP16）を自動選択し、異常時は自動回帰します</string>
     <string name="settings_gguf_backend_detail_gpu">GGUF層を %1$s へオフロードします；ドライバ非対応時は自動で CPU へ回帰</string>
-    <string name="settings_gguf_backend_hexagon_ready">対応する Q4_0/Q8_0 層を Qualcomm Hexagon HTP NPU（実験）へオフロードします</string>
+    <string name="settings_gguf_backend_hexagon_ready">連続するモデル層を Qualcomm Hexagon HTP NPU へオフロードします</string>
+    <string name="settings_gguf_backend_hetero_ready">Hexagon HTP NPU・OpenCL GPU・KleidiAI CPU を層分割や視覚エンコードで協調実行します</string>
     <string name="settings_gguf_backend_hexagon_fastrpc">Qualcomm Hexagon FastRPC を検出；有効化には Hexagon SDK ビルドが必要です</string>
     <string name="settings_gguf_backend_active">現在使用中：%1$s</string>
     <string name="settings_decision_inference">意思決定推論</string>

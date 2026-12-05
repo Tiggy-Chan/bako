@@ -13,6 +13,7 @@ class GgufComputeBackendTest {
         assertEquals(GgufComputeBackend.Vulkan, GgufComputeBackend.fromPref("vulkan", legacyGpuFlag = false))
         assertEquals(GgufComputeBackend.Cpu, GgufComputeBackend.fromPref("CPU", legacyGpuFlag = true))
         assertEquals(GgufComputeBackend.HexagonNpu, GgufComputeBackend.fromPref("hexagon", legacyGpuFlag = false))
+        assertEquals(GgufComputeBackend.HeteroNpuGpuCpu, GgufComputeBackend.fromPref("hetero", legacyGpuFlag = false))
         assertEquals(GgufComputeBackend.Auto, GgufComputeBackend.fromPref("unknown_value", legacyGpuFlag = false))
     }
 
@@ -24,6 +25,11 @@ class GgufComputeBackendTest {
         assertFalse(cpuOnly.isSelectable(GgufComputeBackend.Vulkan))
         assertFalse(cpuOnly.isSelectable(GgufComputeBackend.OpenCl))
         assertFalse(cpuOnly.isSelectable(GgufComputeBackend.HexagonNpu))
+        assertFalse(cpuOnly.isSelectable(GgufComputeBackend.HeteroNpuGpuCpu))
+
+        val npuOnly = GgufBackendCapabilities(hasHexagonCompiled = true, hasHexagonRuntime = true)
+        assertTrue(npuOnly.isSelectable(GgufComputeBackend.HexagonNpu))
+        assertFalse(npuOnly.isSelectable(GgufComputeBackend.HeteroNpuGpuCpu))
 
         val full = GgufBackendCapabilities(
             hasKleidiAi = true,
@@ -39,5 +45,6 @@ class GgufComputeBackendTest {
         assertTrue(full.isSelectable(GgufComputeBackend.Vulkan))
         assertTrue(full.isSelectable(GgufComputeBackend.OpenCl))
         assertTrue(full.isSelectable(GgufComputeBackend.HexagonNpu))
+        assertTrue(full.isSelectable(GgufComputeBackend.HeteroNpuGpuCpu))
     }
 }

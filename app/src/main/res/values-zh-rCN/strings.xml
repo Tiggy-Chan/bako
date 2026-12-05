@@ -106,10 +106,12 @@
     <string name="settings_gguf_backend_vulkan">Vulkan</string>
     <string name="settings_gguf_backend_opencl">OpenCL</string>
     <string name="settings_gguf_backend_hexagon">Hexagon NPU</string>
+    <string name="settings_gguf_backend_hetero">三端协同</string>
     <string name="settings_gguf_backend_kleidiai_on">已启用 Arm KleidiAI</string>
     <string name="settings_gguf_backend_detail_auto">自动采用当前设备最稳妥的 CPU 加速路径（Arm KleidiAI + FP16），异常自动回退</string>
     <string name="settings_gguf_backend_detail_gpu">将 GGUF 模型层卸载到 %1$s；驱动不兼容时自动回退 CPU</string>
-    <string name="settings_gguf_backend_hexagon_ready">将支持的 Q4_0/Q8_0 层卸载至高通 Hexagon HTP NPU（实验性），异常自动回退 CPU</string>
+    <string name="settings_gguf_backend_hexagon_ready">将连续模型层卸载至高通 Hexagon HTP NPU，溢出层与懒加载表留给 CPU，异常自动回退</string>
+    <string name="settings_gguf_backend_hetero_ready">联合调度 Hexagon HTP NPU、OpenCL GPU 与 KleidiAI CPU（稠密模型分层协同，多模态模型 NPU 跑主干 + GPU 跑视觉编码）</string>
     <string name="settings_gguf_backend_hexagon_fastrpc">检测到高通 Hexagon FastRPC 硬件，需使用 Hexagon SDK 编译的实验包启用</string>
     <string name="settings_gguf_backend_active">当前生效：%1$s</string>
     <string name="settings_decision_inference">决策推理</string>
