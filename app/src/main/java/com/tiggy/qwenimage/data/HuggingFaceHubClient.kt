@@ -464,7 +464,7 @@ object HuggingFaceHubClient {
             val low = f.path.lowercase(Locale.ROOT)
             when {
                 low.contains("q8_0") -> 0
-                low.contains("f16") || low.contains("fp16") -> 1
+                (low.contains("f16") || low.contains("fp16")) && !low.contains("bf16") -> 1
                 low.contains("bf16") -> 2
                 else -> 3
             }
@@ -564,6 +564,9 @@ object HuggingFaceHubClient {
                         put("arch", "qwen4exp")
                     }
                 }
+                val runtimeRamOverride = if (isQwen4LazyPle) {
+                    shardFiles[0].size + (preferredMmproj?.size ?: 0L)
+                } else null
                 options += HfRepoOption(
                     id = sanitizeModelId("gguf", repo, entry.path),
                     label = baseLabel,
@@ -578,7 +581,8 @@ object HuggingFaceHubClient {
                     splitWarning = null,
                     companionSummary = summary,
                     metadata = meta,
-                    splitWarningKey = null
+                    splitWarningKey = null,
+                    runtimeRamBytesOverride = runtimeRamOverride
                 )
             } else {
                 options += HfRepoOption(
@@ -599,7 +603,12 @@ object HuggingFaceHubClient {
                 )
             }
         }
-        return options.sortedWith(compareBy<HfRepoOption> { it.splitWarning != null }.thenBy { quantPriority(it.quantTag) }.thenBy { it.totalBytes })
+        val isQwen4Repo = repo.contains("qwen4", ignoreCase = true)
+        return options.sortedWith(
+            compareBy<HfRepoOption> { it.splitWarning != null }
+                .thenBy { if (isQwen4Repo) qwen4MobileQuantPriority(it.quantTag) else quantPriority(it.quantTag) }
+                .thenBy { it.runtimeBytesForFit }
+        )
     }
 
     private fun extractDecisionGgufOptions(
@@ -1523,6 +1532,25 @@ object HuggingFaceHubClient {
         "Q2_K_XL" -> 13
         "Q2_K" -> 14
         else -> 15
+    }
+
+    private fun qwen4MobileQuantPriority(tag: String?): Int = when (tag?.removePrefix("UD-")) {
+        "IQ2_XXS" -> 0
+        "IQ1_S" -> 1
+        "IQ2_XS" -> 2
+        "IQ1_M" -> 3
+        "IQ2_S" -> 4
+        "IQ2_M" -> 5
+        "Q2_K_XL" -> 6
+        "IQ3_XXS" -> 7
+        "IQ3_S" -> 8
+        "Q3_K_XL" -> 9
+        "IQ4_XS" -> 10
+        "IQ4_NL" -> 11
+        "Q4_K_S" -> 12
+        "Q4_K_M" -> 13
+        "Q4_K_XL" -> 14
+        else -> 20
     }
 
     private val QUANT_REGEX = Regex("""(?i)\b((?:UD-)?(?:IQ[1-4]_[A-Z0-9]+|Q[2-8]_[01K](?:_(?:XL|[SML]))?)|F16|BF16|FP16|FP32)\b""")

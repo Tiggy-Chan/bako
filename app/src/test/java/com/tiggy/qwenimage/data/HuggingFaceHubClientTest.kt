@@ -45,6 +45,7 @@ class HuggingFaceHubClientTest {
         val json = """
             [
               {"type":"file","path":"MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf","size":2006805984},
+              {"type":"file","path":"mmproj-BF16.gguf","size":902822144},
               {"type":"file","path":"mmproj-F16.gguf","size":899283200,"lfs":{"oid":"$hashMm","size":899283200}},
               {"type":"file","path":"UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf","size":11876524128,"lfs":{"oid":"$hash1","size":11876524128}},
               {"type":"file","path":"UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf","size":11520258240,"lfs":{"oid":"$hash2","size":11520258240}}
@@ -63,6 +64,8 @@ class HuggingFaceHubClientTest {
         assertEquals("2", opt.metadata["splitShards"])
         assertTrue(opt.companionSummary.orEmpty().contains("PLE"))
         assertTrue(opt.companionSummary.orEmpty().contains("MTP"))
+        // Recommended RAM excludes the 11.52 GB lazy flash PLE shard (~18 GB instead of ~34 GB)
+        assertTrue(opt.recommendedRamGb in 16..20)
     }
 
     @Test
