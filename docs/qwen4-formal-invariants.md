@@ -75,3 +75,22 @@ This document catalogs the implicit invariants extracted across Omni Pocket's Qw
 - **Statement**: For any valid RIFF/WAVE PCM16 or IEEE-Float32 file (including `data`-before-`fmt`, 0-byte `JUNK` chunks, and non-finite `NaN`/`±Inf` Float32 samples), `resamplePcmWavToMono16k()` either returns `false` without throwing or writes a valid 16 kHz mono 16-bit PCM WAV preserving duration within 10 ms.
 - **Original Counterexamples**: (a) `maxDurationSec <= 0` threw `IllegalArgumentException` inside `coerceIn(1L, maxOutSamples)`; (b) `data` before `fmt ` aborted prematurely; (c) 0-byte chunks stopped scanning via `nextPos <= payloadPos`; (d) non-finite Float32 samples propagated `NaN`/`±Inf`.
 - **Fix & Proof**: All 4 counterexamples fixed in [`AudioRecorderHelper.kt`](../app/src/main/java/com/tiggy/qwenimage/engine/AudioRecorderHelper.kt) and verified across 80 randomized adversarial WAV inputs in `Qwen4AndBugRegressionPropertyTest.kt`.
+
+---
+
+## Real-Device Verification (Snapdragon 8 Gen 3 · 24 GB · Android 16)
+
+Measured on physical hardware (`Qwen4-35B-A3B`, 40 trunk layers + 1 MTP layer + 11.52 GB lazy flash PLE + `mmproj-F16.gguf`):
+
+| Mode / Quant | Offloaded to HTP | Long Prefill (~1,500 tok) | Short TTFT (ZH / Code) | Warm Decode (128 tok ZH / Code) | App `VmRSS` / `VmHWM` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| KleidiAI CPU (`UD-IQ2_XXS`) | 0% | 75.5s (~20.6 tok/s) | 2.75s / 3.43s | 9.57 / 9.28 tok/s | 14.49 / 14.49 GiB |
+| OpenCL + CPU (`UD-IQ2_XXS`) | 0% | 105.1s (~14.4 tok/s) | 3.46s / 4.73s | 2.25 / 2.40 tok/s | 12.95 / 13.03 GiB |
+| Hexagon HTP (`UD-IQ2_XXS`, mixed) | 41.5% (5.52 GiB) | 51.41s (~29.5 tok/s) | 2.25s / 2.46s | 8.03 / 8.28 tok/s | 6.95 / 11.37 GiB |
+| **Hexagon HTP + 3-Way (`HEX-IQ2_XXS`, 100% HTP-native)** | **100% (10.20 GiB across `HTP0..3`)** | **27.29s (~55.6 tok/s, 2.77×)** | **1.06s / 1.48s (2.59×)** | **10.07 / 9.87 tok/s** | **0.25 / 9.15–10.39 GiB** |
+
+Per-session HTP v75 measurements confirmed INV-1 with zero `fastrpc_mmap` errors:
+- Weights: `HTP0=2746.86`, `HTP1=2282.76`, `HTP2=2511.48`, `HTP3=2654.81 MiB` (`0 MiB` MoE CPU fallback; `CPU_Mapped` held only `272.81 MiB` `token_embd` + `10986.57 MiB` lazy PLE).
+- Compute scratch (`batch=128 / ubatch=64`): `HTP0=14.08`, `HTP1=77.91`, `HTP2=77.59`, `HTP3=129.91 MiB` (`max total ~2.88 GiB < 3.12 GiB vmem`).
+- Multimodal Vision (`mmproj-F16.gguf` on Adreno 750 OpenCL GPU + LLM on 4× HTP + PLE on CPU): `33.96s` including cold load (`2.95s` generation, 100% 4-quadrant accuracy).
+
