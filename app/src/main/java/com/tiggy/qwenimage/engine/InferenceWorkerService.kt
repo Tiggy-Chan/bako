@@ -25,10 +25,10 @@ class InferenceWorkerService : Service() {
     private lateinit var messenger: Messenger
     private val mainHandler = Handler(Looper.getMainLooper())
     private val jobRunning = AtomicBoolean(false)
-    private val clientBound = AtomicBoolean(false)
+    private val completedOnce = AtomicBoolean(false)
 
     private val shutdownRunnable = Runnable {
-        if (!jobRunning.get() && !clientBound.get()) {
+        if (!jobRunning.get()) {
             stopSelf()
             Process.killProcess(Process.myPid())
         }
@@ -53,22 +53,19 @@ class InferenceWorkerService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder {
-        clientBound.set(true)
         mainHandler.removeCallbacks(shutdownRunnable)
         return messenger.binder
     }
 
     override fun onRebind(intent: Intent?) {
-        clientBound.set(true)
         mainHandler.removeCallbacks(shutdownRunnable)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        // Reclaim all native mmap / OpenCL / Vulkan memory once the client disconnects so each
-        // subsequent inference job starts with a clean native heap and backend state.
-        clientBound.set(false)
+        // Reclaim all native mmap / OpenCL / Vulkan memory and static C++ CLI state once the
+        // client disconnects so each inference job runs inside a clean :engine process.
         mainHandler.removeCallbacks(shutdownRunnable)
-        mainHandler.postDelayed(shutdownRunnable, IDLE_SHUTDOWN_DELAY_MS)
+        mainHandler.postDelayed(shutdownRunnable, if (completedOnce.get()) RECYCLE_SHUTDOWN_DELAY_MS else IDLE_SHUTDOWN_DELAY_MS)
         return true
     }
 
@@ -83,6 +80,15 @@ class InferenceWorkerService : Service() {
 
     private fun handleRun(msg: Message) {
         mainHandler.removeCallbacks(shutdownRunnable)
+        // libyue2_jni.so / libsd_jni.so wrap single-run native CLI entrypoints with static C++ state.
+        // If a back-to-back job binds before idle teardown finishes, exit immediately (before sending
+        // any output) so InferenceWorkerClient transparently retries on a fresh :engine process.
+        if (completedOnce.get()) {
+            Log.i(TAG, "Previous native job completed in this :engine process; recycling for fresh run")
+            stopSelf()
+            Process.killProcess(Process.myPid())
+            return
+        }
         val replyTo = msg.replyTo ?: return
         val data = msg.data ?: Bundle.EMPTY
         val jobId = data.getString(InferenceWorkerProtocol.KEY_JOB_ID).orEmpty().ifBlank { "job" }
@@ -128,6 +134,7 @@ class InferenceWorkerService : Service() {
                 Log.e(TAG, "Inference failed in :engine ($engine)", error)
                 sendFailure(replyTo, error.message ?: error.javaClass.simpleName)
             } finally {
+                completedOnce.set(true)
                 jobRunning.set(false)
             }
         }, "omni-engine-$jobId").start()
@@ -144,6 +151,7 @@ class InferenceWorkerService : Service() {
 
     private companion object {
         const val TAG = "OmniEngineWorker"
+        const val RECYCLE_SHUTDOWN_DELAY_MS = 40L
         const val IDLE_SHUTDOWN_DELAY_MS = 250L
     }
 }
