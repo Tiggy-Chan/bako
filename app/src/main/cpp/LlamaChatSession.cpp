@@ -708,6 +708,25 @@ struct LlamaChatSession::Impl {
         const char* rawTemplate = llama_model_chat_template(model, nullptr);
         std::string tmplHint = rawTemplate ? std::string(rawTemplate) : std::string();
 
+        if (modelArch == "qwen4exp") {
+            std::ostringstream out;
+            out << "<|im_start|>system\nReasoning effort is set to "
+                << (enableThinking ? "high" : "off") << ".<|im_end|>\n";
+            for (const auto& msg : messages) {
+                const std::string& role = msg.first;
+                if (role == "assistant") {
+                    out << "<|im_start|>assistant\n<think></think>" << msg.second << "<|im_end|>\n";
+                } else {
+                    const std::string mapped = (role == "developer") ? "system" : role;
+                    out << "<|im_start|>" << mapped << "\n" << msg.second << "<|im_end|>\n";
+                }
+            }
+            out << "<|im_start|>assistant\n<think>";
+            if (!enableThinking) {
+                out << "</think>";
+            }
+            return {out.str(), enableThinking};
+        }
         if (IsInklingTemplate(tmplHint)) {
             std::string mediaMarker;
 #if defined(OMNI_LLAMA_HAS_MTMD)

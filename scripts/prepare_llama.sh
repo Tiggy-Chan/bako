@@ -4,19 +4,22 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE="$ROOT/third_party/llama.cpp"
 PATCH="$ROOT/patches/llama-elephant-decision.patch"
+QWEN4_PATCH="$ROOT/patches/llama-qwen4-tokenizer.patch"
 EXPECTED="6d8a8886fa44a4a404c58ace93052ea680193981"
 [[ "$(git -C "$SOURCE" rev-parse HEAD)" == "$EXPECTED" ]] || {
     echo "llama.cpp must be at $EXPECTED" >&2
     exit 1
 }
-if git -C "$SOURCE" apply --check "$PATCH" >/dev/null 2>&1; then
-    git -C "$SOURCE" apply "$PATCH"
-elif git -C "$SOURCE" apply --reverse --check "$PATCH" >/dev/null 2>&1; then
-    echo "llama.cpp decision patch already applied"
-else
-    echo "llama.cpp checkout is incompatible with decision patch" >&2
-    exit 1
-fi
+for p in "$PATCH" "$QWEN4_PATCH"; do
+    if git -C "$SOURCE" apply --check "$p" >/dev/null 2>&1; then
+        git -C "$SOURCE" apply "$p"
+    elif git -C "$SOURCE" apply --reverse --check "$p" >/dev/null 2>&1; then
+        echo "llama.cpp patch $(basename "$p") already applied"
+    else
+        echo "llama.cpp checkout is incompatible with $(basename "$p")" >&2
+        exit 1
+    fi
+done
 
 # Stage Arm KleidiAI v1.32.0 sources once so Gradle/CMake can enable GGML_CPU_KLEIDIAI offline.
 KLEIDIAI_TAG="v1.32.0"
