@@ -28,7 +28,10 @@ import java.nio.charset.StandardCharsets
 import java.util.Base64
 
 class LocalApiServerIntegrationTest {
-    private class FakeBackend(private val workDir: File) : LocalApiBackend {
+    private class FakeBackend(
+        private val workDir: File,
+        private val failChatWith: String? = null
+    ) : LocalApiBackend {
         override fun listReadyModels(): List<LocalApiModelInfo> = listOf(
             LocalApiModelInfo("inkling2-mini", "Inkling-2-Mini", "chat", "llama.cpp", true),
             LocalApiModelInfo("ming3_tts", "Ming-3.0-tts 0.5B", "tts", "audio.cpp"),
@@ -50,6 +53,7 @@ class LocalApiServerIntegrationTest {
             thinking: Boolean,
             onDelta: (String) -> Boolean
         ): LocalChatCompletionOutput {
+            failChatWith?.let { throw java.io.IOException(it) }
             onDelta("Hello ")
             onDelta("from phone!")
             return LocalChatCompletionOutput(
@@ -291,6 +295,30 @@ class LocalApiServerIntegrationTest {
             val (artCode, artBody) = http(port, "GET", "/v1/jobs/$jobId/artifact", mapOf("Authorization" to "Bearer $token"))
             assertEquals(200, artCode)
             assertEquals("WEBMVID", artBody)
+        } finally {
+            server.stop()
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun streamingPrefillFailureReturnsCleanJson500WithoutCorruptingSse() {
+        val tmpDir = createTempDir("local-api-err-test")
+        val token = "omni-test-token-err"
+        val server = LocalApiServer(FakeBackend(tmpDir, failChatWith = "simulated gpu shader failure"), tmpDir)
+        try {
+            val port = server.start(LocalApiConfig(port = 0, allowLan = false, apiToken = token)).getOrThrow()
+            val anthReq = JSONObject()
+                .put("model", "claude-sonnet-4-5")
+                .put("max_tokens", 64)
+                .put("stream", true)
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Hi")))
+                .toString()
+            val (code, body) = http(port, "POST", "/v1/messages", mapOf("x-api-key" to token), anthReq)
+            assertEquals(500, code)
+            val errObj = JSONObject(body)
+            assertEquals("error", errObj.getString("type"))
+            assertTrue(errObj.getJSONObject("error").getString("message").contains("simulated gpu shader failure"))
         } finally {
             server.stop()
             tmpDir.deleteRecursively()

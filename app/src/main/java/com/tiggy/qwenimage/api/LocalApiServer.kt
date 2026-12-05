@@ -189,9 +189,42 @@ class LocalApiServer(
             // Disable socket read timeout for long-running local inference & SSE responses
             socket.soTimeout = 0
 
-            val (code, modelUsed) = dispatchAuthorized(request, output)
-            statusCode = code
-            detail = modelUsed
+            var sseCommitted = false
+            try {
+                val (code, modelUsed) = dispatchAuthorized(request, output) { sseCommitted = true }
+                statusCode = code
+                detail = modelUsed
+            } catch (err: Throwable) {
+                statusCode = if (err is IllegalArgumentException) 400 else 500
+                detail = err.message.orEmpty().take(80)
+                runCatching {
+                    val isAnthropic = reqPath == "/v1/messages"
+                    val msg = err.message ?: "Internal server error"
+                    if (sseCommitted) {
+                        if (isAnthropic) {
+                            writeSseRaw(
+                                output,
+                                LocalApiProtocol.formatAnthropicSseEvent(
+                                    "error",
+                                    LocalApiProtocol.buildAnthropicError(msg, "api_error")
+                                )
+                            )
+                        } else {
+                            writeSseRaw(
+                                output,
+                                "data: ${LocalApiProtocol.buildOpenAiError(msg, "server_error")}\n\ndata: [DONE]\n\n"
+                            )
+                        }
+                    } else {
+                        val body = if (isAnthropic) {
+                            LocalApiProtocol.buildAnthropicError(msg, "api_error")
+                        } else {
+                            LocalApiProtocol.buildOpenAiError(msg, "server_error")
+                        }
+                        writeJson(output, statusCode, body)
+                    }
+                }
+            }
         } catch (err: Throwable) {
             statusCode = if (err is IllegalArgumentException) 400 else 500
             detail = err.message.orEmpty().take(80)
@@ -228,11 +261,15 @@ class LocalApiServer(
         }
     }
 
-    private suspend fun dispatchAuthorized(request: HttpRequest, out: OutputStream): Pair<Int, String> {
+    private suspend fun dispatchAuthorized(
+        request: HttpRequest,
+        out: OutputStream,
+        onSseCommit: () -> Unit
+    ): Pair<Int, String> {
         return when {
             request.method == "GET" && request.path == "/v1/models" -> handleListModels(out)
-            request.method == "POST" && request.path == "/v1/chat/completions" -> handleOpenAiChat(request, out)
-            request.method == "POST" && request.path == "/v1/messages" -> handleAnthropicMessages(request, out)
+            request.method == "POST" && request.path == "/v1/chat/completions" -> handleOpenAiChat(request, out, onSseCommit)
+            request.method == "POST" && request.path == "/v1/messages" -> handleAnthropicMessages(request, out, onSseCommit)
             request.method == "POST" && request.path == "/v1/embeddings" -> handleEmbeddings(request, out)
             request.method == "POST" && request.path == "/v1/audio/speech" -> handleAudioSpeech(request, out)
             request.method == "POST" && request.path == "/v1/audio/transcriptions" -> handleAudioTranscriptions(request, out)
@@ -283,7 +320,11 @@ class LocalApiServer(
         return 200 to "${models.size} models"
     }
 
-    private suspend fun handleOpenAiChat(request: HttpRequest, out: OutputStream): Pair<Int, String> {
+    private suspend fun handleOpenAiChat(
+        request: HttpRequest,
+        out: OutputStream,
+        onSseCommit: () -> Unit
+    ): Pair<Int, String> {
         val json = JSONObject(request.bodyUtf8())
         val parsed = LocalApiProtocol.parseOpenAiChatRequest(json, config.defaultMaxTokens)
         val effectiveModel = parsed.model.ifBlank { config.defaultChatModelId }
@@ -292,7 +333,14 @@ class LocalApiServer(
         val allowedTools = parsed.tools.map { it.name }.toSet()
         try {
             if (parsed.stream && parsed.tools.isEmpty()) {
-                writeSseHeaders(out)
+                var started = false
+                fun ensureStarted() {
+                    if (!started) {
+                        started = true
+                        onSseCommit()
+                        writeSseHeaders(out)
+                    }
+                }
                 val res = backend.chatCompletion(
                     requestedModelId = effectiveModel,
                     messages = messages,
@@ -304,11 +352,13 @@ class LocalApiServer(
                     thinking = parsed.thinking,
                     onDelta = { token ->
                         runCatching {
+                            ensureStarted()
                             writeSseRaw(out, LocalApiProtocol.formatOpenAiSseDelta(completionId, effectiveModel.ifBlank { "local" }, token))
                             true
                         }.getOrDefault(false)
                     }
                 )
+                ensureStarted()
                 writeSseRaw(out, LocalApiProtocol.formatOpenAiSseDelta(completionId, res.modelId, null, finishReason = "stop"))
                 writeSseRaw(out, "data: [DONE]\n\n")
                 return 200 to res.modelId
@@ -330,6 +380,7 @@ class LocalApiServer(
                 res.text to emptyList()
             }
             if (parsed.stream) {
+                onSseCommit()
                 writeSseHeaders(out)
                 if (prose.isNotEmpty()) {
                     writeSseRaw(out, LocalApiProtocol.formatOpenAiSseDelta(completionId, res.modelId, prose))
@@ -383,47 +434,61 @@ class LocalApiServer(
         }
     }
 
-    private suspend fun handleAnthropicMessages(request: HttpRequest, out: OutputStream): Pair<Int, String> {
+    private suspend fun handleAnthropicMessages(
+        request: HttpRequest,
+        out: OutputStream,
+        onSseCommit: () -> Unit
+    ): Pair<Int, String> {
         val json = JSONObject(request.bodyUtf8())
         val parsed = LocalApiProtocol.parseAnthropicMessagesRequest(json, config.defaultMaxTokens)
-        val effectiveModel = config.defaultChatModelId.ifBlank { parsed.model }
+        val explicitLocalMatch = parsed.model.isNotBlank() && backend.listReadyModels().any {
+            it.modality == "chat" && (it.id == parsed.model || it.name.equals(parsed.model, ignoreCase = true))
+        }
+        val effectiveModel = if (explicitLocalMatch) parsed.model else config.defaultChatModelId.ifBlank { parsed.model }
         val (messages, tempImages) = materializeMessages(parsed)
         val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(20)}"
         val allowedTools = parsed.tools.map { it.name }.toSet()
         try {
             if (parsed.stream && parsed.tools.isEmpty()) {
-                writeSseHeaders(out)
                 val displayModel = effectiveModel.ifBlank { parsed.model.ifBlank { "omni-local" } }
-                writeSseRaw(
-                    out,
-                    LocalApiProtocol.formatAnthropicSseEvent(
-                        "message_start",
-                        JSONObject().put(
-                            "type", "message_start"
-                        ).put(
-                            "message",
-                            JSONObject()
-                                .put("id", msgId)
-                                .put("type", "message")
-                                .put("role", "assistant")
-                                .put("content", JSONArray())
-                                .put("model", displayModel)
-                                .put("stop_reason", JSONObject.NULL)
-                                .put("stop_sequence", JSONObject.NULL)
-                                .put("usage", JSONObject().put("input_tokens", 1).put("output_tokens", 0))
+                var started = false
+                fun ensureStarted() {
+                    if (!started) {
+                        started = true
+                        onSseCommit()
+                        writeSseHeaders(out)
+                        writeSseRaw(
+                            out,
+                            LocalApiProtocol.formatAnthropicSseEvent(
+                                "message_start",
+                                JSONObject().put(
+                                    "type", "message_start"
+                                ).put(
+                                    "message",
+                                    JSONObject()
+                                        .put("id", msgId)
+                                        .put("type", "message")
+                                        .put("role", "assistant")
+                                        .put("content", JSONArray())
+                                        .put("model", displayModel)
+                                        .put("stop_reason", JSONObject.NULL)
+                                        .put("stop_sequence", JSONObject.NULL)
+                                        .put("usage", JSONObject().put("input_tokens", 1).put("output_tokens", 0))
+                                )
+                            )
                         )
-                    )
-                )
-                writeSseRaw(
-                    out,
-                    LocalApiProtocol.formatAnthropicSseEvent(
-                        "content_block_start",
-                        JSONObject()
-                            .put("type", "content_block_start")
-                            .put("index", 0)
-                            .put("content_block", JSONObject().put("type", "text").put("text", ""))
-                    )
-                )
+                        writeSseRaw(
+                            out,
+                            LocalApiProtocol.formatAnthropicSseEvent(
+                                "content_block_start",
+                                JSONObject()
+                                    .put("type", "content_block_start")
+                                    .put("index", 0)
+                                    .put("content_block", JSONObject().put("type", "text").put("text", ""))
+                            )
+                        )
+                    }
+                }
                 val res = backend.chatCompletion(
                     requestedModelId = effectiveModel,
                     messages = messages,
@@ -435,6 +500,7 @@ class LocalApiServer(
                     thinking = parsed.thinking,
                     onDelta = { token ->
                         runCatching {
+                            ensureStarted()
                             writeSseRaw(
                                 out,
                                 LocalApiProtocol.formatAnthropicSseEvent(
@@ -449,6 +515,7 @@ class LocalApiServer(
                         }.getOrDefault(false)
                     }
                 )
+                ensureStarted()
                 writeSseRaw(
                     out,
                     LocalApiProtocol.formatAnthropicSseEvent(
@@ -489,6 +556,7 @@ class LocalApiServer(
                 res.text to emptyList()
             }
             if (parsed.stream) {
+                onSseCommit()
                 writeSseHeaders(out)
                 writeAnthropicFullSse(out, msgId, res.modelId, prose, toolCalls, res.promptTokens, res.completionTokens)
                 return 200 to res.modelId

@@ -163,6 +163,143 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
             }
         }
 
+        /**
+         * Returns true when [file] is already a 16 kHz mono 16-bit PCM WAV file that SenseVoice / audio.cpp
+         * can ingest without resampling.
+         */
+        fun isMono16kPcm16Wav(file: File): Boolean {
+            val info = parseWavInfo(file) ?: return false
+            return info.audioFormat == 1 &&
+                info.channels == 1 &&
+                info.sampleRate == SAMPLE_RATE &&
+                info.bitsPerSample == 16 &&
+                info.dataSize > 0
+        }
+
+        /**
+         * Pure-Kotlin PCM16 / IEEE-Float32 WAV resampler -> 16 kHz mono 16-bit PCM WAV.
+         * Returns true on success, or false when [src] is not an uncompressed PCM/float WAV
+         * (e.g. MP3/M4A/OGG), allowing callers to fall back to [decodeAudioUriToMono16kWav].
+         */
+        fun resamplePcmWavToMono16k(src: File, dest: File, maxDurationSec: Int = MAX_IMPORT_DURATION_SEC): Boolean {
+            val info = parseWavInfo(src) ?: return false
+            val isPcm16 = info.audioFormat == 1 && info.bitsPerSample == 16
+            val isFloat32 = info.audioFormat == 3 && info.bitsPerSample == 32
+            if ((!isPcm16 && !isFloat32) || info.channels < 1 || info.sampleRate <= 0 || info.dataSize <= 0) {
+                return false
+            }
+            val bytesPerSample = info.bitsPerSample / 8
+            val frameBytes = bytesPerSample * info.channels
+            val totalFrames = (info.dataSize / frameBytes).toInt()
+            if (totalFrames <= 0) return false
+
+            val raw = ByteArray(totalFrames * frameBytes)
+            RandomAccessFile(src, "r").use { raf ->
+                raf.seek(info.dataOffset.toLong())
+                raf.readFully(raw)
+            }
+            val bb = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+            val mono = FloatArray(totalFrames)
+            for (f in 0 until totalFrames) {
+                var sum = 0f
+                for (ch in 0 until info.channels) {
+                    sum += if (isPcm16) bb.short.toFloat() else (bb.float * 32767f)
+                }
+                mono[f] = sum / info.channels
+            }
+
+            val ratio = info.sampleRate.toDouble() / SAMPLE_RATE.toDouble()
+            val maxOutSamples = maxDurationSec.toLong() * SAMPLE_RATE.toLong()
+            val outCount = ((totalFrames.toDouble() / ratio).toLong()).coerceIn(1L, maxOutSamples).toInt()
+            val outPcm = ByteArray(outCount * 2)
+            for (i in 0 until outCount) {
+                val pos = i * ratio
+                val i0 = pos.toInt().coerceIn(0, totalFrames - 1)
+                val i1 = (i0 + 1).coerceAtMost(totalFrames - 1)
+                val frac = (pos - i0).toFloat()
+                val v = mono[i0] * (1f - frac) + mono[i1] * frac
+                val s16 = v.toInt().coerceIn(-32768, 32767)
+                outPcm[i * 2] = (s16 and 0xFF).toByte()
+                outPcm[i * 2 + 1] = ((s16 ushr 8) and 0xFF).toByte()
+            }
+
+            dest.parentFile?.mkdirs()
+            FileOutputStream(dest).use { out ->
+                out.write(buildWavHeader(outPcm.size.toLong(), SAMPLE_RATE, 1, 16))
+                out.write(outPcm)
+            }
+            return true
+        }
+
+        /** Ensures [srcFile] is normalized to 16 kHz mono PCM16 WAV (returns [srcFile] directly if already compatible). */
+        suspend fun ensureMono16kWav(context: Context, srcFile: File, destWav: File): File {
+            if (isMono16kPcm16Wav(srcFile)) return srcFile
+            val resampled = withContext(Dispatchers.IO) {
+                runCatching { resamplePcmWavToMono16k(srcFile, destWav) }.getOrDefault(false)
+            }
+            if (resampled) return destWav
+            decodeAudioUriToMono16kWav(context, Uri.fromFile(srcFile), destWav)
+            return destWav
+        }
+
+        private data class WavChunkInfo(
+            val audioFormat: Int,
+            val channels: Int,
+            val sampleRate: Int,
+            val bitsPerSample: Int,
+            val dataOffset: Int,
+            val dataSize: Int
+        )
+
+        private fun parseWavInfo(file: File): WavChunkInfo? {
+            if (!file.isFile || file.length() < 44L) return null
+            return runCatching {
+                RandomAccessFile(file, "r").use { raf ->
+                    val riff = ByteArray(12)
+                    raf.readFully(riff)
+                    if (String(riff, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+                        String(riff, 8, 4, Charsets.US_ASCII) != "WAVE"
+                    ) return@use null
+                    var audioFormat = -1
+                    var channels = 0
+                    var sampleRate = 0
+                    var bitsPerSample = 0
+                    var dataOffset = -1
+                    var dataSize = 0
+                    val hdr = ByteArray(8)
+                    val fileLen = raf.length()
+                    while (raf.filePointer + 8 <= fileLen) {
+                        raf.readFully(hdr)
+                        val tag = String(hdr, 0, 4, Charsets.US_ASCII)
+                        val chunkLen = ByteBuffer.wrap(hdr, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
+                        if (chunkLen < 0) break
+                        val payloadPos = raf.filePointer
+                        if (tag == "fmt " && chunkLen >= 16 && payloadPos + 16 <= fileLen) {
+                            val fmt = ByteArray(16)
+                            raf.readFully(fmt)
+                            val fbb = ByteBuffer.wrap(fmt).order(ByteOrder.LITTLE_ENDIAN)
+                            audioFormat = fbb.short.toInt() and 0xFFFF
+                            channels = fbb.short.toInt() and 0xFFFF
+                            sampleRate = fbb.int
+                            fbb.int // byteRate
+                            fbb.short // blockAlign
+                            bitsPerSample = fbb.short.toInt() and 0xFFFF
+                        } else if (tag == "data") {
+                            dataOffset = payloadPos.toInt()
+                            dataSize = minOf(chunkLen.toLong(), fileLen - payloadPos).toInt()
+                            break
+                        }
+                        val nextPos = payloadPos + chunkLen + (chunkLen and 1)
+                        if (nextPos <= payloadPos || nextPos > fileLen) break
+                        raf.seek(nextPos)
+                    }
+                    if (audioFormat > 0 && dataOffset > 0 && dataSize > 0) {
+                        WavChunkInfo(audioFormat, channels, sampleRate, bitsPerSample, dataOffset, dataSize)
+                    } else null
+                }
+            }.getOrNull()
+        }
+
         internal fun buildWavHeader(dataSize: Long, sampleRate: Int, channels: Int, bitsPerSample: Int): ByteArray {
             val byteRate = sampleRate * channels * bitsPerSample / 8
             val blockAlign = (channels * bitsPerSample / 8).toShort()

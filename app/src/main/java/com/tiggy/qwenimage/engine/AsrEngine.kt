@@ -107,6 +107,12 @@ class AsrEngine(private val context: Context) {
 
             val runId = UUID.randomUUID().toString().take(8)
             val runTmp = File(workDir, "asr_$runId").apply { mkdirs() }
+            val normalizedAudio = try {
+                AudioRecorderHelper.ensureMono16kWav(context, audioFile, File(runTmp, "input_16k.wav"))
+            } catch (err: Throwable) {
+                runTmp.deleteRecursively()
+                throw IllegalStateException("音频格式归一化为 16kHz WAV 失败：${err.message ?: err}", err)
+            }
             val textOut = File(runTmp, "transcript.txt")
             val segmentsOut = if (family == AsrFamily.MossTranscribeDiarize) File(runTmp, "segments.json") else null
             val turnsOut = if (family == AsrFamily.MossTranscribeDiarize) File(runTmp, "turns.json") else null
@@ -114,7 +120,7 @@ class AsrEngine(private val context: Context) {
             val args = buildAudioCppAsrCommand(
                 AudioCppAsrOptions(
                     modelFile = modelFile,
-                    audioFile = audioFile,
+                    audioFile = normalizedAudio,
                     textOutFile = textOut,
                     segmentsOutFile = segmentsOut,
                     turnsOutFile = turnsOut,
@@ -166,7 +172,7 @@ class AsrEngine(private val context: Context) {
                 val cpuArgs = buildAudioCppAsrCommand(
                     AudioCppAsrOptions(
                         modelFile = modelFile,
-                        audioFile = audioFile,
+                        audioFile = normalizedAudio,
                         textOutFile = textOut,
                         segmentsOutFile = segmentsOut,
                         turnsOutFile = turnsOut,

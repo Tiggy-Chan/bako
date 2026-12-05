@@ -327,29 +327,96 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         val normalizedMessages = ensureSystemMessage(messages)
 
         val result = coordinator.withInference("local-api:chat:${target.id}") {
+            runCatching { embedEngine.unload() }
+            runCatching { decisionEngine.unload() }
+            runCatching { ocrEngine.unload() }
             if (target.isGguf) {
                 mnnChat.unload()
                 LocalLlamaChatEngine.configureCacheDir(File(appContext.cacheDir, "llama-cl"))
                 LocalLlamaChatEngine.configureKvCacheDir(File(appContext.cacheDir, "llama-kv"))
-                val err = llamaChat.load(
+                var activeBackend = backend
+                var err = llamaChat.load(
                     modelFile = target.entryFile,
                     modelKey = target.id,
                     threads = threads,
                     contextTokens = contextTokens,
                     kvPrecision = kvPrecision,
-                    backend = backend,
+                    backend = activeBackend,
                     mmprojFile = target.mmprojFile
                 )
+                if (err != null && activeBackend != GgufComputeBackend.Cpu) {
+                    runCatching { llamaChat.unload() }
+                    activeBackend = GgufComputeBackend.Cpu
+                    err = llamaChat.load(
+                        modelFile = target.entryFile,
+                        modelKey = target.id,
+                        threads = threads,
+                        contextTokens = contextTokens,
+                        kvPrecision = kvPrecision,
+                        backend = GgufComputeBackend.Cpu,
+                        mmprojFile = target.mmprojFile
+                    )
+                }
                 check(err == null) { err ?: "加载 GGUF 模型失败" }
-                llamaChat.generate(
-                    conversationId = convId,
-                    messages = normalizedMessages,
-                    maxNewTokens = maxTokens,
-                    thinking = thinking,
-                    sampling = sampling,
-                    imagePaths = imagePaths,
-                    callback = LlmStreamCallback { token -> onDelta(token) }
-                )
+                var emittedAny = false
+                var nativeResult = try {
+                    llamaChat.generate(
+                        conversationId = convId,
+                        messages = normalizedMessages,
+                        maxNewTokens = maxTokens,
+                        thinking = thinking,
+                        sampling = sampling,
+                        imagePaths = imagePaths,
+                        callback = LlmStreamCallback { token ->
+                            emittedAny = true
+                            onDelta(token)
+                        }
+                    )
+                } catch (e: Throwable) {
+                    runCatching { llamaChat.unload() }
+                    throw e
+                }
+                // Mirror LlmViewModel's Adreno Vulkan/NPU fallback: if GPU/NPU fails before emitting any
+                // token (e.g. vk::Device::createComputePipeline shader link error), destroy the broken
+                // context immediately and retry cleanly on CPU so the handle is never poisoned.
+                val runningOnNonCpu = activeBackend != GgufComputeBackend.Cpu &&
+                    !llamaChat.activeBackendLabel.startsWith("CPU", ignoreCase = true)
+                if (nativeResult.finish == 3 && !emittedAny && runningOnNonCpu) {
+                    runCatching { llamaChat.unload() }
+                    val cpuErr = llamaChat.load(
+                        modelFile = target.entryFile,
+                        modelKey = target.id,
+                        threads = threads,
+                        contextTokens = contextTokens,
+                        kvPrecision = kvPrecision,
+                        backend = GgufComputeBackend.Cpu,
+                        mmprojFile = target.mmprojFile
+                    )
+                    if (cpuErr == null) {
+                        nativeResult = try {
+                            llamaChat.generate(
+                                conversationId = convId,
+                                messages = normalizedMessages,
+                                maxNewTokens = maxTokens,
+                                thinking = thinking,
+                                sampling = sampling,
+                                imagePaths = imagePaths,
+                                callback = LlmStreamCallback { token ->
+                                    emittedAny = true
+                                    onDelta(token)
+                                }
+                            )
+                        } catch (e: Throwable) {
+                            runCatching { llamaChat.unload() }
+                            throw e
+                        }
+                    }
+                }
+                if (nativeResult.error.isNotBlank()) {
+                    // Never leave a failed/corrupted native Vulkan/GPU context cached for the next request.
+                    runCatching { llamaChat.unload() }
+                }
+                nativeResult
             } else {
                 llamaChat.unload()
                 val err = mnnChat.load(
@@ -472,6 +539,10 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
     ): OcrRecord = opMutex.withLock {
         val (modelId, modelName, modelFile, mmprojFile, flavor) = resolveOcrTarget(requestedModelId)
         coordinator.withInference("local-api:ocr:$modelId") {
+            runCatching { llamaChat.unload() }
+            runCatching { mnnChat.unload() }
+            runCatching { embedEngine.unload() }
+            runCatching { decisionEngine.unload() }
             ocrEngine.recognize(
                 imageFile = imageFile,
                 title = imageFile.nameWithoutExtension,
@@ -512,6 +583,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         val h = height.coerceIn(256, 1024).let { (it / 64) * 64 }.coerceAtLeast(256)
 
         val result = coordinator.withInference("local-api:image:$jobId") {
+            unloadResidentEngines()
             if (pickedSd != null) {
                 val base = CustomSdSettings.defaultsFor(pickedSd, CustomSdSettings())
                 val settings = base.copy(
@@ -613,6 +685,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         )
         val job = MusicJob(title = settings.title, settings = settings)
         val track = coordinator.withInference("local-api:music") {
+            unloadResidentEngines()
             musicEngine.executeGeneration(job) { upd -> upd.stage?.let(onProgress) }
         } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
         LocalArtifactOutput(
@@ -645,6 +718,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         )
         val job = VideoJob(settings = settings)
         val item = coordinator.withInference("local-api:video") {
+            unloadResidentEngines()
             videoEngine.executeGeneration(job) { upd -> upd.stage?.let(onProgress) }
         } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
         LocalArtifactOutput(
@@ -665,6 +739,10 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
             .firstOrNull { it.id == requestedModelId || it.name.equals(requestedModelId, true) }
         val builtInId = "elephant-1"
         val res = coordinator.withInference("local-api:decision") {
+            runCatching { llamaChat.unload() }
+            runCatching { mnnChat.unload() }
+            runCatching { embedEngine.unload() }
+            runCatching { ocrEngine.unload() }
             val usedId: String
             if (decisionHub != null) {
                 val gguf = hubRepo.entryFile(decisionHub)

@@ -601,10 +601,11 @@ private fun LiveRecordCloneSheet(
     val asrReady = transcribeViewModel?.state?.collectAsStateWithLifecycle()?.value?.activeModel?.ready == true
 
     OmniSheet(title = tr(R.string.voice_live_clone_sheet_title), onDismiss = onDismiss) {
-        Column(
-            Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             Text(
                 tr(R.string.voice_live_clone_subtitle),
                 color = OmniColors.Muted,
@@ -837,7 +838,19 @@ private fun LiveRecordCloneSheet(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
+                }
 
+                else -> Unit
+            }
+
+            state.error?.let { err ->
+                Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+            if (!state.isRecordingRef) {
+                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                if (hasRecorded) {
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -883,9 +896,7 @@ private fun LiveRecordCloneSheet(
                             Text(tr(R.string.voice_live_start_clone), maxLines = 1)
                         }
                     }
-                }
-
-                else -> {
+                } else {
                     Button(
                         onClick = viewModel::startRecordingCloneSample,
                         enabled = !state.running,
@@ -901,10 +912,6 @@ private fun LiveRecordCloneSheet(
                         Text(tr(R.string.voice_live_start_record))
                     }
                 }
-            }
-
-            state.error?.let { err ->
-                Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
