@@ -25,9 +25,10 @@ class InferenceWorkerService : Service() {
     private lateinit var messenger: Messenger
     private val mainHandler = Handler(Looper.getMainLooper())
     private val jobRunning = AtomicBoolean(false)
+    private val clientBound = AtomicBoolean(false)
 
     private val shutdownRunnable = Runnable {
-        if (!jobRunning.get()) {
+        if (!jobRunning.get() && !clientBound.get()) {
             stopSelf()
             Process.killProcess(Process.myPid())
         }
@@ -52,17 +53,20 @@ class InferenceWorkerService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder {
+        clientBound.set(true)
         mainHandler.removeCallbacks(shutdownRunnable)
         return messenger.binder
     }
 
     override fun onRebind(intent: Intent?) {
+        clientBound.set(true)
         mainHandler.removeCallbacks(shutdownRunnable)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         // Reclaim all native mmap / OpenCL / Vulkan memory once the client disconnects so each
         // subsequent inference job starts with a clean native heap and backend state.
+        clientBound.set(false)
         mainHandler.removeCallbacks(shutdownRunnable)
         mainHandler.postDelayed(shutdownRunnable, IDLE_SHUTDOWN_DELAY_MS)
         return true

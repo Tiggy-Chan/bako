@@ -12,7 +12,9 @@ import android.os.Message
 import android.os.Messenger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Coroutine-friendly client for running a single native inference job inside [InferenceWorkerService]
@@ -28,6 +30,8 @@ internal class InferenceWorkerClient(
     @Volatile private var cancelled = false
     @Volatile private var activeCompletion: CompletableDeferred<Int>? = null
 
+    private class WorkerRecycleRaceException(message: String) : IOException(message)
+
     suspend fun run(
         jobId: String,
         engine: String,
@@ -37,6 +41,28 @@ internal class InferenceWorkerClient(
         onOutputChunk: (String) -> Unit
     ): Int {
         cancelled = false
+        return try {
+            runOnce(jobId, engine, args, openClCacheDir, workDir, onOutputChunk)
+        } catch (race: WorkerRecycleRaceException) {
+            if (cancelled) throw CancellationException("已取消生成")
+            // Back-to-back jobs (e.g. TTS -> ASR or Agent tool chain) can race with the previous
+            // :engine process's idle Process.killProcess(); retry once on a fresh :engine process.
+            delay(350L)
+            if (cancelled) throw CancellationException("已取消生成")
+            runOnce("$jobId-r1", engine, args, openClCacheDir, workDir, onOutputChunk)
+        }
+    }
+
+    private suspend fun runOnce(
+        jobId: String,
+        engine: String,
+        args: List<String>,
+        openClCacheDir: String,
+        workDir: String,
+        onOutputChunk: (String) -> Unit
+    ): Int {
+        val startedMs = System.currentTimeMillis()
+        val sawOutput = AtomicBoolean(false)
         val completion = CompletableDeferred<Int>()
         activeCompletion = completion
         val decoder = Utf8StreamDecoder()
@@ -45,6 +71,7 @@ internal class InferenceWorkerClient(
             override fun handleMessage(msg: Message) {
                 when (msg.what) {
                     InferenceWorkerProtocol.MSG_OUTPUT -> {
+                        sawOutput.set(true)
                         val bytes = msg.data?.getByteArray(InferenceWorkerProtocol.KEY_CHUNK) ?: return
                         val text = decoder.decode(bytes)
                         if (text.isNotEmpty()) {
@@ -105,9 +132,13 @@ internal class InferenceWorkerClient(
             override fun onServiceDisconnected(name: ComponentName?) {
                 serviceMessenger = null
                 if (!completion.isCompleted) {
+                    val earlyRecycle = !sawOutput.get() && (System.currentTimeMillis() - startedMs) < 2_500L
                     completion.completeExceptionally(
-                        if (cancelled) CancellationException("已取消生成")
-                        else IOException("推理进程异常中止（可能因内存不足被系统回收）")
+                        when {
+                            cancelled -> CancellationException("已取消生成")
+                            earlyRecycle -> WorkerRecycleRaceException("推理进程异常中止（可能因内存不足被系统回收）")
+                            else -> IOException("推理进程异常中止（可能因内存不足被系统回收）")
+                        }
                     )
                 }
             }
@@ -115,9 +146,13 @@ internal class InferenceWorkerClient(
             override fun onBindingDied(name: ComponentName?) {
                 serviceMessenger = null
                 if (!completion.isCompleted) {
+                    val earlyRecycle = !sawOutput.get() && (System.currentTimeMillis() - startedMs) < 2_500L
                     completion.completeExceptionally(
-                        if (cancelled) CancellationException("已取消生成")
-                        else IOException("推理进程已退出")
+                        when {
+                            cancelled -> CancellationException("已取消生成")
+                            earlyRecycle -> WorkerRecycleRaceException("推理进程已退出")
+                            else -> IOException("推理进程已退出")
+                        }
                     )
                 }
             }
