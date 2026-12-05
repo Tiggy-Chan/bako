@@ -70,12 +70,18 @@ object LocalApiServerController {
 
     fun updateConfig(context: Context, transform: (LocalApiConfig) -> LocalApiConfig) {
         ensureInitialized(context)
-        val next = transform(_config.value)
+        val prev = _config.value
+        val next = transform(prev)
         _config.value = next
         LocalApiPreferences.save(context, next)
         refreshLanIps()
         if (_status.value.running) {
-            start(context)
+            val needsSocketRestart = prev.bindHost != next.bindHost || prev.port != next.port
+            if (needsSocketRestart) {
+                start(context)
+            } else {
+                server?.updateRuntimeConfig(next)
+            }
         }
     }
 

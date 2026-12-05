@@ -24,6 +24,7 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.OutputStream
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
@@ -93,12 +94,19 @@ class LocalApiServer(
 
     val boundPort: Int get() = serverSocket?.localPort ?: config.port
 
+    fun updateRuntimeConfig(newConfig: LocalApiConfig) {
+        config = newConfig
+    }
+
     fun start(newConfig: LocalApiConfig): Result<Int> = runCatching {
         stop()
         tempDir.mkdirs()
         config = newConfig
         val addr = InetAddress.getByName(newConfig.bindHost)
-        val socket = ServerSocket(newConfig.port, 32, addr)
+        val socket = ServerSocket().apply {
+            reuseAddress = true
+            bind(InetSocketAddress(addr, newConfig.port), 32)
+        }
         serverSocket = socket
         val actualPort = socket.localPort
         val srvScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
