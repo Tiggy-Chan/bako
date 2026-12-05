@@ -983,4 +983,25 @@
     <string name="voice_profile_name_hint">e.g. My Voice</string>
     <string name="voice_live_apply_only">Use Voice</string>
     <string name="voice_live_start_clone">Clone Now</string>
+
+    <string name="settings_tab_local_api">Local API</string>
+    <string name="local_api_title">On-Device API Server</string>
+    <string name="local_api_subtitle">Expose local phone models via OpenAI (/v1/*), Anthropic (/v1/messages for Claude Code), and all local modalities with mandatory token auth.</string>
+    <string name="local_api_status_running">Running · %1$s · %2$d requests</string>
+    <string name="local_api_status_stopped">Stopped · Offline loopback default</string>
+    <string name="local_api_sec_network">Network &amp; Security</string>
+    <string name="local_api_allow_lan">Allow LAN access</string>
+    <string name="local_api_lan_on_detail">Listening on LAN (%1$s) — Bearer / x-api-key token required</string>
+    <string name="local_api_lan_off_detail">Loopback only (127.0.0.1) — use adb forward for USB clients</string>
+    <string name="local_api_port_label">Port (1024–65535)</string>
+    <string name="local_api_token_label">API Token (Bearer / x-api-key)</string>
+    <string name="local_api_rotate_token">Rotate token</string>
+    <string name="local_api_default_model">Default chat model</string>
+    <string name="local_api_modalities_ready">Ready local endpoints (%1$d models)</string>
+    <string name="local_api_no_models_hint">Download models in Models page to expose them via API.</string>
+    <string name="local_api_connect_guide">Quick Connect Snippets</string>
+    <string name="local_api_tab_multimodal">All Modalities</string>
+    <string name="local_api_recent_requests">Recent API Requests</string>
+    <string name="local_api_notif_title">Omni Pocket Local API</string>
+    <string name="local_api_notif_detail">Listening on %1$s · %2$d requests served</string>
 </resources>

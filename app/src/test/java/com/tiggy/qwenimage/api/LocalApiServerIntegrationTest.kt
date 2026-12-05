@@ -1,0 +1,299 @@
+package com.tiggy.qwenimage.api
+
+import com.tiggy.qwenimage.data.AsrFamily
+import com.tiggy.qwenimage.data.AsrRecord
+import com.tiggy.qwenimage.data.DecisionAnswer
+import com.tiggy.qwenimage.data.DecisionKind
+import com.tiggy.qwenimage.data.DecisionOptionResult
+import com.tiggy.qwenimage.data.DecisionQuestion
+import com.tiggy.qwenimage.data.DecisionResult
+import com.tiggy.qwenimage.data.KnowledgeChunkRecord
+import com.tiggy.qwenimage.data.KnowledgeHit
+import com.tiggy.qwenimage.data.OcrRecord
+import com.tiggy.qwenimage.data.OcrTaskMode
+import com.tiggy.qwenimage.data.SpeechVoiceProfile
+import com.tiggy.qwenimage.engine.LocalApiBackend
+import com.tiggy.qwenimage.engine.LocalApiModelInfo
+import com.tiggy.qwenimage.engine.LocalArtifactOutput
+import com.tiggy.qwenimage.engine.LocalChatCompletionOutput
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.util.Base64
+
+class LocalApiServerIntegrationTest {
+    private class FakeBackend(private val workDir: File) : LocalApiBackend {
+        override fun listReadyModels(): List<LocalApiModelInfo> = listOf(
+            LocalApiModelInfo("inkling2-mini", "Inkling-2-Mini", "chat", "llama.cpp", true),
+            LocalApiModelInfo("ming3_tts", "Ming-3.0-tts 0.5B", "tts", "audio.cpp"),
+            LocalApiModelInfo("builtin-paddleocr-vl", "PaddleOCR-VL 1.5", "ocr", "llama.cpp", true),
+            LocalApiModelInfo("wan22_video", "Wan2.2 Video", "video", "stable-diffusion.cpp")
+        )
+
+        override fun listSavedVoiceProfiles(): List<SpeechVoiceProfile> = emptyList()
+
+        override suspend fun chatCompletion(
+            requestedModelId: String,
+            messages: List<Pair<String, String>>,
+            imagePaths: List<String>,
+            maxTokens: Int,
+            contextTokens: Int,
+            temperature: Float,
+            topP: Float,
+            repeatPenalty: Float,
+            thinking: Boolean,
+            onDelta: (String) -> Boolean
+        ): LocalChatCompletionOutput {
+            onDelta("Hello ")
+            onDelta("from phone!")
+            return LocalChatCompletionOutput(
+                modelId = requestedModelId.ifBlank { "inkling2-mini" },
+                text = "Hello from phone!",
+                reasoning = "",
+                promptTokens = 10,
+                completionTokens = 4
+            )
+        }
+
+        override suspend fun embedTexts(requestedModelId: String, inputs: List<String>): Pair<String, List<FloatArray>> =
+            "bge-m3" to inputs.map { floatArrayOf(0.5f, 0.5f) }
+
+        override suspend fun synthesizeSpeech(
+            text: String,
+            requestedModelId: String,
+            voiceId: String,
+            language: String,
+            referenceAudioFile: File?,
+            referenceText: String,
+            voiceProfileId: String,
+            onProgress: (String) -> Unit
+        ): LocalArtifactOutput {
+            val wav = File(workDir, "tts.wav").apply { writeBytes("RIFFFAKEWAV".toByteArray()) }
+            return LocalArtifactOutput(wav, "audio/wav", "ming3_tts", "ok")
+        }
+
+        override suspend fun transcribeAudio(
+            audioFile: File,
+            requestedModelId: String,
+            language: String,
+            onProgress: (String) -> Unit
+        ): AsrRecord = AsrRecord(
+            id = "asr-1",
+            title = "clip",
+            audioPath = audioFile.absolutePath,
+            durationSec = 2.0f,
+            modelId = "builtin:sensevoice_small",
+            modelName = "SenseVoice-Small",
+            family = AsrFamily.SenseVoice,
+            language = language,
+            text = "离线转写成功",
+            elapsedSec = 0.12f
+        )
+
+        override suspend fun recognizeDocument(
+            imageFile: File,
+            mode: OcrTaskMode,
+            requestedModelId: String,
+            onProgress: (String) -> Unit
+        ): OcrRecord = OcrRecord(
+            id = "ocr-1",
+            title = "doc",
+            sourceImagePath = imageFile.absolutePath,
+            mode = mode,
+            modelId = "builtin:paddleocr_vl",
+            modelName = "PaddleOCR-VL 1.5",
+            content = "# 发票标题\n| 项目 | 金额 |",
+            elapsedSec = 0.4f
+        )
+
+        override suspend fun generateImage(
+            prompt: String,
+            requestedModelId: String,
+            width: Int,
+            height: Int,
+            steps: Int,
+            seed: Long,
+            onProgress: (String) -> Unit
+        ): LocalArtifactOutput {
+            val png = File(workDir, "gen.png").apply { writeBytes("PNGDATA".toByteArray()) }
+            return LocalArtifactOutput(png, "image/png", "moss_image", "ok")
+        }
+
+        override suspend fun upscaleImage(inputImageFile: File, onProgress: (String) -> Unit): LocalArtifactOutput {
+            val png = File(workDir, "up.png").apply { writeBytes("UPDATA".toByteArray()) }
+            return LocalArtifactOutput(png, "image/png", "realesrgan_x4", "4x")
+        }
+
+        override suspend fun cutoutImage(inputImageFile: File, onProgress: (String) -> Unit): LocalArtifactOutput {
+            val png = File(workDir, "cut.png").apply { writeBytes("CUTDATA".toByteArray()) }
+            return LocalArtifactOutput(png, "image/png", "birefnet_lite", "rgba")
+        }
+
+        override suspend fun generateMusic(
+            style: String,
+            lyrics: String,
+            title: String,
+            durationSec: Int,
+            bpm: Int,
+            requestedModelId: String,
+            onProgress: (String) -> Unit
+        ): LocalArtifactOutput {
+            val wav = File(workDir, "music.wav").apply { writeBytes("MUSICWAV".toByteArray()) }
+            return LocalArtifactOutput(wav, "audio/wav", "yue2_music", "ok")
+        }
+
+        override suspend fun generateVideo(
+            prompt: String,
+            inputImageFile: File?,
+            width: Int,
+            height: Int,
+            numFrames: Int,
+            steps: Int,
+            requestedModelId: String,
+            onProgress: (String) -> Unit
+        ): LocalArtifactOutput {
+            val webm = File(workDir, "vid.webm").apply { writeBytes("WEBMVID".toByteArray()) }
+            return LocalArtifactOutput(webm, "video/webm", "wan22_video", "ok")
+        }
+
+        override suspend fun runDecision(
+            stateText: String,
+            questions: List<DecisionQuestion>,
+            requestedModelId: String
+        ): Pair<String, DecisionResult> = "elephant-1" to DecisionResult(
+            answers = listOf(
+                DecisionAnswer(
+                    questionId = "q1",
+                    kind = DecisionKind.Noul,
+                    options = listOf(
+                        DecisionOptionResult("Yes", "Yes", 0.85, "A"),
+                        DecisionOptionResult("No", "No", 0.15, "B")
+                    ),
+                    bestIndex = 0,
+                    allowedMass = 0.99,
+                    chunks = 1
+                )
+            ),
+            prefixTokens = 12,
+            prefixPrefillUs = 1000L,
+            branchPrefillUs = 500L
+        )
+
+        override suspend fun searchKnowledgeBases(query: String, knowledgeBaseId: String?, topK: Int): List<KnowledgeHit> =
+            listOf(KnowledgeHit("c1", "d1", "manual.pdf", 0, "Omni Pocket runs locally.", 0.92f, 0.9f, 0.95f))
+
+        override fun cancelCurrent() = Unit
+        override suspend fun unloadAll() = Unit
+    }
+
+    private fun http(
+        port: Int,
+        method: String,
+        path: String,
+        headers: Map<String, String> = emptyMap(),
+        body: String? = null
+    ): Pair<Int, String> {
+        val conn = (URL("http://127.0.0.1:$port$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 5_000
+            readTimeout = 5_000
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
+            }
+        }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val resp = stream?.use { it.readBytes().toString(StandardCharsets.UTF_8) }.orEmpty()
+        conn.disconnect()
+        return code to resp
+    }
+
+    @Test
+    fun servesOpenAiAnthropicMultimodalAndEnforcesAuth() {
+        val tmpDir = createTempDir("local-api-test")
+        val token = "omni-test-token-999"
+        val server = LocalApiServer(FakeBackend(tmpDir), tmpDir)
+        try {
+            val port = server.start(LocalApiConfig(port = 0, allowLan = false, apiToken = token)).getOrThrow()
+
+            // 1. Health & unauthorized 401
+            val (hCode, hBody) = http(port, "GET", "/health")
+            assertEquals(200, hCode)
+            assertEquals("ok", JSONObject(hBody).getString("status"))
+
+            val (unauthCode, _) = http(port, "GET", "/v1/models")
+            assertEquals(401, unauthCode)
+
+            // 2. Authorized /v1/models
+            val (mCode, mBody) = http(port, "GET", "/v1/models", mapOf("Authorization" to "Bearer $token"))
+            assertEquals(200, mCode)
+            assertEquals(4, JSONObject(mBody).getJSONArray("data").length())
+
+            // 3. Anthropic /v1/messages (Claude Code SSE streaming with x-api-key!)
+            val anthReq = JSONObject()
+                .put("model", "claude-sonnet-4-5")
+                .put("max_tokens", 128)
+                .put("stream", true)
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Hi")))
+                .toString()
+            val (aCode, aSse) = http(port, "POST", "/v1/messages", mapOf("x-api-key" to token), anthReq)
+            assertEquals(200, aCode)
+            assertTrue(aSse.contains("event: message_start"))
+            assertTrue(aSse.contains("Hello "))
+            assertTrue(aSse.contains("event: message_stop"))
+
+            // 4. OpenAI /v1/chat/completions (non-stream)
+            val oaiReq = JSONObject()
+                .put("model", "inkling2-mini")
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Hi")))
+                .toString()
+            val (cCode, cBody) = http(port, "POST", "/v1/chat/completions", mapOf("Authorization" to "Bearer $token"), oaiReq)
+            assertEquals(200, cCode)
+            assertEquals("Hello from phone!", JSONObject(cBody).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content"))
+
+            // 5. TTS /v1/audio/speech + OCR /v1/ocr + RAG /v1/knowledge/search
+            val (ttsCode, ttsBody) = http(port, "POST", "/v1/audio/speech", mapOf("Authorization" to "Bearer $token"), """{"input":"测试"}""")
+            assertEquals(200, ttsCode)
+            assertEquals("RIFFFAKEWAV", ttsBody)
+
+            val fakeImg = Base64.getEncoder().encodeToString("PNG".toByteArray())
+            val (ocrCode, ocrBody) = http(port, "POST", "/v1/ocr", mapOf("Authorization" to "Bearer $token"), """{"image_base64":"$fakeImg"}""")
+            assertEquals(200, ocrCode)
+            assertTrue(JSONObject(ocrBody).getString("text").contains("发票标题"))
+
+            val (ragCode, ragBody) = http(port, "POST", "/v1/knowledge/search", mapOf("Authorization" to "Bearer $token"), """{"query":"offline"}""")
+            assertEquals(200, ragCode)
+            assertEquals(1, JSONObject(ragBody).getJSONArray("hits").length())
+
+            // 6. Async Video job polling + artifact download
+            val (vidCode, vidBody) = http(port, "POST", "/v1/videos/generations", mapOf("Authorization" to "Bearer $token"), """{"prompt":"sunset ocean"}""")
+            assertEquals(202, vidCode)
+            val jobId = JSONObject(vidBody).getString("id")
+            var jobDone = false
+            for (attempt in 0..20) {
+                val (_, jBody) = http(port, "GET", "/v1/jobs/$jobId", mapOf("Authorization" to "Bearer $token"))
+                if (JSONObject(jBody).getString("status") == "completed") {
+                    jobDone = true
+                    break
+                }
+                Thread.sleep(50)
+            }
+            assertTrue(jobDone)
+            val (artCode, artBody) = http(port, "GET", "/v1/jobs/$jobId/artifact", mapOf("Authorization" to "Bearer $token"))
+            assertEquals(200, artCode)
+            assertEquals("WEBMVID", artBody)
+        } finally {
+            server.stop()
+            tmpDir.deleteRecursively()
+        }
+    }
+}

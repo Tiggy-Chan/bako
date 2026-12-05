@@ -48,6 +48,11 @@
             android:foregroundServiceType="dataSync" />
 
         <service
+            android:name=".api.LocalApiForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
             android:name=".engine.InferenceWorkerService"
             android:exported="false"
             android:process=":engine" />

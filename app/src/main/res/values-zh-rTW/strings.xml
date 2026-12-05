@@ -983,4 +983,25 @@
     <string name="voice_profile_name_hint">例如：我的聲音</string>
     <string name="voice_live_apply_only">僅設為音色</string>
     <string name="voice_live_start_clone">立即開始複製</string>
+
+    <string name="settings_tab_local_api">本機 API</string>
+    <string name="local_api_title">手機本機推論 API 服務</string>
+    <string name="local_api_subtitle">將本機已下載的全模態模型開放為標準 OpenAI（/v1/*）與 Anthropic（/v1/messages，可直連 Claude Code）介面，全程本機離線推論並強制 Token 驗證。</string>
+    <string name="local_api_status_running">執行中 · %1$s · 已處理 %2$d 次請求</string>
+    <string name="local_api_status_stopped">已停止 · 預設僅本機迴路監聽</string>
+    <string name="local_api_sec_network">監聽範圍與驗證</string>
+    <string name="local_api_allow_lan">允許區域網路存取</string>
+    <string name="local_api_lan_on_detail">區域網路可存取（%1$s）· 強制驗證 Bearer / x-api-key</string>
+    <string name="local_api_lan_off_detail">僅本機迴路（127.0.0.1）· 電腦可透過 adb forward 連線</string>
+    <string name="local_api_port_label">服務連接埠 (1024–65535)</string>
+    <string name="local_api_token_label">存取權杖（Bearer / x-api-key）</string>
+    <string name="local_api_rotate_token">重設權杖</string>
+    <string name="local_api_default_model">預設對話模型</string>
+    <string name="local_api_modalities_ready">已就緒的本機介面模態（%1$d 個模型）</string>
+    <string name="local_api_no_models_hint">請先在「模型」頁下載模型，即可透過本機 API 呼叫。</string>
+    <string name="local_api_connect_guide">快速接入範例</string>
+    <string name="local_api_tab_multimodal">全模態介面</string>
+    <string name="local_api_recent_requests">近期請求紀錄</string>
+    <string name="local_api_notif_title">Omni Pocket 本機 API 服務</string>
+    <string name="local_api_notif_detail">監聽 %1$s · 已處理 %2$d 次請求</string>
 </resources>
