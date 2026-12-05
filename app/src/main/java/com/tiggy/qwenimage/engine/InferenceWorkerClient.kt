@@ -41,15 +41,21 @@ internal class InferenceWorkerClient(
         onOutputChunk: (String) -> Unit
     ): Int {
         cancelled = false
-        return try {
-            runOnce(jobId, engine, args, openClCacheDir, workDir, onOutputChunk)
-        } catch (race: WorkerRecycleRaceException) {
-            if (cancelled) throw CancellationException("已取消生成")
-            // Back-to-back jobs (e.g. TTS -> ASR or Agent tool chain) can race with the previous
-            // :engine process's idle Process.killProcess(); retry once on a fresh :engine process.
-            delay(350L)
-            if (cancelled) throw CancellationException("已取消生成")
-            runOnce("$jobId-r1", engine, args, openClCacheDir, workDir, onOutputChunk)
+        val retryDelaysMs = longArrayOf(350L, 1_200L)
+        var attempt = 0
+        while (true) {
+            try {
+                val suffix = if (attempt == 0) "" else "-r$attempt"
+                return runOnce("$jobId$suffix", engine, args, openClCacheDir, workDir, onOutputChunk)
+            } catch (race: WorkerRecycleRaceException) {
+                if (cancelled) throw CancellationException("已取消生成")
+                if (attempt >= retryDelaysMs.size) throw race
+                // Back-to-back jobs (e.g. TTS -> ASR or Agent tool chain) can race with the previous
+                // :engine process's teardown and ActivityManager's 1000ms service restart cooldown.
+                delay(retryDelaysMs[attempt])
+                attempt++
+                if (cancelled) throw CancellationException("已取消生成")
+            }
         }
     }
 
@@ -124,7 +130,7 @@ internal class InferenceWorkerClient(
                 } catch (error: Throwable) {
                     completion.completeExceptionally(
                         if (cancelled) CancellationException("已取消生成")
-                        else IOException("无法向推理服务发送任务：${error.message ?: error.javaClass.simpleName}", error)
+                        else WorkerRecycleRaceException("无法向推理服务发送任务：${error.message ?: error.javaClass.simpleName}")
                     )
                 }
             }

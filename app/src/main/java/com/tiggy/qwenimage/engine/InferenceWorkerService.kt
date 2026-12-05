@@ -124,6 +124,7 @@ class InferenceWorkerService : Service() {
                         NativeEngineBridge.runYue2(args, workDir, callback)
                     else -> throw IllegalArgumentException("未知推理引擎：$engine")
                 }
+                completedOnce.set(true)
                 val doneMsg = Message.obtain(null, InferenceWorkerProtocol.MSG_COMPLETED).apply {
                     this.data = Bundle(1).apply {
                         putInt(InferenceWorkerProtocol.KEY_EXIT_CODE, exitCode)
@@ -131,6 +132,7 @@ class InferenceWorkerService : Service() {
                 }
                 runCatching { replyTo.send(doneMsg) }
             } catch (error: Throwable) {
+                completedOnce.set(true)
                 Log.e(TAG, "Inference failed in :engine ($engine)", error)
                 sendFailure(replyTo, error.message ?: error.javaClass.simpleName)
             } finally {
