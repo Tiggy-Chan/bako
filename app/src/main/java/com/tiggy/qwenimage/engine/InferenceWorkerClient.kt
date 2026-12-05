@@ -41,6 +41,13 @@ internal class InferenceWorkerClient(
         onOutputChunk: (String) -> Unit
     ): Int {
         cancelled = false
+        // Wait for the previous :engine process to finish its idle self-teardown and cgroup reap
+        // when two isolated native jobs (e.g. TTS -> ASR or Agent tool chain) run back-to-back.
+        val sinceLast = System.currentTimeMillis() - lastWorkerFinishedAtMs
+        if (lastWorkerFinishedAtMs > 0L && sinceLast in 0L until ENGINE_REAP_COOLDOWN_MS) {
+            delay(ENGINE_REAP_COOLDOWN_MS - sinceLast)
+            if (cancelled) throw CancellationException("已取消生成")
+        }
         val retryDelaysMs = longArrayOf(350L, 1_200L)
         var attempt = 0
         while (true) {
@@ -187,6 +194,7 @@ internal class InferenceWorkerClient(
             activeCompletion = null
             if (bound) {
                 runCatching { appContext.unbindService(connection) }
+                lastWorkerFinishedAtMs = System.currentTimeMillis()
             }
             replyThread.quitSafely()
         }
@@ -205,5 +213,10 @@ internal class InferenceWorkerClient(
         runCatching {
             remote.send(Message.obtain(null, InferenceWorkerProtocol.MSG_CANCEL))
         }
+    }
+
+    companion object {
+        private const val ENGINE_REAP_COOLDOWN_MS = 1_250L
+        @Volatile private var lastWorkerFinishedAtMs: Long = 0L
     }
 }
