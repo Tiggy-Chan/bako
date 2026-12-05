@@ -48,8 +48,10 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
@@ -95,6 +97,9 @@ import com.tiggy.qwenimage.LlmViewModel
 import com.tiggy.qwenimage.R
 import com.tiggy.qwenimage.SpeechViewModel
 import com.tiggy.qwenimage.TranscribeViewModel
+import com.tiggy.qwenimage.agent.AgentArtifact
+import com.tiggy.qwenimage.agent.AgentArtifactKind
+import com.tiggy.qwenimage.agent.AgentToolTrace
 import com.tiggy.qwenimage.data.ExtractedDocument
 import com.tiggy.qwenimage.data.KnowledgeBaseSummary
 import com.tiggy.qwenimage.data.LlmCitation
@@ -116,7 +121,9 @@ fun LlmChatScreen(
     transcribeViewModel: TranscribeViewModel? = null,
     onMenu: (() -> Unit)?,
     onModels: () -> Unit,
-    onManageKnowledgeBases: () -> Unit
+    onManageKnowledgeBases: () -> Unit,
+    onPreviewImage: (String) -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val kbState by kbViewModel.state.collectAsStateWithLifecycle()
@@ -124,6 +131,7 @@ fun LlmChatScreen(
     val asrState = transcribeViewModel?.state?.collectAsStateWithLifecycle()?.value
     var picking by remember { mutableStateOf(false) }
     var pickingKb by remember { mutableStateOf(false) }
+    var pickingAgent by remember { mutableStateOf(false) }
     var editingSystemPrompt by remember { mutableStateOf(false) }
     var showExportMenu by remember { mutableStateOf(false) }
     var showLiveCall by remember { mutableStateOf(false) }
@@ -134,7 +142,13 @@ fun LlmChatScreen(
     val exportFailedFmt = tr(R.string.export_failed_fmt, "%s")
     val conversation = state.conversation
     val selectedModel = state.selectedModelChoice
-    val modelName = selectedModel?.name ?: if (conversation?.modelId.isNullOrBlank()) tr(R.string.chat_models_sheet_title) else tr(R.string.chat_no_model)
+    val localModelName = selectedModel?.name ?: if (conversation?.modelId.isNullOrBlank()) tr(R.string.chat_models_sheet_title) else tr(R.string.chat_no_model)
+    val activeExternal = state.activeExternalProvider
+    val modelName = when {
+        activeExternal != null -> tr(R.string.agent_cloud_header_fmt, activeExternal.name)
+        state.agentModeEnabled -> tr(R.string.agent_local_header_fmt, localModelName)
+        else -> localModelName
+    }
     val thinking = conversation?.thinking == true
     val loading = state.phase == LlmPhase.Loading
     val running = loading || state.phase == LlmPhase.Generating
@@ -215,6 +229,21 @@ fun LlmChatScreen(
                 onManageKnowledgeBases()
             },
             onDismiss = { pickingKb = false }
+        )
+    }
+    if (pickingAgent) {
+        AgentQuickSheet(
+            state = state,
+            onToggleAgent = viewModel::setAgentModeEnabled,
+            onSelectExternal = { id ->
+                viewModel.selectExternalProvider(id)
+                pickingAgent = false
+            },
+            onConfigureProviders = {
+                pickingAgent = false
+                onOpenSettings()
+            },
+            onDismiss = { pickingAgent = false }
         )
     }
     if (showLiveCall && transcribeViewModel != null && speechViewModel != null) {
@@ -460,6 +489,14 @@ fun LlmChatScreen(
                                 contentDescription = tr(R.string.chat_voice_input)
                             )
                         }
+                        ComposerChip(
+                            label = if (activeExternal != null) tr(R.string.agent_chip_cloud) else "",
+                            onClick = { pickingAgent = true },
+                            icon = Icons.Outlined.Hub,
+                            enabled = !state.busy,
+                            selected = state.agentModeEnabled || activeExternal != null,
+                            contentDescription = tr(R.string.agent_harness_title)
+                        )
                     }
                     ModelChip(
                         name = modelName,
@@ -483,7 +520,10 @@ fun LlmChatScreen(
                 speechViewModel.speakChatMessage(msg.id, msg.content) {
                     Toast.makeText(context, readAloudNeedModel, Toast.LENGTH_SHORT).show()
                 }
-            } else null
+            } else null,
+            onPreviewImage = onPreviewImage,
+            previewingAudioPath = speechState?.previewingRefPath,
+            onTogglePlayAudio = if (speechViewModel != null) ({ path -> speechViewModel.togglePreviewReferenceAudio(path) }) else null
         )
     }
 }
@@ -497,7 +537,10 @@ private fun Transcript(
     activeReadAloudId: String? = null,
     readAloudSynthesizing: Boolean = false,
     readAloudPlaying: Boolean = false,
-    onReadAloud: ((LlmMessage) -> Unit)? = null
+    onReadAloud: ((LlmMessage) -> Unit)? = null,
+    onPreviewImage: (String) -> Unit = {},
+    previewingAudioPath: String? = null,
+    onTogglePlayAudio: ((String) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
     val conversation = state.conversation
@@ -547,7 +590,10 @@ private fun Transcript(
                         onRegenerate = onRegenerate,
                         readAloudBusy = activeReadAloudId == message.id && readAloudSynthesizing,
                         readAloudPlaying = activeReadAloudId == message.id && readAloudPlaying,
-                        onReadAloud = if (onReadAloud != null && !state.busy && message.role == "assistant") ({ onReadAloud(message) }) else null
+                        onReadAloud = if (onReadAloud != null && !state.busy && message.role == "assistant") ({ onReadAloud(message) }) else null,
+                        onPreviewImage = onPreviewImage,
+                        previewingAudioPath = previewingAudioPath,
+                        onTogglePlayAudio = onTogglePlayAudio
                     )
                 }
             }
@@ -563,7 +609,10 @@ private fun MessageItem(
     onRegenerate: () -> Unit = {},
     readAloudBusy: Boolean = false,
     readAloudPlaying: Boolean = false,
-    onReadAloud: (() -> Unit)? = null
+    onReadAloud: ((() -> Unit))? = null,
+    onPreviewImage: (String) -> Unit = {},
+    previewingAudioPath: String? = null,
+    onTogglePlayAudio: ((String) -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val copiedToast = tr(R.string.common_copied)
@@ -610,10 +659,21 @@ private fun MessageItem(
                 }
             }
         }
+        if (message.toolTraces.isNotEmpty()) {
+            AgentToolTracesBlock(message.id, message.toolTraces)
+        }
         if (message.content.isNotBlank()) {
             LlmMarkdown(message.content)
-        } else if (message.status == LlmMessageStatus.Streaming && message.reasoning.isBlank()) {
+        } else if (message.status == LlmMessageStatus.Streaming && message.reasoning.isBlank() && message.toolTraces.isEmpty()) {
             CircularProgressIndicator(Modifier.size(18.dp), color = OmniColors.Accent, strokeWidth = 2.dp)
+        }
+        if (message.artifacts.isNotEmpty()) {
+            AgentArtifactsBlock(
+                artifacts = message.artifacts,
+                onPreviewImage = onPreviewImage,
+                previewingAudioPath = previewingAudioPath,
+                onTogglePlayAudio = onTogglePlayAudio
+            )
         }
         if (message.citations.isNotEmpty()) {
             CitationsDisclosure(message.id, message.citations)
@@ -665,6 +725,217 @@ private fun MessageItem(
                         Icon(Icons.Outlined.Refresh, tr(R.string.chat_regenerate), tint = OmniColors.Dim, modifier = Modifier.size(18.dp))
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentToolTracesBlock(messageId: String, traces: List<AgentToolTrace>) {
+    var expanded by remember(messageId) { mutableStateOf(traces.any { it.status == "running" }) }
+    val anyRunning = traces.any { it.status == "running" }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = OmniColors.Field,
+        border = BorderStroke(0.5.dp, OmniColors.Line),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (anyRunning) {
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.8.dp, color = OmniColors.Accent)
+                } else {
+                    Icon(Icons.Outlined.Hub, null, tint = OmniColors.Accent, modifier = Modifier.size(15.dp))
+                }
+                Text(
+                    tr(R.string.agent_trace_header_fmt, traces.size),
+                    color = OmniColors.Ink,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    null,
+                    tint = OmniColors.Dim,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            if (expanded) {
+                traces.forEach { trItem ->
+                    val statusColor = when (trItem.status) {
+                        "error" -> OmniColors.Danger
+                        "running" -> OmniColors.Accent
+                        else -> OmniColors.Success
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(trItem.toolName, color = statusColor, style = MaterialTheme.typography.labelSmall)
+                            if (trItem.elapsedMs > 0L) {
+                                Text(
+                                    String.format(Locale.US, "%.1fs", trItem.elapsedMs / 1000f),
+                                    color = OmniColors.Dim,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                        if (trItem.resultSummary.isNotBlank()) {
+                            Text(
+                                trItem.resultSummary,
+                                color = OmniColors.Muted,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentArtifactsBlock(
+    artifacts: List<AgentArtifact>,
+    onPreviewImage: (String) -> Unit,
+    previewingAudioPath: String?,
+    onTogglePlayAudio: ((String) -> Unit)?
+) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        artifacts.forEach { art ->
+            when (art.kind) {
+                AgentArtifactKind.Image -> {
+                    val bmp = remember(art.filePath) {
+                        runCatching { File(art.filePath).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.absolutePath) } }.getOrNull()
+                    }
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = art.label,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(200.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onPreviewImage(art.filePath) }
+                        )
+                    }
+                }
+                AgentArtifactKind.Audio -> {
+                    val playing = previewingAudioPath == art.filePath
+                    Surface(
+                        onClick = { onTogglePlayAudio?.invoke(art.filePath) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = OmniColors.Field,
+                        border = BorderStroke(0.5.dp, OmniColors.Line),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                if (playing) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
+                                null,
+                                tint = OmniColors.Accent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(art.label, color = OmniColors.Ink, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (art.summary.isNotBlank()) {
+                                    Text(art.summary, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = OmniColors.Field,
+                        border = BorderStroke(0.5.dp, OmniColors.Line),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "${art.label} · ${art.summary.ifBlank { File(art.filePath).name }}",
+                            color = OmniColors.Muted,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentQuickSheet(
+    state: LlmUiState,
+    onToggleAgent: (Boolean) -> Unit,
+    onSelectExternal: (String?) -> Unit,
+    onConfigureProviders: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    OmniSheet(title = tr(R.string.agent_harness_title), onDismiss = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingRow(
+                title = tr(R.string.agent_enable_tools_toggle),
+                detail = tr(R.string.agent_harness_subtitle),
+                trailing = {
+                    androidx.compose.material3.Switch(
+                        checked = state.agentModeEnabled,
+                        onCheckedChange = onToggleAgent
+                    )
+                }
+            )
+            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+            SectionLabel(tr(R.string.agent_active_brain_section))
+            Surface(
+                onClick = { onSelectExternal(null) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (state.activeExternalProviderId == null) OmniColors.AccentSoft else OmniColors.Field,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = state.activeExternalProviderId == null,
+                        onClick = { onSelectExternal(null) },
+                        colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent)
+                    )
+                    Column(Modifier.padding(start = 4.dp)) {
+                        Text(tr(R.string.agent_brain_local_title), color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr(R.string.agent_brain_local_detail), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            state.externalProviders.filter { it.enabled }.forEach { provider ->
+                val sel = state.activeExternalProviderId == provider.id
+                Surface(
+                    onClick = { onSelectExternal(provider.id) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (sel) OmniColors.AccentSoft else OmniColors.Field,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = sel,
+                            onClick = { onSelectExternal(provider.id) },
+                            colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent)
+                        )
+                        Column(Modifier.padding(start = 4.dp)) {
+                            Text(provider.name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium)
+                            Text("${provider.protocol.displayName} · ${provider.modelName}", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+            TextButton(onClick = onConfigureProviders, modifier = Modifier.align(Alignment.End)) {
+                Text(tr(R.string.agent_manage_providers))
             }
         }
     }

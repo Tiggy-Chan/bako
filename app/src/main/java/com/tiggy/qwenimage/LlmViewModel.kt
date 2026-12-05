@@ -8,6 +8,13 @@ import android.net.Uri
 import java.io.FileOutputStream
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.tiggy.qwenimage.agent.AgentArtifact
+import com.tiggy.qwenimage.agent.AgentBrain
+import com.tiggy.qwenimage.agent.AgentToolTrace
+import com.tiggy.qwenimage.agent.EncryptedSecretStore
+import com.tiggy.qwenimage.agent.ExternalLlmProfile
+import com.tiggy.qwenimage.agent.ExternalProviderRepository
+import com.tiggy.qwenimage.agent.OmniAgentHarness
 import com.tiggy.qwenimage.data.DocumentTextExtractor
 import com.tiggy.qwenimage.data.ExtractedDocument
 import com.tiggy.qwenimage.data.HubModelType
@@ -38,6 +45,7 @@ import com.tiggy.qwenimage.engine.LocalInferenceCoordinator
 import com.tiggy.qwenimage.engine.LocalLlamaChatEngine
 import com.tiggy.qwenimage.engine.LocalLlamaEmbeddingEngine
 import com.tiggy.qwenimage.engine.LocalLlmEngine
+import com.tiggy.qwenimage.engine.LocalMultimodalRuntime
 import com.tiggy.qwenimage.engine.NativeLlmResult
 import com.tiggy.qwenimage.engine.ThermalPowerProfile
 import kotlinx.coroutines.CancellationException
@@ -117,6 +125,9 @@ data class LlmUiState(
     val selectedKnowledgeBaseName: String? = null,
     val showModels: Boolean = false,
     val showConversations: Boolean = false,
+    val agentModeEnabled: Boolean = false,
+    val externalProviders: List<ExternalLlmProfile> = emptyList(),
+    val activeExternalProviderId: String? = null,
     val alert: String? = null,
     val error: String? = null
 ) {
@@ -124,7 +135,9 @@ data class LlmUiState(
     val draft: String get() = drafts[selectedId].orEmpty()
     val busy: Boolean get() = phase != LlmPhase.Idle
     val selectedModelChoice: ChatModelChoice? get() = chatModels.firstOrNull { it.id == conversation?.modelId }
-    val modelReady: Boolean get() = selectedModelChoice?.ready == true
+    val activeExternalProvider: ExternalLlmProfile?
+        get() = externalProviders.firstOrNull { it.id == activeExternalProviderId && it.enabled }
+    val modelReady: Boolean get() = selectedModelChoice?.ready == true || activeExternalProvider != null
 }
 
 @OptIn(FlowPreview::class)
@@ -156,7 +169,10 @@ class LlmViewModel(
                 raw = prefs.getString("ggufBackend", null),
                 legacyGpuFlag = prefs.getBoolean("ggufUseVulkanGpu", false)
             ),
-            ggufCapabilities = GgufBackendCapabilities()
+            ggufCapabilities = GgufBackendCapabilities(),
+            agentModeEnabled = ExternalProviderRepository.isAgentModeEnabled(application),
+            externalProviders = ExternalProviderRepository.listProfiles(application),
+            activeExternalProviderId = ExternalProviderRepository.activeProviderId(application)
         )
     )
     val state: StateFlow<LlmUiState> = _state.asStateFlow()
@@ -623,12 +639,58 @@ class LlmViewModel(
         }
     }
 
+    fun setAgentModeEnabled(enabled: Boolean) {
+        ExternalProviderRepository.setAgentModeEnabled(getApplication(), enabled)
+        _state.update { it.copy(agentModeEnabled = enabled) }
+    }
+
+    fun selectExternalProvider(id: String?) {
+        ExternalProviderRepository.setActiveProviderId(getApplication(), id)
+        val enabled = if (!id.isNullOrBlank()) true else _state.value.agentModeEnabled
+        if (!id.isNullOrBlank()) ExternalProviderRepository.setAgentModeEnabled(getApplication(), true)
+        _state.update {
+            it.copy(
+                activeExternalProviderId = id,
+                agentModeEnabled = enabled
+            )
+        }
+    }
+
+    fun refreshExternalProviders() {
+        val ctx = getApplication<Application>()
+        _state.update {
+            it.copy(
+                externalProviders = ExternalProviderRepository.listProfiles(ctx),
+                activeExternalProviderId = ExternalProviderRepository.activeProviderId(ctx)
+            )
+        }
+    }
+
+    fun saveExternalProvider(profile: ExternalLlmProfile, apiKey: String?): String? {
+        return runCatching {
+            ExternalProviderRepository.saveProfile(getApplication(), profile, apiKey)
+            refreshExternalProviders()
+            null
+        }.getOrElse { err -> err.message ?: "保存失败" }
+    }
+
+    fun deleteExternalProvider(id: String) {
+        ExternalProviderRepository.deleteProfile(getApplication(), id)
+        refreshExternalProviders()
+    }
+
     fun send() {
         val snapshot = _state.value
         if (!snapshot.ready || snapshot.busy) return
         val attachedImage = snapshot.attachedImagePath
         val attached = snapshot.attachedDocument
         val conversation = snapshot.conversation ?: return
+        val externalBrain = snapshot.activeExternalProvider
+        val useAgentHarness = snapshot.agentModeEnabled || externalBrain != null
+        if (useAgentHarness && attached == null) {
+            sendViaAgentHarness(snapshot, conversation, externalBrain, attachedImage)
+            return
+        }
         val choice = snapshot.chatModels.firstOrNull { it.id == conversation.modelId }
         if (choice?.ready != true) {
             _state.update { it.copy(alert = "请先下载或选择已就绪的对话模型") }
@@ -697,6 +759,157 @@ class LlmViewModel(
         activeConversationId = conversation.id
         activeMessageId = assistant.id
         operation = viewModelScope.launch { generate(conversation.id, assistant.id) }
+    }
+
+    private fun sendViaAgentHarness(
+        snapshot: LlmUiState,
+        conversation: LlmConversation,
+        externalProvider: ExternalLlmProfile?,
+        attachedImage: String?
+    ) {
+        val choice = snapshot.chatModels.firstOrNull { it.id == conversation.modelId }
+        val apiKey = if (externalProvider != null) {
+            EncryptedSecretStore.getSecret(getApplication(), externalProvider.id)
+        } else ""
+        if (externalProvider != null && apiKey.isBlank()) {
+            _state.update { it.copy(alert = "请先在「设置 → Agent」为 ${externalProvider.name} 配置加密 API Key") }
+            return
+        }
+        if (externalProvider == null && choice?.ready != true) {
+            _state.update { it.copy(alert = "请先下载本机对话模型，或在「设置 → Agent」启用外部 HTTPS 大模型") }
+            return
+        }
+        val text = snapshot.draft.trim().ifBlank {
+            if (attachedImage != null) "请帮我分析或处理这张附带的图片。" else return
+        }
+        cancelRequested = false
+        val user = LlmMessage(UUID.randomUUID().toString(), "user", text, imagePath = attachedImage)
+        val assistant = LlmMessage(UUID.randomUUID().toString(), "assistant", "", status = LlmMessageStatus.Streaming)
+        updateConversation(conversation.id) { current ->
+            current.copy(
+                title = if (current.messages.isEmpty()) conversationTitle(text) else current.title,
+                messages = current.messages + user + assistant,
+                updatedAt = System.currentTimeMillis()
+            )
+        }
+        _state.update {
+            it.copy(
+                drafts = it.drafts + (conversation.id to ""),
+                attachedImagePath = null,
+                phase = LlmPhase.Generating,
+                workingModelId = externalProvider?.id ?: conversation.modelId,
+                usage = null,
+                error = null
+            )
+        }
+        activeConversationId = conversation.id
+        activeMessageId = assistant.id
+        operation = viewModelScope.launch {
+            runAgentHarnessTurn(conversation.id, assistant.id, externalProvider, apiKey, attachedImage)
+        }
+    }
+
+    private suspend fun runAgentHarnessTurn(
+        conversationId: String,
+        messageId: String,
+        externalProvider: ExternalLlmProfile?,
+        apiKey: String,
+        attachedImage: String?
+    ) {
+        val runtime = LocalMultimodalRuntime.get(getApplication())
+        val harness = OmniAgentHarness(runtime)
+        val snapshot = _state.value
+        val conv = snapshot.conversations.firstOrNull { it.id == conversationId } ?: return
+        val turns = conv.messages
+            .dropLast(1)
+            .filter { it.status != LlmMessageStatus.Failed && it.content.isNotBlank() }
+            .map { it.role to it.content }
+        val systemPrompt = conv.effectiveSystemPrompt(snapshot.systemPrompt)
+        val brain: AgentBrain = if (externalProvider != null) {
+            AgentBrain.ExternalHttps(
+                profile = externalProvider,
+                apiKey = apiKey,
+                maxTokens = snapshot.maxNewTokens.coerceAtLeast(1024),
+                temperature = snapshot.temperature
+            )
+        } else {
+            AgentBrain.LocalModel(
+                modelId = conv.modelId,
+                contextTokens = snapshot.contextTokens,
+                maxTokens = snapshot.maxNewTokens,
+                temperature = snapshot.temperature,
+                topP = snapshot.topP,
+                thinking = conv.thinking
+            )
+        }
+        try {
+            val result = harness.run(
+                brain = brain,
+                systemPrompt = systemPrompt,
+                conversationTurns = turns,
+                attachedImagePath = attachedImage,
+                onTracesUpdated = { traces ->
+                    updateAgentMessage(conversationId, messageId, traces = traces)
+                },
+                onStreamText = { text ->
+                    updateAgentMessage(conversationId, messageId, text = text)
+                }
+            )
+            updateAgentMessage(
+                conversationId = conversationId,
+                messageId = messageId,
+                text = result.finalText,
+                traces = result.traces,
+                artifacts = result.artifacts,
+                status = if (cancelRequested) LlmMessageStatus.Cancelled else LlmMessageStatus.Complete
+            )
+            _state.update {
+                it.copy(
+                    phase = LlmPhase.Idle,
+                    workingModelId = null,
+                    usage = LlmUsage(result.totalInputTokens, result.totalOutputTokens, 0, 0L, 0L)
+                )
+            }
+        } catch (ce: CancellationException) {
+            updateAgentMessage(conversationId, messageId, status = LlmMessageStatus.Cancelled)
+            _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null) }
+            throw ce
+        } catch (err: Throwable) {
+            updateAgentMessage(conversationId, messageId, status = LlmMessageStatus.Failed)
+            _state.update {
+                it.copy(
+                    phase = LlmPhase.Idle,
+                    workingModelId = null,
+                    error = if (it.selectedId == conversationId) err.message ?: err.toString() else it.error
+                )
+            }
+        } finally {
+            activeConversationId = null
+            activeMessageId = null
+            operation = null
+        }
+    }
+
+    private fun updateAgentMessage(
+        conversationId: String,
+        messageId: String,
+        text: String? = null,
+        traces: List<AgentToolTrace>? = null,
+        artifacts: List<AgentArtifact>? = null,
+        status: LlmMessageStatus? = null
+    ) {
+        updateConversation(conversationId) { conv ->
+            conv.copy(messages = conv.messages.map { msg ->
+                if (msg.id == messageId) {
+                    msg.copy(
+                        content = text ?: msg.content,
+                        toolTraces = traces ?: msg.toolTraces,
+                        artifacts = artifacts ?: msg.artifacts,
+                        status = status ?: msg.status
+                    )
+                } else msg
+            })
+        }
     }
 
     fun regenerateLast() {
@@ -1267,6 +1480,8 @@ class LlmViewModel(
                     null -> {
                         mnnEngine.cancel()
                         llamaEngine.cancel()
+                        LocalMultimodalRuntime.get(getApplication()).cancelCurrent()
+                        operation?.cancel()
                     }
                 }
             }

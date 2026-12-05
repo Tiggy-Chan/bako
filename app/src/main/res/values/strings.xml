@@ -1004,4 +1004,29 @@
     <string name="local_api_recent_requests">Recent API Requests</string>
     <string name="local_api_notif_title">Omni Pocket Local API</string>
     <string name="local_api_notif_detail">Listening on %1$s · %2$d requests served</string>
+
+    <string name="settings_tab_agent">Agent</string>
+    <string name="agent_harness_title">Omni Agent Harness</string>
+    <string name="agent_harness_subtitle">Orchestrate all local phone modalities (image, upscale, cutout, TTS, OCR, music, video, RAG, decision) directly from Chat.</string>
+    <string name="agent_enable_tools_toggle">Enable Local Multimodal Tools</string>
+    <string name="agent_tools_count_fmt">Registered on-device tools (%1$d)</string>
+    <string name="agent_external_providers_section">External Cloud LLM Brains (Optional)</string>
+    <string name="agent_add_provider">Add</string>
+    <string name="agent_external_privacy_note">Disabled by default. Only HTTPS endpoints are allowed and API keys are encrypted with Android Keystore AES-256-GCM. Heavy media generation, OCR, speech, and RAG stay 100% local on your phone.</string>
+    <string name="agent_active_brain_section">Active Orchestrator Brain</string>
+    <string name="agent_brain_local_title">Local On-Device LLM (100% Offline)</string>
+    <string name="agent_brain_local_detail">Uses your selected local GGUF / MNN model for tool calling with zero cloud traffic</string>
+    <string name="agent_key_stored_encrypted">API key encrypted in Android Keystore</string>
+    <string name="agent_key_missing">API key not set</string>
+    <string name="agent_provider_sheet_title">Configure External HTTPS Provider</string>
+    <string name="agent_provider_name">Provider name</string>
+    <string name="agent_provider_base_url">HTTPS Base URL</string>
+    <string name="agent_provider_model">Model ID</string>
+    <string name="agent_provider_api_key">API Key (Encrypted)</string>
+    <string name="agent_provider_key_keep_hint">Leave empty to keep existing encrypted key</string>
+    <string name="agent_cloud_header_fmt">Cloud %1$s · Local Tools</string>
+    <string name="agent_local_header_fmt">%1$s · Agent</string>
+    <string name="agent_chip_cloud">Cloud</string>
+    <string name="agent_trace_header_fmt">Local tool calls (%1$d)</string>
+    <string name="agent_manage_providers">Configure providers in Settings → Agent</string>
 </resources>

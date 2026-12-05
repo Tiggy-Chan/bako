@@ -1004,4 +1004,29 @@
     <string name="local_api_recent_requests">近期请求记录</string>
     <string name="local_api_notif_title">Omni Pocket 本机 API 服务</string>
     <string name="local_api_notif_detail">监听 %1$s · 已处理 %2$d 次请求</string>
+
+    <string name="settings_tab_agent">Agent</string>
+    <string name="agent_harness_title">Omni Agent 多模态编排</string>
+    <string name="agent_harness_subtitle">以对话为统一入口，通过工具调用直接驱动本机生图、超分、抠图、语音、OCR、音乐、视频、知识库与决策引擎。</string>
+    <string name="agent_enable_tools_toggle">启用本地全模态工具调用</string>
+    <string name="agent_tools_count_fmt">已注册本机工具（%1$d 项）</string>
+    <string name="agent_external_providers_section">外部大模型 API（可选 · 默认关闭）</string>
+    <string name="agent_add_provider">新增</string>
+    <string name="agent_external_privacy_note">默认完全离线关闭。启用外部强模型作为编排大脑时，强制仅走 HTTPS 且 API Key 通过 Android Keystore AES-256-GCM 加密存储；生图、超分、抠图、语音、扫描与知识库检索仍在手机本地执行。</string>
+    <string name="agent_active_brain_section">当前编排大脑</string>
+    <string name="agent_brain_local_title">本机离线大模型（全程离线）</string>
+    <string name="agent_brain_local_detail">使用当前对话所选的本地 GGUF / MNN 模型调度工具，零云端数据交互</string>
+    <string name="agent_key_stored_encrypted">API Key 已通过 Keystore 加密存储</string>
+    <string name="agent_key_missing">尚未填写 API Key</string>
+    <string name="agent_provider_sheet_title">配置外部 HTTPS 大模型 API</string>
+    <string name="agent_provider_name">服务名称</string>
+    <string name="agent_provider_base_url">HTTPS 接口地址 (Base URL)</string>
+    <string name="agent_provider_model">模型名称 (Model ID)</string>
+    <string name="agent_provider_api_key">API Key（加密保存）</string>
+    <string name="agent_provider_key_keep_hint">留空则保持已加密保存的密钥不变</string>
+    <string name="agent_cloud_header_fmt">云端编排 · %1$s · 本地执行</string>
+    <string name="agent_local_header_fmt">%1$s · Agent</string>
+    <string name="agent_chip_cloud">云端</string>
+    <string name="agent_trace_header_fmt">本机工具调用（%1$d 步）</string>
+    <string name="agent_manage_providers">前往「设置 → Agent」管理外部模型</string>
 </resources>

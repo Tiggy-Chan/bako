@@ -1,5 +1,7 @@
 package com.tiggy.qwenimage.data
 
+import com.tiggy.qwenimage.agent.AgentArtifact
+import com.tiggy.qwenimage.agent.AgentToolTrace
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -191,7 +193,9 @@ data class LlmMessage(
     val status: LlmMessageStatus = LlmMessageStatus.Complete,
     val createdAt: Long = System.currentTimeMillis(),
     val citations: List<LlmCitation> = emptyList(),
-    val imagePath: String? = null
+    val imagePath: String? = null,
+    val toolTraces: List<AgentToolTrace> = emptyList(),
+    val artifacts: List<AgentArtifact> = emptyList()
 ) {
     init { require(role == "user" || role == "assistant") { "不支持的对话角色" } }
 
@@ -206,6 +210,12 @@ data class LlmMessage(
         if (!imagePath.isNullOrBlank()) {
             put("imagePath", imagePath)
         }
+        if (toolTraces.isNotEmpty()) {
+            put("toolTraces", JSONArray().apply { toolTraces.forEach { put(it.toJson()) } })
+        }
+        if (artifacts.isNotEmpty()) {
+            put("artifacts", JSONArray().apply { artifacts.forEach { put(it.toJson()) } })
+        }
     }
 
     companion object {
@@ -218,7 +228,13 @@ data class LlmMessage(
             citations = json.optJSONArray("citations")?.let { arr ->
                 (0 until arr.length()).map { LlmCitation.fromJson(arr.getJSONObject(it)) }
             }.orEmpty(),
-            imagePath = json.optString("imagePath").takeIf { it.isNotBlank() }
+            imagePath = json.optString("imagePath").takeIf { it.isNotBlank() },
+            toolTraces = json.optJSONArray("toolTraces")?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentToolTrace::fromJson) }
+            }.orEmpty(),
+            artifacts = json.optJSONArray("artifacts")?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentArtifact::fromJson) }
+            }.orEmpty()
         )
     }
 }

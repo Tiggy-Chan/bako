@@ -432,7 +432,9 @@ private fun Destination(
                 transcribeViewModel = transcribeViewModel,
                 onMenu = onMenu,
                 onModels = { onPage(AppPage.Models) },
-                onManageKnowledgeBases = { onPage(AppPage.KnowledgeBase) }
+                onManageKnowledgeBases = { onPage(AppPage.KnowledgeBase) },
+                onPreviewImage = onPreview,
+                onOpenSettings = { onPage(AppPage.Settings) }
             )
             AppDomain.Decision -> DecisionScreen(
                 viewModel = decisionViewModel,

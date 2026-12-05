@@ -1004,4 +1004,29 @@
     <string name="local_api_recent_requests">近期請求紀錄</string>
     <string name="local_api_notif_title">Omni Pocket 本機 API 服務</string>
     <string name="local_api_notif_detail">監聽 %1$s · 已處理 %2$d 次請求</string>
+
+    <string name="settings_tab_agent">Agent</string>
+    <string name="agent_harness_title">Omni Agent 多模態編排</string>
+    <string name="agent_harness_subtitle">以對話為統一入口，透過工具呼叫直接驅動本機生圖、超分、去背、語音、OCR、音樂、影片、知識庫與決策引擎。</string>
+    <string name="agent_enable_tools_toggle">啟用本機全模態工具呼叫</string>
+    <string name="agent_tools_count_fmt">已註冊本機工具（%1$d 項）</string>
+    <string name="agent_external_providers_section">外部大模型 API（選用 · 預設關閉）</string>
+    <string name="agent_add_provider">新增</string>
+    <string name="agent_external_privacy_note">預設完全離線關閉。啟用外部強模型作為編排大腦時，強制僅走 HTTPS 且 API Key 透過 Android Keystore AES-256-GCM 加密儲存；生圖、超分、去背、語音、掃描與知識庫檢索仍在手機本機執行。</string>
+    <string name="agent_active_brain_section">目前編排大腦</string>
+    <string name="agent_brain_local_title">本機離線大模型（全程離線）</string>
+    <string name="agent_brain_local_detail">使用目前對話所選的本機 GGUF / MNN 模型排程工具，零雲端資料傳輸</string>
+    <string name="agent_key_stored_encrypted">API Key 已透過 Keystore 加密儲存</string>
+    <string name="agent_key_missing">尚未填寫 API Key</string>
+    <string name="agent_provider_sheet_title">設定外部 HTTPS 大模型 API</string>
+    <string name="agent_provider_name">服務名稱</string>
+    <string name="agent_provider_base_url">HTTPS 介面位址 (Base URL)</string>
+    <string name="agent_provider_model">模型名稱 (Model ID)</string>
+    <string name="agent_provider_api_key">API Key（加密保存）</string>
+    <string name="agent_provider_key_keep_hint">留空則保持已加密保存的金鑰不變</string>
+    <string name="agent_cloud_header_fmt">雲端編排 · %1$s · 本機執行</string>
+    <string name="agent_local_header_fmt">%1$s · Agent</string>
+    <string name="agent_chip_cloud">雲端</string>
+    <string name="agent_trace_header_fmt">本機工具呼叫（%1$d 步）</string>
+    <string name="agent_manage_providers">前往「設定 → Agent」管理外部模型</string>
 </resources>

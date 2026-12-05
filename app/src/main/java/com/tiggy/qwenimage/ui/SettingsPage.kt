@@ -71,7 +71,7 @@ import com.tiggy.qwenimage.engine.ThermalPowerProfile
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class SettingsTab { General, LocalApi, Chat, Decision, Image, Video, Music, Voice }
+private enum class SettingsTab { General, LocalApi, Agent, Chat, Decision, Image, Video, Music, Voice }
 
 private val ContextWindowPresets = listOf(2048, 4096, 8192, 16384, 32768, 65536)
 private val MaxNewTokenPresets = listOf(512, 1024, 2048, 4096, 8192)
@@ -196,6 +196,7 @@ fun SettingsPage(
                         val label = when (tab) {
                             SettingsTab.General -> tr(R.string.settings_tab_general)
                             SettingsTab.LocalApi -> tr(R.string.settings_tab_local_api)
+                            SettingsTab.Agent -> tr(R.string.settings_tab_agent)
                             SettingsTab.Chat -> tr(R.string.nav_chat)
                             SettingsTab.Decision -> tr(R.string.nav_decision)
                             SettingsTab.Image -> tr(R.string.nav_image)
@@ -315,6 +316,12 @@ fun SettingsPage(
                         SettingsTab.LocalApi -> {
                             item(key = "local-api-panel") {
                                 LocalApiSettingsContent()
+                            }
+                        }
+
+                        SettingsTab.Agent -> {
+                            item(key = "agent-panel") {
+                                AgentSettingsContent(llmViewModel = llmViewModel)
                             }
                         }
 
