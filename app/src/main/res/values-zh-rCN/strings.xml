@@ -987,7 +987,10 @@
     <string name="settings_tab_local_api">本机 API</string>
     <string name="local_api_title">手机本地推理 API 服务</string>
     <string name="local_api_subtitle">将本机已下载的全模态模型开放为标准 OpenAI（/v1/*）与 Anthropic（/v1/messages，可直连 Claude Code）接口，全程本机离线推理并强制 Token 鉴权。</string>
-    <string name="local_api_status_running">运行中 · %1$s · 已处理 %2$d 次请求</string>
+    <string name="local_api_status_running">运行中 · %1$s · %2$d 次请求</string>
+    <string name="local_api_mod_embedding">向量</string>
+    <string name="local_api_mod_upscaler">超分</string>
+    <string name="local_api_mod_matting">抠图</string>
     <string name="local_api_status_stopped">已停止 · 默认仅本机回环监听</string>
     <string name="local_api_sec_network">监听范围与鉴权</string>
     <string name="local_api_allow_lan">允许局域网访问</string>

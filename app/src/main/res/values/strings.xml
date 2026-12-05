@@ -988,6 +988,9 @@
     <string name="local_api_title">On-Device API Server</string>
     <string name="local_api_subtitle">Expose local phone models via OpenAI (/v1/*), Anthropic (/v1/messages for Claude Code), and all local modalities with mandatory token auth.</string>
     <string name="local_api_status_running">Running · %1$s · %2$d requests</string>
+    <string name="local_api_mod_embedding">Embedding</string>
+    <string name="local_api_mod_upscaler">Upscale</string>
+    <string name="local_api_mod_matting">Cutout</string>
     <string name="local_api_status_stopped">Stopped · Offline loopback default</string>
     <string name="local_api_sec_network">Network &amp; Security</string>
     <string name="local_api_allow_lan">Allow LAN access</string>

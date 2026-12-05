@@ -780,6 +780,8 @@ private fun LiveRecordCloneSheet(
                             onValueChange = { refText = it.take(800) },
                             label = tr(R.string.voice_ref_text_optional),
                             placeholder = tr(R.string.voice_ref_text_hint),
+                            minLines = 2,
+                            maxLines = 3,
                             modifier = Modifier.fillMaxWidth()
                         )
                         if (asrReady) {

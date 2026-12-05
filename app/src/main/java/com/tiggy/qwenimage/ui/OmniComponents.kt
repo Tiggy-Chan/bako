@@ -398,7 +398,7 @@ fun ComposerChip(
             }
             if (label.isNotEmpty()) {
                 Text(label, color = contentColor,
-                    style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

@@ -250,7 +250,7 @@ fun LocalApiSettingsContent() {
             ) {
                 chatModels.forEach { m ->
                     ComposerChip(
-                        label = m.name.take(22),
+                        label = m.name,
                         onClick = { LocalApiServerController.updateConfig(context) { it.copy(defaultChatModelId = m.id) } },
                         selected = activeDefaultModel == m.id
                     )
@@ -269,13 +269,27 @@ fun LocalApiSettingsContent() {
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 grouped.forEach { (modality, list) ->
+                    val modLabel = when (modality) {
+                        "chat" -> tr(R.string.nav_chat)
+                        "embedding" -> tr(R.string.local_api_mod_embedding)
+                        "tts" -> tr(R.string.nav_voice)
+                        "asr" -> tr(R.string.nav_transcribe)
+                        "ocr" -> tr(R.string.nav_ocr)
+                        "image" -> tr(R.string.nav_image)
+                        "upscaler" -> tr(R.string.local_api_mod_upscaler)
+                        "matting" -> tr(R.string.local_api_mod_matting)
+                        "music" -> tr(R.string.nav_music)
+                        "video" -> tr(R.string.nav_video)
+                        "decision" -> tr(R.string.nav_decision)
+                        else -> modality
+                    }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = OmniColors.Field,
                         border = BorderStroke(0.5.dp, OmniColors.Line)
                     ) {
                         Text(
-                            "$modality (${list.size})",
+                            "$modLabel (${list.size})",
                             color = OmniColors.Ink,
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
