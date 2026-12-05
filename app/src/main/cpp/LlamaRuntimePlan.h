@@ -311,12 +311,48 @@ inline std::string StripLeadingThinkBlock(const std::string& content) {
     return content.substr(rest);
 }
 
+// 0 = off, 1 = low, 2 = high, 3 = xhigh (clamped to [0..3]).
+enum class ReasoningEffortLevel : int {
+    Off = 0,
+    Low = 1,
+    High = 2,
+    XHigh = 3,
+};
+
+constexpr ReasoningEffortLevel ClampReasoningEffort(int raw) {
+    return (raw <= 0) ? ReasoningEffortLevel::Off
+         : (raw == 1) ? ReasoningEffortLevel::Low
+         : (raw == 2) ? ReasoningEffortLevel::High
+                      : ReasoningEffortLevel::XHigh;
+}
+
+constexpr const char* Qwen4EffortString(ReasoningEffortLevel effort) {
+    switch (effort) {
+        case ReasoningEffortLevel::Off:   return "off";
+        case ReasoningEffortLevel::Low:   return "low";
+        case ReasoningEffortLevel::High:  return "high";
+        case ReasoningEffortLevel::XHigh: return "xhigh";
+    }
+    return "off";
+}
+
+constexpr const char* InklingEffortString(ReasoningEffortLevel effort) {
+    switch (effort) {
+        case ReasoningEffortLevel::Off:   return "0";
+        case ReasoningEffortLevel::Low:   return "0.3";
+        case ReasoningEffortLevel::High:  return "0.8";
+        case ReasoningEffortLevel::XHigh: return "1.0";
+    }
+    return "0";
+}
+
 inline std::pair<std::string, bool> FormatQwen4Prompt(
     const std::vector<std::pair<std::string, std::string>>& messages,
-    bool enableThinking) {
+    ReasoningEffortLevel effort) {
+    const bool enableThinking = (effort != ReasoningEffortLevel::Off);
     std::ostringstream out;
     out << "<|im_start|>system\nReasoning effort is set to "
-        << (enableThinking ? "high" : "off") << ".<|im_end|>\n";
+        << Qwen4EffortString(effort) << ".<|im_end|>\n";
     for (const auto& [role, content] : messages) {
         if (role == "assistant") {
             out << "<|im_start|>assistant\n<think></think>" << StripLeadingThinkBlock(content) << "<|im_end|>\n";
@@ -328,6 +364,12 @@ inline std::pair<std::string, bool> FormatQwen4Prompt(
     out << "<|im_start|>assistant\n<think>";
     if (!enableThinking) out << "</think>";
     return {out.str(), enableThinking};
+}
+
+inline std::pair<std::string, bool> FormatQwen4Prompt(
+    const std::vector<std::pair<std::string, std::string>>& messages,
+    bool enableThinking) {
+    return FormatQwen4Prompt(messages, enableThinking ? ReasoningEffortLevel::High : ReasoningEffortLevel::Off);
 }
 
 inline int Utf8LeadLength(unsigned char first) {

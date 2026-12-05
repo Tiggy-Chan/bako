@@ -14,6 +14,7 @@ import com.tiggy.qwenimage.data.OcrTaskMode
 import com.tiggy.qwenimage.data.SpeechVoiceProfile
 import com.tiggy.qwenimage.engine.LocalApiBackend
 import com.tiggy.qwenimage.engine.LocalApiModelInfo
+import com.tiggy.qwenimage.engine.ReasoningEffort
 import com.tiggy.qwenimage.engine.LocalArtifactOutput
 import com.tiggy.qwenimage.engine.LocalChatCompletionOutput
 import org.json.JSONArray
@@ -32,6 +33,7 @@ class LocalApiServerIntegrationTest {
         private val workDir: File,
         private val failChatWith: String? = null
     ) : LocalApiBackend {
+        @Volatile var lastReasoningEffort: ReasoningEffort = ReasoningEffort.Off
         override fun listReadyModels(): List<LocalApiModelInfo> = listOf(
             LocalApiModelInfo("inkling2-mini", "Inkling-2-Mini", "chat", "llama.cpp", true),
             LocalApiModelInfo("ming3_tts", "Ming-3.0-tts 0.5B", "tts", "audio.cpp"),
@@ -51,8 +53,10 @@ class LocalApiServerIntegrationTest {
             topP: Float,
             repeatPenalty: Float,
             thinking: Boolean,
+            reasoningEffort: ReasoningEffort,
             onDelta: (String) -> Boolean
         ): LocalChatCompletionOutput {
+            lastReasoningEffort = reasoningEffort
             failChatWith?.let { throw java.io.IOException(it) }
             onDelta("Hello ")
             onDelta("from phone!")
@@ -368,6 +372,57 @@ class LocalApiServerIntegrationTest {
             server.updateRuntimeConfig(defaultCfg.copy(requireAuth = false))
             val (reopenCode, _) = http(port, "GET", "/v1/models")
             assertEquals(200, reopenCode)
+        } finally {
+            server.stop()
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun forwardsFourTierReasoningEffortFromOpenAiAndAnthropicRequests() {
+        val tmpDir = createTempDir("local-api-effort-test")
+        val backend = FakeBackend(tmpDir)
+        val server = LocalApiServer(backend, tmpDir)
+        try {
+            val port = server.start(LocalApiConfig(port = 0)).getOrThrow()
+
+            // OpenAI top-level reasoning_effort = "xhigh"
+            val oaiXhigh = JSONObject()
+                .put("model", "qwen4-35b-a3b")
+                .put("reasoning_effort", "xhigh")
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Solve")))
+                .toString()
+            assertEquals(200, http(port, "POST", "/v1/chat/completions", emptyMap(), oaiXhigh).first)
+            assertEquals(ReasoningEffort.XHigh, backend.lastReasoningEffort)
+
+            // OpenAI nested reasoning.effort = "low"
+            val oaiLow = JSONObject()
+                .put("model", "qwen4-35b-a3b")
+                .put("reasoning", JSONObject().put("effort", "low"))
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Hi")))
+                .toString()
+            assertEquals(200, http(port, "POST", "/v1/chat/completions", emptyMap(), oaiLow).first)
+            assertEquals(ReasoningEffort.Low, backend.lastReasoningEffort)
+
+            // Anthropic output_config.effort = "max" -> XHigh
+            val anthMax = JSONObject()
+                .put("model", "qwen4-35b-a3b")
+                .put("max_tokens", 128)
+                .put("output_config", JSONObject().put("effort", "max"))
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Prove")))
+                .toString()
+            assertEquals(200, http(port, "POST", "/v1/messages", emptyMap(), anthMax).first)
+            assertEquals(ReasoningEffort.XHigh, backend.lastReasoningEffort)
+
+            // Anthropic thinking.type = "disabled" overrides to Off
+            val anthOff = JSONObject()
+                .put("model", "qwen4-35b-a3b")
+                .put("max_tokens", 128)
+                .put("thinking", JSONObject().put("type", "disabled"))
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Hi")))
+                .toString()
+            assertEquals(200, http(port, "POST", "/v1/messages", emptyMap(), anthOff).first)
+            assertEquals(ReasoningEffort.Off, backend.lastReasoningEffort)
         } finally {
             server.stop()
             tmpDir.deleteRecursively()

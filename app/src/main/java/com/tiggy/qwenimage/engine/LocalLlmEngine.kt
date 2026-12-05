@@ -37,6 +37,30 @@ enum class KvCachePrecision(val nativeMode: Int, val label: String, val detail: 
     Q4_0(2, "Q4_0", "长上下文极致省内存")
 }
 
+enum class ReasoningEffort(val nativeCode: Int, val apiValue: String) {
+    Off(0, "off"),
+    Low(1, "low"),
+    High(2, "high"),
+    XHigh(3, "xhigh");
+
+    val isEnabled: Boolean get() = this != Off
+
+    companion object {
+        fun fromLegacy(thinking: Boolean): ReasoningEffort = if (thinking) High else Off
+
+        fun fromRaw(raw: String?, fallback: ReasoningEffort = Off): ReasoningEffort {
+            val key = raw?.trim()?.lowercase()?.ifBlank { null } ?: return fallback
+            return when (key) {
+                "off", "none", "disabled", "false", "0" -> Off
+                "low", "minimal", "1" -> Low
+                "medium", "med", "high", "enabled", "true", "2" -> High
+                "xhigh", "max", "ultra", "extra_high", "3" -> XHigh
+                else -> fallback
+            }
+        }
+    }
+}
+
 enum class GgufComputeBackend(val nativeCode: Int, val prefKey: String) {
     Auto(0, "auto"),
     Cpu(1, "cpu"),

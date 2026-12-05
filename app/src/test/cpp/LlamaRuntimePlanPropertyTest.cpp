@@ -243,23 +243,29 @@ static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
         }
     }
 
-    // 2. Qwen4 prompt template: <think> / </think> balance & no double-think on assistant echoes.
-    for (bool thinking : {false, true}) {
+    // 2. Qwen4 prompt template: all 4 official tiers (off / low / high / xhigh) + Inkling numeric mapping.
+    const std::pair<ReasoningEffortLevel, const char*> tiers[] = {
+        {ReasoningEffortLevel::Off,   "off"},
+        {ReasoningEffortLevel::Low,   "low"},
+        {ReasoningEffortLevel::High,  "high"},
+        {ReasoningEffortLevel::XHigh, "xhigh"},
+    };
+    for (const auto& [level, label] : tiers) {
+        const bool thinking = (level != ReasoningEffortLevel::Off);
         std::vector<std::pair<std::string, std::string>> msgs = {
             {"developer", "Be concise."},
             {"user", "Hi"},
             {"assistant", "<think>prior thought</think>\nHello!"},
             {"user", "Next?"},
         };
-        const auto formatted = FormatQwen4Prompt(msgs, thinking);
+        const auto formatted = FormatQwen4Prompt(msgs, level);
         const std::string& prompt = formatted.first;
         const bool opened = formatted.second;
         assert(opened == thinking);
-        assert(prompt.find("Reasoning effort is set to " + std::string(thinking ? "high." : "off.")) != std::string::npos);
-        assert(prompt.find("<|im_start|>developer") == std::string::npos); // mapped to system
-        assert(prompt.find("prior thought") == std::string::npos);         // stripped duplicate prior think
+        assert(prompt.find("Reasoning effort is set to " + std::string(label) + ".") != std::string::npos);
+        assert(prompt.find("<|im_start|>developer") == std::string::npos);
+        assert(prompt.find("prior thought") == std::string::npos);
         assert(prompt.find("<think></think>Hello!<|im_end|>") != std::string::npos);
-        // Count <think> vs </think>
         auto countSub = [&](const char* sub) {
             size_t c = 0, p = 0;
             while ((p = prompt.find(sub, p)) != std::string::npos) { ++c; p += std::strlen(sub); }
@@ -269,6 +275,12 @@ static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
         const size_t nClose = countSub("</think>");
         assert(thinking ? (nOpen == nClose + 1) : (nOpen == nClose));
     }
+    assert(std::string(InklingEffortString(ReasoningEffortLevel::Off)) == "0");
+    assert(std::string(InklingEffortString(ReasoningEffortLevel::Low)) == "0.3");
+    assert(std::string(InklingEffortString(ReasoningEffortLevel::High)) == "0.8");
+    assert(std::string(InklingEffortString(ReasoningEffortLevel::XHigh)) == "1.0");
+    assert(ClampReasoningEffort(-99) == ReasoningEffortLevel::Off);
+    assert(ClampReasoningEffort(99) == ReasoningEffortLevel::XHigh);
 
     // 3. UTF-8 byte sequence validity: reject overlong, surrogates (U+D800..U+DFFF), and > U+10FFFF.
     const std::string badUtf8[] = {

@@ -307,7 +307,7 @@ void EnsureLlamaRuntimeInitialized() {
 }
 
 std::string BuildKvCachePath(const std::string& modelPath, int ctxTokens, int kvMode,
-                             const std::string& convId, bool thinking) {
+                             const std::string& convId, int reasoningEffort) {
     std::string dir;
     {
         std::lock_guard<std::mutex> lock(gKvCacheDirMutex);
@@ -315,7 +315,7 @@ std::string BuildKvCachePath(const std::string& modelPath, int ctxTokens, int kv
     }
     if (dir.empty()) return {};
     const std::string keyInput = modelPath + "|" + std::to_string(ctxTokens) + "|" +
-                                 std::to_string(kvMode) + "|" + convId + "|" + (thinking ? "1" : "0");
+                                 std::to_string(kvMode) + "|" + convId + "|r" + std::to_string(reasoningEffort);
     uint64_t hash = 14695981039346656037ULL;
     for (unsigned char c : keyInput) hash = (hash ^ c) * 1099511628211ULL;
     char hex[17];
@@ -453,12 +453,12 @@ bool IsInklingTemplate(const std::string& t) {
     return t.find("<|message_user|>") != std::string::npos && t.find("<|content_text|>") != std::string::npos;
 }
 
-std::string FormatInklingMessages(const LlamaChatMessages& messages, bool enableThinking, const std::string& mediaMarker) {
+std::string FormatInklingMessages(const LlamaChatMessages& messages, ReasoningEffortLevel effort, const std::string& mediaMarker) {
     std::ostringstream out;
     bool effortEmitted = false;
     auto emitEffort = [&]() {
         out << "<|message_system|><|content_text|>Thinking effort level: "
-            << (enableThinking ? "0.9" : "0") << "<|end_message|>";
+            << InklingEffortString(effort) << "<|end_message|>";
         effortEmitted = true;
     };
     for (const auto& [role, content] : messages) {
@@ -563,7 +563,7 @@ struct LlamaChatSession::Impl {
     bool mtpKvSynced = false;
     std::vector<float> mtpPendingH;
     std::string modelArch, loadedModelPath, activeBackendLabel = "CPU", conversationId;
-    bool thinking = false;
+    int reasoningEffort = 0;
     std::vector<llama_token> kvTokens;
     std::atomic<bool> cancelled{false};
     std::mutex executionMutex;
@@ -596,15 +596,17 @@ struct LlamaChatSession::Impl {
         return raw != nullptr && IsInklingTemplate(raw);
     }
 
-    std::pair<std::string, bool> RenderPrompt(const LlamaChatMessages& messages, bool enableThinking) const {
-        if (modelArch == "qwen4exp") return FormatQwen4Prompt(messages, enableThinking);
+    std::pair<std::string, bool> RenderPrompt(const LlamaChatMessages& messages, int rawEffort) const {
+        const ReasoningEffortLevel effort = ClampReasoningEffort(rawEffort);
+        const bool enableThinking = (effort != ReasoningEffortLevel::Off);
+        if (modelArch == "qwen4exp") return FormatQwen4Prompt(messages, effort);
         const char* raw = llama_model_chat_template(model, nullptr);
         const std::string tmplHint = raw ? std::string(raw) : std::string();
         std::string mediaMarker;
 #if defined(OMNI_LLAMA_HAS_MTMD)
         mediaMarker = mtmd_default_marker();
 #endif
-        if (IsInklingTemplate(tmplHint)) return {FormatInklingMessages(messages, enableThinking, mediaMarker), false};
+        if (IsInklingTemplate(tmplHint)) return {FormatInklingMessages(messages, effort, mediaMarker), false};
         if (IsPaddleOcrTemplate(tmplHint)) return {FormatPaddleOcrMessages(messages, mediaMarker), false};
 
         std::vector<llama_chat_message> chat;
@@ -1171,7 +1173,7 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
         auto bmpPtrs = bitmaps.c_ptr();
         mtmd::input_chunks chunks;
         auto tokVision = [&]() -> int32_t {
-            auto [rendered, opened] = impl_->RenderPrompt(history, request.thinking);
+            auto [rendered, opened] = impl_->RenderPrompt(history, request.reasoningEffort);
             promptOpenedThink = opened;
             mtmd_input_text txt{rendered.c_str(), rendered.size(), ShouldAddBos(impl_->vocab, rendered), true};
             chunks.ptr.reset(mtmd_input_chunks_init());
@@ -1193,7 +1195,7 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
         if (impl_->mtpContext) { llama_memory_clear(llama_get_memory(impl_->mtpContext), true); impl_->mtpKvSynced = false; }
         impl_->kvTokens.clear();
         impl_->conversationId = request.conversationId;
-        impl_->thinking = request.thinking;
+        impl_->reasoningEffort = static_cast<int>(ClampReasoningEffort(request.reasoningEffort));
 
         const int64_t t0 = NowUs();
         llama_pos newPast = 0;
@@ -1214,13 +1216,14 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
         return result;
 #endif
     } else {
+        const int clampedEffort = static_cast<int>(ClampReasoningEffort(request.reasoningEffort));
         LlamaChatMessages history = request.messages;
-        auto [prompt, opened] = impl_->RenderPrompt(history, request.thinking);
+        auto [prompt, opened] = impl_->RenderPrompt(history, clampedEffort);
         promptOpenedThink = opened;
         std::vector<llama_token> promptTokens = impl_->Tokenize(prompt);
         while (static_cast<int>(promptTokens.size()) + request.maxNewTokens > impl_->contextTokens && history.size() > 2) {
             result.droppedMessages += DropOldestTurn(history);
-            std::tie(prompt, promptOpenedThink) = impl_->RenderPrompt(history, request.thinking);
+            std::tie(prompt, promptOpenedThink) = impl_->RenderPrompt(history, clampedEffort);
             promptTokens = impl_->Tokenize(prompt);
         }
         if (promptTokens.empty()) { result.error = "对话输入分词失败"; return result; }
@@ -1236,14 +1239,14 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             return n;
         };
         const std::string kvPath = BuildKvCachePath(impl_->loadedModelPath, impl_->contextTokens.load(),
-                                                    impl_->kvQuantMode, request.conversationId, request.thinking);
+                                                    impl_->kvQuantMode, request.conversationId, clampedEffort);
         bool restoredFromDisk = false;
         size_t common = 0;
-        if (impl_->conversationId == request.conversationId && impl_->thinking == request.thinking) {
+        if (impl_->conversationId == request.conversationId && impl_->reasoningEffort == clampedEffort) {
             common = commonPrefix();
         } else {
             impl_->conversationId = request.conversationId;
-            impl_->thinking = request.thinking;
+            impl_->reasoningEffort = clampedEffort;
             impl_->kvTokens.clear();
             impl_->mtpKvSynced = false;
             std::error_code fEc;
@@ -1500,7 +1503,8 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
     if (!isVisionTurn && (result.finish == LlamaChatFinish::Finished || result.finish == LlamaChatFinish::MaxTokens) &&
         impl_->kvTokens.size() >= 64 && impl_->kvTokens.size() <= static_cast<size_t>(impl_->contextTokens.load())) {
         const std::string kvPath = BuildKvCachePath(impl_->loadedModelPath, impl_->contextTokens.load(),
-                                                    impl_->kvQuantMode, request.conversationId, request.thinking);
+                                                    impl_->kvQuantMode, request.conversationId,
+                                                    static_cast<int>(ClampReasoningEffort(request.reasoningEffort)));
         if (!kvPath.empty()) {
             const std::string tmp = kvPath + ".tmp";
             const size_t n = llama_state_seq_save_file(impl_->context, tmp.c_str(), 0, impl_->kvTokens.data(), impl_->kvTokens.size());

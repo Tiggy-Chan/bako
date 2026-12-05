@@ -81,6 +81,7 @@ class LocalLlamaChatEngine : AutoCloseable {
         thinking: Boolean,
         sampling: ChatSamplingParams = ChatSamplingParams(),
         imagePaths: List<String> = emptyList(),
+        reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking),
         callback: LlmStreamCallback
     ): NativeLlmResult = execution.withLock {
         withContext(Dispatchers.Default) {
@@ -95,7 +96,7 @@ class LocalLlamaChatEngine : AutoCloseable {
                     messages.map { it.second }.toTypedArray(),
                     imagePaths.toTypedArray(),
                     maxNewTokens,
-                    thinking,
+                    reasoningEffort.nativeCode,
                     sampling.temperature,
                     sampling.topP,
                     sampling.topK,
@@ -208,7 +209,7 @@ class LocalLlamaChatEngine : AutoCloseable {
         @JvmStatic private external fun nativeActiveBackendLabel(handle: Long): String?
         @JvmStatic private external fun nativeGenerate(
             handle: Long, conversationId: String, roles: Array<String>, contents: Array<String>,
-            imagePaths: Array<String>, maxNewTokens: Int, thinking: Boolean, temperature: Float,
+            imagePaths: Array<String>, maxNewTokens: Int, reasoningEffort: Int, temperature: Float,
             topP: Float, topK: Int, repeatPenalty: Float, callback: LlmStreamCallback
         ): NativeLlmResult
         @JvmStatic private external fun nativeCancel(handle: Long)

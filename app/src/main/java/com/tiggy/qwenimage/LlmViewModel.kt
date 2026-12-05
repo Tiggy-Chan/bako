@@ -40,6 +40,7 @@ import com.tiggy.qwenimage.engine.DocumentSummaryPipeline
 import com.tiggy.qwenimage.engine.DocumentSummaryProgress
 import com.tiggy.qwenimage.engine.GgufBackendCapabilities
 import com.tiggy.qwenimage.engine.GgufComputeBackend
+import com.tiggy.qwenimage.engine.ReasoningEffort
 import com.tiggy.qwenimage.engine.KvCachePrecision
 import com.tiggy.qwenimage.engine.LocalInferenceCoordinator
 import com.tiggy.qwenimage.engine.LocalLlamaChatEngine
@@ -453,10 +454,14 @@ class LlmViewModel(
     }
 
     fun setThinking(value: Boolean) {
+        setReasoningEffort(ReasoningEffort.fromLegacy(value))
+    }
+
+    fun setReasoningEffort(effort: ReasoningEffort) {
         val conversation = _state.value.conversation ?: return
         if (activeConversationId == conversation.id && _state.value.busy) return
-        updateConversation(conversation.id) { it.copy(thinking = value) }
-        if (value && conversation.modelId == "qwen35-0.8b") {
+        updateConversation(conversation.id) { it.copy(thinking = effort.isEnabled, reasoningEffort = effort) }
+        if (effort.isEnabled && conversation.modelId == "qwen35-0.8b") {
             _state.update { it.copy(alert = "0.8B 可能反复思考；达到上限会停止，可换用更大的模型") }
         }
     }
@@ -1080,9 +1085,10 @@ class LlmViewModel(
                                 conversationId = conversationId,
                                 messages = messages,
                                 maxNewTokens = maxNewTokens,
-                                thinking = conversation.thinking,
+                                thinking = conversation.reasoningEffort.isEnabled,
                                 sampling = sampling,
-                                imagePaths = turnImagePaths
+                                imagePaths = turnImagePaths,
+                                reasoningEffort = conversation.reasoningEffort
                             ) { chunk ->
                                 raw += chunk
                                 if (activeConversationId == conversationId && activeMessageId == messageId) {
@@ -1121,9 +1127,10 @@ class LlmViewModel(
                                         conversationId = conversationId,
                                         messages = messages,
                                         maxNewTokens = cpuMaxNewTokens,
-                                        thinking = conversation.thinking,
+                                        thinking = conversation.reasoningEffort.isEnabled,
                                         sampling = sampling,
-                                        imagePaths = turnImagePaths
+                                        imagePaths = turnImagePaths,
+                                        reasoningEffort = conversation.reasoningEffort
                                     ) { chunk ->
                                         raw += chunk
                                         if (activeConversationId == conversationId && activeMessageId == messageId) {

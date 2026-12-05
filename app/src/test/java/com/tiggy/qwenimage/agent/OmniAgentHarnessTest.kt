@@ -15,6 +15,7 @@ import com.tiggy.qwenimage.data.OcrTaskMode
 import com.tiggy.qwenimage.data.SpeechVoiceProfile
 import com.tiggy.qwenimage.engine.LocalApiBackend
 import com.tiggy.qwenimage.engine.LocalApiModelInfo
+import com.tiggy.qwenimage.engine.ReasoningEffort
 import com.tiggy.qwenimage.engine.LocalArtifactOutput
 import com.tiggy.qwenimage.engine.LocalChatCompletionOutput
 import kotlinx.coroutines.runBlocking
@@ -47,6 +48,7 @@ class OmniAgentHarnessTest {
             topP: Float,
             repeatPenalty: Float,
             thinking: Boolean,
+            reasoningEffort: ReasoningEffort,
             onDelta: (String) -> Boolean
         ): LocalChatCompletionOutput {
             chatTurn++

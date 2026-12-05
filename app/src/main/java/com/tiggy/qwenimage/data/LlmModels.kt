@@ -2,6 +2,7 @@ package com.tiggy.qwenimage.data
 
 import com.tiggy.qwenimage.agent.AgentArtifact
 import com.tiggy.qwenimage.agent.AgentToolTrace
+import com.tiggy.qwenimage.engine.ReasoningEffort
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -262,7 +263,8 @@ data class LlmConversation(
     val updatedAt: Long = System.currentTimeMillis(),
     /** Optional per-conversation system prompt overriding the global default in Settings. */
     val systemPrompt: String? = null,
-    val pinned: Boolean = false
+    val pinned: Boolean = false,
+    val reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking)
 ) {
     init {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "会话 ID 无效" }
@@ -294,7 +296,9 @@ data class LlmConversation(
     }
 
     fun toJson() = JSONObject().apply {
-        put("id", id); put("title", title); put("modelId", modelId); put("thinking", thinking)
+        put("id", id); put("title", title); put("modelId", modelId)
+        put("thinking", reasoningEffort.isEnabled)
+        put("reasoningEffort", reasoningEffort.apiValue)
         put("createdAt", createdAt); put("updatedAt", updatedAt)
         if (!systemPrompt.isNullOrBlank()) put("systemPrompt", systemPrompt)
         if (pinned) put("pinned", true)
@@ -325,16 +329,24 @@ data class LlmConversation(
             )
         )
 
-        fun fromJson(json: JSONObject) = LlmConversation(
-            id = json.getString("id"), title = json.optString("title", "新对话"),
-            modelId = json.getString("modelId"), thinking = json.optBoolean("thinking"),
-            messages = (json.optJSONArray("messages") ?: JSONArray()).let { array ->
-                (0 until array.length()).map { LlmMessage.fromJson(array.getJSONObject(it)) }
-            },
-            createdAt = json.optLong("createdAt"), updatedAt = json.optLong("updatedAt"),
-            systemPrompt = json.optString("systemPrompt").takeIf { it.isNotBlank() }?.take(MAX_SYSTEM_PROMPT_CHARS),
-            pinned = json.optBoolean("pinned", false)
-        )
+        fun fromJson(json: JSONObject): LlmConversation {
+            val legacyThinking = json.optBoolean("thinking")
+            val effort = ReasoningEffort.fromRaw(
+                json.optString("reasoningEffort").takeIf { it.isNotBlank() },
+                fallback = ReasoningEffort.fromLegacy(legacyThinking)
+            )
+            return LlmConversation(
+                id = json.getString("id"), title = json.optString("title", "新对话"),
+                modelId = json.getString("modelId"), thinking = effort.isEnabled,
+                messages = (json.optJSONArray("messages") ?: JSONArray()).let { array ->
+                    (0 until array.length()).map { LlmMessage.fromJson(array.getJSONObject(it)) }
+                },
+                createdAt = json.optLong("createdAt"), updatedAt = json.optLong("updatedAt"),
+                systemPrompt = json.optString("systemPrompt").takeIf { it.isNotBlank() }?.take(MAX_SYSTEM_PROMPT_CHARS),
+                pinned = json.optBoolean("pinned", false),
+                reasoningEffort = effort
+            )
+        }
     }
 }
 

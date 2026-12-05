@@ -85,6 +85,7 @@ interface LocalApiBackend {
         topP: Float = 0.9f,
         repeatPenalty: Float = 1.1f,
         thinking: Boolean = false,
+        reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking),
         onDelta: (String) -> Boolean = { true }
     ): LocalChatCompletionOutput
 
@@ -310,6 +311,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         topP: Float,
         repeatPenalty: Float,
         thinking: Boolean,
+        reasoningEffort: ReasoningEffort,
         onDelta: (String) -> Boolean
     ): LocalChatCompletionOutput = opMutex.withLock {
         val target = resolveChatTarget(requestedModelId)
@@ -366,9 +368,10 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                         conversationId = convId,
                         messages = normalizedMessages,
                         maxNewTokens = maxTokens,
-                        thinking = thinking,
+                        thinking = reasoningEffort.isEnabled,
                         sampling = sampling,
                         imagePaths = imagePaths,
+                        reasoningEffort = reasoningEffort,
                         callback = LlmStreamCallback { token ->
                             emittedAny = true
                             onDelta(token)
@@ -401,9 +404,10 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                                 conversationId = convId,
                                 messages = normalizedMessages,
                                 maxNewTokens = maxTokens,
-                                thinking = thinking,
+                                thinking = reasoningEffort.isEnabled,
                                 sampling = sampling,
                                 imagePaths = imagePaths,
+                                reasoningEffort = reasoningEffort,
                                 callback = LlmStreamCallback { token ->
                                     emittedAny = true
                                     onDelta(token)
@@ -434,7 +438,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                     conversationId = convId,
                     messages = normalizedMessages,
                     maxNewTokens = maxTokens,
-                    thinking = thinking,
+                    thinking = reasoningEffort.isEnabled,
                     sampling = sampling,
                     callback = LlmStreamCallback { token -> onDelta(token) }
                 )
@@ -442,7 +446,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
 
         if (result.error.isNotBlank()) throw IOException(result.error)
-        val (cleanText, reasoning) = splitReasoning(result.text, thinking)
+        val (cleanText, reasoning) = splitReasoning(result.text, reasoningEffort.isEnabled)
         LocalChatCompletionOutput(
             modelId = target.id,
             text = cleanText,

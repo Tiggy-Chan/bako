@@ -1001,6 +1001,14 @@
     <string name="local_api_require_auth">啟用 API 金鑰驗證</string>
     <string name="local_api_require_auth_on_detail">呼叫 /v1/* 介面時驗證 Bearer / x-api-key 權杖</string>
     <string name="local_api_require_auth_off_detail">預設免密直連 · 無須填寫 API Key 即可直接呼叫</string>
+    <string name="chat_effort_off">關閉思考</string>
+    <string name="chat_effort_off_desc">直接作答，回應最快</string>
+    <string name="chat_effort_low">輕度思考</string>
+    <string name="chat_effort_low_desc">簡短推演，兼顧速度</string>
+    <string name="chat_effort_high">深度思考</string>
+    <string name="chat_effort_high_desc">標準深度推論</string>
+    <string name="chat_effort_xhigh">極致思考</string>
+    <string name="chat_effort_xhigh_desc">最高思考強度（xhigh）</string>
     <string name="local_api_port_label">服務連接埠 (1024–65535)</string>
     <string name="local_api_token_label">存取權杖（Bearer / x-api-key）</string>
     <string name="local_api_rotate_token">重設權杖</string>

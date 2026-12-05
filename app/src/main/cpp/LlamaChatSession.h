@@ -24,7 +24,8 @@ struct LlamaChatRequest {
     std::string conversationId;
     LlamaChatMessages messages;
     int maxNewTokens = 512;
-    bool thinking = false;
+    // 0 = off, 1 = low, 2 = high, 3 = xhigh
+    int reasoningEffort = 0;
     float temperature = 0.7f;
     float topP = 0.9f;
     int topK = 40;

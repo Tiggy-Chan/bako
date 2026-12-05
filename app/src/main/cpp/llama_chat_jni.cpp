@@ -84,7 +84,7 @@ JNIEXPORT jstring JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_n
 
 JNIEXPORT jobject JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeGenerate(
     JNIEnv* env, jclass, jlong handle, jstring conversationId, jobjectArray roles, jobjectArray contents,
-    jobjectArray imagePaths, jint maxNewTokens, jboolean thinking, jfloat temperature, jfloat topP, jint topK,
+    jobjectArray imagePaths, jint maxNewTokens, jint reasoningEffort, jfloat temperature, jfloat topP, jint topK,
     jfloat repeatPenalty, jobject callback) {
     try {
         if (handle == 0) {
@@ -138,7 +138,7 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_n
                 StringValue(env, conversationId),
                 std::move(messages),
                 maxNewTokens,
-                thinking == JNI_TRUE,
+                reasoningEffort,
                 temperature,
                 topP,
                 topK,

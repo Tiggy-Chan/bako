@@ -359,6 +359,7 @@ class LocalApiServer(
                     temperature = parsed.temperature,
                     topP = parsed.topP,
                     thinking = parsed.thinking,
+                    reasoningEffort = parsed.reasoningEffort,
                     onDelta = { token ->
                         runCatching {
                             ensureStarted()
@@ -381,7 +382,8 @@ class LocalApiServer(
                 contextTokens = config.maxContextTokens,
                 temperature = parsed.temperature,
                 topP = parsed.topP,
-                thinking = parsed.thinking
+                thinking = parsed.thinking,
+                reasoningEffort = parsed.reasoningEffort
             )
             val (prose, toolCalls) = if (parsed.tools.isNotEmpty()) {
                 LocalApiProtocol.extractToolCalls(res.text, allowedTools)
@@ -507,6 +509,7 @@ class LocalApiServer(
                     temperature = parsed.temperature,
                     topP = parsed.topP,
                     thinking = parsed.thinking,
+                    reasoningEffort = parsed.reasoningEffort,
                     onDelta = { token ->
                         runCatching {
                             ensureStarted()
@@ -557,7 +560,8 @@ class LocalApiServer(
                 contextTokens = config.maxContextTokens,
                 temperature = parsed.temperature,
                 topP = parsed.topP,
-                thinking = parsed.thinking
+                thinking = parsed.thinking,
+                reasoningEffort = parsed.reasoningEffort
             )
             val (prose, toolCalls) = if (parsed.tools.isNotEmpty()) {
                 LocalApiProtocol.extractToolCalls(res.text, allowedTools)

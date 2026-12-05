@@ -1,13 +1,16 @@
 package com.tiggy.qwenimage
 
+import com.tiggy.qwenimage.api.LocalApiProtocol
 import com.tiggy.qwenimage.data.HubSearchCategory
 import com.tiggy.qwenimage.data.HuggingFaceHubClient
 import com.tiggy.qwenimage.data.LlmCatalog
+import com.tiggy.qwenimage.data.LlmConversation
 import com.tiggy.qwenimage.data.LlmModelEngine
 import com.tiggy.qwenimage.data.splitReasoning
 import com.tiggy.qwenimage.engine.AudioRecorderHelper
 import com.tiggy.qwenimage.engine.GgufBackendCapabilities
 import com.tiggy.qwenimage.engine.GgufComputeBackend
+import com.tiggy.qwenimage.engine.ReasoningEffort
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -302,6 +305,53 @@ class Qwen4AndBugRegressionPropertyTest {
         for (a in q4.artifacts) {
             assertTrue("Artifact size must be positive: ${a.path}", a.size > 0L)
             assertTrue("Artifact sha256 must be 64 hex chars: ${a.path}", a.sha256.matches(Regex("[0-9a-f]{64}")))
+        }
+    }
+
+    /**
+     * Property 8 (4-tier ReasoningEffort bijection, legacy JSON migration, and OpenAI/Anthropic parser invariants):
+     */
+    @Test
+    fun propertyReasoningEffortRoundTripAndProtocolMapping() {
+        for (e in ReasoningEffort.entries) {
+            assertEquals(e, ReasoningEffort.fromRaw(e.apiValue))
+            assertEquals(e, ReasoningEffort.fromRaw(e.apiValue.uppercase()))
+            val conv = LlmConversation(id = "conv_${e.apiValue}", title = "T", modelId = "qwen4-35b-a3b", thinking = e.isEnabled, reasoningEffort = e)
+            val restored = LlmConversation.fromJson(conv.toJson())
+            assertEquals(e, restored.reasoningEffort)
+            assertEquals(e.isEnabled, restored.thinking)
+        }
+        // Legacy JSON without reasoningEffort field migrates cleanly from boolean thinking
+        val legacyOn = LlmConversation.fromJson(JSONObject().put("id", "c1").put("modelId", "m").put("thinking", true))
+        assertEquals(ReasoningEffort.High, legacyOn.reasoningEffort)
+        val legacyOff = LlmConversation.fromJson(JSONObject().put("id", "c2").put("modelId", "m").put("thinking", false))
+        assertEquals(ReasoningEffort.Off, legacyOff.reasoningEffort)
+
+        // OpenAI & Anthropic protocol effort parsing across all aliases
+        val aliases = mapOf(
+            "off" to ReasoningEffort.Off,
+            "none" to ReasoningEffort.Off,
+            "low" to ReasoningEffort.Low,
+            "minimal" to ReasoningEffort.Low,
+            "medium" to ReasoningEffort.High,
+            "high" to ReasoningEffort.High,
+            "xhigh" to ReasoningEffort.XHigh,
+            "max" to ReasoningEffort.XHigh
+        )
+        aliases.forEach { (raw, expected) ->
+            val oai = LocalApiProtocol.parseOpenAiChatRequest(
+                JSONObject().put("model", "qwen4-35b-a3b").put("reasoning_effort", raw)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "hi")))
+            )
+            assertEquals(expected, oai.reasoningEffort)
+            assertEquals(expected.isEnabled, oai.thinking)
+
+            val anth = LocalApiProtocol.parseAnthropicMessagesRequest(
+                JSONObject().put("model", "qwen4-35b-a3b").put("output_config", JSONObject().put("effort", raw))
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "hi")))
+            )
+            assertEquals(expected, anth.reasoningEffort)
+            assertEquals(expected.isEnabled, anth.thinking)
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.tiggy.qwenimage.api
 
+import com.tiggy.qwenimage.engine.ReasoningEffort
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -60,6 +61,7 @@ data class ParsedChatRequest(
     val topP: Float,
     val stream: Boolean,
     val thinking: Boolean,
+    val reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking),
     val stopSequences: List<String>
 )
 
@@ -294,8 +296,16 @@ object LocalApiProtocol {
             ).coerceIn(16, 32_768)
         val temperature = json.optDouble("temperature", 0.7).toFloat().coerceIn(0f, 2f)
         val topP = json.optDouble("top_p", 0.9).toFloat().coerceIn(0.05f, 1f)
-        val thinking = json.optBoolean("enable_thinking", false) ||
-            json.optJSONObject("reasoning")?.optString("effort")?.isNotBlank() == true
+        val explicitEffortRaw = json.optString("reasoning_effort").takeIf { it.isNotBlank() }
+            ?: json.optJSONObject("reasoning")?.optString("effort")?.takeIf { it.isNotBlank() }
+        val reasoningEffort = if (explicitEffortRaw != null) {
+            ReasoningEffort.fromRaw(explicitEffortRaw, fallback = ReasoningEffort.High)
+        } else if (json.has("enable_thinking")) {
+            ReasoningEffort.fromLegacy(json.optBoolean("enable_thinking", false))
+        } else {
+            ReasoningEffort.Off
+        }
+        val thinking = reasoningEffort.isEnabled
         val stops = parseStopSequences(json.opt("stop"))
 
         val tools = parseOpenAiTools(json.optJSONArray("tools"))
@@ -356,6 +366,7 @@ object LocalApiProtocol {
             topP = topP,
             stream = stream,
             thinking = thinking,
+            reasoningEffort = reasoningEffort,
             stopSequences = stops
         )
     }
@@ -368,7 +379,23 @@ object LocalApiProtocol {
         val temperature = json.optDouble("temperature", 0.7).toFloat().coerceIn(0f, 2f)
         val topP = json.optDouble("top_p", 0.9).toFloat().coerceIn(0.05f, 1f)
         val thinkingObj = json.optJSONObject("thinking")
-        val thinking = thinkingObj?.optString("type")?.equals("enabled", ignoreCase = true) == true
+        val thinkingType = thinkingObj?.optString("type")?.trim()?.lowercase(Locale.US).orEmpty()
+        val explicitEffortRaw = json.optString("reasoning_effort").takeIf { it.isNotBlank() }
+            ?: json.optJSONObject("output_config")?.optString("effort")?.takeIf { it.isNotBlank() }
+        val reasoningEffort = when {
+            thinkingType == "disabled" -> ReasoningEffort.Off
+            explicitEffortRaw != null -> ReasoningEffort.fromRaw(explicitEffortRaw, fallback = ReasoningEffort.High)
+            thinkingType == "enabled" || thinkingType == "adaptive" -> {
+                val budget = thinkingObj?.optInt("budget_tokens", 0) ?: 0
+                when {
+                    budget >= 16_000 -> ReasoningEffort.XHigh
+                    budget in 1..4_096 -> ReasoningEffort.Low
+                    else -> ReasoningEffort.High
+                }
+            }
+            else -> ReasoningEffort.Off
+        }
+        val thinking = reasoningEffort.isEnabled
         val stops = parseStopSequences(json.opt("stop_sequences"))
 
         val systemPrompt = when (val sys = json.opt("system")) {
@@ -402,6 +429,7 @@ object LocalApiProtocol {
             topP = topP,
             stream = stream,
             thinking = thinking,
+            reasoningEffort = reasoningEffort,
             stopSequences = stops
         )
     }

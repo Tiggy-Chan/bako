@@ -1001,6 +1001,14 @@
     <string name="local_api_require_auth">Require API key</string>
     <string name="local_api_require_auth_on_detail">Checks Bearer / x-api-key token on all /v1/* endpoints</string>
     <string name="local_api_require_auth_off_detail">Passwordless by default — direct local or USB access without a key</string>
+    <string name="chat_effort_off">Off</string>
+    <string name="chat_effort_off_desc">Direct reply without reasoning</string>
+    <string name="chat_effort_low">Low</string>
+    <string name="chat_effort_low_desc">Brief reasoning, faster replies</string>
+    <string name="chat_effort_high">High</string>
+    <string name="chat_effort_high_desc">Standard deep reasoning</string>
+    <string name="chat_effort_xhigh">Max (xhigh)</string>
+    <string name="chat_effort_xhigh_desc">Maximum reasoning depth (Qwen4 / Inkling-2)</string>
     <string name="local_api_port_label">Port (1024–65535)</string>
     <string name="local_api_token_label">API Token (Bearer / x-api-key)</string>
     <string name="local_api_rotate_token">Rotate token</string>
