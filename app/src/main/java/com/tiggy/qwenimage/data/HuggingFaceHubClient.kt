@@ -447,35 +447,37 @@ object HuggingFaceHubClient {
             val lower = file.path.lowercase(Locale.ROOT)
             val fileName = lower.substringAfterLast('/')
             lower.endsWith(".gguf") &&
-                !lower.contains("mmproj") &&
+                !fileName.contains("mmproj") &&
                 !lower.contains("imatrix") &&
                 !fileName.startsWith("dspark") &&
                 !fileName.startsWith("mtp-") &&
                 !lower.startsWith("mtp/") &&
+                !lower.contains("/mtp/") &&
+                !lower.startsWith("engram/") &&
                 !fileName.endsWith("-lora.gguf") &&
                 !lower.startsWith("experimental/") &&
                 !lower.startsWith("research/")
         }
-        val mmprojs = files.filter { file ->
+        val preferredMmproj = files.filter { file ->
             val lower = file.path.lowercase(Locale.ROOT)
-            lower.endsWith(".gguf") && lower.contains("mmproj") && !lower.contains("imatrix")
-        }
-        val preferredMmproj = mmprojs.minByOrNull { f ->
-            val low = f.path.lowercase(Locale.ROOT)
+            lower.endsWith(".gguf") && lower.substringAfterLast('/').contains("mmproj") && !lower.contains("imatrix")
+        }.minByOrNull { f ->
+            val name = f.path.substringAfterLast('/').lowercase(Locale.ROOT)
             when {
-                low.contains("q8_0") -> 0
-                (low.contains("f16") || low.contains("fp16")) && !low.contains("bf16") -> 1
-                low.contains("bf16") -> 2
+                name.contains("q8_0") -> 0
+                (name.contains("f16") || name.contains("fp16")) && !name.contains("bf16") -> 1
+                name.contains("bf16") -> 2
                 else -> 3
             }
         }?.let { m ->
             val safeRepo = repo.replace(Regex("[^A-Za-z0-9_.-]+"), "_")
-            val fileName = m.path.substringAfterLast('/')
-            m.copy(sharedCompanionKey = "mmproj/${safeRepo}_${fileName}")
+            m.copy(sharedCompanionKey = "mmproj/${safeRepo}_${m.path.substringAfterLast('/')}")
         }
+        val mmprojName = preferredMmproj?.path?.substringAfterLast('/')
+        val mmprojMeta = preferredMmproj?.let { mapOf("mmprojFile" to (it.sharedCompanionKey ?: it.path)) }.orEmpty()
 
+        data class SplitShard(val file: HfDownloadFile, val baseName: String, val index: Int, val total: Int)
         val singleFiles = mutableListOf<HfDownloadFile>()
-        data class SplitShard(val file: HfDownloadFile, val dirPrefix: String, val baseName: String, val index: Int, val total: Int)
         val splitGroups = linkedMapOf<Triple<String, String, Int>, MutableList<SplitShard>>()
         for (file in ggufs) {
             val slash = file.path.lastIndexOf('/')
@@ -483,66 +485,69 @@ object HuggingFaceHubClient {
             val fileName = if (slash >= 0) file.path.substring(slash + 1) else file.path
             val m = SPLIT_GGUF_CAPTURE_REGEX.matchEntire(fileName)
             if (m != null) {
-                val baseName = m.groupValues[1]
                 val idx = m.groupValues[2].toIntOrNull() ?: 0
                 val tot = m.groupValues[3].toIntOrNull() ?: 0
-                splitGroups.getOrPut(Triple(dirPrefix, baseName, tot)) { mutableListOf() }
-                    .add(SplitShard(file, dirPrefix, baseName, idx, tot))
+                splitGroups.getOrPut(Triple(dirPrefix, m.groupValues[1], tot)) { mutableListOf() }
+                    .add(SplitShard(file, m.groupValues[1], idx, tot))
             } else {
                 singleFiles += file
             }
         }
 
+        fun buildOption(
+            entry: HfDownloadFile,
+            label: String,
+            optionFiles: List<HfDownloadFile>,
+            summary: String?,
+            metadata: Map<String, String>,
+            splitWarning: String? = null,
+            splitWarningKey: HubSplitWarning? = null,
+            runtimeRamOverride: Long? = null
+        ) = HfRepoOption(
+            id = sanitizeModelId("gguf", repo, entry.path),
+            label = label,
+            repo = repo,
+            revision = revision,
+            type = HubModelType.GgufChat,
+            format = HfFileFormat.Gguf,
+            entryFile = entry.path,
+            files = optionFiles,
+            totalBytes = optionFiles.sumOf { it.size },
+            quantTag = extractQuantTag(label),
+            splitWarning = splitWarning,
+            companionSummary = summary,
+            metadata = metadata,
+            splitWarningKey = splitWarningKey,
+            runtimeRamBytesOverride = runtimeRamOverride
+        )
+
         val options = mutableListOf<HfRepoOption>()
         singleFiles.forEach { file ->
             val fileName = file.path.substringAfterLast('/')
             val quant = extractQuantTag(fileName)
-            val optionFiles = if (preferredMmproj != null) listOf(file, preferredMmproj) else listOf(file)
-            val mmprojMeta = if (preferredMmproj != null) {
-                mapOf("mmprojFile" to (preferredMmproj.sharedCompanionKey ?: preferredMmproj.path))
-            } else {
-                emptyMap()
-            }
-            val mmprojSummary = when {
-                preferredMmproj != null ->
-                    "含视觉组件 ${preferredMmproj.path.substringAfterLast('/')}（支持看图对话）"
-                quant == "Q4_0" ->
-                    "Q4_0 · 优先命中 Arm KleidiAI I8MM 与高通 Hexagon NPU 加速"
+            val summary = when {
+                mmprojName != null -> "含视觉组件 $mmprojName（支持看图对话）"
+                quant == "Q4_0" -> "Q4_0 · 优先命中 Arm KleidiAI I8MM 与高通 Hexagon NPU 加速"
                 else -> null
             }
-            options += HfRepoOption(
-                id = sanitizeModelId("gguf", repo, file.path),
+            options += buildOption(
+                entry = file,
                 label = fileName,
-                repo = repo,
-                revision = revision,
-                type = HubModelType.GgufChat,
-                format = HfFileFormat.Gguf,
-                entryFile = file.path,
-                files = optionFiles,
-                totalBytes = optionFiles.sumOf { it.size },
-                quantTag = quant,
-                splitWarning = null,
-                companionSummary = mmprojSummary,
-                metadata = mmprojMeta,
-                splitWarningKey = null
+                optionFiles = if (preferredMmproj != null) listOf(file, preferredMmproj) else listOf(file),
+                summary = summary,
+                metadata = mmprojMeta
             )
         }
 
+        val isQwen4Repo = repo.contains("qwen4", ignoreCase = true)
         splitGroups.forEach { (_, shards) ->
             val ordered = shards.sortedBy { it.index }
             val expected = ordered.first().total
-            val isComplete = expected >= 2 &&
-                ordered.size == expected &&
-                ordered.map { it.index } == (1..expected).toList()
+            val isComplete = expected in 2..64 && ordered.size == expected && ordered.map { it.index } == (1..expected).toList()
             val entry = ordered.first().file
-            val baseLabel = "${ordered.first().baseName}.gguf"
-            val quant = extractQuantTag(baseLabel)
             if (isComplete) {
                 val shardFiles = ordered.map { it.file }
-                val optionFiles = if (preferredMmproj != null) shardFiles + preferredMmproj else shardFiles
-                val isQwen4LazyPle = repo.contains("qwen4", ignoreCase = true) &&
-                    expected == 2 &&
-                    shardFiles[1].size in 10_000_000_000L..25_000_000_000L
+                val isQwen4LazyPle = isQwen4Repo && expected == 2 && shardFiles[1].size in 10_000_000_000L..25_000_000_000L
                 val shardDesc = if (isQwen4LazyPle) {
                     val trunkGb = String.format(Locale.US, "%.1f GB", shardFiles[0].size / 1_000_000_000.0)
                     val pleGb = String.format(Locale.US, "%.1f GB", shardFiles[1].size / 1_000_000_000.0)
@@ -550,60 +555,31 @@ object HuggingFaceHubClient {
                 } else {
                     "$expected 分片自动合并加载"
                 }
-                val summary = if (preferredMmproj != null) {
-                    "$shardDesc · 含视觉 ${preferredMmproj.path.substringAfterLast('/')}"
-                } else {
-                    shardDesc
-                }
                 val meta = buildMap {
                     put("splitShards", expected.toString())
-                    if (preferredMmproj != null) {
-                        put("mmprojFile", preferredMmproj.sharedCompanionKey ?: preferredMmproj.path)
-                    }
-                    if (isQwen4LazyPle) {
-                        put("arch", "qwen4exp")
-                    }
+                    putAll(mmprojMeta)
+                    if (isQwen4LazyPle) put("arch", "qwen4exp")
                 }
-                val runtimeRamOverride = if (isQwen4LazyPle) {
-                    shardFiles[0].size + (preferredMmproj?.size ?: 0L)
-                } else null
-                options += HfRepoOption(
-                    id = sanitizeModelId("gguf", repo, entry.path),
-                    label = baseLabel,
-                    repo = repo,
-                    revision = revision,
-                    type = HubModelType.GgufChat,
-                    format = HfFileFormat.Gguf,
-                    entryFile = entry.path,
-                    files = optionFiles,
-                    totalBytes = optionFiles.sumOf { it.size },
-                    quantTag = quant,
-                    splitWarning = null,
-                    companionSummary = summary,
+                options += buildOption(
+                    entry = entry,
+                    label = "${ordered.first().baseName}.gguf",
+                    optionFiles = if (preferredMmproj != null) shardFiles + preferredMmproj else shardFiles,
+                    summary = if (mmprojName != null) "$shardDesc · 含视觉 $mmprojName" else shardDesc,
                     metadata = meta,
-                    splitWarningKey = null,
-                    runtimeRamBytesOverride = runtimeRamOverride
+                    runtimeRamOverride = if (isQwen4LazyPle) shardFiles[0].size + (preferredMmproj?.size ?: 0L) else null
                 )
             } else {
-                options += HfRepoOption(
-                    id = sanitizeModelId("gguf", repo, entry.path),
+                options += buildOption(
+                    entry = entry,
                     label = entry.path.substringAfterLast('/'),
-                    repo = repo,
-                    revision = revision,
-                    type = HubModelType.GgufChat,
-                    format = HfFileFormat.Gguf,
-                    entryFile = entry.path,
-                    files = ordered.map { it.file },
-                    totalBytes = ordered.sumOf { it.file.size },
-                    quantTag = quant,
-                    splitWarning = "分片 GGUF 文件不完整（缺少部分分片），无法直接加载",
-                    companionSummary = null,
+                    optionFiles = ordered.map { it.file },
+                    summary = null,
                     metadata = emptyMap(),
+                    splitWarning = "分片 GGUF 文件不完整（缺少部分分片），无法直接加载",
                     splitWarningKey = HubSplitWarning.SplitGguf
                 )
             }
         }
-        val isQwen4Repo = repo.contains("qwen4", ignoreCase = true)
         return options.sortedWith(
             compareBy<HfRepoOption> { it.splitWarning != null }
                 .thenBy { if (isQwen4Repo) qwen4MobileQuantPriority(it.quantTag) else quantPriority(it.quantTag) }

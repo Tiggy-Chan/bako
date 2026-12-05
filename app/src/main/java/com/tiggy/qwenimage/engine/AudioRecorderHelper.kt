@@ -182,15 +182,16 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
          * (e.g. MP3/M4A/OGG), allowing callers to fall back to [decodeAudioUriToMono16kWav].
          */
         fun resamplePcmWavToMono16k(src: File, dest: File, maxDurationSec: Int = MAX_IMPORT_DURATION_SEC): Boolean {
+            if (maxDurationSec <= 0) return false
             val info = parseWavInfo(src) ?: return false
             val isPcm16 = info.audioFormat == 1 && info.bitsPerSample == 16
             val isFloat32 = info.audioFormat == 3 && info.bitsPerSample == 32
-            if ((!isPcm16 && !isFloat32) || info.channels < 1 || info.sampleRate <= 0 || info.dataSize <= 0) {
+            if ((!isPcm16 && !isFloat32) || info.channels !in 1..8 || info.sampleRate <= 0 || info.dataSize <= 0) {
                 return false
             }
             val bytesPerSample = info.bitsPerSample / 8
             val frameBytes = bytesPerSample * info.channels
-            val totalFrames = (info.dataSize / frameBytes).toInt()
+            val totalFrames = (info.dataSize / frameBytes)
             if (totalFrames <= 0) return false
 
             val raw = ByteArray(totalFrames * frameBytes)
@@ -203,7 +204,12 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
             for (f in 0 until totalFrames) {
                 var sum = 0f
                 for (ch in 0 until info.channels) {
-                    sum += if (isPcm16) bb.short.toFloat() else (bb.float * 32767f)
+                    sum += if (isPcm16) {
+                        bb.short.toFloat()
+                    } else {
+                        val s = bb.float
+                        if (s.isFinite()) s.coerceIn(-1f, 1f) * 32767f else 0f
+                    }
                 }
                 mono[f] = sum / info.channels
             }
@@ -287,10 +293,10 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
                         } else if (tag == "data") {
                             dataOffset = payloadPos.toInt()
                             dataSize = minOf(chunkLen.toLong(), fileLen - payloadPos).toInt()
-                            break
+                            if (audioFormat > 0) break
                         }
-                        val nextPos = payloadPos + chunkLen + (chunkLen and 1)
-                        if (nextPos <= payloadPos || nextPos > fileLen) break
+                        val nextPos = payloadPos + chunkLen.toLong() + (chunkLen and 1)
+                        if (nextPos < payloadPos || nextPos > fileLen) break
                         raf.seek(nextPos)
                     }
                     if (audioFormat > 0 && dataOffset > 0 && dataSize > 0) {

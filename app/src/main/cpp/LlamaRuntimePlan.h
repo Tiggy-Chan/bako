@@ -1,0 +1,361 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <limits>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace omni::plan {
+
+constexpr uint64_t kMiB = 1024ULL * 1024ULL;
+constexpr uint64_t kGiB = 1024ULL * kMiB;
+constexpr size_t kMaxHexagonSessions = 4;
+// Snapdragon 8 Gen 3 (HTP v75) virtual session window is ~3192 MiB (3347095552 B);
+// keep 192 MiB safety headroom below hardware vmem so fastrpc_mmap never overflows.
+constexpr uint64_t kHexagonSessionVmemSafeBytes = 3000ULL * kMiB;
+constexpr uint64_t kHexagonOverheadBytes = 200ULL * kMiB;       // KV + RS + MTP + fragmentation
+constexpr uint64_t kHexagonComputeUbatch128Bytes = 1080ULL * kMiB;
+constexpr uint64_t kHexagonComputeUbatch64Bytes = 180ULL * kMiB;
+
+struct SplitGgufInfo {
+    bool isSplit = false;
+    std::string prefix;
+    std::string ext;
+    int shardIndex = 0;
+    int totalShards = 0;
+};
+
+inline bool StartsWithCaseInsensitive(const char* text, const char* prefix) {
+    if (text == nullptr || prefix == nullptr) return false;
+    while (*prefix != '\0') {
+        if (*text == '\0') return false;
+        const char a = (*text >= 'A' && *text <= 'Z') ? static_cast<char>(*text - 'A' + 'a') : *text;
+        const char b = (*prefix >= 'A' && *prefix <= 'Z') ? static_cast<char>(*prefix - 'A' + 'a') : *prefix;
+        if (a != b) return false;
+        ++text;
+        ++prefix;
+    }
+    return true;
+}
+
+inline bool ContainsCaseInsensitive(const char* text, const char* needle) {
+    if (text == nullptr || needle == nullptr || needle[0] == '\0') return false;
+    for (const char* p = text; *p != '\0'; ++p) {
+        if (StartsWithCaseInsensitive(p, needle)) return true;
+    }
+    return false;
+}
+
+// Parses "...-00001-of-00002.gguf". Enforces 2 <= total <= 64 and 1 <= shardIndex <= total.
+inline SplitGgufInfo ParseSplitGgufPath(const std::string& path) {
+    SplitGgufInfo out;
+    constexpr size_t kSuffixLen = 20; // "-00001-of-00002.gguf"
+    if (path.size() <= kSuffixLen) return out;
+    const size_t pos = path.size() - kSuffixLen;
+    if (path[pos] != '-' || path.compare(pos + 6, 4, "-of-") != 0 || path[pos + 15] != '.') return out;
+    auto parse5 = [&](size_t off) -> int {
+        int val = 0;
+        for (size_t i = 0; i < 5; ++i) {
+            const char c = path[off + i];
+            if (c < '0' || c > '9') return -1;
+            val = val * 10 + (c - '0');
+        }
+        return val;
+    };
+    if (!StartsWithCaseInsensitive(path.c_str() + pos + 16, "gguf")) return out;
+    const int idx = parse5(pos + 1);
+    const int total = parse5(pos + 10);
+    if (total < 2 || total > 64 || idx < 1 || idx > total) return out;
+    out.isSplit = true;
+    out.prefix = path.substr(0, pos);
+    out.ext = path.substr(pos + 15);
+    out.shardIndex = idx;
+    out.totalShards = total;
+    return out;
+}
+
+// Exact bijection with ggml-hexagon.cpp static_asserts (ggml_type enum integer values).
+constexpr bool IsHexagonNativeTypeCode(int ggmlTypeCode) {
+    switch (ggmlTypeCode) {
+        case 0:  // F32
+        case 1:  // F16
+        case 2:  // Q4_0
+        case 3:  // Q4_1
+        case 6:  // Q5_0
+        case 7:  // Q5_1
+        case 8:  // Q8_0
+        case 10: // Q2_K
+        case 11: // Q3_K
+        case 12: // Q4_K
+        case 13: // Q5_K
+        case 14: // Q6_K
+        case 16: // IQ2_XXS
+        case 20: // IQ4_NL
+        case 30: // BF16
+        case 39: // MXFP4
+        case 40: // NVFP4
+        case 41: // Q1_0
+        case 42: // Q2_0
+            return true;
+        default:
+            return false;
+    }
+}
+
+struct HexagonPlanInput {
+    size_t availSessions = 0;
+    uint64_t activeTrunkBytes = 0;
+    uint64_t hexagonSupportedBytes = 0;
+    int32_t blockCount = 0;
+    int32_t expertCount = 0;
+    bool hasOpenCl = false;
+    bool allowOpenClOverflow = false;
+};
+
+struct HexagonOffloadPlan {
+    bool valid = false;
+    size_t neededSessions = 0;
+    int32_t nGpuLayers = -1; // -1 = all layers, >0 = contiguous tail block
+    int32_t nBatch = 512;
+    int32_t nUbatch = 512;
+    int32_t mtpBatch = 64;
+    int32_t mtpUbatch = 32;
+    bool noHost = true;
+    bool spillDenseToOpenCl = false;
+    float htpSplitWeight = 2.4f;
+    float openClSplitWeight = 0.0f;
+};
+
+// Formally enforces per-session IOVA invariant:
+//   weightsPerSession + computeScratch(nUbatch) + kHexagonOverheadBytes <= kHexagonSessionVmemSafeBytes
+inline HexagonOffloadPlan PlanHexagonOffload(const HexagonPlanInput& in) {
+    HexagonOffloadPlan plan;
+    const size_t avail = std::min(in.availSessions, kMaxHexagonSessions);
+    if (avail == 0) return plan;
+
+    const uint64_t hexBytes = (in.hexagonSupportedBytes > 0) ? in.hexagonSupportedBytes : in.activeTrunkBytes;
+    const bool isLargeModel = in.activeTrunkBytes > 3ULL * kGiB;
+
+    const uint64_t maxW128PerSess = kHexagonSessionVmemSafeBytes - kHexagonComputeUbatch128Bytes - kHexagonOverheadBytes; // 1720 MiB
+
+    // Choose minimum sessions that keep ubatch=128 if possible, else scale to avail sessions & ubatch=64.
+    size_t sessions = 1;
+    if (isLargeModel) {
+        if (hexBytes <= static_cast<uint64_t>(avail) * maxW128PerSess) {
+            sessions = static_cast<size_t>((hexBytes + maxW128PerSess - 1) / std::max<uint64_t>(maxW128PerSess, 1ULL));
+            sessions = std::clamp<size_t>(sessions, 1, avail);
+            plan.nBatch = 256;
+            plan.nUbatch = 128;
+        } else {
+            sessions = avail;
+            plan.nBatch = 128;
+            plan.nUbatch = 64;
+        }
+        plan.mtpBatch = 64;
+        plan.mtpUbatch = 32;
+    } else {
+        const uint64_t safeSmall = 1800ULL * kMiB;
+        sessions = static_cast<size_t>((hexBytes + safeSmall - 1) / safeSmall);
+        sessions = std::clamp<size_t>(sessions, 1, avail);
+        plan.nBatch = 512;
+        plan.nUbatch = 512;
+        plan.mtpBatch = 64;
+        plan.mtpUbatch = 32;
+    }
+
+    const uint64_t computeBytes = !isLargeModel
+        ? 400ULL * kMiB
+        : (plan.nUbatch >= 128 ? kHexagonComputeUbatch128Bytes : kHexagonComputeUbatch64Bytes);
+    const uint64_t maxWeightPerSess = kHexagonSessionVmemSafeBytes - computeBytes - kHexagonOverheadBytes;
+    const uint64_t totalSafeWeightBytes = static_cast<uint64_t>(sessions) * maxWeightPerSess;
+
+    plan.valid = true;
+    plan.neededSessions = sessions;
+    plan.noHost = true;
+
+    if (hexBytes > totalSafeWeightBytes) {
+        if (in.allowOpenClOverflow && in.hasOpenCl && in.expertCount == 0) {
+            plan.spillDenseToOpenCl = true;
+            plan.nGpuLayers = -1;
+            plan.htpSplitWeight = static_cast<float>(maxWeightPerSess) / static_cast<float>(kGiB);
+            plan.openClSplitWeight = std::max(
+                1.0f, static_cast<float>(hexBytes - totalSafeWeightBytes) / static_cast<float>(kGiB));
+            return plan;
+        }
+        if (in.blockCount > 0) {
+            // 128-bit safe division via double ratio bounded to [0, 1].
+            const double ratio = static_cast<double>(totalSafeWeightBytes) / static_cast<double>(hexBytes);
+            const int32_t fitted = static_cast<int32_t>(std::floor(static_cast<double>(in.blockCount) * ratio));
+            plan.nGpuLayers = std::clamp<int32_t>(fitted, 1, in.blockCount);
+            return plan;
+        }
+    }
+    plan.nGpuLayers = -1;
+    return plan;
+}
+
+inline int ComputeMtpMaxStepDrafts(int maxDrafts, int maxNewTokens, int generated,
+                                   int ctxTokens, int currentPos, uint32_t nRsSeq) {
+    if (maxDrafts <= 0 || nRsSeq < 2 || maxNewTokens <= generated || ctxTokens <= currentPos + 2) {
+        return 0;
+    }
+    const int rsCap = static_cast<int>(std::min<uint32_t>(nRsSeq - 1u, static_cast<uint32_t>(maxDrafts)));
+    const int tokCap = maxNewTokens - generated;
+    const int ctxCap = ctxTokens - currentPos - 2;
+    return std::max(0, std::min({maxDrafts, rsCap, tokCap, ctxCap}));
+}
+
+struct MtpDraftDecision {
+    bool accepted = false;
+    int32_t tokenId = -1;
+    float prob = 0.0f;
+};
+
+// Single-pass NaN/Inf-safe top-2 algebraic gate + early-exit softmax check.
+// Proof: top1 - top2 < ln(p / (1 - p)) ==> 1 / (1 + exp(top2 - top1)) < p ==> exact softmax(top1) < p.
+inline MtpDraftDecision SelectMtpDraftCandidate(const float* logits, int32_t nVocab, float minProb) {
+    MtpDraftDecision out;
+    if (logits == nullptr || nVocab <= 0 || !(minProb > 0.0f && minProb < 1.0f)) return out;
+
+    int32_t bestId = -1;
+    float top1 = -std::numeric_limits<float>::infinity();
+    float top2 = -std::numeric_limits<float>::infinity();
+    for (int32_t v = 0; v < nVocab; ++v) {
+        const float x = logits[v];
+        if (!std::isfinite(x)) return out; // Reject corrupted NaN/Inf logits strictly
+        if (x > top1) {
+            top2 = top1;
+            top1 = x;
+            bestId = v;
+        } else if (x > top2) {
+            top2 = x;
+        }
+    }
+    if (bestId < 0) return out;
+    if (nVocab == 1) {
+        out.accepted = true;
+        out.tokenId = bestId;
+        out.prob = 1.0f;
+        return out;
+    }
+
+    const float minMargin = std::log(minProb / (1.0f - minProb));
+    if (top1 - top2 < minMargin) {
+        return out; // Guaranteed softmax(top1) < minProb with zero exp() calls
+    }
+
+    const double maxSumExp = 1.0 / static_cast<double>(minProb);
+    double sumExp = 0.0;
+    for (int32_t v = 0; v < nVocab; ++v) {
+        const float diff = logits[v] - top1;
+        if (diff > -16.0f) {
+            sumExp += std::exp(static_cast<double>(diff));
+            if (sumExp > maxSumExp) {
+                return out; // Early exit: exact probability strictly below minProb
+            }
+        }
+    }
+    const float prob = (sumExp > 0.0) ? static_cast<float>(1.0 / sumExp) : 0.0f;
+    if (prob >= minProb) {
+        out.accepted = true;
+        out.tokenId = bestId;
+        out.prob = prob;
+    }
+    return out;
+}
+
+// Zero-RAM Prompt-Lookup N-gram drafting: searches backwards for the latest exact n-token suffix match.
+inline std::vector<int32_t> LookupPromptNgramDraft(const std::vector<int32_t>& history, int maxDrafts, int n = 3) {
+    std::vector<int32_t> drafts;
+    if (maxDrafts <= 0 || n < 1 || history.size() < static_cast<size_t>(n + 2)) return drafts;
+    const size_t total = history.size();
+    const size_t suffixStart = total - static_cast<size_t>(n);
+    const size_t searchFloor = (total > 2048) ? (total - 2048) : 0;
+    for (size_t i = suffixStart; i > searchFloor; --i) {
+        const size_t cand = i - 1;
+        bool match = true;
+        for (int k = 0; k < n; ++k) {
+            if (history[cand + static_cast<size_t>(k)] != history[suffixStart + static_cast<size_t>(k)]) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            const size_t contStart = cand + static_cast<size_t>(n);
+            const size_t avail = std::min<size_t>(static_cast<size_t>(maxDrafts), total - contStart);
+            drafts.reserve(avail);
+            for (size_t j = 0; j < avail; ++j) {
+                drafts.push_back(history[contStart + j]);
+            }
+            return drafts;
+        }
+    }
+    return drafts;
+}
+
+// Strips a single leading <think>...</think> block if an assistant history message already carries one.
+inline std::string StripLeadingThinkBlock(const std::string& content) {
+    constexpr const char* kOpen = "<think>";
+    constexpr const char* kClose = "</think>";
+    if (content.compare(0, 7, kOpen) != 0) return content;
+    const size_t end = content.find(kClose, 7);
+    if (end == std::string::npos) return content;
+    size_t rest = end + 8;
+    while (rest < content.size() && (content[rest] == '\n' || content[rest] == '\r')) ++rest;
+    return content.substr(rest);
+}
+
+inline std::pair<std::string, bool> FormatQwen4Prompt(
+    const std::vector<std::pair<std::string, std::string>>& messages,
+    bool enableThinking) {
+    std::ostringstream out;
+    out << "<|im_start|>system\nReasoning effort is set to "
+        << (enableThinking ? "high" : "off") << ".<|im_end|>\n";
+    for (const auto& [role, content] : messages) {
+        if (role == "assistant") {
+            out << "<|im_start|>assistant\n<think></think>" << StripLeadingThinkBlock(content) << "<|im_end|>\n";
+        } else {
+            const std::string mapped = (role == "developer") ? "system" : role;
+            out << "<|im_start|>" << mapped << "\n" << content << "<|im_end|>\n";
+        }
+    }
+    out << "<|im_start|>assistant\n<think>";
+    if (!enableThinking) out << "</think>";
+    return {out.str(), enableThinking};
+}
+
+inline int Utf8LeadLength(unsigned char first) {
+    if (first <= 0x7F) return 1;
+    if (first >= 0xC2 && first <= 0xDF) return 2;
+    if (first >= 0xE0 && first <= 0xEF) return 3;
+    if (first >= 0xF0 && first <= 0xF4) return 4;
+    return 0;
+}
+
+inline bool ValidUtf8Sequence(const std::string& text, size_t offset, int length, bool prefixOnly) {
+    if (length == 1) return true;
+    const size_t avail = text.size() - offset;
+    if (!prefixOnly && avail < static_cast<size_t>(length)) return false;
+    if (avail <= 1) return true;
+    const auto first = static_cast<unsigned char>(text[offset]);
+    const auto second = static_cast<unsigned char>(text[offset + 1]);
+    if (second < 0x80 || second > 0xBF) return false;
+    if ((first == 0xE0 && second < 0xA0) || (first == 0xED && second > 0x9F) ||
+        (first == 0xF0 && second < 0x90) || (first == 0xF4 && second > 0x8F)) {
+        return false;
+    }
+    const size_t checkEnd = std::min(text.size(), offset + static_cast<size_t>(length));
+    for (size_t i = offset + 2; i < checkEnd; ++i) {
+        const auto next = static_cast<unsigned char>(text[i]);
+        if (next < 0x80 || next > 0xBF) return false;
+    }
+    return true;
+}
+
+} // namespace omni::plan
