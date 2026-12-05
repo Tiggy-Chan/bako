@@ -8,6 +8,7 @@ import java.security.SecureRandom
 data class LocalApiConfig(
     val port: Int = DEFAULT_PORT,
     val allowLan: Boolean = false,
+    val requireAuth: Boolean = false,
     val apiToken: String = "",
     val keepModelLoaded: Boolean = true,
     val defaultChatModelId: String = "",
@@ -37,6 +38,7 @@ object LocalApiPreferences {
     private const val PREFS_NAME = "omni_local_api"
     private const val KEY_PORT = "port"
     private const val KEY_ALLOW_LAN = "allow_lan"
+    private const val KEY_REQUIRE_AUTH = "require_auth"
     private const val KEY_TOKEN = "api_token"
     private const val KEY_KEEP_LOADED = "keep_loaded"
     private const val KEY_DEFAULT_MODEL = "default_chat_model"
@@ -54,6 +56,7 @@ object LocalApiPreferences {
             port = prefs.getInt(KEY_PORT, LocalApiConfig.DEFAULT_PORT)
                 .coerceIn(LocalApiConfig.MIN_PORT, LocalApiConfig.MAX_PORT),
             allowLan = prefs.getBoolean(KEY_ALLOW_LAN, false),
+            requireAuth = prefs.getBoolean(KEY_REQUIRE_AUTH, false),
             apiToken = token,
             keepModelLoaded = prefs.getBoolean(KEY_KEEP_LOADED, true),
             defaultChatModelId = prefs.getString(KEY_DEFAULT_MODEL, "").orEmpty(),
@@ -68,6 +71,7 @@ object LocalApiPreferences {
             .edit()
             .putInt(KEY_PORT, config.port.coerceIn(LocalApiConfig.MIN_PORT, LocalApiConfig.MAX_PORT))
             .putBoolean(KEY_ALLOW_LAN, config.allowLan)
+            .putBoolean(KEY_REQUIRE_AUTH, config.requireAuth)
             .putString(KEY_TOKEN, cleanToken)
             .putBoolean(KEY_KEEP_LOADED, config.keepModelLoaded)
             .putString(KEY_DEFAULT_MODEL, config.defaultChatModelId)

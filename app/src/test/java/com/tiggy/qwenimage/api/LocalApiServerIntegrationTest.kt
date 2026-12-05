@@ -227,7 +227,7 @@ class LocalApiServerIntegrationTest {
         val token = "omni-test-token-999"
         val server = LocalApiServer(FakeBackend(tmpDir), tmpDir)
         try {
-            val port = server.start(LocalApiConfig(port = 0, allowLan = false, apiToken = token)).getOrThrow()
+            val port = server.start(LocalApiConfig(port = 0, allowLan = false, requireAuth = true, apiToken = token)).getOrThrow()
 
             // 1. Health & unauthorized 401
             val (hCode, hBody) = http(port, "GET", "/health")
@@ -307,7 +307,7 @@ class LocalApiServerIntegrationTest {
         val token = "omni-test-token-err"
         val server = LocalApiServer(FakeBackend(tmpDir, failChatWith = "simulated gpu shader failure"), tmpDir)
         try {
-            val port = server.start(LocalApiConfig(port = 0, allowLan = false, apiToken = token)).getOrThrow()
+            val port = server.start(LocalApiConfig(port = 0, allowLan = false, requireAuth = true, apiToken = token)).getOrThrow()
             val anthReq = JSONObject()
                 .put("model", "claude-sonnet-4-5")
                 .put("max_tokens", 64)
@@ -319,6 +319,55 @@ class LocalApiServerIntegrationTest {
             val errObj = JSONObject(body)
             assertEquals("error", errObj.getString("type"))
             assertTrue(errObj.getJSONObject("error").getString("message").contains("simulated gpu shader failure"))
+        } finally {
+            server.stop()
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun defaultConfigAllowsPasswordlessAccessAndHotToggleEnforcesAuth() {
+        val tmpDir = createTempDir("local-api-noauth-test")
+        val token = "omni-optional-secret"
+        val defaultCfg = LocalApiConfig(port = 0, apiToken = token)
+        assertEquals(false, defaultCfg.requireAuth)
+        val server = LocalApiServer(FakeBackend(tmpDir), tmpDir)
+        try {
+            val port = server.start(defaultCfg).getOrThrow()
+
+            // Health reports auth_required=false
+            val (hCode, hBody) = http(port, "GET", "/health")
+            assertEquals(200, hCode)
+            assertEquals(false, JSONObject(hBody).getBoolean("auth_required"))
+
+            // /v1/models and /v1/chat/completions succeed with ZERO auth headers
+            val (mCode, mBody) = http(port, "GET", "/v1/models")
+            assertEquals(200, mCode)
+            assertEquals(4, JSONObject(mBody).getJSONArray("data").length())
+
+            val oaiReq = JSONObject()
+                .put("model", "inkling2-mini")
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Hi")))
+                .toString()
+            val (cCode, cBody) = http(port, "POST", "/v1/chat/completions", emptyMap(), oaiReq)
+            assertEquals(200, cCode)
+            assertEquals("Hello from phone!", JSONObject(cBody).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content"))
+
+            // Dummy Authorization header (e.g. from OpenAI/Anthropic SDKs) is also accepted when passwordless
+            val (dCode, _) = http(port, "GET", "/v1/models", mapOf("Authorization" to "Bearer local"))
+            assertEquals(200, dCode)
+
+            // Hot-toggle requireAuth=true enforces 401 without restarting socket
+            server.updateRuntimeConfig(defaultCfg.copy(requireAuth = true))
+            val (blockedCode, _) = http(port, "GET", "/v1/models")
+            assertEquals(401, blockedCode)
+            val (okCode, _) = http(port, "GET", "/v1/models", mapOf("Authorization" to "Bearer $token"))
+            assertEquals(200, okCode)
+
+            // Hot-toggle back to requireAuth=false immediately restores passwordless access
+            server.updateRuntimeConfig(defaultCfg.copy(requireAuth = false))
+            val (reopenCode, _) = http(port, "GET", "/v1/models")
+            assertEquals(200, reopenCode)
         } finally {
             server.stop()
             tmpDir.deleteRecursively()

@@ -988,7 +988,7 @@
 
     <string name="settings_tab_local_api">本機 API</string>
     <string name="local_api_title">手機本機推論 API 服務</string>
-    <string name="local_api_subtitle">將本機已下載的全模態模型開放為標準 OpenAI（/v1/*）與 Anthropic（/v1/messages，可直連 Claude Code）介面，全程本機離線推論並強制 Token 驗證。</string>
+    <string name="local_api_subtitle">將本機已下載的全模態模型開放為標準 OpenAI（/v1/*）與 Anthropic（/v1/messages，可直連 Claude Code）介面，全程離線執行，預設免密直連。</string>
     <string name="local_api_status_running">執行中 · %1$s · %2$d 次請求</string>
     <string name="local_api_mod_embedding">向量</string>
     <string name="local_api_mod_upscaler">超分</string>
@@ -996,8 +996,11 @@
     <string name="local_api_status_stopped">已停止 · 預設僅本機迴路監聽</string>
     <string name="local_api_sec_network">監聽範圍與驗證</string>
     <string name="local_api_allow_lan">允許區域網路存取</string>
-    <string name="local_api_lan_on_detail">區域網路可存取（%1$s）· 強制驗證 Bearer / x-api-key</string>
+    <string name="local_api_lan_on_detail">區域網路可存取（%1$s）</string>
     <string name="local_api_lan_off_detail">僅本機迴路（127.0.0.1）· 電腦可透過 adb forward 連線</string>
+    <string name="local_api_require_auth">啟用 API 金鑰驗證</string>
+    <string name="local_api_require_auth_on_detail">呼叫 /v1/* 介面時驗證 Bearer / x-api-key 權杖</string>
+    <string name="local_api_require_auth_off_detail">預設免密直連 · 無須填寫 API Key 即可直接呼叫</string>
     <string name="local_api_port_label">服務連接埠 (1024–65535)</string>
     <string name="local_api_token_label">存取權杖（Bearer / x-api-key）</string>
     <string name="local_api_rotate_token">重設權杖</string>

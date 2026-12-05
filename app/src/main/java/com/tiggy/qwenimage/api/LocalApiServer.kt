@@ -176,13 +176,14 @@ class LocalApiServer(
                 val payload = JSONObject()
                     .put("status", "ok")
                     .put("service", "omni-pocket")
+                    .put("auth_required", config.requireAuth)
                     .put("ready_models", backend.listReadyModels().size)
                 writeJson(output, 200, payload)
                 return
             }
 
-            // Mandatory auth on all /v1/* routes
-            if (!LocalApiProtocol.isAuthorized(request.headers, config.apiToken)) {
+            // Optional API key check on /v1/* routes (disabled by default for frictionless personal-device use)
+            if (config.requireAuth && !LocalApiProtocol.isAuthorized(request.headers, config.apiToken)) {
                 statusCode = 401
                 val isAnthropic = request.path == "/v1/messages"
                 val err = if (isAnthropic) {

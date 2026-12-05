@@ -988,7 +988,7 @@
 
     <string name="settings_tab_local_api">Local API</string>
     <string name="local_api_title">On-Device API Server</string>
-    <string name="local_api_subtitle">Expose local phone models via OpenAI (/v1/*), Anthropic (/v1/messages for Claude Code), and all local modalities with mandatory token auth.</string>
+    <string name="local_api_subtitle">Expose local phone models via OpenAI (/v1/*), Anthropic (/v1/messages for Claude Code), and all local modalities offline (no API key required by default).</string>
     <string name="local_api_status_running">Running · %1$s · %2$d requests</string>
     <string name="local_api_mod_embedding">Embedding</string>
     <string name="local_api_mod_upscaler">Upscale</string>
@@ -996,8 +996,11 @@
     <string name="local_api_status_stopped">Stopped · Offline loopback default</string>
     <string name="local_api_sec_network">Network &amp; Security</string>
     <string name="local_api_allow_lan">Allow LAN access</string>
-    <string name="local_api_lan_on_detail">Listening on LAN (%1$s) — Bearer / x-api-key token required</string>
+    <string name="local_api_lan_on_detail">Listening on LAN (%1$s)</string>
     <string name="local_api_lan_off_detail">Loopback only (127.0.0.1) — use adb forward for USB clients</string>
+    <string name="local_api_require_auth">Require API key</string>
+    <string name="local_api_require_auth_on_detail">Checks Bearer / x-api-key token on all /v1/* endpoints</string>
+    <string name="local_api_require_auth_off_detail">Passwordless by default — direct local or USB access without a key</string>
     <string name="local_api_port_label">Port (1024–65535)</string>
     <string name="local_api_token_label">API Token (Bearer / x-api-key)</string>
     <string name="local_api_rotate_token">Rotate token</string>

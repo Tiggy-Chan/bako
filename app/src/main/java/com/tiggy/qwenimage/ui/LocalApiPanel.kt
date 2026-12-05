@@ -176,6 +176,23 @@ fun LocalApiSettingsContent() {
             }
         )
         HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+        SettingRow(
+            title = tr(R.string.local_api_require_auth),
+            detail = if (config.requireAuth) {
+                tr(R.string.local_api_require_auth_on_detail)
+            } else {
+                tr(R.string.local_api_require_auth_off_detail)
+            },
+            trailing = {
+                Switch(
+                    checked = config.requireAuth,
+                    onCheckedChange = { require ->
+                        LocalApiServerController.updateConfig(context) { it.copy(requireAuth = require) }
+                    }
+                )
+            }
+        )
+        HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
 
         val portRangeErr = tr(R.string.settings_int_range_error, LocalApiConfig.MIN_PORT, LocalApiConfig.MAX_PORT)
         val applyPort = {
@@ -206,37 +223,39 @@ fun LocalApiSettingsContent() {
         }
         portError?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.labelSmall) }
 
-        // Mandatory API Token
-        val maskedToken = remember(config.apiToken) {
-            val t = config.apiToken
-            if (t.length <= 12) "••••••••" else "${t.take(9)}••••••${t.takeLast(4)}"
-        }
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = OmniColors.Field,
-            border = BorderStroke(0.5.dp, OmniColors.Line),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+        // Optional API Token (shown only when API key auth is enabled)
+        if (config.requireAuth) {
+            val maskedToken = remember(config.apiToken) {
+                val t = config.apiToken
+                if (t.length <= 12) "••••••••" else "${t.take(9)}••••••${t.takeLast(4)}"
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = OmniColors.Field,
+                border = BorderStroke(0.5.dp, OmniColors.Line),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(tr(R.string.local_api_token_label), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
-                    Text(
-                        maskedToken,
-                        color = OmniColors.Ink,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(onClick = { copyText("API Token", config.apiToken) }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Outlined.ContentCopy, tr(R.string.common_copy), tint = OmniColors.Accent, modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = { LocalApiServerController.rotateToken(context) }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Outlined.Refresh, tr(R.string.local_api_rotate_token), tint = OmniColors.Muted, modifier = Modifier.size(18.dp))
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(tr(R.string.local_api_token_label), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            maskedToken,
+                            color = OmniColors.Ink,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = { copyText("API Token", config.apiToken) }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Outlined.ContentCopy, tr(R.string.common_copy), tint = OmniColors.Accent, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = { LocalApiServerController.rotateToken(context) }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Outlined.Refresh, tr(R.string.local_api_rotate_token), tint = OmniColors.Muted, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
@@ -319,13 +338,15 @@ fun LocalApiSettingsContent() {
                     append("adb forward tcp:${status.port} tcp:${status.port}\n\n")
                 }
                 append("ANTHROPIC_BASE_URL=$baseUrl \\\n")
-                append("ANTHROPIC_AUTH_TOKEN=${config.apiToken} \\\n")
+                append("ANTHROPIC_AUTH_TOKEN=${if (config.requireAuth) config.apiToken else "local"} \\\n")
                 append("ANTHROPIC_MODEL=$activeDefaultModel \\\n")
                 append("claude")
             }
             ApiSnippetTab.OpenAiCurl -> buildString {
                 append("curl $baseUrl/v1/chat/completions \\\n")
-                append("  -H \"Authorization: Bearer ${config.apiToken}\" \\\n")
+                if (config.requireAuth) {
+                    append("  -H \"Authorization: Bearer ${config.apiToken}\" \\\n")
+                }
                 append("  -H \"Content-Type: application/json\" \\\n")
                 append("  -d '{\"model\":\"$activeDefaultModel\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}'")
             }

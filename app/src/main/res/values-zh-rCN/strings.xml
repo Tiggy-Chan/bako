@@ -988,7 +988,7 @@
 
     <string name="settings_tab_local_api">本机 API</string>
     <string name="local_api_title">手机本地推理 API 服务</string>
-    <string name="local_api_subtitle">将本机已下载的全模态模型开放为标准 OpenAI（/v1/*）与 Anthropic（/v1/messages，可直连 Claude Code）接口，全程本机离线推理并强制 Token 鉴权。</string>
+    <string name="local_api_subtitle">将本机已下载的全模态模型开放为标准 OpenAI（/v1/*）与 Anthropic（/v1/messages，可直连 Claude Code）接口，全程离线运行，默认免密直连。</string>
     <string name="local_api_status_running">运行中 · %1$s · %2$d 次请求</string>
     <string name="local_api_mod_embedding">向量</string>
     <string name="local_api_mod_upscaler">超分</string>
@@ -996,8 +996,11 @@
     <string name="local_api_status_stopped">已停止 · 默认仅本机回环监听</string>
     <string name="local_api_sec_network">监听范围与鉴权</string>
     <string name="local_api_allow_lan">允许局域网访问</string>
-    <string name="local_api_lan_on_detail">局域网可访问（%1$s）· 强制校验 Bearer / x-api-key</string>
+    <string name="local_api_lan_on_detail">局域网可访问（%1$s）</string>
     <string name="local_api_lan_off_detail">仅本机回环（127.0.0.1）· 电脑可通过 adb forward 连接</string>
+    <string name="local_api_require_auth">启用 API 密钥鉴权</string>
+    <string name="local_api_require_auth_on_detail">调用 /v1/* 接口时校验 Bearer / x-api-key 令牌</string>
+    <string name="local_api_require_auth_off_detail">默认免密直连 · 无需填写 API Key 即可直接调用</string>
     <string name="local_api_port_label">服务端口 (1024–65535)</string>
     <string name="local_api_token_label">访问令牌（Bearer / x-api-key）</string>
     <string name="local_api_rotate_token">重置令牌</string>
