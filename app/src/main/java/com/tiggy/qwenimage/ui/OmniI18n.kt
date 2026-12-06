@@ -436,10 +436,19 @@ fun PackagedModelStatus.localizedStatus(): String {
 }
 
 @Composable
-fun ChatModelChoice.localizedDetail(): String = when {
-    ready -> tr(R.string.status_ready_backend_size, backend.label, formatBytesCompact(totalBytes))
-    !builtIn -> tr(R.string.status_missing_file)
-    else -> "${tr(R.string.common_not_downloaded)} · ${formatBytesCompact(totalBytes)}"
+fun ChatModelChoice.localizedDetail(): String {
+    val base = when {
+        ready -> tr(R.string.status_ready_backend_size, backend.label, formatBytesCompact(totalBytes))
+        !builtIn -> tr(R.string.status_missing_file)
+        else -> "${tr(R.string.common_not_downloaded)} · ${formatBytesCompact(totalBytes)}"
+    }
+    val ctxShort = capabilities.formatContextShort()
+    val effortSummary = capabilities.effortOptions.takeIf { it.size > 1 }?.joinToString("/") { it.label }
+    return buildList {
+        add(base)
+        if (ctxShort != null) add("$ctxShort ctx")
+        if (effortSummary != null) add(effortSummary)
+    }.joinToString(" · ")
 }
 
 @Composable

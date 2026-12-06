@@ -345,18 +345,20 @@ inline std::string StripLeadingThinkBlock(const std::string& content) {
     return content.substr(rest);
 }
 
-// 0 = off, 1 = low, 2 = high, 3 = xhigh (clamped to [0..3]).
+// 0 = off, 1 = low, 2 = medium, 3 = high, 4 = xhigh (clamped to [0..4]).
 enum class ReasoningEffortLevel : int {
     Off = 0,
     Low = 1,
-    High = 2,
-    XHigh = 3,
+    Medium = 2,
+    High = 3,
+    XHigh = 4,
 };
 
 constexpr ReasoningEffortLevel ClampReasoningEffort(int raw) {
     return (raw <= 0) ? ReasoningEffortLevel::Off
          : (raw == 1) ? ReasoningEffortLevel::Low
-         : (raw == 2) ? ReasoningEffortLevel::High
+         : (raw == 2) ? ReasoningEffortLevel::Medium
+         : (raw == 3) ? ReasoningEffortLevel::High
                       : ReasoningEffortLevel::XHigh;
 }
 
@@ -374,29 +376,34 @@ constexpr int ComputeEffectiveThinkingBudget(int maxNewTokens, int requestedThin
         return std::min(requestedThinkingBudget, maxAllowed);
     }
     const int tierCap = (effort == ReasoningEffortLevel::Low) ? 1024
-                      : (effort == ReasoningEffortLevel::High) ? 2560
+                      : (effort == ReasoningEffortLevel::Medium) ? 2048
+                      : (effort == ReasoningEffortLevel::High) ? 3072
                       : 4096;
     return std::min(maxAllowed, tierCap);
 }
 
 constexpr const char* Qwen4EffortString(ReasoningEffortLevel effort) {
     switch (effort) {
-        case ReasoningEffortLevel::Off:   return "off";
-        case ReasoningEffortLevel::Low:   return "low";
-        case ReasoningEffortLevel::High:  return "high";
-        case ReasoningEffortLevel::XHigh: return "xhigh";
+        case ReasoningEffortLevel::Off:    return "off";
+        case ReasoningEffortLevel::Low:    return "low";
+        case ReasoningEffortLevel::Medium: return "high"; // Qwen4 native template supports off/low/high/xhigh
+        case ReasoningEffortLevel::High:   return "high";
+        case ReasoningEffortLevel::XHigh:  return "xhigh";
     }
     return "off";
 }
 
+// Matches Inkling-2 official GGUF tokenizer.chat_template effort_map:
+// {"none": 0.0, "minimal": 0.1, "low": 0.2, "medium": 0.7, "high": 0.9, "xhigh": 0.99, "max": 0.99}
 constexpr const char* InklingEffortString(ReasoningEffortLevel effort) {
     switch (effort) {
-        case ReasoningEffortLevel::Off:   return "0";
-        case ReasoningEffortLevel::Low:   return "0.3";
-        case ReasoningEffortLevel::High:  return "0.8";
-        case ReasoningEffortLevel::XHigh: return "1.0";
+        case ReasoningEffortLevel::Off:    return "0.0";
+        case ReasoningEffortLevel::Low:    return "0.2";
+        case ReasoningEffortLevel::Medium: return "0.7";
+        case ReasoningEffortLevel::High:   return "0.9";
+        case ReasoningEffortLevel::XHigh:  return "0.99";
     }
-    return "0";
+    return "0.0";
 }
 
 inline std::pair<std::string, bool> FormatQwen4Prompt(

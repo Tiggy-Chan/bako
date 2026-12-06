@@ -1,6 +1,7 @@
 package com.tiggy.qwenimage
 
 import com.tiggy.qwenimage.api.LocalApiProtocol
+import com.tiggy.qwenimage.data.GgufHeaderParser
 import com.tiggy.qwenimage.data.HubSearchCategory
 import com.tiggy.qwenimage.data.HuggingFaceHubClient
 import com.tiggy.qwenimage.data.LlmCatalog
@@ -21,6 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -309,7 +311,7 @@ class Qwen4AndBugRegressionPropertyTest {
     }
 
     /**
-     * Property 8 (4-tier ReasoningEffort bijection, legacy JSON migration, and OpenAI/Anthropic parser invariants):
+     * Property 8 (5-tier ReasoningEffort bijection, legacy JSON migration, and OpenAI/Anthropic parser invariants):
      */
     @Test
     fun propertyReasoningEffortRoundTripAndProtocolMapping() {
@@ -333,7 +335,7 @@ class Qwen4AndBugRegressionPropertyTest {
             "none" to ReasoningEffort.Off,
             "low" to ReasoningEffort.Low,
             "minimal" to ReasoningEffort.Low,
-            "medium" to ReasoningEffort.High,
+            "medium" to ReasoningEffort.Medium,
             "high" to ReasoningEffort.High,
             "xhigh" to ReasoningEffort.XHigh,
             "max" to ReasoningEffort.XHigh
@@ -353,5 +355,97 @@ class Qwen4AndBugRegressionPropertyTest {
             assertEquals(expected, anth.reasoningEffort)
             assertEquals(expected.isEnabled, anth.thinking)
         }
+    }
+
+    /**
+     * Property 9 (GGUF native capability extraction — model-specific English effort tiers & context window):
+     */
+    @Test
+    fun propertyGgufModelCapabilityExtractionAndBinaryHeaderParsing() {
+        // 1. Qwen4 native metadata (1M ctx, off/low/high/xhigh — no medium)
+        val qwen4 = GgufHeaderParser.inferModelCapabilities(
+            architecture = "qwen4exp",
+            contextLength = 1_048_576,
+            chatTemplate = "{%- if reasoning_effort not in ('xhigh', 'high', 'low', 'off') -%}"
+        )
+        assertEquals(1_048_576, qwen4.nativeContextLength)
+        assertEquals("1M", qwen4.formatContextShort())
+        assertEquals(listOf("off", "low", "high", "xhigh"), qwen4.effortOptions.map { it.label })
+        assertTrue(qwen4.supportsThinking)
+
+        // 2. Inkling-2-Mini native metadata (1M ctx, off/low/medium/high/xhigh)
+        val inkling2 = GgufHeaderParser.inferModelCapabilities(
+            architecture = "inkling2_loop",
+            contextLength = 1_048_576,
+            chatTemplate = """{%- set effort_map = {"none": 0.0, "minimal": 0.1, "low": 0.2, "medium": 0.7, "high": 0.9, "xhigh": 0.99, "max": 0.99} -%}"""
+        )
+        assertEquals(1_048_576, inkling2.nativeContextLength)
+        assertEquals("1M", inkling2.formatContextShort())
+        assertEquals(listOf("off", "low", "medium", "high", "xhigh"), inkling2.effortOptions.map { it.label })
+
+        // 3. Qwen3-0.6B binary thinking model (40K ctx, off/on)
+        val qwen3 = GgufHeaderParser.inferModelCapabilities(
+            architecture = "qwen3",
+            contextLength = 40_960,
+            chatTemplate = "{%- if enable_thinking %}<think>\n</think>{% endif %}"
+        )
+        assertEquals(40_960, qwen3.nativeContextLength)
+        assertEquals("40K", qwen3.formatContextShort())
+        assertEquals(listOf("off", "on"), qwen3.effortOptions.map { it.label })
+        assertEquals(ReasoningEffort.High, qwen3.normalize(ReasoningEffort.XHigh))
+        assertEquals("on", qwen3.labelFor(ReasoningEffort.XHigh))
+
+        // 4. GPT-OSS 3-tier effort model (off/low/medium/high)
+        val gptOss = GgufHeaderParser.inferModelCapabilities(
+            architecture = "gpt_oss",
+            contextLength = 131_072,
+            chatTemplate = "Reasoning: {{ reasoning_effort }} ('low', 'medium', 'high')"
+        )
+        assertEquals("128K", gptOss.formatContextShort())
+        assertEquals(listOf("off", "low", "medium", "high"), gptOss.effortOptions.map { it.label })
+
+        // 5. Max-tier model without xhigh (off/low/medium/high/max)
+        val maxModel = GgufHeaderParser.inferModelCapabilities(
+            architecture = "custom",
+            contextLength = 200_000,
+            chatTemplate = "reasoning_effort in ('low', 'medium', 'high', 'max')"
+        )
+        assertEquals("200K", maxModel.formatContextShort())
+        assertEquals(listOf("off", "low", "medium", "high", "max"), maxModel.effortOptions.map { it.label })
+
+        // 6. Pure instruct model (no thinking)
+        val instruct = GgufHeaderParser.inferModelCapabilities(
+            architecture = "llama",
+            contextLength = 131_072,
+            chatTemplate = "{% for m in messages %}{{ m.content }}{% endfor %}"
+        )
+        assertFalse(instruct.supportsThinking)
+        assertEquals(listOf("off"), instruct.effortOptions.map { it.label })
+
+        // 7. Real binary GGUF v3 header stream parsing with context_length & tokenizer.chat_template
+        val baos = ByteArrayOutputStream()
+        fun putU32(v: Int) = baos.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v).array())
+        fun putU64(v: Long) = baos.write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(v).array())
+        fun putStr(s: String) {
+            val b = s.toByteArray(Charsets.UTF_8)
+            putU64(b.size.toLong())
+            baos.write(b)
+        }
+        baos.write("GGUF".toByteArray(Charsets.US_ASCII))
+        putU32(3) // version
+        putU64(0L) // tensor_count
+        putU64(3L) // kv_count
+        putStr("general.architecture"); putU32(8); putStr("qwen4exp")
+        putStr("qwen4exp.context_length"); putU32(4); putU32(1_048_576)
+        putStr("tokenizer.chat_template"); putU32(8); putStr("{% if reasoning_effort not in ('xhigh','high','low','off') %}")
+
+        val parsed = GgufHeaderParser.parse(ByteArrayInputStream(baos.toByteArray()), readCapabilities = true)
+        assertNotNull(parsed)
+        assertEquals("qwen4exp", parsed!!.architecture)
+        assertEquals(1_048_576, parsed.contextLength)
+        assertTrue(parsed.chatTemplate!!.contains("xhigh"))
+        val derived = GgufHeaderParser.inferModelCapabilities(parsed.architecture, parsed.contextLength, parsed.chatTemplate)
+        assertEquals(listOf("off", "low", "high", "xhigh"), derived.effortOptions.map { it.label })
+        assertEquals("1M", derived.formatContextShort())
     }
 }

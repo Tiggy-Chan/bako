@@ -17,6 +17,7 @@ import com.tiggy.qwenimage.agent.ExternalProviderRepository
 import com.tiggy.qwenimage.agent.OmniAgentHarness
 import com.tiggy.qwenimage.data.DocumentTextExtractor
 import com.tiggy.qwenimage.data.ExtractedDocument
+import com.tiggy.qwenimage.data.GgufHeaderParser
 import com.tiggy.qwenimage.data.HubModelType
 import com.tiggy.qwenimage.data.InstalledHubModelsRepository
 import com.tiggy.qwenimage.data.KnowledgeBaseSearch
@@ -40,6 +41,7 @@ import com.tiggy.qwenimage.engine.DocumentSummaryPipeline
 import com.tiggy.qwenimage.engine.DocumentSummaryProgress
 import com.tiggy.qwenimage.engine.GgufBackendCapabilities
 import com.tiggy.qwenimage.engine.GgufComputeBackend
+import com.tiggy.qwenimage.engine.ModelCapabilityProfile
 import com.tiggy.qwenimage.engine.ReasoningEffort
 import com.tiggy.qwenimage.engine.KvCachePrecision
 import com.tiggy.qwenimage.engine.LocalInferenceCoordinator
@@ -80,7 +82,8 @@ data class ChatModelChoice(
     val ready: Boolean,
     val detail: String,
     val builtIn: Boolean,
-    val supportsVision: Boolean = false
+    val supportsVision: Boolean = false,
+    val capabilities: ModelCapabilityProfile = ModelCapabilityProfile.OFF_ONLY
 )
 
 data class LlmUsage(
@@ -1621,6 +1624,13 @@ class LlmViewModel(
                 val backend = if (isGguf) ChatEngineBackend.LlamaGguf else ChatEngineBackend.Mnn
                 val hasVision = isGguf && status.ready && status.spec.ggufMmprojFile != null
                 val visionTag = if (hasVision) " · 识图" else ""
+                val entryFile = if (isGguf && status.ready) status.spec.ggufEntryFile?.let { File(status.directory, it) } else null
+                val caps = GgufHeaderParser.inspectModelCapabilities(
+                    entryFile = entryFile,
+                    modelNameHint = status.spec.name,
+                    isMnn = !isGguf
+                )
+                val ctxTag = caps.formatContextShort()?.let { " · $it" }.orEmpty()
                 add(
                     ChatModelChoice(
                         id = status.spec.id,
@@ -1628,10 +1638,11 @@ class LlmViewModel(
                         backend = backend,
                         totalBytes = status.spec.totalBytes,
                         ready = status.ready,
-                        detail = if (status.ready) "已就绪 · ${backend.label}$visionTag · ${formatBytesCompact(status.spec.totalBytes)}"
-                        else "${status.message} · ${formatBytesCompact(status.spec.totalBytes)}",
+                        detail = if (status.ready) "已就绪 · ${backend.label}$visionTag$ctxTag · ${formatBytesCompact(status.spec.totalBytes)}"
+                        else "${status.message}$ctxTag · ${formatBytesCompact(status.spec.totalBytes)}",
                         builtIn = true,
-                        supportsVision = hasVision
+                        supportsVision = hasVision,
+                        capabilities = caps
                     )
                 )
             }
@@ -1640,6 +1651,13 @@ class LlmViewModel(
                 val present = hubRepository.isPresent(model)
                 val hasVision = model.type == HubModelType.GgufChat && present && hubRepository.hasVisionMmproj(model)
                 val visionTag = if (hasVision) " · 识图" else ""
+                val entryFile = if (model.type == HubModelType.GgufChat && present) hubRepository.entryFile(model) else null
+                val caps = GgufHeaderParser.inspectModelCapabilities(
+                    entryFile = entryFile,
+                    modelNameHint = model.name,
+                    isMnn = model.type == HubModelType.MnnChat
+                )
+                val ctxTag = caps.formatContextShort()?.let { " · $it" }.orEmpty()
                 add(
                     ChatModelChoice(
                         id = model.id,
@@ -1647,10 +1665,11 @@ class LlmViewModel(
                         backend = backend,
                         totalBytes = model.totalBytes,
                         ready = present,
-                        detail = if (present) "已就绪 · ${backend.label}$visionTag · ${formatBytesCompact(model.totalBytes)}"
+                        detail = if (present) "已就绪 · ${backend.label}$visionTag$ctxTag · ${formatBytesCompact(model.totalBytes)}"
                         else "文件缺失",
                         builtIn = false,
-                        supportsVision = hasVision
+                        supportsVision = hasVision,
+                        capabilities = caps
                     )
                 )
             }

@@ -84,6 +84,7 @@
     <string name="settings_int_range_error">请输入 %1$d 到 %2$d 之间的整数</string>
     <string name="settings_context_current">当前已设 %1$d tokens</string>
     <string name="settings_context_loaded">已加载模型训练窗口 %1$d（生效 %2$d）</string>
+    <string name="settings_context_model_native">模型原生窗口 %1$s（%2$d）</string>
     <string name="settings_context_mnn_note">MNN 上限 65536；长窗口建议搭配 Q8_0 / Q4_0 KV 缓存</string>
     <string name="settings_max_output">单次最大输出</string>
     <string name="settings_custom_output_label">自定义最大输出 (128–65536)</string>
@@ -1001,14 +1002,6 @@
     <string name="local_api_require_auth">启用 API 密钥鉴权</string>
     <string name="local_api_require_auth_on_detail">调用 /v1/* 接口时校验 Bearer / x-api-key 令牌</string>
     <string name="local_api_require_auth_off_detail">默认免密直连 · 无需填写 API Key 即可直接调用</string>
-    <string name="chat_effort_off">关闭思考</string>
-    <string name="chat_effort_off_desc">直接作答，响应最快</string>
-    <string name="chat_effort_low">轻度思考</string>
-    <string name="chat_effort_low_desc">简短推演，兼顾速度</string>
-    <string name="chat_effort_high">深度思考</string>
-    <string name="chat_effort_high_desc">标准深度推理</string>
-    <string name="chat_effort_xhigh">极致思考</string>
-    <string name="chat_effort_xhigh_desc">最高思考强度（xhigh）</string>
     <string name="local_api_port_label">服务端口 (1024–65535)</string>
     <string name="local_api_token_label">访问令牌（Bearer / x-api-key）</string>
     <string name="local_api_rotate_token">重置令牌</string>

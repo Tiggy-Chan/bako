@@ -307,17 +307,22 @@ class LocalApiServer(
         val voices = backend.listSavedVoiceProfiles()
         val data = JSONArray().apply {
             models.forEach { m ->
-                put(
-                    JSONObject()
-                        .put("id", m.id)
-                        .put("object", "model")
-                        .put("created", System.currentTimeMillis() / 1000L)
-                        .put("owned_by", "omni-pocket-local")
-                        .put("name", m.name)
-                        .put("modality", m.modality)
-                        .put("engine", m.engine)
-                        .put("supports_vision", m.supportsVision)
-                )
+                val obj = JSONObject()
+                    .put("id", m.id)
+                    .put("object", "model")
+                    .put("created", System.currentTimeMillis() / 1000L)
+                    .put("owned_by", "omni-pocket-local")
+                    .put("name", m.name)
+                    .put("modality", m.modality)
+                    .put("engine", m.engine)
+                    .put("supports_vision", m.supportsVision)
+                if (m.contextLength != null && m.contextLength > 0) {
+                    obj.put("context_length", m.contextLength)
+                }
+                if (m.modality == "chat" && m.effortOptions.isNotEmpty()) {
+                    obj.put("reasoning_efforts", JSONArray(m.effortOptions.map { it.label }))
+                }
+                put(obj)
             }
         }
         val voiceArr = JSONArray().apply {

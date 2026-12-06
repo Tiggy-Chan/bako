@@ -8,6 +8,7 @@ import com.tiggy.qwenimage.data.AsrRecord
 import com.tiggy.qwenimage.data.AsrSettings
 import com.tiggy.qwenimage.data.DecisionQuestion
 import com.tiggy.qwenimage.data.DecisionResult
+import com.tiggy.qwenimage.data.GgufHeaderParser
 import com.tiggy.qwenimage.data.HubModelType
 import com.tiggy.qwenimage.data.InstalledHubModelsRepository
 import com.tiggy.qwenimage.data.KnowledgeBaseSearch
@@ -47,8 +48,16 @@ data class LocalApiModelInfo(
     val name: String,
     val modality: String,
     val engine: String,
-    val supportsVision: Boolean = false
-)
+    val supportsVision: Boolean = false,
+    val contextLength: Int? = null,
+    val effortOptions: List<ModelEffortOption> = emptyList()
+) {
+    val capabilityProfile: ModelCapabilityProfile
+        get() = ModelCapabilityProfile(
+            nativeContextLength = contextLength,
+            effortOptions = effortOptions.ifEmpty { listOf(ModelEffortOption(ReasoningEffort.Off, "off")) }
+        )
+}
 
 data class LocalChatCompletionOutput(
     val modelId: String,
@@ -235,13 +244,24 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
             val st = runCatching { llmRepo.status(spec.id) }.getOrNull() ?: return@forEach
             if (!st.ready) return@forEach
             when (spec.kind) {
-                LlmModelKind.Chat -> out += LocalApiModelInfo(
-                    id = spec.id,
-                    name = spec.name,
-                    modality = "chat",
-                    engine = if (spec.engine == LlmModelEngine.LlamaGguf) "llama.cpp" else "mnn",
-                    supportsVision = spec.ggufMmprojFile != null || spec.engine == LlmModelEngine.Mnn
-                )
+                LlmModelKind.Chat -> {
+                    val isGguf = spec.engine == LlmModelEngine.LlamaGguf
+                    val entryFile = if (isGguf) spec.ggufEntryFile?.let { File(st.directory, it) } else null
+                    val caps = GgufHeaderParser.inspectModelCapabilities(
+                        entryFile = entryFile,
+                        modelNameHint = spec.name,
+                        isMnn = !isGguf
+                    )
+                    out += LocalApiModelInfo(
+                        id = spec.id,
+                        name = spec.name,
+                        modality = "chat",
+                        engine = if (isGguf) "llama.cpp" else "mnn",
+                        supportsVision = spec.ggufMmprojFile != null || !isGguf,
+                        contextLength = caps.nativeContextLength,
+                        effortOptions = caps.effortOptions
+                    )
+                }
                 LlmModelKind.Decision -> out += LocalApiModelInfo(
                     id = spec.id,
                     name = spec.name,
@@ -267,12 +287,19 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                 HubModelType.VideoWan -> "video"
                 HubModelType.DecisionGguf -> "decision"
             }
+            val caps = when (m.type) {
+                HubModelType.GgufChat -> GgufHeaderParser.inspectModelCapabilities(entry, m.name, isMnn = false)
+                HubModelType.MnnChat -> GgufHeaderParser.inspectModelCapabilities(null, m.name, isMnn = true)
+                else -> null
+            }
             out += LocalApiModelInfo(
                 id = m.id,
                 name = m.name,
                 modality = modality,
                 engine = m.type.wire,
-                supportsVision = hubRepo.mmprojFile(m)?.isFile == true || m.type == HubModelType.MnnChat
+                supportsVision = hubRepo.mmprojFile(m)?.isFile == true || m.type == HubModelType.MnnChat,
+                contextLength = caps?.nativeContextLength,
+                effortOptions = caps?.effortOptions ?: emptyList()
             )
         }
         if (speechEngine.missingComponents("").isEmpty()) {

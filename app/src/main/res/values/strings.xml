@@ -84,6 +84,7 @@
     <string name="settings_int_range_error">Enter an integer between %1$d and %2$d</string>
     <string name="settings_context_current">Set to %1$d tokens</string>
     <string name="settings_context_loaded">Loaded model train window %1$d (active %2$d)</string>
+    <string name="settings_context_model_native">Native window %1$s (%2$d)</string>
     <string name="settings_context_mnn_note">MNN cap 65536; Q8_0 / Q4_0 KV cache recommended for long windows</string>
     <string name="settings_max_output">Max output tokens</string>
     <string name="settings_custom_output_label">Custom max output (128–65536)</string>
@@ -1001,14 +1002,6 @@
     <string name="local_api_require_auth">Require API key</string>
     <string name="local_api_require_auth_on_detail">Checks Bearer / x-api-key token on all /v1/* endpoints</string>
     <string name="local_api_require_auth_off_detail">Passwordless by default — direct local or USB access without a key</string>
-    <string name="chat_effort_off">Off</string>
-    <string name="chat_effort_off_desc">Direct reply without reasoning</string>
-    <string name="chat_effort_low">Low</string>
-    <string name="chat_effort_low_desc">Brief reasoning, faster replies</string>
-    <string name="chat_effort_high">High</string>
-    <string name="chat_effort_high_desc">Standard deep reasoning</string>
-    <string name="chat_effort_xhigh">Max (xhigh)</string>
-    <string name="chat_effort_xhigh_desc">Maximum reasoning depth (Qwen4 / Inkling-2)</string>
     <string name="local_api_port_label">Port (1024–65535)</string>
     <string name="local_api_token_label">API Token (Bearer / x-api-key)</string>
     <string name="local_api_rotate_token">Rotate token</string>

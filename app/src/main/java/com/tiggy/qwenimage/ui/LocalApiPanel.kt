@@ -56,6 +56,7 @@ import com.tiggy.qwenimage.api.LocalApiConfig
 import com.tiggy.qwenimage.api.LocalApiServerController
 import com.tiggy.qwenimage.engine.LocalApiModelInfo
 import com.tiggy.qwenimage.engine.LocalMultimodalRuntime
+import com.tiggy.qwenimage.engine.ModelEffortOption
 import com.tiggy.qwenimage.engine.ReasoningEffort
 import androidx.compose.foundation.background
 import kotlinx.coroutines.Dispatchers
@@ -262,6 +263,8 @@ fun LocalApiSettingsContent() {
         }
 
         // Default Chat Model selector for Anthropic / OpenAI clients
+        val activeModelInfo = chatModels.firstOrNull { it.id == activeDefaultModel }
+        val activeCaps = activeModelInfo?.capabilityProfile
         if (chatModels.isNotEmpty()) {
             SectionLabel(tr(R.string.local_api_default_model))
             FlowRow(
@@ -276,27 +279,42 @@ fun LocalApiSettingsContent() {
                     )
                 }
             }
+            val modelMetaLine = buildList {
+                activeCaps?.formatContextShort()?.let { add("$it ctx") }
+                activeCaps?.effortOptions?.takeIf { it.isNotEmpty() }?.let { opts ->
+                    add(opts.joinToString(" / ") { it.label })
+                }
+            }.joinToString(" · ")
+            if (modelMetaLine.isNotBlank()) {
+                Text(
+                    modelMetaLine,
+                    color = OmniColors.Dim,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
         }
 
-        // Default Reasoning Effort selector for clients that omit reasoning_effort / thinking
+        // Default Reasoning Effort selector driven by the active model's native English tier names
         SectionLabel(tr(R.string.local_api_default_effort))
-        val effortLabels = listOf(
-            ReasoningEffort.Off to tr(R.string.chat_effort_off),
-            ReasoningEffort.Low to tr(R.string.chat_effort_low),
-            ReasoningEffort.High to tr(R.string.chat_effort_high),
-            ReasoningEffort.XHigh to tr(R.string.chat_effort_xhigh)
+        val effortOptions = activeCaps?.effortOptions?.takeIf { it.isNotEmpty() } ?: listOf(
+            ModelEffortOption(ReasoningEffort.Off, "off"),
+            ModelEffortOption(ReasoningEffort.Low, "low"),
+            ModelEffortOption(ReasoningEffort.Medium, "medium"),
+            ModelEffortOption(ReasoningEffort.High, "high"),
+            ModelEffortOption(ReasoningEffort.XHigh, "xhigh")
         )
+        val selectedEffort = activeCaps?.normalize(config.defaultReasoningEffort) ?: config.defaultReasoningEffort
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            effortLabels.forEach { (effort, label) ->
+            effortOptions.forEach { opt ->
                 ComposerChip(
-                    label = label,
+                    label = opt.label,
                     onClick = {
-                        LocalApiServerController.updateConfig(context) { it.copy(defaultReasoningEffort = effort) }
+                        LocalApiServerController.updateConfig(context) { it.copy(defaultReasoningEffort = opt.effort) }
                     },
-                    selected = config.defaultReasoningEffort == effort
+                    selected = selectedEffort == opt.effort
                 )
             }
         }

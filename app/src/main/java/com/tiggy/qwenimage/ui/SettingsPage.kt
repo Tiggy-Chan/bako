@@ -329,9 +329,21 @@ fun SettingsPage(
                             item(key = "chat-inference") {
                                 SectionLabel(tr(R.string.settings_chat_inference))
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    val activeChatModel = llmState.selectedModelChoice ?: llmState.chatModels.firstOrNull { it.ready }
+                                    val nativeModelCtx = llmState.loadedTrainContext.takeIf { it > 0 }
+                                        ?: activeChatModel?.capabilities?.nativeContextLength
+                                    val contextPresets = remember(nativeModelCtx) {
+                                        if (nativeModelCtx != null && nativeModelCtx >= LlmViewModel.MIN_CONTEXT_TOKENS) {
+                                            (ContextWindowPresets.filter { it <= nativeModelCtx } + nativeModelCtx)
+                                                .distinct()
+                                                .sorted()
+                                        } else {
+                                            ContextWindowPresets
+                                        }
+                                    }
                                     Text(tr(R.string.settings_max_context), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge)
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(ContextWindowPresets) { tokens ->
+                                        items(contextPresets) { tokens ->
                                             ComposerChip(
                                                 label = formatTokenCount(tokens),
                                                 onClick = {
@@ -366,6 +378,8 @@ fun SettingsPage(
                                         add(tr(R.string.settings_context_current, llmState.contextTokens))
                                         if (llmState.loadedTrainContext > 0) {
                                             add(tr(R.string.settings_context_loaded, llmState.loadedTrainContext, llmState.loadedEffectiveContext))
+                                        } else if (nativeModelCtx != null) {
+                                            add(tr(R.string.settings_context_model_native, formatTokenCount(nativeModelCtx), nativeModelCtx))
                                         }
                                         add(tr(R.string.settings_context_mnn_note))
                                     }.joinToString(" · ")
@@ -927,6 +941,8 @@ internal fun samplerDisplayLabel(sampler: String): String = when (sampler) {
 
 private fun formatTokenCount(tokens: Int): String = when {
     tokens >= 1_048_576 && tokens % 1_048_576 == 0 -> "${tokens / 1_048_576}M"
+    tokens >= 1_000_000 -> String.format(Locale.US, "%.1fM", tokens / 1_048_576.0)
     tokens >= 1024 && tokens % 1024 == 0 -> "${tokens / 1024}K"
+    tokens >= 1000 && tokens % 1000 == 0 -> "${tokens / 1000}K"
     else -> tokens.toString()
 }

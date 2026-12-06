@@ -1,10 +1,16 @@
 package com.tiggy.qwenimage.data
 
+import com.tiggy.qwenimage.engine.ModelCapabilityProfile
+import com.tiggy.qwenimage.engine.ModelEffortOption
+import com.tiggy.qwenimage.engine.ReasoningEffort
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.EOFException
+import java.io.File
+import java.io.FileInputStream
 import java.io.InputStream
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /** Metadata extracted from the binary header of a GGUF v2/v3 file without loading tensor weights. */
 data class GgufHeaderInfo(
@@ -14,7 +20,9 @@ data class GgufHeaderInfo(
     val architecture: String? = null,
     val modelName: String? = null,
     val fileType: Int? = null,
-    val fileTypeQuantTag: String? = null
+    val fileTypeQuantTag: String? = null,
+    val contextLength: Int? = null,
+    val chatTemplate: String? = null
 )
 
 enum class LocalImportConfidence { High, Medium, Low }
@@ -82,7 +90,10 @@ object GgufHeaderParser {
 
     private val WANTED_KEYS = setOf("general.architecture", "general.name", "general.file_type")
 
-    fun parse(input: InputStream): GgufHeaderInfo? {
+    private const val MAX_CHAT_TEMPLATE_BYTES = 128 * 1024
+    private val capabilityCache = ConcurrentHashMap<String, ModelCapabilityProfile>()
+
+    fun parse(input: InputStream, readCapabilities: Boolean = false): GgufHeaderInfo? {
         val buffered = if (input is BufferedInputStream) input else BufferedInputStream(input, 32 * 1024)
         val dis = DataInputStream(buffered)
         return try {
@@ -99,27 +110,47 @@ object GgufHeaderParser {
             var arch: String? = null
             var name: String? = null
             var fileType: Int? = null
-            var remainingWanted = WANTED_KEYS.size
+            var contextLength: Int? = null
+            var chatTemplate: String? = null
+            var remainingCore = WANTED_KEYS.size
 
             for (i in 0L until kvCount) {
                 val key = readKeyOrSkip(dis)
                 val valueType = readIntLE(dis)
-                if (key != null && key in WANTED_KEYS) {
-                    when (key) {
-                        "general.architecture" -> if (valueType == TYPE_STRING) arch = readStringLE(dis) else skipValue(dis, valueType)
-                        "general.name" -> if (valueType == TYPE_STRING) name = readStringLE(dis) else skipValue(dis, valueType)
-                        "general.file_type" -> fileType = when (valueType) {
-                            TYPE_UINT32, TYPE_INT32 -> readIntLE(dis)
-                            TYPE_UINT16, TYPE_INT16 -> readShortLE(dis)
-                            TYPE_UINT8, TYPE_INT8 -> dis.readUnsignedByte()
-                            else -> {
+                val isContextKey = readCapabilities && key != null && key.endsWith(".context_length")
+                val isTemplateKey = readCapabilities && key == "tokenizer.chat_template"
+                if (key != null && (key in WANTED_KEYS || isContextKey || isTemplateKey)) {
+                    when {
+                        key == "general.architecture" -> {
+                            if (valueType == TYPE_STRING) arch = readStringLE(dis) else skipValue(dis, valueType)
+                            remainingCore--
+                        }
+                        key == "general.name" -> {
+                            if (valueType == TYPE_STRING) name = readStringLE(dis) else skipValue(dis, valueType)
+                            remainingCore--
+                        }
+                        key == "general.file_type" -> {
+                            fileType = readIntLike(dis, valueType)
+                            remainingCore--
+                        }
+                        isContextKey -> {
+                            val parsedCtx = readIntLike(dis, valueType)
+                            if (parsedCtx != null && parsedCtx > 0) {
+                                if (contextLength == null || (arch != null && key == "$arch.context_length")) {
+                                    contextLength = parsedCtx
+                                }
+                            }
+                        }
+                        isTemplateKey -> {
+                            if (valueType == TYPE_STRING) {
+                                chatTemplate = readStringLE(dis, maxBytes = MAX_CHAT_TEMPLATE_BYTES)
+                            } else {
                                 skipValue(dis, valueType)
-                                null
                             }
                         }
                     }
-                    remainingWanted--
-                    if (remainingWanted <= 0) break
+                    if (!readCapabilities && remainingCore <= 0) break
+                    if (readCapabilities && remainingCore <= 0 && contextLength != null && chatTemplate != null) break
                 } else {
                     skipValue(dis, valueType)
                 }
@@ -132,11 +163,148 @@ object GgufHeaderParser {
                 architecture = arch?.trim()?.takeIf { it.isNotEmpty() },
                 modelName = name?.trim()?.takeIf { it.isNotEmpty() },
                 fileType = fileType,
-                fileTypeQuantTag = fileType?.let(::fileTypeToQuantTag)
+                fileTypeQuantTag = fileType?.let(::fileTypeToQuantTag),
+                contextLength = contextLength,
+                chatTemplate = chatTemplate?.takeIf { it.isNotBlank() }
             )
         } catch (_: Throwable) {
             null
         }
+    }
+
+    private fun readIntLike(dis: DataInputStream, valueType: Int): Int? = when (valueType) {
+        TYPE_UINT32, TYPE_INT32 -> readIntLE(dis)
+        TYPE_UINT64, TYPE_INT64 -> readLongLE(dis).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        TYPE_UINT16, TYPE_INT16 -> readShortLE(dis)
+        TYPE_UINT8, TYPE_INT8 -> dis.readUnsignedByte()
+        else -> {
+            skipValue(dis, valueType)
+            null
+        }
+    }
+
+    /**
+     * Inspects a GGUF file (or MNN directory) for its exact native context window and supported
+     * reasoning effort tiers, caching results by path + size + mtime so repeated UI reads are O(1).
+     */
+    fun inspectModelCapabilities(
+        entryFile: File?,
+        modelNameHint: String? = null,
+        isMnn: Boolean = false
+    ): ModelCapabilityProfile {
+        if (isMnn || entryFile == null || !entryFile.isFile || !entryFile.name.endsWith(".gguf", ignoreCase = true)) {
+            return inferModelCapabilities(
+                architecture = null,
+                contextLength = if (isMnn) 65_536 else null,
+                chatTemplate = null,
+                modelNameHint = modelNameHint,
+                isMnn = isMnn
+            )
+        }
+        val cacheKey = "${entryFile.absolutePath}|${entryFile.length()}|${entryFile.lastModified()}"
+        capabilityCache[cacheKey]?.let { return it }
+        val header = runCatching {
+            FileInputStream(entryFile).use { fis -> parse(fis, readCapabilities = true) }
+        }.getOrNull()
+        val profile = inferModelCapabilities(
+            architecture = header?.architecture,
+            contextLength = header?.contextLength,
+            chatTemplate = header?.chatTemplate,
+            modelNameHint = modelNameHint ?: header?.modelName ?: entryFile.name,
+            isMnn = false
+        )
+        if (capabilityCache.size > 64) capabilityCache.clear()
+        capabilityCache[cacheKey] = profile
+        return profile
+    }
+
+    /**
+     * Pure capability resolver driven by each model's own GGUF architecture, context_length, and
+     * tokenizer.chat_template — extracting exact native English effort tier names (off/on/low/medium/high/xhigh/max).
+     */
+    fun inferModelCapabilities(
+        architecture: String?,
+        contextLength: Int?,
+        chatTemplate: String?,
+        modelNameHint: String? = null,
+        isMnn: Boolean = false
+    ): ModelCapabilityProfile {
+        val arch = architecture?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val name = modelNameHint?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val tpl = chatTemplate.orEmpty()
+        val tplLower = tpl.lowercase(Locale.ROOT)
+
+        val resolvedCtx = contextLength?.takeIf { it > 0 } ?: when {
+            isMnn -> 65_536
+            arch == "qwen4exp" || arch.startsWith("qwen4") || name.contains("qwen4") -> 1_048_576
+            arch.startsWith("inkling2") || name.contains("inkling2") || name.contains("inkling-2") -> 1_048_576
+            arch.startsWith("qwen35") || name.contains("qwen3.5") || name.contains("qwen35") -> 262_144
+            arch == "qwen3" || name.contains("qwen3") -> 40_960
+            else -> null
+        }
+
+        val options: List<ModelEffortOption> = if (tpl.isNotBlank()) {
+            val hasEffortParam = tplLower.contains("reasoning_effort") ||
+                tplLower.contains("effort_map") ||
+                tplLower.contains("thinking_effort")
+            if (hasEffortParam) {
+                val list = mutableListOf(ModelEffortOption(ReasoningEffort.Off, "off"))
+                val hasLow = Regex("""['"]low['"]""").containsMatchIn(tplLower)
+                val hasMed = Regex("""['"]medium['"]""").containsMatchIn(tplLower)
+                val hasHigh = Regex("""['"]high['"]""").containsMatchIn(tplLower)
+                val hasXHigh = Regex("""['"]xhigh['"]""").containsMatchIn(tplLower)
+                val hasMax = Regex("""['"]max['"]""").containsMatchIn(tplLower)
+                if (hasLow) list += ModelEffortOption(ReasoningEffort.Low, "low")
+                if (hasMed) list += ModelEffortOption(ReasoningEffort.Medium, "medium")
+                if (hasHigh) list += ModelEffortOption(ReasoningEffort.High, "high")
+                if (hasXHigh) list += ModelEffortOption(ReasoningEffort.XHigh, "xhigh")
+                else if (hasMax) list += ModelEffortOption(ReasoningEffort.XHigh, "max")
+                if (list.size > 1) list else listOf(
+                    ModelEffortOption(ReasoningEffort.Off, "off"),
+                    ModelEffortOption(ReasoningEffort.Low, "low"),
+                    ModelEffortOption(ReasoningEffort.High, "high")
+                )
+            } else if (
+                tplLower.contains("enable_thinking") ||
+                tplLower.contains("<think>") ||
+                tplLower.contains("<|thought|>") ||
+                tplLower.contains("<|content_thinking|>")
+            ) {
+                listOf(
+                    ModelEffortOption(ReasoningEffort.Off, "off"),
+                    ModelEffortOption(ReasoningEffort.High, "on")
+                )
+            } else {
+                listOf(ModelEffortOption(ReasoningEffort.Off, "off"))
+            }
+        } else {
+            when {
+                arch == "qwen4exp" || arch.startsWith("qwen4") || name.contains("qwen4") -> listOf(
+                    ModelEffortOption(ReasoningEffort.Off, "off"),
+                    ModelEffortOption(ReasoningEffort.Low, "low"),
+                    ModelEffortOption(ReasoningEffort.High, "high"),
+                    ModelEffortOption(ReasoningEffort.XHigh, "xhigh")
+                )
+                arch.startsWith("inkling2") || name.contains("inkling2") || name.contains("inkling-2") -> listOf(
+                    ModelEffortOption(ReasoningEffort.Off, "off"),
+                    ModelEffortOption(ReasoningEffort.Low, "low"),
+                    ModelEffortOption(ReasoningEffort.Medium, "medium"),
+                    ModelEffortOption(ReasoningEffort.High, "high"),
+                    ModelEffortOption(ReasoningEffort.XHigh, "xhigh")
+                )
+                arch.startsWith("qwen3") || name.contains("qwen3") || name.contains("deepseek-r1") || name.contains("qwq") -> listOf(
+                    ModelEffortOption(ReasoningEffort.Off, "off"),
+                    ModelEffortOption(ReasoningEffort.High, "on")
+                )
+                else -> listOf(ModelEffortOption(ReasoningEffort.Off, "off"))
+            }
+        }
+
+        return ModelCapabilityProfile(
+            nativeContextLength = resolvedCtx,
+            effortOptions = options,
+            architecture = arch.ifBlank { null }
+        )
     }
 
     fun extractQuantTag(fileName: String, header: GgufHeaderInfo? = null): String? {
@@ -575,9 +743,13 @@ object GgufHeaderParser {
         return String(bytes, Charsets.UTF_8)
     }
 
-    private fun readStringLE(dis: DataInputStream): String {
+    private fun readStringLE(dis: DataInputStream, maxBytes: Int = MAX_STRING_BYTES): String {
         val len = readLongLE(dis)
-        if (len < 0L || len > MAX_STRING_BYTES) throw EOFException("Invalid GGUF string length: $len")
+        if (len < 0L || len > 64L * 1024 * 1024) throw EOFException("Invalid GGUF string length: $len")
+        if (len > maxBytes.toLong()) {
+            skipExactly(dis, len)
+            return ""
+        }
         val bytes = ByteArray(len.toInt())
         dis.readFully(bytes)
         return String(bytes, Charsets.UTF_8)

@@ -24,7 +24,7 @@ struct LlamaChatRequest {
     std::string conversationId;
     LlamaChatMessages messages;
     int maxNewTokens = 512;
-    // 0 = off, 1 = low, 2 = high, 3 = xhigh
+    // 0 = off, 1 = low, 2 = medium, 3 = high, 4 = xhigh
     int reasoningEffort = 0;
     // Optional explicit thinking token budget (0 = effort-tier automatic guard)
     int thinkingBudgetTokens = 0;

@@ -107,6 +107,7 @@ import com.tiggy.qwenimage.data.LlmConversation
 import com.tiggy.qwenimage.data.LlmMessage
 import com.tiggy.qwenimage.data.LlmMessageStatus
 import com.tiggy.qwenimage.engine.DocumentQuickAction
+import com.tiggy.qwenimage.engine.ModelCapabilityProfile
 import com.tiggy.qwenimage.engine.ReasoningEffort
 import com.tiggy.qwenimage.engine.DocumentSummaryStage
 import com.tiggy.qwenimage.engine.ExportFormatters
@@ -150,8 +151,11 @@ fun LlmChatScreen(
         state.agentModeEnabled -> tr(R.string.agent_local_header_fmt, localModelName)
         else -> localModelName
     }
-    val reasoningEffort = conversation?.reasoningEffort ?: ReasoningEffort.Off
-    val thinking = reasoningEffort.isEnabled
+    val activeCaps = selectedModel?.capabilities ?: ModelCapabilityProfile.BINARY_THINKING
+    val rawReasoningEffort = conversation?.reasoningEffort ?: ReasoningEffort.Off
+    val effectiveEffort = activeCaps.normalize(rawReasoningEffort)
+    val thinking = effectiveEffort.isEnabled
+    val activeEffortLabel = activeCaps.labelFor(effectiveEffort)
     var showEffortMenu by remember { mutableStateOf(false) }
     val loading = state.phase == LlmPhase.Loading
     val running = loading || state.phase == LlmPhase.Generating
@@ -371,21 +375,52 @@ fun LlmChatScreen(
                 }
             }
             Box {
-                IconButton(
-                    onClick = { showEffortMenu = true },
-                    enabled = !state.busy,
-                    modifier = Modifier.width(42.dp).height(48.dp).spotlightAnchor(SpotlightAnchor.ChatDeepThinking)
-                ) {
-                    Box(
-                        Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
-                            .background(if (thinking) OmniColors.AccentSoft else Color.Transparent),
-                        contentAlignment = Alignment.Center
+                if (thinking) {
+                    Surface(
+                        onClick = { if (!state.busy) showEffortMenu = true },
+                        enabled = !state.busy,
+                        shape = RoundedCornerShape(10.dp),
+                        color = OmniColors.AccentSoft,
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .height(34.dp)
+                            .spotlightAnchor(SpotlightAnchor.ChatDeepThinking)
                     ) {
-                        Icon(
-                            Icons.Outlined.Psychology, tr(R.string.chat_deep_thinking),
-                            tint = (if (thinking) OmniColors.Accent else OmniColors.Muted).copy(alpha = if (state.busy) 0.5f else 1f),
-                            modifier = Modifier.size(22.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.Psychology,
+                                tr(R.string.chat_deep_thinking),
+                                tint = OmniColors.Accent.copy(alpha = if (state.busy) 0.5f else 1f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                activeEffortLabel,
+                                color = OmniColors.Accent.copy(alpha = if (state.busy) 0.5f else 1f),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                } else {
+                    IconButton(
+                        onClick = { showEffortMenu = true },
+                        enabled = !state.busy,
+                        modifier = Modifier.width(42.dp).height(48.dp).spotlightAnchor(SpotlightAnchor.ChatDeepThinking)
+                    ) {
+                        Box(
+                            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Outlined.Psychology, tr(R.string.chat_deep_thinking),
+                                tint = OmniColors.Muted.copy(alpha = if (state.busy) 0.5f else 1f),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
                 DropdownMenu(
@@ -393,38 +428,36 @@ fun LlmChatScreen(
                     onDismissRequest = { showEffortMenu = false },
                     containerColor = OmniColors.Surface
                 ) {
-                    val options = listOf(
-                        Triple(ReasoningEffort.Off, R.string.chat_effort_off, R.string.chat_effort_off_desc),
-                        Triple(ReasoningEffort.Low, R.string.chat_effort_low, R.string.chat_effort_low_desc),
-                        Triple(ReasoningEffort.High, R.string.chat_effort_high, R.string.chat_effort_high_desc),
-                        Triple(ReasoningEffort.XHigh, R.string.chat_effort_xhigh, R.string.chat_effort_xhigh_desc)
+                    val headerMeta = buildList {
+                        activeCaps.formatContextShort()?.let { add("$it ctx") }
+                        add(activeCaps.effortOptions.joinToString(" / ") { it.label })
+                    }.joinToString(" · ")
+                    Text(
+                        text = headerMeta,
+                        color = OmniColors.Dim,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     )
-                    options.forEach { (effort, titleRes, descRes) ->
+                    HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                    activeCaps.effortOptions.forEach { opt ->
                         DropdownMenuItem(
                             text = {
-                                Column {
-                                    Text(
-                                        tr(titleRes),
-                                        color = if (reasoningEffort == effort) OmniColors.Accent else OmniColors.Ink,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                    Text(
-                                        tr(descRes),
-                                        color = OmniColors.Dim,
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
+                                Text(
+                                    opt.label,
+                                    color = if (effectiveEffort == opt.effort) OmniColors.Accent else OmniColors.Ink,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
                             },
                             trailingIcon = {
                                 RadioButton(
-                                    selected = reasoningEffort == effort,
+                                    selected = effectiveEffort == opt.effort,
                                     onClick = null,
                                     colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent)
                                 )
                             },
                             onClick = {
                                 showEffortMenu = false
-                                viewModel.setReasoningEffort(effort)
+                                viewModel.setReasoningEffort(opt.effort)
                             }
                         )
                     }

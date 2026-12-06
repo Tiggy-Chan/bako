@@ -264,12 +264,13 @@ static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
         }
     }
 
-    // 2. Qwen4 prompt template: all 4 official tiers (off / low / high / xhigh) + Inkling numeric mapping.
+    // 2. Qwen4 prompt template: all 5 effort levels (off / low / medium->high / high / xhigh) + Inkling numeric mapping.
     const std::pair<ReasoningEffortLevel, const char*> tiers[] = {
-        {ReasoningEffortLevel::Off,   "off"},
-        {ReasoningEffortLevel::Low,   "low"},
-        {ReasoningEffortLevel::High,  "high"},
-        {ReasoningEffortLevel::XHigh, "xhigh"},
+        {ReasoningEffortLevel::Off,    "off"},
+        {ReasoningEffortLevel::Low,    "low"},
+        {ReasoningEffortLevel::Medium, "high"},
+        {ReasoningEffortLevel::High,   "high"},
+        {ReasoningEffortLevel::XHigh,  "xhigh"},
     };
     for (const auto& [level, label] : tiers) {
         const bool thinking = (level != ReasoningEffortLevel::Off);
@@ -296,23 +297,26 @@ static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
         const size_t nClose = countSub("</think>");
         assert(thinking ? (nOpen == nClose + 1) : (nOpen == nClose));
     }
-    assert(std::string(InklingEffortString(ReasoningEffortLevel::Off)) == "0");
-    assert(std::string(InklingEffortString(ReasoningEffortLevel::Low)) == "0.3");
-    assert(std::string(InklingEffortString(ReasoningEffortLevel::High)) == "0.8");
-    assert(std::string(InklingEffortString(ReasoningEffortLevel::XHigh)) == "1.0");
+    assert(std::string(InklingEffortString(ReasoningEffortLevel::Off)) == "0.0");
+    assert(std::string(InklingEffortString(ReasoningEffortLevel::Low)) == "0.2");
+    assert(std::string(InklingEffortString(ReasoningEffortLevel::Medium)) == "0.7");
+    assert(std::string(InklingEffortString(ReasoningEffortLevel::High)) == "0.9");
+    assert(std::string(InklingEffortString(ReasoningEffortLevel::XHigh)) == "0.99");
     assert(ClampReasoningEffort(-99) == ReasoningEffortLevel::Off);
+    assert(ClampReasoningEffort(2) == ReasoningEffortLevel::Medium);
     assert(ClampReasoningEffort(99) == ReasoningEffortLevel::XHigh);
 
     // Thinking budget non-starvation invariant: never exhausts maxNewTokens inside <think>.
     assert(ComputeEffectiveThinkingBudget(16384, 0, ReasoningEffortLevel::Off) == 0);
     assert(ComputeEffectiveThinkingBudget(16384, 0, ReasoningEffortLevel::Low) == 1024);
-    assert(ComputeEffectiveThinkingBudget(16384, 0, ReasoningEffortLevel::High) == 2560);
+    assert(ComputeEffectiveThinkingBudget(16384, 0, ReasoningEffortLevel::Medium) == 2048);
+    assert(ComputeEffectiveThinkingBudget(16384, 0, ReasoningEffortLevel::High) == 3072);
     assert(ComputeEffectiveThinkingBudget(16384, 0, ReasoningEffortLevel::XHigh) == 4096);
     assert(ComputeEffectiveThinkingBudget(32768, 2048, ReasoningEffortLevel::XHigh) == 2048);
     assert(ComputeEffectiveThinkingBudget(8192, 99999, ReasoningEffortLevel::XHigh) == 6144);
     for (int maxNew : {128, 512, 2048, 8192, 16384, 32768, 65536}) {
         for (int req : {0, 100, 2048, 20000, 100000}) {
-            for (auto lvl : {ReasoningEffortLevel::Low, ReasoningEffortLevel::High, ReasoningEffortLevel::XHigh}) {
+            for (auto lvl : {ReasoningEffortLevel::Low, ReasoningEffortLevel::Medium, ReasoningEffortLevel::High, ReasoningEffortLevel::XHigh}) {
                 const int b = ComputeEffectiveThinkingBudget(maxNew, req, lvl);
                 assert(b >= 64 && b < maxNew);
             }

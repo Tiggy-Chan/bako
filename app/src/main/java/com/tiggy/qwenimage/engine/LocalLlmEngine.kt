@@ -40,8 +40,9 @@ enum class KvCachePrecision(val nativeMode: Int, val label: String, val detail: 
 enum class ReasoningEffort(val nativeCode: Int, val apiValue: String) {
     Off(0, "off"),
     Low(1, "low"),
-    High(2, "high"),
-    XHigh(3, "xhigh");
+    Medium(2, "medium"),
+    High(3, "high"),
+    XHigh(4, "xhigh");
 
     val isEnabled: Boolean get() = this != Off
 
@@ -53,11 +54,66 @@ enum class ReasoningEffort(val nativeCode: Int, val apiValue: String) {
             return when (key) {
                 "off", "none", "disabled", "false", "0" -> Off
                 "low", "minimal", "1" -> Low
-                "medium", "med", "high", "enabled", "true", "2" -> High
-                "xhigh", "max", "ultra", "extra_high", "3" -> XHigh
+                "medium", "med", "2" -> Medium
+                "high", "on", "enabled", "true", "3" -> High
+                "xhigh", "max", "ultra", "extra_high", "4" -> XHigh
                 else -> fallback
             }
         }
+    }
+}
+
+/** Single model-native reasoning effort tier option using standard English agent labels (off/on/low/medium/high/xhigh/max). */
+data class ModelEffortOption(
+    val effort: ReasoningEffort,
+    val label: String
+)
+
+/** Per-model native capabilities derived from GGUF header metadata (context_length + tokenizer.chat_template) or engine defaults. */
+data class ModelCapabilityProfile(
+    val nativeContextLength: Int? = null,
+    val effortOptions: List<ModelEffortOption> = listOf(ModelEffortOption(ReasoningEffort.Off, "off")),
+    val architecture: String? = null
+) {
+    val supportsThinking: Boolean get() = effortOptions.any { it.effort != ReasoningEffort.Off }
+
+    fun normalize(effort: ReasoningEffort): ReasoningEffort {
+        if (effortOptions.any { it.effort == effort }) return effort
+        if (!effort.isEnabled) return ReasoningEffort.Off
+        val enabled = effortOptions.filter { it.effort.isEnabled }
+        if (enabled.isEmpty()) return ReasoningEffort.Off
+        return enabled.minByOrNull { kotlin.math.abs(it.effort.nativeCode - effort.nativeCode) }?.effort
+            ?: enabled.last().effort
+    }
+
+    fun labelFor(effort: ReasoningEffort): String {
+        val norm = normalize(effort)
+        return effortOptions.firstOrNull { it.effort == norm }?.label ?: norm.apiValue
+    }
+
+    fun formatContextShort(): String? {
+        val ctx = nativeContextLength?.takeIf { it > 0 } ?: return null
+        return when {
+            ctx >= 1_048_576 && ctx % 1_048_576 == 0 -> "${ctx / 1_048_576}M"
+            ctx >= 1_000_000 -> String.format(java.util.Locale.US, "%.1fM", ctx / 1_048_576.0)
+            ctx >= 1024 && ctx % 1024 == 0 -> "${ctx / 1024}K"
+            ctx >= 1000 -> "${ctx / 1000}K"
+            else -> ctx.toString()
+        }
+    }
+
+    companion object {
+        val OFF_ONLY = ModelCapabilityProfile(
+            nativeContextLength = null,
+            effortOptions = listOf(ModelEffortOption(ReasoningEffort.Off, "off"))
+        )
+        val BINARY_THINKING = ModelCapabilityProfile(
+            nativeContextLength = null,
+            effortOptions = listOf(
+                ModelEffortOption(ReasoningEffort.Off, "off"),
+                ModelEffortOption(ReasoningEffort.High, "on")
+            )
+        )
     }
 }
 

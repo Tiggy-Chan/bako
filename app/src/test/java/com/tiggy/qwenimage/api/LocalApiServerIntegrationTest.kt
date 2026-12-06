@@ -14,6 +14,7 @@ import com.tiggy.qwenimage.data.OcrTaskMode
 import com.tiggy.qwenimage.data.SpeechVoiceProfile
 import com.tiggy.qwenimage.engine.LocalApiBackend
 import com.tiggy.qwenimage.engine.LocalApiModelInfo
+import com.tiggy.qwenimage.engine.ModelEffortOption
 import com.tiggy.qwenimage.engine.ReasoningEffort
 import com.tiggy.qwenimage.engine.LocalArtifactOutput
 import com.tiggy.qwenimage.engine.LocalChatCompletionOutput
@@ -38,7 +39,21 @@ class LocalApiServerIntegrationTest {
     ) : LocalApiBackend {
         @Volatile var lastReasoningEffort: ReasoningEffort = ReasoningEffort.Off
         override fun listReadyModels(): List<LocalApiModelInfo> = listOf(
-            LocalApiModelInfo("inkling2-mini", "Inkling-2-Mini", "chat", "llama.cpp", true),
+            LocalApiModelInfo(
+                id = "inkling2-mini",
+                name = "Inkling-2-Mini",
+                modality = "chat",
+                engine = "llama.cpp",
+                supportsVision = true,
+                contextLength = 1_048_576,
+                effortOptions = listOf(
+                    ModelEffortOption(ReasoningEffort.Off, "off"),
+                    ModelEffortOption(ReasoningEffort.Low, "low"),
+                    ModelEffortOption(ReasoningEffort.Medium, "medium"),
+                    ModelEffortOption(ReasoningEffort.High, "high"),
+                    ModelEffortOption(ReasoningEffort.XHigh, "xhigh")
+                )
+            ),
             LocalApiModelInfo("ming3_tts", "Ming-3.0-tts 0.5B", "tts", "audio.cpp"),
             LocalApiModelInfo("builtin-paddleocr-vl", "PaddleOCR-VL 1.5", "ocr", "llama.cpp", true),
             LocalApiModelInfo("wan22_video", "Wan2.2 Video", "video", "stable-diffusion.cpp")
@@ -245,10 +260,15 @@ class LocalApiServerIntegrationTest {
             val (unauthCode, _) = http(port, "GET", "/v1/models")
             assertEquals(401, unauthCode)
 
-            // 2. Authorized /v1/models
+            // 2. Authorized /v1/models (includes native context_length & reasoning_efforts)
             val (mCode, mBody) = http(port, "GET", "/v1/models", mapOf("Authorization" to "Bearer $token"))
             assertEquals(200, mCode)
-            assertEquals(4, JSONObject(mBody).getJSONArray("data").length())
+            val mData = JSONObject(mBody).getJSONArray("data")
+            assertEquals(4, mData.length())
+            val firstModel = mData.getJSONObject(0)
+            assertEquals(1_048_576, firstModel.getInt("context_length"))
+            val efforts = firstModel.getJSONArray("reasoning_efforts")
+            assertEquals(listOf("off", "low", "medium", "high", "xhigh"), (0 until efforts.length()).map { efforts.getString(it) })
 
             // 3. Anthropic /v1/messages (Claude Code SSE streaming with x-api-key!)
             val anthReq = JSONObject()
@@ -665,6 +685,14 @@ class LocalApiServerIntegrationTest {
             assertEquals("draw_svg", seenToolName)
             assertEquals("Pelican", JSONObject(toolArgsBuf.toString()).getString("title"))
             assertEquals("tool_calls", finishReason)
+
+            val medReq = JSONObject()
+                .put("model", "inkling2-mini")
+                .put("reasoning_effort", "medium")
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Hi")))
+                .toString()
+            assertEquals(200, http(port, "POST", "/v1/chat/completions", emptyMap(), medReq).first)
+            assertEquals(ReasoningEffort.Medium, backend.lastReasoningEffort)
 
             val offReq = JSONObject()
                 .put("model", "inkling2-mini")
