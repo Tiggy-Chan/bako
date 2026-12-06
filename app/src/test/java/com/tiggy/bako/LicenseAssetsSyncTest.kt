@@ -42,7 +42,11 @@ class LicenseAssetsSyncTest {
             "ONNX Runtime",
             "Silero VAD v6.2",
             "Smart-Turn v3.2",
-            "Haze"
+            "Haze",
+            "ZipZipPipe",
+            "上善无形",
+            "CC BY-NC-SA 4.0",
+            "shuaizenge/ai-girls"
         )) {
             assertTrue("Missing upstream notice: $expected", bundledNotices.contains(expected))
         }

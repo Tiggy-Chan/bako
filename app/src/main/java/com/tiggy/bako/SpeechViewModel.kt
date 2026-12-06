@@ -491,6 +491,69 @@ class SpeechViewModel(
         )
     }
 
+    /**
+     * Synthesizes & plays text using an active companion pet's bound Ming-3 voice / emotion / cloned voice profile.
+     */
+    fun speakWithPetVoice(
+        messageId: String,
+        markdownContent: String,
+        voiceId: String,
+        emotion: String,
+        voiceProfileId: String = "",
+        onNotReady: () -> Unit = {}
+    ) {
+        val cur = _state.value
+        if (cur.chatReadAloudMessageId == messageId && (cur.running || cur.isPlaying)) {
+            if (cur.running) cancelSynthesis()
+            engine.stopPlayback()
+            _state.update { it.copy(chatReadAloudMessageId = null) }
+            return
+        }
+        val cleanText = stripMarkdownForSpeech(markdownContent).take(SpeechSettings.MAX_TEXT_CHARS)
+        if (cleanText.isBlank()) return
+        val chosenModelId = pickReadyReadAloudModelId(cur)
+        if (chosenModelId == null) {
+            onNotReady()
+            return
+        }
+        val cloned = voiceProfileId.takeIf { it.isNotBlank() }?.let { id ->
+            cur.savedProfiles.firstOrNull { it.id == id }
+        }
+        val chosenFamily = engine.resolveFamily(chosenModelId)
+        val modelLabel = if (chosenModelId.isBlank()) {
+            "Ming-3.0-tts 0.5B"
+        } else {
+            cur.customModels.firstOrNull { it.id == chosenModelId }?.name ?: chosenFamily.displayName
+        }
+        val speechSettings = if (cloned != null && java.io.File(cloned.audioPath).isFile) {
+            cur.settings.copy(
+                text = cleanText,
+                modelId = chosenModelId,
+                mode = SpeechTaskMode.Clone,
+                referenceAudioPath = cloned.audioPath,
+                referenceAudioLabel = cloned.name,
+                referenceText = cloned.referenceText,
+                emotion = emotion
+            )
+        } else {
+            cur.settings.copy(
+                text = cleanText,
+                modelId = chosenModelId,
+                mode = SpeechTaskMode.Speak,
+                voiceId = voiceId.ifBlank { cur.settings.voiceId },
+                emotion = emotion.ifBlank { cur.settings.emotion }
+            )
+        }
+        if (cur.running) cancelSynthesis()
+        launchSynthesis(
+            settings = speechSettings,
+            modelLabel = modelLabel,
+            clearDraft = false,
+            autoPlay = true,
+            chatMsgId = messageId
+        )
+    }
+
     private fun pickReadyReadAloudModelId(cur: SpeechUiState): String? {
         if (ComputeTargetManager.state.value.remoteHasModality("tts")) return "remote:tts"
         fun canSpeakWithoutRef(id: String): Boolean {

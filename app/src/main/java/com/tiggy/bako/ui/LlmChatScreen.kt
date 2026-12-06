@@ -155,6 +155,8 @@ fun LlmChatScreen(
     var showLiveCall by remember { mutableStateOf(false) }
     var dictatingBusy by remember { mutableStateOf(false) }
     var previewingArtifact by remember { mutableStateOf<AgentArtifact?>(null) }
+    var showPetPicker by remember { mutableStateOf(false) }
+    var showPetSettings by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val exportShareTitle = tr(R.string.export_share_title)
@@ -607,42 +609,49 @@ fun LlmChatScreen(
                     }
                 }
             }) else null
-            OmniComposer(
-                hazeState = haze,
-                value = state.draft,
-                onValueChange = viewModel::updateDraft,
-                placeholder = tr(R.string.chat_input_placeholder),
-                onSend = viewModel::send,
-                modifier = Modifier.spotlightAnchor(SpotlightAnchor.ChatComposer),
-                sendEnabled = !state.busy && (state.draft.isNotBlank() || attachedImg != null),
-                running = running,
-                onStop = viewModel::cancel,
-                enabled = state.ready,
-                status = status,
-                tools = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.spotlightAnchor(SpotlightAnchor.ChatComposerTools)
-                    ) {
-                        ComposerChip(
-                            label = "",
-                            onClick = { imagePicker.launch(arrayOf("image/*")) },
-                            icon = Icons.Outlined.AddPhotoAlternate,
-                            enabled = !state.busy,
-                            selected = attachedImg != null,
-                            contentDescription = tr(R.string.chat_attach_image)
-                        )
-                        ComposerChip(
-                            label = "",
-                            onClick = {
-                                docPicker.launch(
-                                    arrayOf(
-                                        "text/plain",
-                                        "text/markdown",
-                                        "text/html",
-                                        "text/csv",
-                                        "application/pdf",
-                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            Column(Modifier.fillMaxWidth()) {
+                InAppPetBar(
+                    llmState = state,
+                    speechViewModel = speechViewModel,
+                    onOpenPicker = { showPetPicker = true },
+                    onOpenSettings = { showPetSettings = true }
+                )
+                OmniComposer(
+                    hazeState = haze,
+                    value = state.draft,
+                    onValueChange = viewModel::updateDraft,
+                    placeholder = tr(R.string.chat_input_placeholder),
+                    onSend = viewModel::send,
+                    modifier = Modifier.spotlightAnchor(SpotlightAnchor.ChatComposer),
+                    sendEnabled = !state.busy && (state.draft.isNotBlank() || attachedImg != null),
+                    running = running,
+                    onStop = viewModel::cancel,
+                    enabled = state.ready,
+                    status = status,
+                    tools = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.spotlightAnchor(SpotlightAnchor.ChatComposerTools)
+                        ) {
+                            ComposerChip(
+                                label = "",
+                                onClick = { imagePicker.launch(arrayOf("image/*")) },
+                                icon = Icons.Outlined.AddPhotoAlternate,
+                                enabled = !state.busy,
+                                selected = attachedImg != null,
+                                contentDescription = tr(R.string.chat_attach_image)
+                            )
+                            ComposerChip(
+                                label = "",
+                                onClick = {
+                                    docPicker.launch(
+                                        arrayOf(
+                                            "text/plain",
+                                            "text/markdown",
+                                            "text/html",
+                                            "text/csv",
+                                            "application/pdf",
+                                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                                         "application/json"
                                     )
                                 )
@@ -691,6 +700,7 @@ fun LlmChatScreen(
                     ) { picking = true }
                 }
             )
+            }
         }
     ) { padding ->
         val readAloudNeedModel = tr(R.string.chat_read_aloud_need_model)
@@ -708,7 +718,14 @@ fun LlmChatScreen(
                         readAloudSynthesizing = speechState?.running == true,
                         readAloudPlaying = speechState?.isPlaying == true,
                         onReadAloud = if (speechViewModel != null) { msg ->
-                            speechViewModel.speakChatMessage(msg.id, msg.content) {
+                            val voiceBinding = com.tiggy.bako.pets.PetRepository.state.value.effectiveVoiceBinding()
+                            speechViewModel.speakWithPetVoice(
+                                messageId = msg.id,
+                                markdownContent = msg.content,
+                                voiceId = voiceBinding.voiceId,
+                                emotion = voiceBinding.emotion,
+                                voiceProfileId = voiceBinding.voiceProfileId
+                            ) {
                                 Toast.makeText(context, readAloudNeedModel, Toast.LENGTH_SHORT).show()
                             }
                         } else null,
@@ -752,6 +769,21 @@ fun LlmChatScreen(
                 }
             }
         }
+    }
+
+    if (showPetPicker) {
+        PetPickerSheet(
+            onDismiss = { showPetPicker = false },
+            onOpenSettings = { showPetSettings = true }
+        )
+    }
+
+    if (showPetSettings) {
+        PetSettingsSheet(
+            speechViewModel = speechViewModel,
+            onDismiss = { showPetSettings = false },
+            onOpenPicker = { showPetPicker = true }
+        )
     }
 }
 

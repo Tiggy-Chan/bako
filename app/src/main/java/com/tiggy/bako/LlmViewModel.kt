@@ -58,6 +58,8 @@ import com.tiggy.bako.engine.LocalLlamaEmbeddingEngine
 import com.tiggy.bako.engine.LocalLlmEngine
 import com.tiggy.bako.engine.LocalMultimodalRuntime
 import com.tiggy.bako.peer.ComputeTargetManager
+import com.tiggy.bako.pets.PetMood
+import com.tiggy.bako.pets.PetRepository
 import com.tiggy.bako.engine.NativeLlmResult
 import com.tiggy.bako.engine.ThermalPowerProfile
 import kotlinx.coroutines.CancellationException
@@ -214,6 +216,40 @@ class LlmViewModel(
             mnnEngine.unload()
             llamaEngine.unload()
             _state.update { it.copy(loadedModelId = null) }
+        }
+        PetRepository.registerApprovalResolver(::resolvePendingApproval)
+        viewModelScope.launch {
+            _state.collect { st ->
+                val lastMsg = st.conversation?.messages?.lastOrNull()
+                val mood = when {
+                    st.pendingApproval != null -> PetMood.Approval
+                    !st.error.isNullOrBlank() -> PetMood.Error
+                    st.phase == LlmPhase.Loading || st.phase == LlmPhase.Generating -> {
+                        if (!lastMsg?.toolTraces.isNullOrEmpty()) PetMood.Working else PetMood.Thinking
+                    }
+                    else -> PetMood.Idle
+                }
+                val lastAssistant = st.conversation?.messages?.lastOrNull {
+                    it.role == "assistant" && it.content.isNotBlank()
+                }?.content?.trim()?.take(96)
+                PetRepository.publishLiveStatus { prev ->
+                    prev.copy(
+                        mood = mood,
+                        bubbleText = when {
+                            st.pendingApproval != null -> "需要确认：${st.pendingApproval.toolName}"
+                            !st.error.isNullOrBlank() -> "执行出错，点我查看"
+                            mood == PetMood.Working -> "工具运行中…"
+                            mood == PetMood.Thinking -> "思考中…"
+                            else -> prev.bubbleText.takeIf { prev.mood == PetMood.Happy }
+                        },
+                        lastAssistantSnippet = lastAssistant ?: prev.lastAssistantSnippet,
+                        activeConversationId = st.selectedId,
+                        hasPendingApproval = st.pendingApproval != null,
+                        pendingApprovalTool = st.pendingApproval?.toolName,
+                        pendingApprovalSummary = st.pendingApproval?.argumentsSummary
+                    )
+                }
+            }
         }
         viewModelScope.launch {
             ComputeTargetManager.state.collect { ct ->
@@ -976,7 +1012,7 @@ class LlmViewModel(
             .dropLast(1)
             .filter { it.status != LlmMessageStatus.Failed && it.content.isNotBlank() }
             .map { it.role to it.content }
-        val systemPrompt = conv.effectiveSystemPrompt(snapshot.systemPrompt)
+        val systemPrompt = conv.effectiveSystemPrompt(snapshot.systemPrompt) + PetRepository.effectiveSystemPromptSuffix()
         val brain: AgentBrain = if (externalProvider != null) {
             AgentBrain.ExternalHttps(
                 profile = externalProvider,
@@ -1188,7 +1224,7 @@ class LlmViewModel(
             if (remoteClient != null) {
                 val snapshot = _state.value
                 val conversation = requireNotNull(snapshot.conversations.firstOrNull { it.id == conversationId })
-                val baseMessages = conversation.modelMessages(snapshot.systemPrompt)
+                val baseMessages = conversation.modelMessages(snapshot.systemPrompt + PetRepository.effectiveSystemPromptSuffix())
                 val kbId = snapshot.selectedKnowledgeBaseId
                 var ragCitations: List<LlmCitation> = emptyList()
                 val messages = if (!kbId.isNullOrBlank() && baseMessages.lastOrNull()?.first == "user") {
@@ -1289,7 +1325,7 @@ class LlmViewModel(
                     topK = 40,
                     repeatPenalty = snapshot.repeatPenalty
                 )
-                val baseMessages = conversation.modelMessages(snapshot.systemPrompt)
+                val baseMessages = conversation.modelMessages(snapshot.systemPrompt + PetRepository.effectiveSystemPromptSuffix())
                 val kbId = snapshot.selectedKnowledgeBaseId
                 var ragCitations: List<LlmCitation> = emptyList()
                 val messages = if (!kbId.isNullOrBlank() && baseMessages.lastOrNull()?.first == "user") {
@@ -1584,7 +1620,7 @@ class LlmViewModel(
             if (remoteClient != null) {
                 val snapshot = _state.value
                 val conversation = requireNotNull(snapshot.conversations.firstOrNull { it.id == conversationId })
-                val systemPrompt = conversation.effectiveSystemPrompt(snapshot.systemPrompt)
+                val systemPrompt = conversation.effectiveSystemPrompt(snapshot.systemPrompt) + PetRepository.effectiveSystemPromptSuffix()
                 val docText = doc.text.take(48_000)
                 val prompt = when (action) {
                     DocumentQuickAction.Ask -> "文档《${doc.fileName}》内容如下：\n\n$docText\n\n请基于以上文档准确回答：$userQuestion"
@@ -1638,7 +1674,7 @@ class LlmViewModel(
                     topK = 40,
                     repeatPenalty = snapshot.repeatPenalty
                 )
-                val systemPrompt = conversation.effectiveSystemPrompt(snapshot.systemPrompt)
+                val systemPrompt = conversation.effectiveSystemPrompt(snapshot.systemPrompt) + PetRepository.effectiveSystemPromptSuffix()
                 val hubModel = withContext(Dispatchers.IO) { hubRepository.find(modelId) }
 
                 val effectiveCtx: Int

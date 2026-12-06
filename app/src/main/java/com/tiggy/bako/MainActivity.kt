@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import com.tiggy.bako.api.LocalApiServerController
 import com.tiggy.bako.peer.ComputeTargetManager
+import com.tiggy.bako.pets.PetRepository
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -70,6 +71,7 @@ class MainActivity : ComponentActivity() {
         AppLanguageManager.current(this)
         LocalApiServerController.ensureInitialized(this)
         ComputeTargetManager.ensureInitialized(this, LocalApiServerController::localServerId)
+        PetRepository.ensureInitialized(this)
         dispatchConnectIntent(intent)
         enableEdgeToEdge()
         setContent {

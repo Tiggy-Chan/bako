@@ -38,6 +38,7 @@ android {
             buildConfigField 'boolean', 'ENABLE_SELF_UPDATER', 'true'
             buildConfigField 'boolean', 'ENABLE_HEXAGON_NPU', 'true'
             buildConfigField 'boolean', 'ENABLE_PLAY_BILLING_CONTRACT', 'false'
+            buildConfigField 'boolean', 'ENABLE_COMMUNITY_PETS', 'true'
             externalNativeBuild {
                 cmake {
                     arguments '-DANDROID_STL=c++_shared', '-DOMNI_ENABLE_HEXAGON=ON'
@@ -51,6 +52,7 @@ android {
             buildConfigField 'boolean', 'ENABLE_SELF_UPDATER', 'false'
             buildConfigField 'boolean', 'ENABLE_HEXAGON_NPU', 'false'
             buildConfigField 'boolean', 'ENABLE_PLAY_BILLING_CONTRACT', 'true'
+            buildConfigField 'boolean', 'ENABLE_COMMUNITY_PETS', 'false'
             externalNativeBuild {
                 cmake {
                     arguments '-DANDROID_STL=c++_shared', '-DOMNI_ENABLE_HEXAGON=OFF'

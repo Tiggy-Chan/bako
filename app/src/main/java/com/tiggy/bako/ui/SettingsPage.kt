@@ -78,6 +78,7 @@ import com.tiggy.bako.engine.KvCachePrecision
 import com.tiggy.bako.engine.SUPPORTED_SD_SAMPLERS
 import com.tiggy.bako.engine.ThermalPowerProfile
 import com.tiggy.bako.oem.OemBackgroundGuide
+import com.tiggy.bako.pets.PetRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -128,6 +129,9 @@ fun SettingsPage(
     val speechState by speechViewModel.state.collectAsStateWithLifecycle()
     val appLanguage = LocalAppLanguage.current
     var activeTab by rememberSaveable { mutableStateOf(SettingsTab.General) }
+    var showPetPicker by remember { mutableStateOf(false) }
+    var showPetSettings by remember { mutableStateOf(false) }
+    val petState by PetRepository.state.collectAsStateWithLifecycle()
     val settingsListState = rememberLazyListState()
     val spotlightAnchorNow = LocalSpotlightController.current?.currentStep?.anchor
     LaunchedEffect(spotlightAnchorNow) {
@@ -357,6 +361,29 @@ fun SettingsPage(
                                             showStorageSheet = true
                                         }) {
                                             Text(tr(R.string.common_change))
+                                        }
+                                    }
+                                )
+                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                            }
+                            item(key = "pet-companion-entry") {
+                                SectionLabel(tr(R.string.pet_settings_section), Modifier.padding(top = 18.dp))
+                                SettingRow(
+                                    title = tr(R.string.pet_settings_title),
+                                    detail = buildString {
+                                        append(petState.activePet?.name ?: "Bako 娘")
+                                        append(" · ")
+                                        append(if (petState.settings.enabledInApp) tr(R.string.pet_status_shown) else tr(R.string.pet_status_hidden))
+                                    },
+                                    onClick = { showPetSettings = true },
+                                    trailing = {
+                                        Row {
+                                            TextButton(onClick = { showPetPicker = true }) {
+                                                Text(tr(R.string.pet_menu_switch))
+                                            }
+                                            TextButton(onClick = { showPetSettings = true }) {
+                                                Text(tr(R.string.nav_settings))
+                                            }
                                         }
                                     }
                                 )
@@ -1005,6 +1032,21 @@ fun SettingsPage(
                 showLanguageSheet = false
             },
             onDismiss = { showLanguageSheet = false }
+        )
+    }
+
+    if (showPetPicker) {
+        PetPickerSheet(
+            onDismiss = { showPetPicker = false },
+            onOpenSettings = { showPetSettings = true }
+        )
+    }
+
+    if (showPetSettings) {
+        PetSettingsSheet(
+            speechViewModel = speechViewModel,
+            onDismiss = { showPetSettings = false },
+            onOpenPicker = { showPetPicker = true }
         )
     }
 }

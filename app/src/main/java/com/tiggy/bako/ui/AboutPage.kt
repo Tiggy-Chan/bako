@@ -193,6 +193,13 @@ private val THIRD_PARTY_CREDITS = listOf(
         license = "Apache-2.0",
         copyright = "Google / JetBrains",
         role = "Android UI, lifecycle & coroutines runtime"
+    ),
+    ThirdPartyNoticeEntry(
+        name = "DeepSeek 鲸娘 & Community AI-Girls (community flavor only)",
+        license = "CC BY-NC-SA 4.0 / Non-Commercial Attribution",
+        copyright = "上善无形 (DeepSeek 鲸娘原设) & ZipZipPipe (插画)",
+        role = "Non-commercial community companion packs (excluded from playStore)",
+        url = "https://github.com/shuaizenge/ai-girls"
     )
 )
 

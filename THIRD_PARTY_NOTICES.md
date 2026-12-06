@@ -97,3 +97,15 @@ for offline voice activity and end-of-turn detection.
 All generative model weights (e.g., Qwen, Inkling-2, Elephant-1, OneJev, MOSS-Image, Wan2.2, MiniMax-H3,
 YuE2, Ming-3.0-tts, SenseVoice, PaddleOCR-VL, BiRefNet-lite, Real-ESRGAN) are downloaded
 independently by users and remain governed by their respective publishers' licenses.
+
+---
+
+## 5. Community Companion Character Artwork (`community` Flavor Only)
+
+The `community` (non-commercial GitHub) distribution flavor optionally bundles curated community fan-art
+companion packs under `app/src/community/assets/pets/`. These third-party non-commercial illustrations are
+**physically excluded** from the `playStore` commercial flavor (which ships only Bako's own `bako-chan`
+mascot plus user-imported `.zip` packs and local DIY character generation).
+
+- **DeepSeek 鲸娘 (`deepseek-chan`)** — Original Character Design by **上善无形** under **CC BY-NC-SA 4.0** (<https://creativecommons.org/licenses/by-nc-sa/4.0/>); derivative illustration remix by **ZipZipPipe** (non-commercial, attribution required). Reference sources: <https://github.com/shuaizenge/ai-girls>, <https://www.pixiv.net/artworks/148186519>, <https://www.bilibili.com/video/BV1tE9XBbErS>.
+- **Community AI-Girl Series (`gemini-chan`, `claude-chan`, `gpt-chan`, `kimi-chan`, `glm-chan`, `minimax-chan`, `qwen-chan`, `jev-chan`)** — Illustrations by **ZipZipPipe**, curated via `shuaizenge/ai-girls` (<https://github.com/shuaizenge/ai-girls>, Pixiv <https://www.pixiv.net/artworks/148186519>, Bilibili <https://www.bilibili.com/video/BV1tE9XBbErS>). Strictly non-commercial community fan-art with artist attribution required; not affiliated with or endorsed by any AI vendor.
