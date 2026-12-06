@@ -176,7 +176,7 @@ bash scripts/test_decision_host.sh
 - [Haze](https://github.com/chrisbanes/haze) — Apache-2.0; [ONNX Runtime](https://github.com/microsoft/onnxruntime) — MIT
 - **Bako** application code — **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`): source-available and free for personal, research, educational, and noncommercial use; commercial use requires a separate written license from the author.
   - `Required Notice: Copyright 2026 Tiggy-Chan (https://github.com/Tiggy-Chan/bako)`
-  - See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full upstream open-source copyright and license notices.
+  - See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full upstream open-source copyright and license notices, and [ASSETS.md](ASSETS.md) for brand name and visual asset terms.
   - Note: Releases published prior to this license change under Apache-2.0 remain under their original release terms.
 
 ---

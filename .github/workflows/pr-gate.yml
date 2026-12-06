@@ -1,0 +1,40 @@
+name: External PR Gate
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  close-external-pr:
+    if: github.event.pull_request.user.login != github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comment and close external PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pull_number = context.payload.pull_request.number;
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: pull_number,
+              body: [
+                'Thank you for your interest in **Bako**!',
+                '',
+                'This repository does not currently accept external Pull Requests so copyright and licensing remain unambiguous across community and store editions. Please open an **Issue** instead to share bug reports, ideas, or reproduction steps.',
+                '',
+                '---',
+                '',
+                '感谢关注 **Bako**！本仓库暂不接受外部 Pull Request，欢迎改用 **Issue** 提交缺陷反馈、功能建议或复现步骤。',
+              ].join('\n'),
+            });
+            await github.rest.pulls.update({
+              owner,
+              repo,
+              pull_number,
+              state: 'closed',
+            });

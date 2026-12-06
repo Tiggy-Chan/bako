@@ -176,7 +176,7 @@ bash scripts/test_decision_host.sh
 - [Haze](https://github.com/chrisbanes/haze) — Apache-2.0；[ONNX Runtime](https://github.com/microsoft/onnxruntime) — MIT
 - **Bako** 应用代码 — **[PolyForm Noncommercial License 1.0.0](LICENSE)**（`PolyForm-Noncommercial-1.0.0`，源码可用）：允许个人、学习研究、教育及非营利机构免费使用、修改与非商业分发；任何商业用途需另行获得版权人书面商业授权（版权人保留官方商店收费与商业发行权利）。
   - `Required Notice: Copyright 2026 Tiggy-Chan (https://github.com/Tiggy-Chan/bako)`
-  - 完整上游开源版权与许可清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+  - 完整上游开源版权与许可清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，品牌名称与视觉素材授权边界见 [ASSETS.md](ASSETS.md)。
   - 注：此前已按 Apache-2.0 发布的旧版本不受追溯影响，本协议自切换后的提交及新版本起生效。
 
 ---

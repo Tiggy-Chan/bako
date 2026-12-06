@@ -68,9 +68,10 @@ jobs:
           fi
           echo "hash=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Run Python conversion & script syntax checks
+      - name: Run Python conversion, l10n & script syntax checks
         run: |
           python3 -m unittest discover -s tools/export -p 'test_conversion_utils.py'
+          python3 tools/check_l10n.py
           bash -n scripts/prepare_llama.sh scripts/build_sd_android.sh scripts/build_yue2_android.sh scripts/build_hexagon_android.sh scripts/push_models.sh scripts/push_llm_models.sh scripts/push_moss_models.sh scripts/push_music_models.sh scripts/push_video_models.sh scripts/push_h3_models.sh
 
       - name: Run Android unit tests
