@@ -30,8 +30,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -49,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +69,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -79,6 +85,115 @@ import kotlinx.coroutines.withContext
 private const val AUTHOR_NAME = "Tiggy-Chan"
 private const val AUTHOR_GITHUB_URL = "https://github.com/Tiggy-Chan"
 private const val OMNI_REPO_URL = "https://github.com/Tiggy-Chan/omni-pocket"
+private const val POLYFORM_NC_URL = "https://polyformproject.org/licenses/noncommercial/1.0.0"
+private const val REQUIRED_NOTICE_LINE = "Required Notice: Copyright 2026 Tiggy-Chan (https://github.com/Tiggy-Chan/omni-pocket)"
+
+private data class ThirdPartyNoticeEntry(
+    val name: String,
+    val license: String,
+    val copyright: String,
+    val role: String,
+    val assetPath: String? = null,
+    val url: String? = null
+)
+
+private data class LicenseDocumentPreview(
+    val title: String,
+    val subtitle: String,
+    val assetPath: String,
+    val externalUrl: String? = null,
+    val requiredNotice: String? = null
+)
+
+private val THIRD_PARTY_CREDITS = listOf(
+    ThirdPartyNoticeEntry(
+        name = "scsonic/libQwenImage21",
+        license = "Apache-2.0",
+        copyright = "Copyright 2026 scsonic",
+        role = "Qwen-Image 2.1 Android library & conversion base",
+        assetPath = "llm_runtime_license.txt",
+        url = "https://github.com/scsonic/libQwenImage21"
+    ),
+    ThirdPartyNoticeEntry(
+        name = "Alibaba MNN",
+        license = "Apache-2.0",
+        copyright = "Copyright 2018 Alibaba Group Holding Limited",
+        role = "On-device LLM & Qwen-Image diffusion runtime",
+        assetPath = "llm_runtime_license.txt",
+        url = "https://github.com/alibaba/MNN"
+    ),
+    ThirdPartyNoticeEntry(
+        name = "llama.cpp & ggml",
+        license = "MIT",
+        copyright = "Copyright (c) 2023-2026 The ggml authors",
+        role = "GGUF Chat, Decision, Embedding, mtmd Vision/OCR (+ nlohmann/json, stb, miniaudio)",
+        assetPath = "llama_runtime_license.txt",
+        url = "https://github.com/ggml-org/llama.cpp"
+    ),
+    ThirdPartyNoticeEntry(
+        name = "stable-diffusion.cpp",
+        license = "MIT",
+        copyright = "Copyright (c) 2023 leejet",
+        role = "Wan2.2 / MiniMax-H3 video & MOSS/SD image engine (+ libwebm/libwebp BSD-3, pi-Flow Apache-2.0, darts_clone, miniz)",
+        assetPath = "licenses/stable-diffusion.cpp.txt",
+        url = "https://github.com/leejet/stable-diffusion.cpp"
+    ),
+    ThirdPartyNoticeEntry(
+        name = "audio.cpp",
+        license = "Apache-2.0",
+        copyright = "Copyright 2026 ShugoAI LLC",
+        role = "Music, TTS, ASR & S2S runtime (+ sentencepiece Apache-2.0, cJSON/libyaml/cpp-httplib/earshot_vad MIT, miniaudio)",
+        assetPath = "licenses/audio.cpp.txt",
+        url = "https://github.com/0xShug0/audio.cpp"
+    ),
+    ThirdPartyNoticeEntry(
+        name = "oniguruma",
+        license = "BSD-2-Clause",
+        copyright = "Copyright (c) 2002-2021 K.Kosako",
+        role = "Regular expression engine for tokenizers",
+        assetPath = "licenses/oniguruma.txt"
+    ),
+    ThirdPartyNoticeEntry(
+        name = "utf8proc",
+        license = "MIT + Unicode",
+        copyright = "Julia / Public Software Group",
+        role = "UTF-8 Unicode normalization",
+        assetPath = "licenses/utf8proc.txt"
+    ),
+    ThirdPartyNoticeEntry(
+        name = "Arm KleidiAI",
+        license = "Apache-2.0",
+        copyright = "Arm Limited",
+        role = "ARMv8.2+ dotprod / i8mm / SVE / SME2 CPU micro-kernels",
+        url = "https://github.com/ARM-software/kleidiai"
+    ),
+    ThirdPartyNoticeEntry(
+        name = "Khronos OpenCL / Vulkan / SPIR-V",
+        license = "Apache-2.0 / MIT",
+        copyright = "The Khronos Group Inc.",
+        role = "GPU headers & OpenCL ICD loader"
+    ),
+    ThirdPartyNoticeEntry(
+        name = "ONNX Runtime Android",
+        license = "MIT",
+        copyright = "Microsoft Corporation",
+        role = "BiRefNet-lite matting & Real-ESRGAN super-resolution",
+        url = "https://github.com/microsoft/onnxruntime"
+    ),
+    ThirdPartyNoticeEntry(
+        name = "Haze",
+        license = "Apache-2.0",
+        copyright = "Chris Banes",
+        role = "Translucent backdrop blur surfaces",
+        url = "https://github.com/chrisbanes/haze"
+    ),
+    ThirdPartyNoticeEntry(
+        name = "AndroidX, Jetpack Compose & Kotlin",
+        license = "Apache-2.0",
+        copyright = "Google / JetBrains",
+        role = "Android UI, lifecycle & coroutines runtime"
+    )
+)
 
 private enum class AboutQrAsset(@DrawableRes val qrRes: Int, val fileName: String) {
     WeChat(R.drawable.donate_wechat, "omni-pocket-wechat-pay.png"),
@@ -101,6 +216,8 @@ fun AboutPage(onMenu: (() -> Unit)?) {
     var zoomedQr by remember { mutableStateOf<AboutQrAsset?>(null) }
     var sponsorFeedback by remember { mutableStateOf<String?>(null) }
     var copiedRepo by remember { mutableStateOf(false) }
+    var showThirdPartySheet by remember { mutableStateOf(false) }
+    var activeLicenseDoc by remember { mutableStateOf<LicenseDocumentPreview?>(null) }
 
     val version = remember(context) { AppUpdateManager.currentAppVersion(context) }
 
@@ -275,6 +392,64 @@ fun AboutPage(onMenu: (() -> Unit)?) {
                     }
                 }
 
+                // Licenses & Third-Party Notices
+                item(key = "licenses") {
+                    val appLicenseTitle = tr(R.string.about_app_license)
+                    val appLicenseDetail = tr(R.string.about_app_license_detail)
+                    SectionLabel(tr(R.string.about_section_licenses))
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = OmniColors.Surface,
+                        border = BorderStroke(0.5.dp, OmniColors.Line),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            SettingRow(
+                                title = appLicenseTitle,
+                                detail = appLicenseDetail,
+                                onClick = {
+                                    activeLicenseDoc = LicenseDocumentPreview(
+                                        title = appLicenseTitle,
+                                        subtitle = "PolyForm Noncommercial License 1.0.0",
+                                        assetPath = "licenses/omni-pocket.txt",
+                                        externalUrl = POLYFORM_NC_URL,
+                                        requiredNotice = REQUIRED_NOTICE_LINE
+                                    )
+                                },
+                                trailing = {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = OmniColors.Muted,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                            SettingRow(
+                                title = tr(R.string.about_third_party_notices),
+                                detail = tr(R.string.about_third_party_notices_detail),
+                                onClick = { showThirdPartySheet = true },
+                                trailing = {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = OmniColors.Muted,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                            Text(
+                                text = REQUIRED_NOTICE_LINE,
+                                color = OmniColors.Dim,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(vertical = 10.dp)
+                            )
+                        }
+                    }
+                }
+
                 // Sponsor QR codes (WeChat Pay / Alipay)
                 item(key = "sponsor") {
                     val wechatLabel = tr(R.string.about_wechat_pay)
@@ -367,6 +542,197 @@ fun AboutPage(onMenu: (() -> Unit)?) {
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
+                }
+            }
+        }
+    }
+
+    if (showThirdPartySheet) {
+        val fullNoticeTitle = tr(R.string.about_third_party_notices)
+        OmniSheet(
+            title = fullNoticeTitle,
+            onDismiss = { showThirdPartySheet = false }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        showThirdPartySheet = false
+                        activeLicenseDoc = LicenseDocumentPreview(
+                            title = fullNoticeTitle,
+                            subtitle = "THIRD_PARTY_NOTICES.md",
+                            assetPath = "licenses/third-party-notices.txt",
+                            requiredNotice = REQUIRED_NOTICE_LINE
+                        )
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(0.5.dp, OmniColors.Line),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                ) {
+                    Text(tr(R.string.about_license_full_notice), color = OmniColors.Accent)
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = OmniColors.Field,
+                    border = BorderStroke(0.5.dp, OmniColors.Line),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        THIRD_PARTY_CREDITS.forEachIndexed { idx, credit ->
+                            val hasViewer = credit.assetPath != null || credit.url != null
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (hasViewer) Modifier.clickable {
+                                            if (credit.assetPath != null) {
+                                                showThirdPartySheet = false
+                                                activeLicenseDoc = LicenseDocumentPreview(
+                                                    title = credit.name,
+                                                    subtitle = "${credit.license} · ${credit.copyright}",
+                                                    assetPath = credit.assetPath,
+                                                    externalUrl = credit.url
+                                                )
+                                            } else if (credit.url != null) {
+                                                openUrl(credit.url)
+                                            }
+                                        } else Modifier
+                                    )
+                                    .padding(vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = credit.name,
+                                        color = OmniColors.Ink,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = credit.license,
+                                        color = OmniColors.Accent,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                                Text(
+                                    text = "${credit.copyright} · ${credit.role}",
+                                    color = OmniColors.Muted,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                if (credit.assetPath != null) {
+                                    Text(
+                                        text = tr(R.string.about_license_view_text),
+                                        color = OmniColors.Dim,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            }
+                            if (idx < THIRD_PARTY_CREDITS.lastIndex) {
+                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = tr(R.string.about_license_upstream_note),
+                    color = OmniColors.Dim,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+
+    activeLicenseDoc?.let { doc ->
+        var licenseText by remember(doc.assetPath) { mutableStateOf<String?>(null) }
+        LaunchedEffect(doc.assetPath) {
+            licenseText = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.assets.open(doc.assetPath).bufferedReader().use { it.readText() }
+                }.getOrDefault("")
+            }
+        }
+        OmniSheet(
+            title = doc.title,
+            onDismiss = { activeLicenseDoc = null }
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = doc.subtitle,
+                        color = OmniColors.Muted,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    doc.externalUrl?.let { url ->
+                        TextButton(onClick = { openUrl(url) }) {
+                            Text(tr(R.string.about_license_open_url))
+                        }
+                    }
+                }
+                doc.requiredNotice?.let { notice ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = OmniColors.Field,
+                        border = BorderStroke(0.5.dp, OmniColors.Line),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = notice,
+                                color = OmniColors.Ink,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = OmniColors.Field,
+                    border = BorderStroke(0.5.dp, OmniColors.Line),
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                ) {
+                    val body = licenseText
+                    if (body == null) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = OmniColors.Accent)
+                        }
+                    } else {
+                        SelectionContainer {
+                            Text(
+                                text = body,
+                                color = OmniColors.Ink,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(12.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
