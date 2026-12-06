@@ -97,6 +97,18 @@
             android:name=".pets.overlay.FloatingPetService"
             android:exported="false" />
 
+        <receiver
+            android:name=".pets.widget.CompanionAppWidgetProvider"
+            android:exported="true"
+            android:label="@string/nav_companion_room">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_companion_info" />
+        </receiver>
+
         <uses-native-library
             android:name="libOpenCL.so"
             android:required="false" />

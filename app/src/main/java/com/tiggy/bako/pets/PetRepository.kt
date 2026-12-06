@@ -7,6 +7,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.tiggy.bako.BuildConfig
 import com.tiggy.bako.peer.ComputeTargetManager
+import com.tiggy.bako.pets.room.CompanionRoomStore
+import com.tiggy.bako.pets.widget.CompanionAppWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -165,6 +167,7 @@ object PetRepository {
 
     fun selectPet(context: Context, petId: String) {
         updateSettings(context) { it.copy(activePetId = petId, snoozeUntilMs = 0L) }
+        runCatching { CompanionAppWidgetProvider.requestRefresh(context) }
     }
 
     fun snoozeOneHour(context: Context) {
@@ -197,17 +200,25 @@ object PetRepository {
      */
     fun effectiveSystemPromptSuffix(): String {
         val st = _state.value
-        if (!st.settings.personaPromptEnabled) return ""
         val pet = st.activePet ?: return ""
-        val persona = st.effectivePersonaPrompt(pet).trim()
-        if (persona.isEmpty()) return ""
-        return "\n\n[Active Companion Persona: ${pet.name}]\n$persona"
+        val sb = StringBuilder()
+        if (st.settings.personaPromptEnabled) {
+            val persona = st.effectivePersonaPrompt(pet).trim()
+            if (persona.isNotEmpty()) {
+                sb.append("\n\n[Active Companion Persona: ${pet.name}]\n").append(persona)
+            }
+        }
+        sb.append(CompanionRoomStore.formatMemoryPromptBlock(pet.id))
+        return sb.toString()
     }
 
     /** Publishes real-time chat/agent/background status so In-App Pet, Floating Overlay, and Widget stay synced. */
     fun publishLiveStatus(transform: (PetLiveStatus) -> PetLiveStatus) {
         _state.update { cur ->
             cur.copy(liveStatus = transform(cur.liveStatus).copy(updatedAtMs = System.currentTimeMillis()))
+        }
+        appContext?.let { ctx ->
+            runCatching { CompanionAppWidgetProvider.requestRefresh(ctx) }
         }
     }
 

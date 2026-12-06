@@ -13,7 +13,8 @@ enum class AppDomain(val title: String, val subtitle: String) {
     VideoStudio("视频", "Wan2.2 本机"),
     VoiceStudio("语音", "Ming-3.0 本机"),
     TranscribeStudio("转写", "SenseVoice / Qwen3-ASR 本机"),
-    OcrStudio("扫描", "PaddleOCR-VL 本机")
+    OcrStudio("扫描", "PaddleOCR-VL 本机"),
+    CompanionRoom("伙伴小屋", "立绘互动与轻陪伴对话")
 }
 
 enum class MusicStudioTab(val label: String) {

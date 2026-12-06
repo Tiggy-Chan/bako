@@ -11,6 +11,7 @@ import com.tiggy.bako.data.AppDomain
 import com.tiggy.bako.peer.ComputeTargetManager
 import com.tiggy.bako.pets.PetRepository
 import com.tiggy.bako.pets.overlay.FloatingPetController
+import com.tiggy.bako.pets.room.CompanionRoomStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
         LocalApiServerController.ensureInitialized(this)
         ComputeTargetManager.ensureInitialized(this, LocalApiServerController::localServerId)
         PetRepository.ensureInitialized(this)
+        CompanionRoomStore.ensureInitialized(this)
         FloatingPetController.ensureInitialized(this)
         dispatchConnectIntent(intent)
         enableEdgeToEdge()

@@ -1125,4 +1125,22 @@
     <string name="pet_overlay_mode_active">有事时显示</string>
     <string name="pet_overlay_mode_always">一直显示</string>
     <string name="pet_overlay_hidden_today">悬浮窗桌宠今天已隐藏</string>
+
+    <string name="nav_companion_room">伙伴小屋</string>
+    <string name="mode_desc_companion_room">高清立绘互动、本地记忆与轻量语音陪伴</string>
+    <string name="widget_companion_desc">在桌面展示伙伴状态与最近一句话，点击直达伙伴小屋。</string>
+    <string name="room_auto_tts_toggle">自动本地语音播报</string>
+    <string name="room_memories_title">她记得的事</string>
+    <string name="room_memories_short">记忆</string>
+    <string name="room_memories_sheet_title">%1$s 记得的事</string>
+    <string name="room_memories_desc">全部记忆仅保存在本机，可随时新增、编辑或删除，会在对话时温和融入语境。</string>
+    <string name="room_memories_empty">还没有记录任何事项，可以在上方添加你的习惯或偏好。</string>
+    <string name="room_memory_edit_title">编辑记忆</string>
+    <string name="room_prop_tea">递杯热茶</string>
+    <string name="room_transcript_title">对话记录（%1$d 条）</string>
+    <string name="room_transcript_empty">还没有对话记录，在下方和她打个招呼吧。</string>
+    <string name="room_open_drawer">展开对话（%1$d）</string>
+    <string name="room_expand_full">全屏记录</string>
+    <string name="room_collapse_drawer">收起看立绘</string>
+    <string name="room_input_placeholder">和 %1$s 说点什么…</string>
 </resources>

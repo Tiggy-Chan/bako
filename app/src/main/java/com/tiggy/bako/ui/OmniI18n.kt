@@ -88,6 +88,7 @@ fun AppDomain.localizedTitle(): String = when (this) {
     AppDomain.VoiceStudio -> tr(R.string.nav_voice)
     AppDomain.TranscribeStudio -> tr(R.string.nav_transcribe)
     AppDomain.OcrStudio -> tr(R.string.nav_ocr)
+    AppDomain.CompanionRoom -> tr(R.string.nav_companion_room)
 }
 
 @Composable
@@ -100,6 +101,7 @@ fun AppDomain.localizedDescription(): String = when (this) {
     AppDomain.VoiceStudio -> tr(R.string.mode_desc_voice)
     AppDomain.TranscribeStudio -> tr(R.string.mode_desc_transcribe)
     AppDomain.OcrStudio -> tr(R.string.mode_desc_ocr)
+    AppDomain.CompanionRoom -> tr(R.string.mode_desc_companion_room)
 }
 
 @Composable

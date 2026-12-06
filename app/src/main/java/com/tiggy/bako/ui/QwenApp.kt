@@ -566,6 +566,14 @@ private fun Destination(
                 },
                 onSwitchMode = onSwitchMode
             )
+            AppDomain.CompanionRoom -> CompanionRoomScreen(
+                llmViewModel = llmViewModel,
+                speechViewModel = speechViewModel,
+                transcribeViewModel = transcribeViewModel,
+                onMenu = onMenu,
+                onSwitchMode = onSwitchMode,
+                onModels = { onPage(AppPage.Models) }
+            )
         }
         AppPage.KnowledgeBase -> KnowledgeBasePage(
             kbViewModel = kbViewModel,

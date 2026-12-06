@@ -128,7 +128,7 @@ data class QwenUiState(
             AppDomain.MusicStudio -> musicTask
             AppDomain.VideoStudio -> videoTask
             AppDomain.Conversation, AppDomain.Decision, AppDomain.VoiceStudio,
-            AppDomain.TranscribeStudio, AppDomain.OcrStudio -> imageTask
+            AppDomain.TranscribeStudio, AppDomain.OcrStudio, AppDomain.CompanionRoom -> imageTask
         }
 
     val isBusy: Boolean get() = currentTask.running
@@ -1692,7 +1692,7 @@ class QwenViewModel(
             AppDomain.MusicStudio -> TaskDomain.Music
             AppDomain.VideoStudio -> TaskDomain.Video
             AppDomain.Conversation, AppDomain.Decision, AppDomain.VoiceStudio,
-            AppDomain.TranscribeStudio, AppDomain.OcrStudio -> return@update state.copy(alert = null)
+            AppDomain.TranscribeStudio, AppDomain.OcrStudio, AppDomain.CompanionRoom -> return@update state.copy(alert = null)
         }
         state.copy(
             alert = null,

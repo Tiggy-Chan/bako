@@ -1125,4 +1125,22 @@
     <string name="pet_overlay_mode_active">Show When Active</string>
     <string name="pet_overlay_mode_always">Always Show</string>
     <string name="pet_overlay_hidden_today">Floating pet is hidden for today</string>
+
+    <string name="nav_companion_room">Companion</string>
+    <string name="mode_desc_companion_room">Interactive portrait stage, local memories &amp; voice chat</string>
+    <string name="widget_companion_desc">Shows your Bako companion status and latest quote; tap to open Companion Room.</string>
+    <string name="room_auto_tts_toggle">Auto Voice Read-Aloud</string>
+    <string name="room_memories_title">Things She Remembers</string>
+    <string name="room_memories_short">Memories</string>
+    <string name="room_memories_sheet_title">What %1$s Remembers</string>
+    <string name="room_memories_desc">Stored strictly on this device. Added notes help your companion remember your preferences in chat.</string>
+    <string name="room_memories_empty">No local notes yet. Add a preference or fact above.</string>
+    <string name="room_memory_edit_title">Edit Note</string>
+    <string name="room_prop_tea">Offer Tea</string>
+    <string name="room_transcript_title">Conversation (%1$d)</string>
+    <string name="room_transcript_empty">No messages yet. Say hello below.</string>
+    <string name="room_open_drawer">History (%1$d)</string>
+    <string name="room_expand_full">Full Screen</string>
+    <string name="room_collapse_drawer">Back to Stage</string>
+    <string name="room_input_placeholder">Talk to %1$s…</string>
 </resources>

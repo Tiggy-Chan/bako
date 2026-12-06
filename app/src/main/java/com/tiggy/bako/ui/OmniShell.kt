@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Face
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiggy.bako.peer.ComputeTargetManager
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
@@ -125,6 +126,7 @@ fun AppDomain.icon(): ImageVector = when (this) {
     AppDomain.VoiceStudio -> Icons.Outlined.RecordVoiceOver
     AppDomain.TranscribeStudio -> Icons.Outlined.GraphicEq
     AppDomain.OcrStudio -> Icons.Outlined.DocumentScanner
+    AppDomain.CompanionRoom -> Icons.Outlined.Face
 }
 
 /**

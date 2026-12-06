@@ -10,10 +10,10 @@ Living one-page engineering map for **Bako** (`com.tiggy.bako`) — an offline-f
 | :--- | :--- |
 | `app/` | Android Jetpack Compose client (`com.tiggy.bako`), JNI C++ bridges (`app/src/main/cpp/`), model manifests & license assets (`app/src/main/assets/`), pure-JVM & C++ unit tests (`app/src/test/`). |
 | `runtime/mnn/` | Vendored MNN LLM Android library module (`:runtime:mnn`), patched via `patches/mnn-*.patch` for mobile ARMv8.2+ & OpenCL compatibility. |
-| `runtime/core/` | Shared cross-platform C++ runtime layer *(shared target across Android, macOS, and iOS)*: model execution planning (`LlamaRuntimePlan`), KV/backend guards, and unified multimodal tool contracts. |
-| `desktop/` | Native macOS desktop client *(target)* consuming `runtime/core/` and the shared model registry with Apple Silicon Metal / CPU execution. |
-| `ios/` | Native iOS / iPadOS client *(target)* consuming `runtime/core/` under iOS memory limits and local sandbox storage. |
-| `tools/` | Host verification harnesses (`tools/llm-host/`, `tools/decision-host/`), model export/conversion utilities (`tools/export/`, `tools/model-convert/`), and localization integrity checks (`tools/check_l10n.py`). |
+| `runtime/core/` | Shared cross-platform C++17 runtime core (`LlamaRuntimePlan`, `LlamaChatSession`, `LlamaEmbeddingSession`, `DecisionSession`, and ASan/UBSan property tests) shared across Android NDK, macOS Metal, and iOS. |
+| `desktop/` | Native macOS Apple Silicon Metal / CPU MVP (`bako-desktop`: `--self-test`, interactive `chat`, and OpenAI/MCP `serve`). |
+| `ios/` | Native iOS / iPadOS SwiftUI + Metal package skeleton (`CBakoCore` C ABI bridge + `BakoApp`) consuming `runtime/core/`. |
+| `tools/` | Host verification harnesses (`tools/llm-host/`, `tools/decision-host/`), model export/conversion utilities (`tools/export/`, `tools/model-convert/`), companion alpha-matting pipeline (`tools/prepare_pet_assets.py`), and localization integrity checks (`tools/check_l10n.py`). |
 | `scripts/` | Reproducible native cross-compilation & dependency staging scripts (`prepare_llama.sh`, `build_hexagon_android.sh`, `build_libmnn_android.sh`, `build_sd_android.sh`, `build_yue2_android.sh`). |
 | `patches/` | Version-pinned patches applied on top of `third_party/` (`llama.cpp`, `MNN`, `stable-diffusion.cpp`). |
 | `docs/` | Living architecture map (`architecture.md`), formal Qwen4/Hexagon invariants (`qwen4-formal-invariants.md`), interoperable agent skills (`docs/skills/bako-local-multimodal/SKILL.md`), and showcase media (`docs/assets/`). |
@@ -29,6 +29,17 @@ Living one-page engineering map for **Bako** (`com.tiggy.bako`) — an offline-f
 |  Compose UI  -->  ViewModels (Llm, Decision, Qwen, Speech, Transcribe,       |
 |                               Ocr, ImageEnhance, KnowledgeBase, ModelHub)    |
 |                        |                                                     |
+|                        +---> ComputeTargetManager (Local vs Remote Bako Peer:|
+|                        |      NsdManager _bako._tcp., NFC HCE Type 4 NDEF,   |
+|                        |      pure-Kotlin QR, revocable PeerPairingManager)  |
+|                        |                                                     |
+|                        +---> Companion & Pets Subsystem (100% clean-room)    |
+|                        |      - PetRepository + PetPackParser (.zip / DIY)   |
+|                        |      - InAppPetBar (above Chat composer)            |
+|                        |      - FloatingPetService (opt-in overlay + radial  |
+|                        |        menu + inline approval + SenseVoice ask bar) |
+|                        |      - CompanionRoomScreen + CompanionRoomStore     |
+|                        |      - CompanionAppWidgetProvider (Home Widget)     |
 |                        v                                                     |
 |           LocalInferenceCoordinator.shared  (single-heavy-engine mutex       |
 |                                              + cross-modality evictor)       |
@@ -63,7 +74,8 @@ Living one-page engineering map for **Bako** (`com.tiggy.bako`) — an offline-f
 
 ### State Ownership Rules
 - **Single-Heavy-Engine Mutual Exclusion**: `LocalInferenceCoordinator.shared` guarantees only one heavy local engine holds device RAM/GPU/NPU at a time; acquiring a new modality automatically invokes registered evictors (`unload()`) on idle modalities.
-- **Unified Multimodal Facade**: `LocalMultimodalRuntime` is the sole `LocalApiBackend` implementation shared by both `LocalApiServer` (external HTTP/SSE/MCP clients) and `OmniAgentHarness` (in-app agent tool loops), preventing divergent model-resolution or KV-cache policies.
+- **Unified Multimodal Facade & Remote Peer Routing**: `LocalApiBackend` is implemented both locally by `LocalMultimodalRuntime` and remotely by `RemoteBakoClient`. `ComputeTargetManager.backendFor(context)` switches transparently between on-device execution and a paired LAN Bako peer across all 8 modalities, Agent loops, Embeddings, and RAG—allowing a zero-model client phone to run every workspace identically.
+- **Companion State Bus & Foreground Yield**: `PetRepository` acts as the process-wide companion state hub feeding `InAppPetBar`, `FloatingPetService`, `CompanionRoomScreen`, and `CompanionAppWidgetProvider`. `FloatingPetController` tracks `MainActivity` foreground/background lifecycle so the opt-in system overlay automatically hides whenever Bako is foregrounded.
 - **Process Isolation Boundary**: Single-run C++ engines with large static allocations or OpenCL/Vulkan driver state (`libsd_jni.so`, `libyue2_jni.so`) ALWAYS execute in `:engine` (`InferenceWorkerService`) and recycle the process upon unbind.
 - **Sandboxed Workspaces**: `AgentWorkspaceManager` (`WorkspaceFileOps`) enforces canonical-path + segment-by-segment symlink containment inside `/sdcard/Download/Bako/workspaces/<project>` (when granted) or `<appFiles>/workspaces/<project>`.
 
@@ -104,6 +116,8 @@ Living one-page engineering map for **Bako** (`com.tiggy.bako`) — an offline-f
 | **Zero-PRoot Native Agent** | `OmniAgentHarness` executes multi-step tool loops directly in Kotlin/JNI on Android without Termux, PRoot, or Linux chroot containers. |
 | **`SKILL.md` Interoperability** | Ships standard `SKILL.md` descriptors (`docs/skills/bako-local-multimodal/SKILL.md`) for zero-friction onboarding of external coding agents (Claude Code, Codex CLI, MCP clients) over USB `adb forward` or LAN. |
 | **Hybrid Cloud Brain + Offline Fallback** | `ExternalLlmProvider` supports optional HTTPS-only cloud brains (Anthropic, OpenAI-compatible, Gemini; plaintext `http://` rejected; keys stored in Android Keystore via `EncryptedSecretStore`) with 1-tap offline fallback to local GGUF/MNN models while all multimodal tool execution stays strictly on-device. |
+| **Zero-Config Bako Peer Sharing** | `LocalApiServer` exposes `/v1/peer/info` and `/v1/peer/pair` (LAN owner-approval popup or single-use 3-minute code via NFC HCE Type 4 NDEF `bako://connect?...` / pure-Kotlin QR). Per-peer revocable tokens (`bako-peer-*`) are stored in Android Keystore (`EncryptedSecretStore`) and enforced immediately on revocation; plaintext `http://` is strictly restricted to loopback/RFC1918/link-local/`.local`. |
+| **Companion & Overlay Privacy** | Companion assets, editable local memories (`CompanionRoomStore`), and affinity stay 100% on-device with zero network traffic. `.zip` PetPack import blocks Zip-Slip traversal and enforces size/count limits. `SYSTEM_ALERT_WINDOW` floating overlay is strictly opt-in (default OFF) with OEM Android 13+ restricted-settings guidance. |
 | **Privacy-Safe Diagnostics** | `DiagnosticsExporter` strips API keys, auth headers, PEM keys, emails, local home paths, and LAN IPs via `DiagnosticsRedactor`, never exports chat transcripts or device serials, and caps logcat cleanly at `<= 128 KB`. |
 
 ---
@@ -111,8 +125,8 @@ Living one-page engineering map for **Bako** (`com.tiggy.bako`) — an offline-f
 ## 5. Distribution & Cross-Platform Boundaries
 
 - **Flavor Split (`community` vs `playStore`)**:
-  - `community`: GitHub/direct APK channel supporting in-app self-update (`REQUEST_INSTALL_PACKAGES`) and optional zero-copy shared model directories under `/sdcard/Download/Bako/models` (`MANAGE_EXTERNAL_STORAGE`).
-  - `playStore`: Strips sideload installer and broad external-storage permissions for Play Console policy compliance, operating purely inside app-private storage (`Android/data/<pkg>/files/models`) and SAF document pickers with full local inference parity.
+  - `community`: GitHub/direct APK channel with Hexagon HTP NPU (`assets/hexagon/`), in-app self-update (`REQUEST_INSTALL_PACKAGES`), optional shared model storage (`MANAGE_EXTERNAL_STORAGE`), sponsor QR codes, and curated non-commercial community AI-girl packs under `app/src/community/assets/pets/` (`ENABLE_COMMUNITY_PETS = true`).
+  - `playStore`: Commercial store channel physically excluding Hexagon DSP binaries, sponsor QR codes, sideload self-update, broad storage permissions, and all third-party non-commercial community AI-girl art (`ENABLE_COMMUNITY_PETS = false`, shipping Bako's own `bako-chan` plus open `.zip` pack import and on-device DIY character generation), while reserving `BillingContract` for Play Billing.
 - **Licensing & Commercial Separation**:
   - Source code in this repository is governed by **PolyForm Noncommercial License 1.0.0** (`LICENSE`), permitting personal, educational, research, and noncommercial use with full source auditability while maintaining a clean boundary for official commercial store distributions.
   - Third-party model/engine notices and media provenance are tracked in `THIRD_PARTY_NOTICES.md`, `ASSETS.md`, and `app/src/main/assets/licenses/`.
