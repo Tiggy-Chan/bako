@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/Android-9%2B%20(arm64--v8a)-1F2328?style=flat-square" alt="Android 9+ arm64-v8a" />
   <img src="https://img.shields.io/badge/推理方式-100%25%20手机本地-2E7D32?style=flat-square" alt="100% 手机本地" />
   <img src="https://img.shields.io/badge/界面语言-14%20种-5B6678?style=flat-square" alt="14 种语言" />
-  <a href="#上游项目与许可"><img src="https://img.shields.io/badge/License-Apache--2.0-3A6FE0?style=flat-square" alt="License Apache-2.0" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-3A6FE0?style=flat-square" alt="PolyForm Noncommercial 1.0.0 许可" /></a>
 </p>
 
 <p align="center">
@@ -174,8 +174,11 @@ bash scripts/test_decision_host.sh
 - [llama.cpp](https://github.com/ggml-org/llama.cpp) — MIT（`6d8a8886` + `patches/llama-elephant-decision.patch`）与 [Arm KleidiAI](https://github.com/ARM-software/kleidiai) — Apache-2.0（`v1.32.0`）
 - [audio.cpp](https://github.com/0xShug0/audio.cpp) — Apache-2.0（`3a0dd44`）；[Ming-3.0-tts](https://github.com/inclusionAI/Ming-3.0-tts) 权重 — MIT；[YuE2](https://github.com/multimodal-art-projection/YuE) 权重 — CC-BY-NC-4.0（仅限非商业）
 - [Elephant-1](https://huggingface.co/baselabs/elephant-1) — MIT；[OneJev](https://github.com/OmniJev/OneJev) 协议 — Apache-2.0
-- [Haze](https://github.com/chrisbanes/haze) — Apache-2.0
-- **Omni Pocket** 应用代码 — **Apache-2.0**
+- [Haze](https://github.com/chrisbanes/haze) — Apache-2.0；[ONNX Runtime](https://github.com/microsoft/onnxruntime) — MIT
+- **Omni Pocket** 应用代码 — **[PolyForm Noncommercial License 1.0.0](LICENSE)**（`PolyForm-Noncommercial-1.0.0`，源码可用）：允许个人、学习研究、教育及非营利机构免费使用、修改与非商业分发；任何商业用途需另行获得版权人书面商业授权（版权人保留官方商店收费与商业发行权利）。
+  - `Required Notice: Copyright 2026 Tiggy-Chan (https://github.com/Tiggy-Chan/omni-pocket)`
+  - 完整上游开源版权与许可清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+  - 注：此前已按 Apache-2.0 发布的旧版本不受追溯影响，本协议自切换后的提交及新版本起生效。
 
 ---
 
@@ -183,7 +186,7 @@ bash scripts/test_decision_host.sh
 
 如果 Omni Pocket 让你在手机上更自由地体验本地 AI，欢迎前往 GitHub 给本仓库点一颗 **Star**（[`Tiggy-Chan/omni-pocket`](https://github.com/Tiggy-Chan/omni-pocket)）—— 你的支持会让更多开发者看到这个项目。
 
-Omni Pocket 免费开源、全端本地运行。如果你喜欢这个项目，可以通过微信或支付宝请作者喝杯咖啡：
+Omni Pocket 面向个人非商业免费、源码可用且全端本地运行。如果你喜欢这个项目，可以通过微信或支付宝请作者喝杯咖啡：
 
 <div align="center">
 

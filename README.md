@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/Android-9%2B%20(arm64--v8a)-1F2328?style=flat-square" alt="Android 9+ arm64-v8a" />
   <img src="https://img.shields.io/badge/Inference-100%25%20On--Device-2E7D32?style=flat-square" alt="100% On-Device" />
   <img src="https://img.shields.io/badge/Languages-14-5B6678?style=flat-square" alt="14 Languages" />
-  <a href="#upstream--licenses"><img src="https://img.shields.io/badge/License-Apache--2.0-3A6FE0?style=flat-square" alt="License Apache-2.0" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-3A6FE0?style=flat-square" alt="License PolyForm-Noncommercial-1.0.0" /></a>
 </p>
 
 <p align="center">
@@ -174,8 +174,11 @@ bash scripts/test_decision_host.sh
 - [llama.cpp](https://github.com/ggml-org/llama.cpp) — MIT (`6d8a8886` + `patches/llama-elephant-decision.patch`) & [Arm KleidiAI](https://github.com/ARM-software/kleidiai) — Apache-2.0 (`v1.32.0`)
 - [audio.cpp](https://github.com/0xShug0/audio.cpp) — Apache-2.0 (`3a0dd44`); [Ming-3.0-tts](https://github.com/inclusionAI/Ming-3.0-tts) weights — MIT; [YuE2](https://github.com/multimodal-art-projection/YuE) weights — CC-BY-NC-4.0
 - [Elephant-1](https://huggingface.co/baselabs/elephant-1) — MIT; [OneJev](https://github.com/OmniJev/OneJev) protocol — Apache-2.0
-- [Haze](https://github.com/chrisbanes/haze) — Apache-2.0
-- **Omni Pocket** application code — **Apache-2.0**
+- [Haze](https://github.com/chrisbanes/haze) — Apache-2.0; [ONNX Runtime](https://github.com/microsoft/onnxruntime) — MIT
+- **Omni Pocket** application code — **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`): source-available and free for personal, research, educational, and noncommercial use; commercial use requires a separate written license from the author.
+  - `Required Notice: Copyright 2026 Tiggy-Chan (https://github.com/Tiggy-Chan/omni-pocket)`
+  - See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full upstream open-source copyright and license notices.
+  - Note: Releases published prior to this license change under Apache-2.0 remain under their original release terms.
 
 ---
 
@@ -183,7 +186,7 @@ bash scripts/test_decision_host.sh
 
 If Omni Pocket helps you run AI freely on your own device, please give this repository a **Star** on GitHub ([`Tiggy-Chan/omni-pocket`](https://github.com/Tiggy-Chan/omni-pocket)) — it means a lot and helps more developers find the project.
 
-Omni Pocket is free, open-source, and offline-first. If you'd like to support ongoing maintenance, you can buy the author a coffee via WeChat Pay or Alipay:
+Omni Pocket is source-available, free for personal non-commercial use, and offline-first. If you'd like to support ongoing maintenance, you can buy the author a coffee via WeChat Pay or Alipay:
 
 <div align="center">
 
