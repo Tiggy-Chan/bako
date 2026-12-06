@@ -596,4 +596,86 @@ class LocalApiServerIntegrationTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun appliesDefaultReasoningEffortAndStreamsOpenAiReasoningAndToolCallsLive() {
+        val tmpDir = createTempDir("local-api-openai-stream-reasoning")
+        val streamChunks = listOf(
+            "<think>\nStep 1: plan ",
+            "pelican SVG.</th",
+            "ink>\nHere is your drawing.\n<func",
+            "tion=draw_svg>\n<parameter=title>\nPelican\n</parameter>\n</function>\n"
+        )
+        val backend = FakeBackend(
+            workDir = tmpDir,
+            customStreamChunks = streamChunks,
+            customText = streamChunks.joinToString("").substringAfter("</think>\n"),
+            customReasoning = "Step 1: plan pelican SVG."
+        )
+        val server = LocalApiServer(backend, tmpDir)
+        try {
+            val port = server.start(
+                LocalApiConfig(port = 0, defaultReasoningEffort = ReasoningEffort.XHigh)
+            ).getOrThrow()
+
+            val (hCode, hBody) = http(port, "GET", "/health")
+            assertEquals(200, hCode)
+            assertEquals("xhigh", JSONObject(hBody).getString("default_reasoning_effort"))
+
+            val req = JSONObject()
+                .put("model", "inkling2-mini")
+                .put("stream", true)
+                .put(
+                    "tools",
+                    JSONArray().put(
+                        JSONObject().put("type", "function").put(
+                            "function",
+                            JSONObject().put("name", "draw_svg").put("parameters", JSONObject().put("type", "object"))
+                        )
+                    )
+                )
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Draw a pelican")))
+                .toString()
+            val (code, sse) = http(port, "POST", "/v1/chat/completions", emptyMap(), req)
+            assertEquals(200, code)
+            assertEquals(ReasoningEffort.XHigh, backend.lastReasoningEffort)
+            val reasoningBuf = StringBuilder()
+            val contentBuf = StringBuilder()
+            val toolArgsBuf = StringBuilder()
+            var seenToolName = ""
+            var finishReason = ""
+            sse.lines()
+                .filter { it.startsWith("data: ") && !it.contains("[DONE]") }
+                .mapNotNull { runCatching { JSONObject(it.removePrefix("data: ")) }.getOrNull() }
+                .forEach { chunk ->
+                    val choice = chunk.optJSONArray("choices")?.optJSONObject(0) ?: return@forEach
+                    val delta = choice.optJSONObject("delta")
+                    delta?.optString("reasoning_content")?.takeIf { it.isNotEmpty() }?.let(reasoningBuf::append)
+                    delta?.optString("content")?.takeIf { it.isNotEmpty() }?.let(contentBuf::append)
+                    val tcs = delta?.optJSONArray("tool_calls")
+                    if (tcs != null && tcs.length() > 0) {
+                        val fn = tcs.getJSONObject(0).optJSONObject("function")
+                        fn?.optString("name")?.takeIf { it.isNotBlank() }?.let { seenToolName = it }
+                        fn?.optString("arguments")?.let(toolArgsBuf::append)
+                    }
+                    choice.optString("finish_reason").takeIf { it.isNotBlank() && it != "null" }?.let { finishReason = it }
+                }
+            assertEquals("Step 1: plan pelican SVG.", reasoningBuf.toString())
+            assertEquals("Here is your drawing.", contentBuf.toString().trim())
+            assertEquals("draw_svg", seenToolName)
+            assertEquals("Pelican", JSONObject(toolArgsBuf.toString()).getString("title"))
+            assertEquals("tool_calls", finishReason)
+
+            val offReq = JSONObject()
+                .put("model", "inkling2-mini")
+                .put("reasoning_effort", "off")
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Hi")))
+                .toString()
+            assertEquals(200, http(port, "POST", "/v1/chat/completions", emptyMap(), offReq).first)
+            assertEquals(ReasoningEffort.Off, backend.lastReasoningEffort)
+        } finally {
+            server.stop()
+            tmpDir.deleteRecursively()
+        }
+    }
 }

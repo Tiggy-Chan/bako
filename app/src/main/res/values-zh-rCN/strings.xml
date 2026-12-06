@@ -1013,6 +1013,8 @@
     <string name="local_api_token_label">访问令牌（Bearer / x-api-key）</string>
     <string name="local_api_rotate_token">重置令牌</string>
     <string name="local_api_default_model">默认对话模型</string>
+    <string name="local_api_default_effort">默认思考强度</string>
+    <string name="local_api_default_effort_hint">当客户端未传入思考参数（如 Cherry Studio）时生效；若客户端显式指定则优先按客户端参数执行。</string>
     <string name="local_api_modalities_ready">已就绪的本地接口模态（%1$d 个模型）</string>
     <string name="local_api_no_models_hint">请先在「模型」页下载模型，即可通过本机 API 调用。</string>
     <string name="local_api_connect_guide">快速接入示例</string>

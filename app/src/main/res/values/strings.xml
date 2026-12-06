@@ -1013,6 +1013,8 @@
     <string name="local_api_token_label">API Token (Bearer / x-api-key)</string>
     <string name="local_api_rotate_token">Rotate token</string>
     <string name="local_api_default_model">Default chat model</string>
+    <string name="local_api_default_effort">Default reasoning effort</string>
+    <string name="local_api_default_effort_hint">Used when a client omits reasoning parameters (e.g. Cherry Studio). Explicit client parameters always take precedence.</string>
     <string name="local_api_modalities_ready">Ready local endpoints (%1$d models)</string>
     <string name="local_api_no_models_hint">Download models in Models page to expose them via API.</string>
     <string name="local_api_connect_guide">Quick Connect Snippets</string>

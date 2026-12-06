@@ -57,6 +57,7 @@ data class ParsedChatRequest(
     val messages: List<ParsedChatMessage>,
     val tools: List<ParsedToolSpec>,
     val maxTokens: Int,
+    val hasExplicitMaxTokens: Boolean = true,
     val temperature: Float,
     val topP: Float,
     val stream: Boolean,
@@ -305,14 +306,16 @@ object LocalApiProtocol {
     }
 
     /** Parses OpenAI `/v1/chat/completions` JSON into unified [ParsedChatRequest]. */
-    fun parseOpenAiChatRequest(json: JSONObject, defaultMaxTokens: Int = 2048): ParsedChatRequest {
+    fun parseOpenAiChatRequest(
+        json: JSONObject,
+        defaultMaxTokens: Int = 8192,
+        defaultReasoningEffort: ReasoningEffort = ReasoningEffort.Off
+    ): ParsedChatRequest {
         val model = json.optString("model").trim()
         val stream = json.optBoolean("stream", false)
-        val maxTokens = (
-            json.optInt("max_completion_tokens", 0).takeIf { it > 0 }
-                ?: json.optInt("max_tokens", 0).takeIf { it > 0 }
-                ?: defaultMaxTokens
-            ).coerceIn(16, 65_536)
+        val explicitMax = json.optInt("max_completion_tokens", 0).takeIf { it > 0 }
+            ?: json.optInt("max_tokens", 0).takeIf { it > 0 }
+        val maxTokens = (explicitMax ?: defaultMaxTokens).coerceIn(16, 65_536)
         val temperature = json.optDouble("temperature", 0.7).toFloat().coerceIn(0f, 2f)
         val topP = json.optDouble("top_p", 0.9).toFloat().coerceIn(0.05f, 1f)
         val explicitEffortRaw = json.optString("reasoning_effort").takeIf { it.isNotBlank() }
@@ -322,7 +325,7 @@ object LocalApiProtocol {
         } else if (json.has("enable_thinking")) {
             ReasoningEffort.fromLegacy(json.optBoolean("enable_thinking", false))
         } else {
-            ReasoningEffort.Off
+            defaultReasoningEffort
         }
         val thinking = reasoningEffort.isEnabled
         val thinkingBudget = json.optInt("thinking_budget_tokens", 0).coerceIn(0, 65_536)
@@ -382,6 +385,7 @@ object LocalApiProtocol {
             messages = messages,
             tools = tools,
             maxTokens = maxTokens,
+            hasExplicitMaxTokens = explicitMax != null,
             temperature = temperature,
             topP = topP,
             stream = stream,
@@ -393,10 +397,15 @@ object LocalApiProtocol {
     }
 
     /** Parses Anthropic `/v1/messages` JSON (Claude Code & SDK compatible) into [ParsedChatRequest]. */
-    fun parseAnthropicMessagesRequest(json: JSONObject, defaultMaxTokens: Int = 2048): ParsedChatRequest {
+    fun parseAnthropicMessagesRequest(
+        json: JSONObject,
+        defaultMaxTokens: Int = 8192,
+        defaultReasoningEffort: ReasoningEffort = ReasoningEffort.Off
+    ): ParsedChatRequest {
         val model = json.optString("model").trim()
         val stream = json.optBoolean("stream", false)
-        val maxTokens = json.optInt("max_tokens", defaultMaxTokens).coerceIn(16, 65_536)
+        val explicitMax = json.optInt("max_tokens", 0).takeIf { it > 0 }
+        val maxTokens = (explicitMax ?: defaultMaxTokens).coerceIn(16, 65_536)
         val temperature = json.optDouble("temperature", 0.7).toFloat().coerceIn(0f, 2f)
         val topP = json.optDouble("top_p", 0.9).toFloat().coerceIn(0.05f, 1f)
         val thinkingObj = json.optJSONObject("thinking")
@@ -416,7 +425,7 @@ object LocalApiProtocol {
                     else -> ReasoningEffort.High
                 }
             }
-            else -> ReasoningEffort.Off
+            else -> defaultReasoningEffort
         }
         val thinking = reasoningEffort.isEnabled
         val thinkingBudget = (thinkingObj?.optInt("budget_tokens", 0) ?: 0).coerceIn(0, 65_536)
@@ -449,6 +458,7 @@ object LocalApiProtocol {
             messages = messages,
             tools = tools,
             maxTokens = maxTokens,
+            hasExplicitMaxTokens = explicitMax != null,
             temperature = temperature,
             topP = topP,
             stream = stream,
@@ -789,8 +799,15 @@ object LocalApiProtocol {
             )
     }
 
-    fun formatOpenAiSseDelta(id: String, model: String, contentDelta: String?, finishReason: String? = null): String {
+    fun formatOpenAiSseDelta(
+        id: String,
+        model: String,
+        contentDelta: String?,
+        finishReason: String? = null,
+        reasoningDelta: String? = null
+    ): String {
         val delta = JSONObject()
+        if (reasoningDelta != null) delta.put("reasoning_content", reasoningDelta)
         if (contentDelta != null) delta.put("content", contentDelta)
         val chunk = JSONObject()
             .put("id", id)

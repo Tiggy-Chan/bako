@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.tiggy.qwenimage.MainActivity
 import com.tiggy.qwenimage.R
@@ -129,6 +130,21 @@ object LocalApiServerController {
 class LocalApiForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var notificationJob: Job? = null
+    private var inferenceWakeLock: PowerManager.WakeLock? = null
+
+    private fun syncInferenceWakeLock(active: Boolean) {
+        runCatching {
+            if (active) {
+                val wl = inferenceWakeLock ?: getSystemService(PowerManager::class.java)
+                    ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OmniPocket:LocalApiInference")
+                    ?.apply { setReferenceCounted(false) }
+                    ?.also { inferenceWakeLock = it }
+                if (wl != null && !wl.isHeld) wl.acquire(30L * 60L * 1000L)
+            } else {
+                inferenceWakeLock?.let { if (it.isHeld) it.release() }
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -159,6 +175,7 @@ class LocalApiForegroundService : Service() {
         notificationJob?.cancel()
         notificationJob = serviceScope.launch {
             LocalApiServerController.status.collect { st ->
+                syncInferenceWakeLock(st.running && st.activeRequests > 0)
                 if (!st.running) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
@@ -172,6 +189,7 @@ class LocalApiForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        syncInferenceWakeLock(false)
         notificationJob?.cancel()
         LocalApiServerController.stopServerInternal()
         super.onDestroy()

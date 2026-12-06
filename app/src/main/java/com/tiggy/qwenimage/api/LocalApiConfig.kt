@@ -1,6 +1,7 @@
 package com.tiggy.qwenimage.api
 
 import android.content.Context
+import com.tiggy.qwenimage.engine.ReasoningEffort
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.security.SecureRandom
@@ -12,8 +13,9 @@ data class LocalApiConfig(
     val apiToken: String = "",
     val keepModelLoaded: Boolean = true,
     val defaultChatModelId: String = "",
+    val defaultReasoningEffort: ReasoningEffort = ReasoningEffort.Off,
     val maxContextTokens: Int = 4096,
-    val defaultMaxTokens: Int = 2048
+    val defaultMaxTokens: Int = 8192
 ) {
     val bindHost: String get() = if (allowLan) "0.0.0.0" else "127.0.0.1"
 
@@ -42,6 +44,7 @@ object LocalApiPreferences {
     private const val KEY_TOKEN = "api_token"
     private const val KEY_KEEP_LOADED = "keep_loaded"
     private const val KEY_DEFAULT_MODEL = "default_chat_model"
+    private const val KEY_DEFAULT_EFFORT = "default_reasoning_effort"
     private const val KEY_MAX_CONTEXT = "max_context"
     private const val KEY_DEFAULT_MAX_TOKENS = "default_max_tokens"
 
@@ -60,8 +63,12 @@ object LocalApiPreferences {
             apiToken = token,
             keepModelLoaded = prefs.getBoolean(KEY_KEEP_LOADED, true),
             defaultChatModelId = prefs.getString(KEY_DEFAULT_MODEL, "").orEmpty(),
+            defaultReasoningEffort = ReasoningEffort.fromRaw(
+                prefs.getString(KEY_DEFAULT_EFFORT, null),
+                fallback = ReasoningEffort.Off
+            ),
             maxContextTokens = prefs.getInt(KEY_MAX_CONTEXT, 4096).coerceIn(1024, 1_048_576),
-            defaultMaxTokens = prefs.getInt(KEY_DEFAULT_MAX_TOKENS, 2048).coerceIn(128, 65_536)
+            defaultMaxTokens = prefs.getInt(KEY_DEFAULT_MAX_TOKENS, 8192).coerceIn(128, 65_536)
         )
     }
 
@@ -75,6 +82,7 @@ object LocalApiPreferences {
             .putString(KEY_TOKEN, cleanToken)
             .putBoolean(KEY_KEEP_LOADED, config.keepModelLoaded)
             .putString(KEY_DEFAULT_MODEL, config.defaultChatModelId)
+            .putString(KEY_DEFAULT_EFFORT, config.defaultReasoningEffort.apiValue)
             .putInt(KEY_MAX_CONTEXT, config.maxContextTokens.coerceIn(1024, 1_048_576))
             .putInt(KEY_DEFAULT_MAX_TOKENS, config.defaultMaxTokens.coerceIn(128, 65_536))
             .apply()

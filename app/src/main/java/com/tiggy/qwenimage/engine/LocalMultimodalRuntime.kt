@@ -318,11 +318,16 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
     ): LocalChatCompletionOutput = opMutex.withLock {
         val target = resolveChatTarget(requestedModelId)
         val threads = llmPrefs.getInt("threads", 4).coerceIn(2, 8)
-        // Inherit the user's Chat context window setting when it is larger than the Local API default.
+        // Inherit the user's Chat context window and max-output settings when the API client omits them.
         val effectiveContextTokens = maxOf(
             contextTokens,
             llmPrefs.getInt("contextTokens", 4096)
         ).coerceIn(1024, 1_048_576)
+        val effectiveMaxTokens = if (maxTokens > 0) {
+            maxTokens.coerceIn(16, 65_536)
+        } else {
+            llmPrefs.getInt("maxNewTokens", 8192).coerceIn(128, 65_536)
+        }
         val kvPrecision = runCatching {
             KvCachePrecision.valueOf(llmPrefs.getString("ggufKvPrecision", KvCachePrecision.Fp16.name).orEmpty())
         }.getOrDefault(KvCachePrecision.Fp16)
@@ -376,7 +381,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                     llamaChat.generate(
                         conversationId = convId,
                         messages = normalizedMessages,
-                        maxNewTokens = maxTokens,
+                        maxNewTokens = effectiveMaxTokens,
                         thinking = reasoningEffort.isEnabled,
                         sampling = sampling,
                         imagePaths = imagePaths,
@@ -413,7 +418,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                             llamaChat.generate(
                                 conversationId = convId,
                                 messages = normalizedMessages,
-                                maxNewTokens = maxTokens,
+                                maxNewTokens = effectiveMaxTokens,
                                 thinking = reasoningEffort.isEnabled,
                                 sampling = sampling,
                                 imagePaths = imagePaths,
@@ -448,7 +453,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                 mnnChat.generate(
                     conversationId = convId,
                     messages = normalizedMessages,
-                    maxNewTokens = maxTokens,
+                    maxNewTokens = effectiveMaxTokens,
                     thinking = reasoningEffort.isEnabled,
                     sampling = sampling,
                     callback = LlmStreamCallback { token -> onDelta(token) }

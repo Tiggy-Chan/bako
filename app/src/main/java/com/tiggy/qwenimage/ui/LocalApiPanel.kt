@@ -56,6 +56,7 @@ import com.tiggy.qwenimage.api.LocalApiConfig
 import com.tiggy.qwenimage.api.LocalApiServerController
 import com.tiggy.qwenimage.engine.LocalApiModelInfo
 import com.tiggy.qwenimage.engine.LocalMultimodalRuntime
+import com.tiggy.qwenimage.engine.ReasoningEffort
 import androidx.compose.foundation.background
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -276,6 +277,34 @@ fun LocalApiSettingsContent() {
                 }
             }
         }
+
+        // Default Reasoning Effort selector for clients that omit reasoning_effort / thinking
+        SectionLabel(tr(R.string.local_api_default_effort))
+        val effortLabels = listOf(
+            ReasoningEffort.Off to tr(R.string.chat_effort_off),
+            ReasoningEffort.Low to tr(R.string.chat_effort_low),
+            ReasoningEffort.High to tr(R.string.chat_effort_high),
+            ReasoningEffort.XHigh to tr(R.string.chat_effort_xhigh)
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            effortLabels.forEach { (effort, label) ->
+                ComposerChip(
+                    label = label,
+                    onClick = {
+                        LocalApiServerController.updateConfig(context) { it.copy(defaultReasoningEffort = effort) }
+                    },
+                    selected = config.defaultReasoningEffort == effort
+                )
+            }
+        }
+        Text(
+            tr(R.string.local_api_default_effort_hint),
+            color = OmniColors.Dim,
+            style = MaterialTheme.typography.bodySmall
+        )
 
         // Live available local modalities summary
         SectionLabel(tr(R.string.local_api_modalities_ready, readyModels.size))

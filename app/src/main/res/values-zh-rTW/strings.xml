@@ -1013,6 +1013,8 @@
     <string name="local_api_token_label">存取權杖（Bearer / x-api-key）</string>
     <string name="local_api_rotate_token">重設權杖</string>
     <string name="local_api_default_model">預設對話模型</string>
+    <string name="local_api_default_effort">預設思考強度</string>
+    <string name="local_api_default_effort_hint">當用戶端未傳入思考參數（如 Cherry Studio）時生效；若用戶端顯式指定則優先按用戶端參數執行。</string>
     <string name="local_api_modalities_ready">已就緒的本機介面模態（%1$d 個模型）</string>
     <string name="local_api_no_models_hint">請先在「模型」頁下載模型，即可透過本機 API 呼叫。</string>
     <string name="local_api_connect_guide">快速接入範例</string>
