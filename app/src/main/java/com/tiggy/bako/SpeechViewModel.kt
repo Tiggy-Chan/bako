@@ -22,6 +22,7 @@ import com.tiggy.bako.engine.AudioRecorderHelper
 import com.tiggy.bako.engine.InferenceKeepAliveManager
 import com.tiggy.bako.engine.LocalInferenceCoordinator
 import com.tiggy.bako.engine.SpeechEngine
+import com.tiggy.bako.peer.ComputeTargetManager
 import com.tiggy.bako.engine.stripMarkdownForSpeech
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -163,11 +164,14 @@ class SpeechViewModel(
         }
     }
 
-    fun missingComponents(modelId: String = _state.value.settings.modelId): List<String> =
-        engine.missingComponents(modelId)
+    fun missingComponents(modelId: String = _state.value.settings.modelId): List<String> {
+        if (ComputeTargetManager.state.value.remoteHasModality("tts")) return emptyList()
+        return engine.missingComponents(modelId)
+    }
 
-    /** Returns true if either the selected model or any installed TTS model can speak immediately. */
+    /** Returns true if either the selected model, any installed TTS model, or the active remote Bako peer can speak immediately. */
     fun hasAnyReadySpeechModel(): Boolean {
+        if (ComputeTargetManager.state.value.remoteHasModality("tts")) return true
         if (engine.missingComponents(_state.value.settings.modelId).isEmpty()) return true
         if (engine.missingComponents("").isEmpty()) return true
         return _state.value.customModels.any { engine.missingComponents(it.id).isEmpty() }
@@ -488,6 +492,7 @@ class SpeechViewModel(
     }
 
     private fun pickReadyReadAloudModelId(cur: SpeechUiState): String? {
+        if (ComputeTargetManager.state.value.remoteHasModality("tts")) return "remote:tts"
         fun canSpeakWithoutRef(id: String): Boolean {
             if (engine.missingComponents(id).isNotEmpty()) return false
             val fam = engine.resolveFamily(id)
@@ -511,14 +516,19 @@ class SpeechViewModel(
             _state.update { it.copy(error = validationError.message) }
             return
         }
+        val remoteState = ComputeTargetManager.state.value
+        val remoteClient = if (remoteState.remoteHasModality("tts")) ComputeTargetManager.activeClient(getApplication()) else null
+        val effectiveLabel = if (remoteClient != null) {
+            "${remoteState.activeRemotePeer?.deviceName ?: "远端设备"} · ${remoteState.remoteModelsFor("tts").firstOrNull()?.name ?: "远端语音"}"
+        } else modelLabel
         val jobId = "speech-${UUID.randomUUID().toString().take(8)}"
         val job = SpeechJob(
             id = jobId,
             text = settings.text.trim(),
-            modelLabel = modelLabel,
+            modelLabel = effectiveLabel,
             mode = settings.mode,
             state = "running",
-            stageDescription = "正在准备本机语音引擎"
+            stageDescription = if (remoteClient != null) "正在请求远端语音合成…" else "正在准备本机语音引擎"
         )
         if (clearDraft) {
             updateSettings(persist = false) { it.copy(text = "") }
@@ -539,22 +549,48 @@ class SpeechViewModel(
             val keepAliveTitle = app.getString(R.string.nav_voice)
             InferenceKeepAliveManager.begin(app, keepAliveTitle, job.stageDescription, onCancel = ::cancelSynthesis)
             try {
-                val clip = coordinator.withInference("speech:$jobId") {
-                    engine.executeSynthesis(settings) { upd ->
-                        InferenceKeepAliveManager.update(upd.stage, upd.progress)
-                        _state.update { cur ->
-                            val updatedLogs = if (!upd.log.isNullOrBlank()) {
-                                ((cur.activeJob?.liveLogs ?: emptyList()) + upd.log).takeLast(40)
-                            } else cur.activeJob?.liveLogs ?: emptyList()
-                            cur.copy(
-                                progress = upd.progress ?: cur.progress,
-                                statusText = upd.stage,
-                                activeJob = cur.activeJob?.copy(
-                                    progress = upd.progress ?: cur.activeJob.progress,
-                                    stageDescription = upd.stage,
-                                    liveLogs = updatedLogs
+                val clip = if (remoteClient != null) {
+                    val startedMs = System.currentTimeMillis()
+                    val remoteTtsModel = remoteState.remoteModelsFor("tts").firstOrNull()?.id.orEmpty()
+                    val refFile = settings.referenceAudioPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
+                    val artifact = remoteClient.synthesizeSpeech(
+                        text = settings.text.trim(),
+                        requestedModelId = remoteTtsModel,
+                        voiceId = settings.voiceId,
+                        language = settings.language,
+                        referenceAudioFile = if (settings.mode == SpeechTaskMode.Clone) refFile else null,
+                        referenceText = if (settings.mode == SpeechTaskMode.Clone) settings.referenceText else ""
+                    ) { stage ->
+                        InferenceKeepAliveManager.update(stage, 0.5f)
+                        _state.update { cur -> cur.copy(progress = 0.5f, statusText = stage) }
+                    }
+                    val elapsedSec = ((System.currentTimeMillis() - startedMs) / 1000f).coerceAtLeast(0.1f)
+                    engine.importRemoteClip(
+                        sourceFile = artifact.file,
+                        text = settings.text.trim(),
+                        modelLabel = effectiveLabel,
+                        mode = settings.mode,
+                        voiceSummary = settings.voiceId.ifBlank { settings.mode.name },
+                        elapsedSec = elapsedSec
+                    )
+                } else {
+                    coordinator.withInference("speech:$jobId") {
+                        engine.executeSynthesis(settings) { upd ->
+                            InferenceKeepAliveManager.update(upd.stage, upd.progress)
+                            _state.update { cur ->
+                                val updatedLogs = if (!upd.log.isNullOrBlank()) {
+                                    ((cur.activeJob?.liveLogs ?: emptyList()) + upd.log).takeLast(40)
+                                } else cur.activeJob?.liveLogs ?: emptyList()
+                                cur.copy(
+                                    progress = upd.progress ?: cur.progress,
+                                    statusText = upd.stage,
+                                    activeJob = cur.activeJob?.copy(
+                                        progress = upd.progress ?: cur.activeJob.progress,
+                                        stageDescription = upd.stage,
+                                        liveLogs = updatedLogs
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }
@@ -617,6 +653,7 @@ class SpeechViewModel(
 
     fun cancelSynthesis() {
         engine.cancelGeneration()
+        ComputeTargetManager.activeClient(getApplication())?.cancelCurrent()
         synthesisJob?.cancel()
     }
 

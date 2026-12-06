@@ -9,10 +9,12 @@ import com.tiggy.bako.data.InstalledHubModelsRepository
 import com.tiggy.bako.data.MaskStroke
 import com.tiggy.bako.data.PackagedModelRepository
 import com.tiggy.bako.data.PackagedModelStatus
+import android.graphics.BitmapFactory
 import com.tiggy.bako.engine.ImageEnhanceEngine
 import com.tiggy.bako.engine.ImageEnhanceResult
 import com.tiggy.bako.engine.InferenceKeepAliveManager
 import com.tiggy.bako.engine.LocalInferenceCoordinator
+import com.tiggy.bako.peer.ComputeTargetManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,10 +38,12 @@ data class ImageEnhanceUiState(
     val progress: Float = 0f,
     val stage: String = "",
     val lastResult: ImageEnhanceResult? = null,
+    val remoteUpscalerReady: Boolean = false,
+    val remoteMattingReady: Boolean = false,
     val error: String? = null
 ) {
-    val upscalerReady: Boolean get() = upscalerStatus?.ready == true
-    val mattingReady: Boolean get() = mattingStatus?.ready == true
+    val upscalerReady: Boolean get() = upscalerStatus?.ready == true || remoteUpscalerReady
+    val mattingReady: Boolean get() = mattingStatus?.ready == true || remoteMattingReady
 }
 
 class ImageEnhanceViewModel(application: Application) : AndroidViewModel(application) {
@@ -69,6 +73,16 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
     init {
         refreshModels()
         viewModelScope.launch { hubRepo.models.collect { refreshModels() } }
+        viewModelScope.launch {
+            ComputeTargetManager.state.collect { ct ->
+                _state.update {
+                    it.copy(
+                        remoteUpscalerReady = ct.remoteHasModality("upscaler"),
+                        remoteMattingReady = ct.remoteHasModality("matting")
+                    )
+                }
+            }
+        }
     }
 
     fun refreshModels() {
@@ -157,6 +171,7 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun upscaleImageUri(uri: Uri, onResult: ((ImageEnhanceResult) -> Unit)? = null) {
+        if (maybeRunRemoteEnhance(isCutout = false, uri = uri, file = null, onResult = onResult)) return
         runEnhance(
             title = "Real-ESRGAN 4× 超分",
             modelMissingMsg = "请先在「模型」页下载 Real-ESRGAN 4× 超分模型（64 MB）",
@@ -174,6 +189,7 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun upscaleImageFile(file: File, onResult: ((ImageEnhanceResult) -> Unit)? = null) {
+        if (maybeRunRemoteEnhance(isCutout = false, uri = null, file = file, onResult = onResult)) return
         runEnhance(
             title = "Real-ESRGAN 4× 超分",
             modelMissingMsg = "请先在「模型」页下载 Real-ESRGAN 4× 超分模型（64 MB）",
@@ -191,6 +207,7 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun removeBackgroundUri(uri: Uri, onResult: ((ImageEnhanceResult) -> Unit)? = null) {
+        if (maybeRunRemoteEnhance(isCutout = true, uri = uri, file = null, onResult = onResult)) return
         runEnhance(
             title = "BiRefNet 智能抠图",
             modelMissingMsg = "请先在「模型」页下载 BiRefNet-lite 抠图模型（109 MB）",
@@ -208,6 +225,7 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun removeBackgroundFile(file: File, onResult: ((ImageEnhanceResult) -> Unit)? = null) {
+        if (maybeRunRemoteEnhance(isCutout = true, uri = null, file = file, onResult = onResult)) return
         runEnhance(
             title = "BiRefNet 智能抠图",
             modelMissingMsg = "请先在「模型」页下载 BiRefNet-lite 抠图模型（109 MB）",
@@ -217,6 +235,64 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
             },
             onResult = onResult
         )
+    }
+
+    private fun maybeRunRemoteEnhance(
+        isCutout: Boolean,
+        uri: Uri?,
+        file: File?,
+        onResult: ((ImageEnhanceResult) -> Unit)?
+    ): Boolean {
+        val modality = if (isCutout) "matting" else "upscaler"
+        val ct = ComputeTargetManager.state.value
+        if (!ct.remoteHasModality(modality)) return false
+        val client = ComputeTargetManager.activeClient(getApplication()) ?: return false
+        val peerName = ct.activeRemotePeer?.deviceName ?: "远端设备"
+        val title = if (isCutout) "远端智能抠图 ($peerName)" else "远端 4× 超分 ($peerName)"
+        activeJob?.cancel()
+        _state.update { it.copy(processing = true, progress = 0.1f, stage = "正在发送至 $peerName…", error = null) }
+        activeJob = viewModelScope.launch {
+            val app = getApplication<Application>()
+            InferenceKeepAliveManager.begin(app, title, "准备中…", onCancel = ::cancelActive)
+            val started = System.currentTimeMillis()
+            var staged: File? = null
+            try {
+                val inputFile = if (file != null) {
+                    file
+                } else {
+                    engine.stageInputPng(requireNotNull(uri), maxInputSide = if (isCutout) 1024 else 768).also { staged = it }
+                }
+                val artifact = if (isCutout) {
+                    client.cutoutImage(inputFile) { st -> _state.update { it.copy(progress = 0.55f, stage = st) } }
+                } else {
+                    client.upscaleImage(inputFile) { st -> _state.update { it.copy(progress = 0.55f, stage = st) } }
+                }
+                val outputsDir = File(app.getExternalFilesDir(null) ?: app.filesDir, "outputs").apply { mkdirs() }
+                val prefix = if (isCutout) "cutout" else "upscale4x"
+                val dest = File(outputsDir, "${prefix}_${System.currentTimeMillis()}.png")
+                artifact.file.copyTo(dest, overwrite = true)
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(dest.absolutePath, opts)
+                val elapsed = ((System.currentTimeMillis() - started) / 1000f).coerceAtLeast(0.1f)
+                val res = ImageEnhanceResult(
+                    outputFile = dest,
+                    width = opts.outWidth.coerceAtLeast(0),
+                    height = opts.outHeight.coerceAtLeast(0),
+                    elapsedSec = elapsed,
+                    summary = "${if (isCutout) "远端抠图完成" else "远端 4× 超分完成"} · $peerName"
+                )
+                _state.update { it.copy(processing = false, progress = 1f, stage = res.summary, lastResult = res, error = null) }
+                onResult?.invoke(res)
+            } catch (_: CancellationException) {
+                _state.update { it.copy(processing = false, stage = "") }
+            } catch (t: Throwable) {
+                _state.update { it.copy(processing = false, error = t.message ?: "$title 失败") }
+            } finally {
+                staged?.delete()
+                InferenceKeepAliveManager.end()
+            }
+        }
+        return true
     }
 
     fun renderInpaintMask(width: Int, height: Int, strokes: List<MaskStroke>, invert: Boolean): File {
@@ -277,6 +353,7 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
 
     fun cancelActive() {
         engine.cancelActive()
+        ComputeTargetManager.activeClient(getApplication())?.cancelCurrent()
         activeJob?.cancel()
         _state.update { it.copy(processing = false, stage = "") }
     }

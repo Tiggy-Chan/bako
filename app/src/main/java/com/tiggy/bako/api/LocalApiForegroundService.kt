@@ -15,8 +15,19 @@ import androidx.core.content.ContextCompat
 import com.tiggy.bako.MainActivity
 import com.tiggy.bako.R
 import com.tiggy.bako.agent.AgentWorkspaceManager
+import com.tiggy.bako.agent.EncryptedSecretStore
+import com.tiggy.bako.data.AppUpdateManager
 import com.tiggy.bako.engine.LocalMultimodalRuntime
 import com.tiggy.bako.oem.XiaomiFocusHelper
+import com.tiggy.bako.peer.BakoConnectUri
+import com.tiggy.bako.peer.ComputeTargetManager
+import com.tiggy.bako.peer.NfcPairingPayloadHolder
+import com.tiggy.bako.peer.NsdPeerAdvertiser
+import com.tiggy.bako.peer.OneTimePairCode
+import com.tiggy.bako.peer.PairedPeerToken
+import com.tiggy.bako.peer.PeerHostMetadata
+import com.tiggy.bako.peer.PeerPairingManager
+import com.tiggy.bako.peer.PendingPairRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,31 +52,177 @@ object LocalApiServerController {
     private val _lanIps = MutableStateFlow<List<String>>(emptyList())
     val lanIps: StateFlow<List<String>> = _lanIps.asStateFlow()
 
+    private val _pairedPeers = MutableStateFlow<List<PairedPeerToken>>(emptyList())
+    val pairedPeers: StateFlow<List<PairedPeerToken>> = _pairedPeers.asStateFlow()
+
+    private val _pendingPairRequests = MutableStateFlow<List<PendingPairRequest>>(emptyList())
+    val pendingPairRequests: StateFlow<List<PendingPairRequest>> = _pendingPairRequests.asStateFlow()
+
+    private val _activePairCode = MutableStateFlow<OneTimePairCode?>(null)
+    val activePairCode: StateFlow<OneTimePairCode?> = _activePairCode.asStateFlow()
+
     @Volatile private var initialized = false
     @Volatile private var server: LocalApiServer? = null
+    @Volatile private var pairingManager: PeerPairingManager? = null
+    @Volatile private var nsdAdvertiser: NsdPeerAdvertiser? = null
+    @Volatile private var appContextRef: Context? = null
     private var statusCollectorJob: Job? = null
+    private var pairingCollectorJob: Job? = null
+    private var pendingCollectorJob: Job? = null
+    private var pairCodeCollectorJob: Job? = null
+
+    private const val SECRET_HOST_PAIRED_PEERS = "bako_host_paired_peers_v1"
 
     fun ensureInitialized(context: Context) {
+        val appCtx = context.applicationContext
+        appContextRef = appCtx
         if (!initialized) {
             synchronized(this) {
                 if (!initialized) {
-                    val appCtx = context.applicationContext
                     _config.value = LocalApiPreferences.load(appCtx)
+                    val meta = PeerHostMetadata(
+                        serverId = ComputeTargetManager.localDeviceId(appCtx),
+                        deviceName = ComputeTargetManager.localDeviceDisplayName(),
+                        soc = detectDeviceSoc(),
+                        appVersion = AppUpdateManager.currentAppVersion(appCtx)
+                    )
+                    val savedTokens = PeerPairingManager.deserializeTokens(
+                        EncryptedSecretStore.getSecret(appCtx, SECRET_HOST_PAIRED_PEERS)
+                    )
+                    val pm = PeerPairingManager(
+                        initialMetadata = meta,
+                        initialTokens = savedTokens,
+                        onTokensChanged = { list ->
+                            EncryptedSecretStore.putSecret(
+                                appCtx,
+                                SECRET_HOST_PAIRED_PEERS,
+                                PeerPairingManager.serializeTokens(list)
+                            )
+                        }
+                    )
+                    pairingManager = pm
+                    nsdAdvertiser = NsdPeerAdvertiser(appCtx)
                     val srv = LocalApiServer(
                         backend = LocalMultimodalRuntime.get(appCtx),
                         tempDir = java.io.File(appCtx.cacheDir, "local-api-tmp"),
-                        workspaceDirProvider = { AgentWorkspaceManager.get(appCtx).activeWorkspaceDir() }
+                        workspaceDirProvider = { AgentWorkspaceManager.get(appCtx).activeWorkspaceDir() },
+                        pairingManager = pm
                     )
                     server = srv
                     statusCollectorJob?.cancel()
                     statusCollectorJob = scope.launch {
                         srv.status.collect { st -> _status.value = st }
                     }
+                    pairingCollectorJob?.cancel()
+                    pairingCollectorJob = scope.launch {
+                        pm.pairedTokens.collect { _pairedPeers.value = it }
+                    }
+                    pendingCollectorJob?.cancel()
+                    pendingCollectorJob = scope.launch {
+                        pm.pendingRequests.collect { _pendingPairRequests.value = it }
+                    }
+                    pairCodeCollectorJob?.cancel()
+                    pairCodeCollectorJob = scope.launch {
+                        pm.activePairCode.collect { code ->
+                            _activePairCode.value = code
+                            syncNfcPairingPayload()
+                        }
+                    }
                     initialized = true
                 }
             }
         }
         refreshLanIps()
+    }
+
+    fun localServerId(): String = pairingManager?.metadata()?.serverId.orEmpty()
+
+    fun approvePendingPeer(requestId: String) {
+        pairingManager?.approvePending(requestId)
+    }
+
+    fun denyPendingPeer(requestId: String) {
+        pairingManager?.denyPending(requestId)
+    }
+
+    fun revokePeer(peerId: String) {
+        pairingManager?.revokePeer(peerId)
+    }
+
+    fun removePeerRecord(peerId: String) {
+        pairingManager?.removePeer(peerId)
+    }
+
+    fun refreshPairCode(context: Context): OneTimePairCode? {
+        ensureInitialized(context)
+        val code = pairingManager?.generateOneTimePairCode()
+        syncNfcPairingPayload()
+        return code
+    }
+
+    fun ensurePairCode(context: Context): OneTimePairCode? {
+        ensureInitialized(context)
+        val code = pairingManager?.currentOrNewPairCode()
+        syncNfcPairingPayload()
+        return code
+    }
+
+    fun buildActiveConnectUri(): BakoConnectUri? {
+        val st = _status.value
+        val cfg = _config.value
+        if (!st.running) return null
+        val host = if (cfg.allowLan) {
+            _lanIps.value.firstOrNull() ?: return null
+        } else {
+            "127.0.0.1"
+        }
+        val pm = pairingManager ?: return null
+        val code = pm.currentOrNewPairCode().code
+        val meta = pm.metadata()
+        return BakoConnectUri(
+            host = host,
+            port = st.port,
+            pairCode = code,
+            deviceName = meta.deviceName,
+            serverId = meta.serverId
+        )
+    }
+
+    private fun syncDiscoveryAndNfc() {
+        val st = _status.value
+        val cfg = _config.value
+        val pm = pairingManager
+        val ctx = appContextRef
+        if (st.running && cfg.allowLan && pm != null && ctx != null) {
+            val modalities = runCatching {
+                LocalMultimodalRuntime.get(ctx).listReadyModels().map { it.modality }.distinct()
+            }.getOrDefault(emptyList())
+            nsdAdvertiser?.start(st.port, pm.metadata(), modalities)
+            syncNfcPairingPayload()
+        } else {
+            nsdAdvertiser?.stop()
+            NfcPairingPayloadHolder.clear()
+        }
+    }
+
+    private fun syncNfcPairingPayload() {
+        val st = _status.value
+        val cfg = _config.value
+        if (st.running && cfg.allowLan) {
+            val uri = buildActiveConnectUri()?.toUriString()
+            NfcPairingPayloadHolder.setActiveConnectUri(uri)
+        } else {
+            NfcPairingPayloadHolder.clear()
+        }
+    }
+
+    private fun detectDeviceSoc(): String {
+        val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Build.SOC_MODEL?.takeIf { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
+        } else {
+            null
+        }
+        return soc ?: Build.HARDWARE?.takeIf { it.isNotBlank() } ?: Build.BOARD.orEmpty()
     }
 
     fun refreshLanIps() {
@@ -118,10 +275,16 @@ object LocalApiServerController {
     internal fun startServerInternal(): Result<Int> {
         val srv = server ?: return Result.failure(IllegalStateException("Local API server not initialized"))
         refreshLanIps()
-        return srv.start(_config.value)
+        val res = srv.start(_config.value)
+        if (res.isSuccess) {
+            syncDiscoveryAndNfc()
+        }
+        return res
     }
 
     internal fun stopServerInternal() {
+        nsdAdvertiser?.stop()
+        NfcPairingPayloadHolder.clear()
         server?.stop()
     }
 }

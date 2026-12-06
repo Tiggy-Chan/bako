@@ -1,7 +1,13 @@
 package com.tiggy.bako
 
 import android.content.Context
+import android.content.Intent
+import android.nfc.NdefMessage
+import android.nfc.NfcAdapter
+import android.os.Build
 import android.os.Bundle
+import com.tiggy.bako.api.LocalApiServerController
+import com.tiggy.bako.peer.ComputeTargetManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -62,6 +68,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppLanguageManager.current(this)
+        LocalApiServerController.ensureInitialized(this)
+        ComputeTargetManager.ensureInitialized(this, LocalApiServerController::localServerId)
+        dispatchConnectIntent(intent)
         enableEdgeToEdge()
         setContent {
             val appState by viewModel.state.collectAsStateWithLifecycle()
@@ -87,6 +96,39 @@ class MainActivity : ComponentActivity() {
                             ocrViewModel = ocrViewModel,
                             imageEnhanceViewModel = imageEnhanceViewModel
                         )
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        dispatchConnectIntent(intent)
+    }
+
+    private fun dispatchConnectIntent(intent: Intent?) {
+        if (intent == null) return
+        val dataStr = intent.dataString
+        if (!dataStr.isNullOrBlank() && dataStr.startsWith("bako://connect", ignoreCase = true)) {
+            ComputeTargetManager.handleIncomingConnectUri(this, dataStr)
+            return
+        }
+        if (intent.action == NfcAdapter.ACTION_NDEF_DISCOVERED) {
+            val rawMsgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableArrayExtra(NfcAdapter.EXTRA_NDEF_MESSAGES, NdefMessage::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableArrayExtra(NfcAdapter.EXTRA_NDEF_MESSAGES)
+            }
+            rawMsgs?.forEach { msg ->
+                val ndef = msg as? NdefMessage ?: return@forEach
+                ndef.records.forEach { rec ->
+                    val uri = rec.toUri()?.toString()
+                    if (!uri.isNullOrBlank() && uri.startsWith("bako://connect", ignoreCase = true)) {
+                        ComputeTargetManager.handleIncomingConnectUri(this, uri)
+                        return
                     }
                 }
             }

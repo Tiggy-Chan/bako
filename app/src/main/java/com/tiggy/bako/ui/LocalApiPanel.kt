@@ -262,6 +262,9 @@ fun LocalApiSettingsContent() {
             }
         }
 
+        // Peer-to-peer Bako sharing (NFC HCE tap-to-pair + offline QR + revocable peer tokens)
+        LocalApiPeerShareSection()
+
         // Default Chat Model selector for Anthropic / OpenAI clients
         val activeModelInfo = chatModels.firstOrNull { it.id == activeDefaultModel }
         val activeCaps = activeModelInfo?.capabilityProfile

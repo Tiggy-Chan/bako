@@ -397,6 +397,36 @@ class MusicEngine(
 
     private fun metadataFile(audio: File) = File(audio.parentFile, "${audio.nameWithoutExtension}.json")
 
+    /** Imports an audio artifact produced by a remote Bako peer into local persistent music storage. */
+    fun importRemoteTrack(
+        sourceFile: File,
+        title: String,
+        style: String,
+        lyrics: String,
+        bpm: Int,
+        cotMode: CoTMode = CoTMode.Off
+    ): MusicTrack {
+        musicDir.mkdirs()
+        val id = "track_${UUID.randomUUID().toString().replace("-", "").take(10)}"
+        val ext = sourceFile.extension.lowercase().takeIf { it in AUDIO_EXTENSIONS } ?: "wav"
+        val dest = File(musicDir, "$id.$ext")
+        sourceFile.copyTo(dest, overwrite = true)
+        val info = readAudioInfo(dest)
+        val track = MusicTrack(
+            id = id,
+            title = title.ifBlank { "未命名曲目" },
+            style = style,
+            lyrics = lyrics,
+            cotMode = cotMode,
+            audioPath = dest.absolutePath,
+            durationSec = info.durationSec,
+            sampleRate = info.sampleRate,
+            bpm = bpm
+        )
+        runCatching { saveMetadata(track) }
+        return track
+    }
+
     private data class AudioInfo(val valid: Boolean = false, val durationSec: Float = 0f, val sampleRate: Int = 0)
 
     /** Restores generated tracks saved in the app's music directory. */

@@ -377,10 +377,13 @@ fun ImageWorkspace(
     }
 }
 
-private fun backendReady(state: QwenUiState, backend: ImageGenerationBackend): Boolean = when (backend) {
-    ImageGenerationBackend.QwenLocal -> state.modelStatus?.ready == true
-    ImageGenerationBackend.MossLocal -> state.mossModelStatus?.ready == true
-    ImageGenerationBackend.CustomSd -> state.customImageModels.any { it.id == state.customSdSettings.modelId }
+private fun backendReady(state: QwenUiState, backend: ImageGenerationBackend): Boolean {
+    if (state.remoteImageReady) return true
+    return when (backend) {
+        ImageGenerationBackend.QwenLocal -> state.modelStatus?.ready == true
+        ImageGenerationBackend.MossLocal -> state.mossModelStatus?.ready == true
+        ImageGenerationBackend.CustomSd -> state.customImageModels.any { it.id == state.customSdSettings.modelId }
+    }
 }
 
 @Composable

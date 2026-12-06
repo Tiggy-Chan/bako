@@ -21,6 +21,7 @@ import com.tiggy.bako.data.renderDecisionState
 import com.tiggy.bako.engine.LocalDecisionEngine
 import com.tiggy.bako.engine.LocalInferenceCoordinator
 import com.tiggy.bako.engine.NativeDecisionResult
+import com.tiggy.bako.peer.ComputeTargetManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -67,12 +68,13 @@ data class DecisionUiState(
     val progress: Int = 0,
     val total: Int = 0,
     val loaded: Boolean = false,
+    val remoteDecisionReady: Boolean = false,
     val error: String? = null
 ) {
     val busy get() = phase != DecisionPhase.Idle
     val selectedModelChoice: DecisionModelChoice?
         get() = decisionModels.firstOrNull { it.id == selectedModelId } ?: decisionModels.firstOrNull()
-    val modelReady get() = selectedModelChoice?.ready == true || (selectedModelId == "elephant-1" && model?.ready == true)
+    val modelReady get() = selectedModelChoice?.ready == true || (selectedModelId == "elephant-1" && model?.ready == true) || remoteDecisionReady
 }
 
 class DecisionViewModel(
@@ -99,6 +101,11 @@ class DecisionViewModel(
         coordinator.registerEvictor(evictionKey) {
             engine.unload()
             _state.update { it.copy(loaded = false, loadedModelId = null) }
+        }
+        viewModelScope.launch {
+            ComputeTargetManager.state.collect { ct ->
+                _state.update { it.copy(remoteDecisionReady = ct.remoteHasModality("decision")) }
+            }
         }
         viewModelScope.launch {
             val (model, choices) = withContext(Dispatchers.IO) { buildModelLists() }
@@ -338,11 +345,24 @@ class DecisionViewModel(
             return
         }
         val activeModelId = snapshot.selectedModelChoice?.id ?: MODEL_ID
+        val remoteState = ComputeTargetManager.state.value
+        val remoteClient = if (remoteState.remoteHasModality("decision")) ComputeTargetManager.activeClient(getApplication()) else null
         cancelRequested = false
         _state.update { it.copy(phase = DecisionPhase.Loading, result = null, progress = 0,
             total = questions.size, error = null) }
         operation = viewModelScope.launch {
             try {
+                if (remoteClient != null) {
+                    _state.update { it.copy(phase = DecisionPhase.Computing, total = questions.size) }
+                    val remoteModelId = remoteState.remoteModelsFor("decision").firstOrNull()?.id.orEmpty()
+                    val (_, answers) = remoteClient.runDecision(renderedState, questions, remoteModelId)
+                    if (cancelRequested) {
+                        _state.update { it.copy(phase = DecisionPhase.Idle, progress = 0) }
+                    } else {
+                        _state.update { it.copy(phase = DecisionPhase.Idle, result = answers, progress = questions.size, error = null) }
+                    }
+                    return@launch
+                }
                 val outcome = coordinator.withInference("decision:request") {
                     val threads = _state.value.threads
                     val hubModel = if (activeModelId != MODEL_ID) {
@@ -422,9 +442,13 @@ class DecisionViewModel(
 
     fun cancel() {
         cancelRequested = true
+        ComputeTargetManager.activeClient(getApplication())?.cancelCurrent()
         when (_state.value.phase) {
             DecisionPhase.Verifying -> operation?.cancel()
-            DecisionPhase.Loading, DecisionPhase.Computing -> engine.cancel()
+            DecisionPhase.Loading, DecisionPhase.Computing -> {
+                engine.cancel()
+                operation?.cancel()
+            }
             DecisionPhase.Idle -> Unit
         }
     }

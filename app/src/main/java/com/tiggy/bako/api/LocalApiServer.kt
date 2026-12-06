@@ -6,6 +6,12 @@ import com.tiggy.bako.data.DecisionQuestion
 import com.tiggy.bako.data.OcrTaskMode
 import com.tiggy.bako.engine.LocalApiBackend
 import com.tiggy.bako.engine.LocalArtifactOutput
+import com.tiggy.bako.peer.PairPollOutcome
+import com.tiggy.bako.peer.PairPostOutcome
+import com.tiggy.bako.peer.PeerDeviceInfo
+import com.tiggy.bako.peer.PeerHostMetadata
+import com.tiggy.bako.peer.PeerPairingManager
+import com.tiggy.bako.peer.RemoteBakoClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,8 +44,9 @@ import java.util.concurrent.atomic.AtomicInteger
 data class LocalApiAsyncJob(
     val id: String,
     val modality: String,
-    val status: String, // queued, running, completed, failed
+    val status: String, // queued, running, completed, failed, cancelled
     val progressText: String = "",
+    val progressFraction: Float? = null,
     val artifactPath: String? = null,
     val artifactMime: String? = null,
     val modelId: String? = null,
@@ -52,6 +59,7 @@ data class LocalApiAsyncJob(
         put("modality", modality)
         put("status", status)
         put("progress", progressText)
+        if (progressFraction != null) put("progress_fraction", progressFraction.toDouble())
         if (modelId != null) put("model", modelId)
         if (summary != null) put("summary", summary)
         if (artifactPath != null) {
@@ -81,7 +89,8 @@ data class LocalApiServerStatus(
 class LocalApiServer(
     private val backend: LocalApiBackend,
     private val tempDir: File,
-    private val workspaceDirProvider: () -> File? = { null }
+    private val workspaceDirProvider: () -> File? = { null },
+    private val pairingManager: PeerPairingManager? = null
 ) {
     private val _status = MutableStateFlow(LocalApiServerStatus())
     val status: StateFlow<LocalApiServerStatus> = _status.asStateFlow()
@@ -95,6 +104,7 @@ class LocalApiServer(
     private val inFlightCount = AtomicInteger(0)
     private val totalCount = AtomicInteger(0)
     private val jobs = ConcurrentHashMap<String, LocalApiAsyncJob>()
+    private val activeJobHandles = ConcurrentHashMap<String, Job>()
 
     val boundPort: Int get() = serverSocket?.localPort ?: config.port
 
@@ -177,25 +187,63 @@ class LocalApiServer(
 
             if (request.path == "/health" && request.method == "GET") {
                 statusCode = 200
+                val readyModels = backend.listReadyModels()
+                val meta = pairingManager?.metadata() ?: PeerHostMetadata()
+                val modalitiesArr = JSONArray().apply {
+                    readyModels.map { it.modality }.distinct().forEach { put(it) }
+                }
                 val payload = JSONObject()
                     .put("status", "ok")
                     .put("service", "bako")
+                    .put("server_id", meta.serverId)
+                    .put("device_name", meta.deviceName)
+                    .put("soc", meta.soc)
+                    .put("app_version", meta.appVersion)
                     .put("auth_required", config.requireAuth)
                     .put("default_reasoning_effort", config.defaultReasoningEffort.apiValue)
                     .put("active_requests", inFlightCount.get())
-                    .put("ready_models", backend.listReadyModels().size)
+                    .put("ready_models", readyModels.size)
+                    .put("modalities", modalitiesArr)
                 writeJson(output, 200, payload)
                 return
             }
 
-            // Optional API key check on /v1/* routes (disabled by default for frictionless personal-device use)
-            if (config.requireAuth && !LocalApiProtocol.isAuthorized(request.headers, config.apiToken)) {
+            if (request.path == "/v1/peer/info" && request.method == "GET") {
+                val (code, infoDetail) = handlePeerInfo(output)
+                statusCode = code
+                detail = infoDetail
+                return
+            }
+
+            if (request.path == "/v1/peer/pair" && request.method == "POST") {
+                val remoteIp = socket.inetAddress?.hostAddress.orEmpty()
+                val (code, pairDetail) = handlePeerPairPost(request, remoteIp, output)
+                statusCode = code
+                detail = pairDetail
+                return
+            }
+
+            if (request.path.startsWith("/v1/peer/pair/") && request.method == "GET") {
+                val reqId = request.path.removePrefix("/v1/peer/pair/").trim()
+                val (code, pollDetail) = handlePeerPairPoll(reqId, output)
+                statusCode = code
+                detail = pollDetail
+                return
+            }
+
+            // Revocable peer-token check & optional master API key check
+            val presentedToken = LocalApiProtocol.extractPresentedToken(request.headers)
+            val revokedPeer = pairingManager?.isRevokedOrUnknownPeerToken(presentedToken) == true
+            val authorizedByMaster = LocalApiProtocol.isAuthorized(request.headers, config.apiToken)
+            val authorizedByPeer = pairingManager?.isAuthorizedPeerToken(presentedToken) == true
+            if (revokedPeer || (config.requireAuth && !authorizedByMaster && !authorizedByPeer)) {
                 statusCode = 401
                 val isAnthropic = request.path == "/v1/messages"
+                val msg = if (revokedPeer) "Peer token has been revoked" else "Invalid or missing API token"
                 val err = if (isAnthropic) {
-                    LocalApiProtocol.buildAnthropicError("Invalid or missing API token", "authentication_error")
+                    LocalApiProtocol.buildAnthropicError(msg, "authentication_error")
                 } else {
-                    LocalApiProtocol.buildOpenAiError("Invalid or missing API token", "authentication_error", "invalid_api_key")
+                    LocalApiProtocol.buildOpenAiError(msg, "authentication_error", "invalid_api_key")
                 }
                 writeJson(output, 401, err)
                 return
@@ -298,6 +346,7 @@ class LocalApiServer(
             request.method == "POST" && request.path == "/v1/decision" -> handleDecision(request, out)
             request.method == "POST" && request.path == "/v1/knowledge/search" -> handleKnowledgeSearch(request, out)
             request.method == "GET" && request.path.startsWith("/v1/jobs/") -> handleJobs(request, out)
+            (request.method == "POST" || request.method == "DELETE") && request.path.startsWith("/v1/jobs/") -> handleCancelJob(request, out)
             request.method == "POST" && request.path == "/mcp" -> handleMcpPost(request, out)
             request.method == "DELETE" && request.path == "/mcp" -> {
                 mcpHandler.closeSession(request.headers["mcp-session-id"])
@@ -1847,6 +1896,117 @@ class LocalApiServer(
         return 200 to "${hits.size} hits"
     }
 
+    private fun handlePeerInfo(out: OutputStream): Pair<Int, String> {
+        val ready = backend.listReadyModels()
+        val meta = pairingManager?.metadata() ?: PeerHostMetadata()
+        val info = PeerDeviceInfo(
+            serverId = meta.serverId,
+            deviceName = meta.deviceName,
+            soc = meta.soc,
+            appVersion = meta.appVersion,
+            port = boundPort,
+            readyModelsCount = ready.size,
+            modalities = ready.map { it.modality }.distinct(),
+            authRequired = config.requireAuth,
+            pairingEnabled = pairingManager != null
+        )
+        writeJson(out, 200, info.toJson())
+        return 200 to "peer:info"
+    }
+
+    private fun handlePeerPairPost(request: HttpRequest, remoteIp: String, out: OutputStream): Pair<Int, String> {
+        val mgr = pairingManager
+        if (mgr == null) {
+            writeJson(out, 501, LocalApiProtocol.buildOpenAiError("Peer pairing is not enabled on this host", "not_implemented"))
+            return 501 to "peer:disabled"
+        }
+        val json = runCatching { JSONObject(request.bodyUtf8()) }.getOrElse { JSONObject() }
+        val clientName = json.optString("client_name").ifBlank { "Bako Peer" }
+        val clientDeviceId = json.optString("client_device_id")
+        val pairCode = json.optString("pair_code").takeIf { it.isNotBlank() }
+        return when (val outcome = mgr.handlePairPost(clientName, clientDeviceId, pairCode, remoteIp)) {
+            is PairPostOutcome.Approved -> {
+                val resp = JSONObject()
+                    .put("status", "approved")
+                    .put("peer_id", outcome.peerToken.peerId)
+                    .put("token", outcome.peerToken.token)
+                    .put("device_name", outcome.deviceName)
+                    .put("server_id", outcome.serverId)
+                writeJson(out, 200, resp)
+                200 to "peer:paired:${outcome.peerToken.clientName}"
+            }
+            is PairPostOutcome.Pending -> {
+                val resp = JSONObject()
+                    .put("status", "pending")
+                    .put("request_id", outcome.request.requestId)
+                    .put("poll_url", "/v1/peer/pair/${outcome.request.requestId}")
+                    .put("expires_in", ((outcome.request.expiresAtMs - outcome.request.requestedAtMs) / 1000L).coerceAtLeast(1L))
+                writeJson(out, 202, resp)
+                202 to "peer:pending:${outcome.request.clientName}"
+            }
+            is PairPostOutcome.Rejected -> {
+                writeJson(out, outcome.statusCode, LocalApiProtocol.buildOpenAiError(outcome.reason, "pairing_error"))
+                outcome.statusCode to "peer:rejected"
+            }
+        }
+    }
+
+    private fun handlePeerPairPoll(requestId: String, out: OutputStream): Pair<Int, String> {
+        val mgr = pairingManager
+        if (mgr == null) {
+            writeJson(out, 501, LocalApiProtocol.buildOpenAiError("Peer pairing is not enabled", "not_implemented"))
+            return 501 to "peer:disabled"
+        }
+        return when (val outcome = mgr.pollPairRequest(requestId)) {
+            is PairPollOutcome.Pending -> {
+                writeJson(out, 202, JSONObject().put("status", "pending").put("request_id", requestId))
+                202 to "peer:pending"
+            }
+            is PairPollOutcome.Approved -> {
+                val resp = JSONObject()
+                    .put("status", "approved")
+                    .put("peer_id", outcome.peerToken.peerId)
+                    .put("token", outcome.peerToken.token)
+                    .put("device_name", outcome.deviceName)
+                    .put("server_id", outcome.serverId)
+                writeJson(out, 200, resp)
+                200 to "peer:approved:${outcome.peerToken.clientName}"
+            }
+            PairPollOutcome.Denied -> {
+                writeJson(out, 403, JSONObject().put("status", "denied").put("message", "Pairing denied by host owner"))
+                403 to "peer:denied"
+            }
+            PairPollOutcome.Expired -> {
+                writeJson(out, 410, JSONObject().put("status", "expired").put("message", "Pairing request expired"))
+                410 to "peer:expired"
+            }
+            PairPollOutcome.NotFound -> {
+                writeJson(out, 404, LocalApiProtocol.buildOpenAiError("Pairing request not found", "not_found"))
+                404 to "peer:not_found"
+            }
+        }
+    }
+
+    private fun handleCancelJob(request: HttpRequest, out: OutputStream): Pair<Int, String> {
+        val rest = request.path.removePrefix("/v1/jobs/")
+        val jobId = rest.removeSuffix("/cancel").trim()
+        val job = jobs[jobId]
+        if (job == null) {
+            writeJson(out, 404, LocalApiProtocol.buildOpenAiError("Job not found: $jobId", "not_found"))
+            return 404 to jobId
+        }
+        activeJobHandles.remove(jobId)?.cancel()
+        if (job.status == "queued" || job.status == "running") {
+            backend.cancelCurrent()
+            val updated = job.copy(status = "cancelled", progressText = "Cancelled", error = "Cancelled by client")
+            jobs[jobId] = updated
+            writeJson(out, 200, updated.toJson())
+        } else {
+            writeJson(out, 200, job.toJson())
+        }
+        return 200 to "cancel:$jobId"
+    }
+
     private fun handleJobs(request: HttpRequest, out: OutputStream): Pair<Int, String> {
         val rest = request.path.removePrefix("/v1/jobs/")
         val isArtifact = rest.endsWith("/artifact")
@@ -1873,33 +2033,57 @@ class LocalApiServer(
         modality: String,
         block: suspend (onProgress: (String) -> Unit) -> LocalArtifactOutput
     ): LocalApiAsyncJob {
+        pruneOldJobs()
         val id = "job_${UUID.randomUUID().toString().replace("-", "").take(12)}"
-        val initial = LocalApiAsyncJob(id = id, modality = modality, status = "queued", progressText = "Queued")
+        val initial = LocalApiAsyncJob(id = id, modality = modality, status = "queued", progressText = "Queued", progressFraction = 0.02f)
         jobs[id] = initial
-        scope?.launch {
-            jobs[id] = initial.copy(status = "running", progressText = "Running")
+        val handle = scope?.launch {
+            jobs[id] = initial.copy(status = "running", progressText = "Running", progressFraction = 0.05f)
             runCatching {
                 block { stage ->
-                    jobs[id]?.let { cur -> jobs[id] = cur.copy(progressText = stage) }
+                    val frac = RemoteBakoClient.extractFractionFromStage(stage)
+                    jobs[id]?.let { cur ->
+                        if (cur.status != "cancelled") {
+                            jobs[id] = cur.copy(
+                                progressText = stage,
+                                progressFraction = frac ?: cur.progressFraction
+                            )
+                        }
+                    }
                 }
             }.onSuccess { artifact ->
                 jobs[id] = (jobs[id] ?: initial).copy(
                     status = "completed",
                     progressText = "Completed",
+                    progressFraction = 1f,
                     artifactPath = artifact.file.absolutePath,
                     artifactMime = artifact.mimeType,
                     modelId = artifact.modelId,
                     summary = artifact.summary
                 )
             }.onFailure { err ->
-                jobs[id] = (jobs[id] ?: initial).copy(
-                    status = "failed",
-                    progressText = "Failed",
-                    error = err.message ?: err.toString()
-                )
+                val cur = jobs[id]
+                if (cur == null || cur.status != "cancelled") {
+                    jobs[id] = (cur ?: initial).copy(
+                        status = "failed",
+                        progressText = "Failed",
+                        error = err.message ?: err.toString()
+                    )
+                }
             }
+            activeJobHandles.remove(id)
         }
+        if (handle != null) activeJobHandles[id] = handle
         return initial
+    }
+
+    private fun pruneOldJobs() {
+        if (jobs.size < 60) return
+        val toRemove = jobs.values
+            .filter { it.status == "completed" || it.status == "failed" || it.status == "cancelled" }
+            .sortedBy { it.createdAtMs }
+            .take((jobs.size - 40).coerceAtLeast(1))
+        toRemove.forEach { jobs.remove(it.id) }
     }
 
     private fun extractUploadedImage(request: HttpRequest): Pair<File, Boolean> {

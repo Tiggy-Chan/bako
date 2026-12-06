@@ -21,6 +21,7 @@ import com.tiggy.bako.engine.AudioRecorderHelper
 import com.tiggy.bako.engine.InferenceKeepAliveManager
 import com.tiggy.bako.engine.LocalInferenceCoordinator
 import com.tiggy.bako.engine.NativeS2sTurnResult
+import com.tiggy.bako.peer.ComputeTargetManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -108,6 +109,9 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
             hubRepo.models.collect { refreshModels() }
         }
         viewModelScope.launch {
+            ComputeTargetManager.state.collect { refreshModels() }
+        }
+        viewModelScope.launch {
             recorder.isRecording.collect { rec -> _state.update { it.copy(isRecording = rec) } }
         }
         viewModelScope.launch {
@@ -124,6 +128,21 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
         val installed = hubRepo.models.value
 
         val asrOptions = buildList {
+            val remoteState = ComputeTargetManager.state.value
+            if (remoteState.remoteHasModality("asr")) {
+                val peerName = remoteState.activeRemotePeer?.deviceName ?: "远端设备"
+                val remoteAsr = remoteState.remoteModelsFor("asr").firstOrNull()
+                add(
+                    AsrModelOption(
+                        id = "remote:${remoteAsr?.id ?: "asr"}",
+                        name = "$peerName · ${remoteAsr?.name ?: "远端转写"}",
+                        family = AsrFamily.detectFromName(remoteAsr?.name.orEmpty()) ?: AsrFamily.SenseVoice,
+                        modelFile = null,
+                        ready = true,
+                        isBuiltIn = false
+                    )
+                )
+            }
             val builtInFile = File(builtInAsrRepo.modelDir, "sensevoice-small-q8-audiocpp-v1.gguf")
                 .takeIf { it.isFile && asrStatus.ready }
             add(
@@ -344,16 +363,19 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun launchTranscription(audioWav: File, title: String) {
+        val remoteState = ComputeTargetManager.state.value
+        val remoteClient = if (remoteState.remoteHasModality("asr")) ComputeTargetManager.activeClient(getApplication()) else null
         val model = _state.value.activeModel
-        if (model == null || !model.ready || model.modelFile == null) {
+        if (remoteClient == null && (model == null || !model.ready || model.modelFile == null)) {
             _state.update { it.copy(activeJob = null, error = "请先在「模型」页下载 SenseVoice-Small 或其他转写模型") }
             return
         }
         activeTranscribeJob?.cancel()
         val jobId = UUID.randomUUID().toString()
+        val initialStage = if (remoteClient != null) "正在上传至 ${remoteState.activeRemotePeer?.deviceName ?: "远端设备"} 转写…" else "等待推理队列…"
         _state.update {
             it.copy(
-                activeJob = AsrJob(jobId, title, 0.06f, "等待推理队列…"),
+                activeJob = AsrJob(jobId, title, 0.06f, initialStage),
                 error = null
             )
         }
@@ -361,20 +383,32 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
             val app = getApplication<Application>()
             InferenceKeepAliveManager.begin(app, "语音转写", title, onCancel = ::cancelActive)
             try {
-                val record = coordinator.withInference("asr:$jobId") {
-                    engine.transcribe(
+                val record = if (remoteClient != null) {
+                    val remoteAsrId = remoteState.remoteModelsFor("asr").firstOrNull()?.id.orEmpty()
+                    remoteClient.transcribeAudio(
                         audioFile = audioWav,
-                        title = title,
-                        modelFile = model.modelFile,
-                        modelId = model.id,
-                        modelName = model.name,
-                        family = model.family,
-                        settings = _state.value.settings
-                    ) { upd ->
-                        _state.update { s ->
-                            s.copy(activeJob = s.activeJob?.copy(progress = upd.progress ?: s.activeJob.progress, stage = upd.stage ?: s.activeJob.stage))
+                        requestedModelId = remoteAsrId,
+                        language = _state.value.settings.language.code
+                    ) { stage ->
+                        _state.update { s -> s.copy(activeJob = s.activeJob?.copy(progress = 0.5f, stage = stage)) }
+                        InferenceKeepAliveManager.update(stage, 0.5f)
+                    }.copy(title = title)
+                } else {
+                    coordinator.withInference("asr:$jobId") {
+                        engine.transcribe(
+                            audioFile = audioWav,
+                            title = title,
+                            modelFile = requireNotNull(model?.modelFile),
+                            modelId = model.id,
+                            modelName = model.name,
+                            family = model.family,
+                            settings = _state.value.settings
+                        ) { upd ->
+                            _state.update { s ->
+                                s.copy(activeJob = s.activeJob?.copy(progress = upd.progress ?: s.activeJob.progress, stage = upd.stage ?: s.activeJob.stage))
+                            }
+                            InferenceKeepAliveManager.update(upd.stage ?: title, upd.progress)
                         }
-                        InferenceKeepAliveManager.update(upd.stage ?: title, upd.progress)
                     }
                 }
                 if (record == null) {
@@ -396,6 +430,14 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
 
     /** Direct suspend helper used by Chat Voice Input and Cascaded Live Voice Call. */
     suspend fun transcribeAudioDirect(audioWav: File): Result<String> {
+        val remoteState = ComputeTargetManager.state.value
+        val remoteClient = if (remoteState.remoteHasModality("asr")) ComputeTargetManager.activeClient(getApplication()) else null
+        if (remoteClient != null) {
+            return runCatching {
+                val remoteAsrId = remoteState.remoteModelsFor("asr").firstOrNull()?.id.orEmpty()
+                remoteClient.transcribeAudio(audioWav, remoteAsrId, _state.value.settings.language.code).text
+            }
+        }
         refreshModels()
         val model = _state.value.activeModel
         if (model == null || !model.ready || model.modelFile == null) {
@@ -442,6 +484,7 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
 
     fun cancelActive() {
         engine.cancelActive()
+        ComputeTargetManager.activeClient(getApplication())?.cancelCurrent()
         activeTranscribeJob?.cancel()
         _state.update { it.copy(activeJob = null) }
     }

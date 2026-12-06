@@ -470,6 +470,35 @@ class VideoEngine(
 
     private fun metadataFile(video: File) = File(video.parentFile, "${video.nameWithoutExtension}.json")
 
+    /** Imports a video artifact produced by a remote Bako peer into local persistent gallery with thumbnail. */
+    fun importRemoteVideo(
+        sourceFile: File,
+        prompt: String,
+        steps: Int
+    ): VideoItem {
+        videoDir.mkdirs()
+        thumbDir.mkdirs()
+        val id = "vid_${UUID.randomUUID().toString().replace("-", "").take(10)}"
+        val ext = sourceFile.extension.lowercase().takeIf { it in VIDEO_EXTENSIONS } ?: "webm"
+        val dest = File(videoDir, "$id.$ext")
+        sourceFile.copyTo(dest, overwrite = true)
+        val thumb = ensureThumbnail(dest)
+        val info = readMediaInfo(dest)
+        val item = VideoItem(
+            id = id,
+            prompt = prompt,
+            videoPath = dest.absolutePath,
+            thumbnailPath = thumb,
+            durationSec = info.durationSec,
+            fps = info.fps,
+            resolution = info.resolution,
+            steps = steps,
+            fileSizeBytes = dest.length()
+        )
+        runCatching { saveMetadata(item) }
+        return item
+    }
+
     private data class MediaInfo(val durationSec: Float = 0f, val fps: Int = 0, val resolution: String = "未知")
 
     private companion object {

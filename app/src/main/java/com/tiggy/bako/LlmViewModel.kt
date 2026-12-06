@@ -57,6 +57,7 @@ import com.tiggy.bako.engine.LocalLlamaChatEngine
 import com.tiggy.bako.engine.LocalLlamaEmbeddingEngine
 import com.tiggy.bako.engine.LocalLlmEngine
 import com.tiggy.bako.engine.LocalMultimodalRuntime
+import com.tiggy.bako.peer.ComputeTargetManager
 import com.tiggy.bako.engine.NativeLlmResult
 import com.tiggy.bako.engine.ThermalPowerProfile
 import kotlinx.coroutines.CancellationException
@@ -147,6 +148,9 @@ data class LlmUiState(
     val externalMcpServers: List<ExternalMcpServerConfig> = emptyList(),
     val pendingApproval: AgentApprovalRequest? = null,
     val queuedFollowUp: String? = null,
+    val remoteChatReady: Boolean = false,
+    val remoteChatSupportsVision: Boolean = false,
+    val remotePeerName: String? = null,
     val alert: String? = null,
     val error: String? = null
 ) {
@@ -156,7 +160,7 @@ data class LlmUiState(
     val selectedModelChoice: ChatModelChoice? get() = chatModels.firstOrNull { it.id == conversation?.modelId }
     val activeExternalProvider: ExternalLlmProfile?
         get() = externalProviders.firstOrNull { it.id == activeExternalProviderId && it.enabled }
-    val modelReady: Boolean get() = selectedModelChoice?.ready == true || activeExternalProvider != null
+    val modelReady: Boolean get() = selectedModelChoice?.ready == true || activeExternalProvider != null || remoteChatReady
 }
 
 @OptIn(FlowPreview::class)
@@ -210,6 +214,18 @@ class LlmViewModel(
             mnnEngine.unload()
             llamaEngine.unload()
             _state.update { it.copy(loadedModelId = null) }
+        }
+        viewModelScope.launch {
+            ComputeTargetManager.state.collect { ct ->
+                val remoteChats = ct.remoteModelsFor("chat")
+                _state.update {
+                    it.copy(
+                        remoteChatReady = ct.remoteHasModality("chat"),
+                        remoteChatSupportsVision = remoteChats.any { m -> m.supportsVision },
+                        remotePeerName = ct.activeRemotePeer?.deviceName
+                    )
+                }
+            }
         }
         viewModelScope.launch(Dispatchers.IO) {
             LocalLlamaChatEngine.configureCacheDir(File(application.cacheDir, "llama-opencl-cache"))
@@ -626,7 +642,7 @@ class LlmViewModel(
         }
         val conversation = snapshot.conversation ?: return
         val choice = snapshot.chatModels.firstOrNull { it.id == conversation.modelId }
-        if (choice?.ready != true) {
+        if (choice?.ready != true && !snapshot.remoteChatReady) {
             _state.update { it.copy(alert = "请先下载或选择已就绪的对话模型") }
             return
         }
@@ -825,12 +841,13 @@ class LlmViewModel(
             return
         }
         val choice = snapshot.chatModels.firstOrNull { it.id == conversation.modelId }
-        if (choice?.ready != true) {
+        if (choice?.ready != true && !snapshot.remoteChatReady) {
             _state.update { it.copy(alert = "请先下载或选择已就绪的对话模型") }
             return
         }
         if (attachedImage != null) {
-            if (!choice.supportsVision) {
+            val canSee = if (snapshot.remoteChatReady) snapshot.remoteChatSupportsVision else (choice?.supportsVision == true)
+            if (!canSee) {
                 _state.update {
                     it.copy(alert = "当前模型未绑定视觉投影文件（mmproj）。请前往「模型 → 本地模型」为 GGUF 对话模型绑定 mmproj*.gguf，或切换含视觉组件的多模态模型。")
                 }
@@ -908,7 +925,7 @@ class LlmViewModel(
             _state.update { it.copy(alert = "请先在「设置 → Agent」为 ${externalProvider.name} 配置加密 API Key") }
             return
         }
-        if (externalProvider == null && choice?.ready != true) {
+        if (externalProvider == null && choice?.ready != true && !snapshot.remoteChatReady) {
             _state.update { it.copy(alert = "请先下载本机对话模型，或在「设置 → Agent」启用外部 HTTPS 大模型") }
             return
         }
@@ -950,10 +967,11 @@ class LlmViewModel(
         attachedImage: String?
     ) {
         val ctx = getApplication<Application>()
-        val runtime = LocalMultimodalRuntime.get(ctx)
+        val runtime = ComputeTargetManager.backendFor(ctx)
         val harness = OmniAgentHarness(runtime)
         val snapshot = _state.value
         val conv = snapshot.conversations.firstOrNull { it.id == conversationId } ?: return
+        val remoteState = ComputeTargetManager.state.value
         val turns = conv.messages
             .dropLast(1)
             .filter { it.status != LlmMessageStatus.Failed && it.content.isNotBlank() }
@@ -968,8 +986,13 @@ class LlmViewModel(
                 reasoningEffort = conv.reasoningEffort
             )
         } else {
+            val effectiveModelId = if (remoteState.remoteHasModality("chat")) {
+                remoteState.remoteModelsFor("chat").firstOrNull()?.id.orEmpty()
+            } else {
+                conv.modelId
+            }
             AgentBrain.LocalModel(
-                modelId = conv.modelId,
+                modelId = effectiveModelId,
                 contextTokens = snapshot.contextTokens,
                 maxTokens = snapshot.maxNewTokens,
                 temperature = snapshot.temperature,
@@ -1104,7 +1127,7 @@ class LlmViewModel(
                 return
             }
             val choice = snapshot.chatModels.firstOrNull { it.id == conversation.modelId }
-            if (externalBrain == null && choice?.ready != true) {
+            if (externalBrain == null && choice?.ready != true && !snapshot.remoteChatReady) {
                 _state.update { it.copy(alert = "请先下载或选择已就绪的对话模型") }
                 return
             }
@@ -1133,7 +1156,7 @@ class LlmViewModel(
             return
         }
         val choice = snapshot.chatModels.firstOrNull { it.id == conversation.modelId }
-        if (choice?.ready != true) {
+        if (choice?.ready != true && !snapshot.remoteChatReady) {
             _state.update { it.copy(alert = "请先下载或选择已就绪的对话模型") }
             return
         }
@@ -1160,6 +1183,99 @@ class LlmViewModel(
 
     private suspend fun generate(conversationId: String, messageId: String) {
         try {
+            val remoteState = ComputeTargetManager.state.value
+            val remoteClient = if (remoteState.remoteHasModality("chat")) ComputeTargetManager.activeClient(getApplication()) else null
+            if (remoteClient != null) {
+                val snapshot = _state.value
+                val conversation = requireNotNull(snapshot.conversations.firstOrNull { it.id == conversationId })
+                val baseMessages = conversation.modelMessages(snapshot.systemPrompt)
+                val kbId = snapshot.selectedKnowledgeBaseId
+                var ragCitations: List<LlmCitation> = emptyList()
+                val messages = if (!kbId.isNullOrBlank() && baseMessages.lastOrNull()?.first == "user") {
+                    val userQuery = baseMessages.last().second
+                    val hits = retrieveKnowledgeHits(kbId, userQuery)
+                    if (hits.isNotEmpty()) {
+                        ragCitations = hits.map {
+                            LlmCitation(it.docName, it.chunkIndex, it.text.trim().take(280), it.score)
+                        }
+                        baseMessages.dropLast(1) + ("user" to KnowledgeBaseSearch.buildRagPrompt(hits, userQuery))
+                    } else baseMessages
+                } else baseMessages
+                if (ragCitations.isNotEmpty()) updateMessageCitations(conversationId, messageId, ragCitations)
+                val turnImagePaths = listOfNotNull(
+                    conversation.messages.lastOrNull { it.role == "user" }?.imagePath?.takeIf { File(it).isFile }
+                )
+                val remoteChatModels = remoteState.remoteModelsFor("chat")
+                val remoteModelId = (if (turnImagePaths.isNotEmpty()) {
+                    remoteChatModels.firstOrNull { it.supportsVision } ?: remoteChatModels.firstOrNull()
+                } else {
+                    remoteChatModels.firstOrNull()
+                })?.id.orEmpty()
+                val peerName = remoteState.activeRemotePeer?.deviceName ?: "远端设备"
+                _state.update {
+                    it.copy(
+                        loadedBackendLabel = "远端 · $peerName",
+                        phase = LlmPhase.Generating
+                    )
+                }
+                val contentBuf = StringBuilder()
+                val reasoningBuf = StringBuilder()
+                val out = remoteClient.chatCompletionStreaming(
+                    requestedModelId = remoteModelId,
+                    messages = messages,
+                    imagePaths = turnImagePaths,
+                    maxTokens = snapshot.maxNewTokens,
+                    temperature = snapshot.temperature,
+                    topP = snapshot.topP,
+                    reasoningEffort = conversation.reasoningEffort,
+                    onThinking = { chunk ->
+                        reasoningBuf.append(chunk)
+                        if (activeConversationId == conversationId && activeMessageId == messageId) {
+                            updateAgentMessage(
+                                conversationId,
+                                messageId,
+                                text = contentBuf.toString(),
+                                reasoning = reasoningBuf.toString()
+                            )
+                        }
+                    },
+                    onDelta = { chunk ->
+                        contentBuf.append(chunk)
+                        if (activeConversationId == conversationId && activeMessageId == messageId && !cancelRequested) {
+                            updateAgentMessage(
+                                conversationId,
+                                messageId,
+                                text = contentBuf.toString(),
+                                reasoning = reasoningBuf.toString()
+                            )
+                            true
+                        } else false
+                    }
+                )
+                val status = if (cancelRequested) LlmMessageStatus.Cancelled else LlmMessageStatus.Complete
+                val (parsedContent, parsedReasoning) = if (out.reasoning.isNotBlank()) {
+                    out.text to out.reasoning
+                } else {
+                    splitReasoning(out.text)
+                }
+                updateAgentMessage(
+                    conversationId,
+                    messageId,
+                    text = parsedContent,
+                    reasoning = parsedReasoning,
+                    status = status
+                )
+                _state.update {
+                    it.copy(
+                        phase = LlmPhase.Idle,
+                        workingModelId = null,
+                        usage = if (it.selectedId == conversationId) {
+                            LlmUsage(out.promptTokens, out.completionTokens, 0, out.prefillMs * 1000L, out.decodeMs * 1000L)
+                        } else it.usage
+                    )
+                }
+                return
+            }
             val owner = "llm:$conversationId"
             val result = coordinator.withInference(owner) {
                 val snapshot = _state.value
@@ -1463,6 +1579,52 @@ class LlmViewModel(
         userQuestion: String
     ) {
         try {
+            val remoteState = ComputeTargetManager.state.value
+            val remoteClient = if (remoteState.remoteHasModality("chat")) ComputeTargetManager.activeClient(getApplication()) else null
+            if (remoteClient != null) {
+                val snapshot = _state.value
+                val conversation = requireNotNull(snapshot.conversations.firstOrNull { it.id == conversationId })
+                val systemPrompt = conversation.effectiveSystemPrompt(snapshot.systemPrompt)
+                val docText = doc.text.take(48_000)
+                val prompt = when (action) {
+                    DocumentQuickAction.Ask -> "文档《${doc.fileName}》内容如下：\n\n$docText\n\n请基于以上文档准确回答：$userQuestion"
+                    DocumentQuickAction.Summarize -> "请为文档《${doc.fileName}》撰写清晰准确的结构化中文摘要：\n\n$docText"
+                    DocumentQuickAction.KeyPoints -> "请提炼文档《${doc.fileName}》的核心要点清单：\n\n$docText"
+                    else -> "请按请求「${action.name}」分析文档《${doc.fileName}》并给出清晰结论：\n\n$docText"
+                }
+                val remoteModelId = remoteState.remoteModelsFor("chat").firstOrNull()?.id.orEmpty()
+                _state.update { it.copy(phase = LlmPhase.Generating, loadedBackendLabel = "远端 · ${remoteState.activeRemotePeer?.deviceName ?: "Bako"}") }
+                val contentBuf = StringBuilder()
+                val reasoningBuf = StringBuilder()
+                val out = remoteClient.chatCompletionStreaming(
+                    requestedModelId = remoteModelId,
+                    messages = listOf("system" to systemPrompt, "user" to prompt),
+                    maxTokens = snapshot.maxNewTokens,
+                    temperature = snapshot.temperature.coerceAtMost(0.5f),
+                    topP = snapshot.topP,
+                    reasoningEffort = conversation.reasoningEffort,
+                    onThinking = { chunk ->
+                        reasoningBuf.append(chunk)
+                        updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString())
+                    },
+                    onDelta = { chunk ->
+                        contentBuf.append(chunk)
+                        if (!cancelRequested) {
+                            updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString())
+                            true
+                        } else false
+                    }
+                )
+                updateAgentMessage(
+                    conversationId,
+                    messageId,
+                    text = out.text,
+                    reasoning = out.reasoning,
+                    status = if (cancelRequested) LlmMessageStatus.Cancelled else LlmMessageStatus.Complete
+                )
+                _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, documentProgress = null) }
+                return
+            }
             val owner = "llm:$conversationId"
             val result = coordinator.withInference(owner) {
                 val snapshot = _state.value
@@ -1697,6 +1859,7 @@ class LlmViewModel(
         when (_state.value.phase) {
             LlmPhase.Downloading -> operation?.cancel()
             LlmPhase.Loading, LlmPhase.Generating -> {
+                ComputeTargetManager.activeClient(getApplication())?.cancelCurrent()
                 when (activeBackend) {
                     ChatEngineBackend.LlamaGguf -> llamaEngine.cancel()
                     ChatEngineBackend.Mnn -> mnnEngine.cancel()
@@ -1893,7 +2056,16 @@ class LlmViewModel(
     ): List<com.tiggy.bako.data.KnowledgeHit> = withContext(Dispatchers.IO) {
         val kbStore = KnowledgeBaseStore.get(getApplication())
         val chunks = kbStore.loadChunksForBase(kbId)
-        if (chunks.isEmpty()) return@withContext emptyList()
+        val remoteState = ComputeTargetManager.state.value
+        val remoteClient = ComputeTargetManager.activeClient(getApplication())
+        if (chunks.isEmpty()) {
+            if (remoteClient != null) {
+                return@withContext runCatching {
+                    remoteClient.searchKnowledgeBases(query, knowledgeBaseId = null, topK = 4)
+                }.getOrDefault(emptyList())
+            }
+            return@withContext emptyList()
+        }
         val embModelId = chunks.firstOrNull { !it.embeddingModelId.isNullOrBlank() }?.embeddingModelId
         val embModel = embModelId?.let { hubRepository.find(it) }
             ?.takeIf { it.type == HubModelType.Embedding && hubRepository.isPresent(it) }
@@ -1913,6 +2085,10 @@ class LlmViewModel(
             } finally {
                 engine.close()
             }
+        } else if (remoteClient != null && remoteState.remoteHasModality("embedding") && chunks.any { it.embedding != null }) {
+            queryVec = runCatching {
+                remoteClient.embedTexts(embModelId.orEmpty(), listOf(query)).second.firstOrNull()
+            }.getOrNull()
         }
         KnowledgeBaseSearch.rankHybridHits(query, queryVec, chunks, topK = 4)
     }

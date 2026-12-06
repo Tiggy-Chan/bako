@@ -703,6 +703,36 @@ class SpeechEngine(
 
     private fun metadataFile(audio: File) = File(audio.parentFile, "${audio.nameWithoutExtension}.json")
 
+    /** Imports a speech WAV produced by a remote Bako peer into local persistent speech clips. */
+    fun importRemoteClip(
+        sourceFile: File,
+        text: String,
+        modelLabel: String,
+        mode: SpeechTaskMode,
+        voiceSummary: String,
+        elapsedSec: Float
+    ): SpeechClip {
+        speechDir.mkdirs()
+        val id = "speech_${UUID.randomUUID().toString().replace("-", "").take(10)}"
+        val ext = sourceFile.extension.lowercase().takeIf { it in AUDIO_EXTENSIONS } ?: "wav"
+        val dest = File(speechDir, "$id.$ext")
+        sourceFile.copyTo(dest, overwrite = true)
+        val info = readAudioInfo(dest)
+        val clip = SpeechClip(
+            id = id,
+            text = text,
+            modelLabel = modelLabel,
+            mode = mode,
+            voiceSummary = voiceSummary,
+            audioPath = dest.absolutePath,
+            durationSec = info.durationSec,
+            sampleRate = info.sampleRate.takeIf { it > 0 } ?: 44100,
+            elapsedSec = elapsedSec
+        )
+        runCatching { saveMetadata(clip) }
+        return clip
+    }
+
     private data class AudioInfo(val valid: Boolean = false, val durationSec: Float = 0f, val sampleRate: Int = 0)
 
     override fun close() {

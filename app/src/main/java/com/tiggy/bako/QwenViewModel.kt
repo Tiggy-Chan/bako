@@ -62,6 +62,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import android.graphics.BitmapFactory
+import com.tiggy.bako.peer.ComputeTargetManager
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -109,7 +111,10 @@ data class QwenUiState(
     val videoJobs: List<VideoJob> = emptyList(),
     val videoGallery: List<VideoItem> = emptyList(),
     val activeVideo: VideoItem? = null,
-    val themeMode: ThemeMode = ThemeMode.System
+    val themeMode: ThemeMode = ThemeMode.System,
+    val remoteImageReady: Boolean = false,
+    val remoteMusicReady: Boolean = false,
+    val remoteVideoReady: Boolean = false
 ) {
     val imageTask: TaskUiState get() = tasks.imageTask
     val musicTask: TaskUiState get() = tasks.musicTask
@@ -286,6 +291,17 @@ class QwenViewModel(
                     finishTask(TaskDomain.Model, taskId, alert = message) {
                         it.copy(status = "模型校验失败", error = message)
                     }
+                }
+            }
+        }
+        viewModelScope.launch {
+            ComputeTargetManager.state.collect { ct ->
+                _state.update {
+                    it.copy(
+                        remoteImageReady = ct.remoteHasModality("image"),
+                        remoteMusicReady = ct.remoteHasModality("music"),
+                        remoteVideoReady = ct.remoteHasModality("video")
+                    )
                 }
             }
         }
@@ -562,7 +578,12 @@ class QwenViewModel(
     fun selectMusicTab(tab: MusicStudioTab) = _state.update { it.copy(musicTab = tab) }
     fun selectVideoTab(tab: VideoStudioTab) = _state.update { it.copy(videoTab = tab) }
 
-    fun videoRuntimeStatus(): VideoRuntimeStatus = videoEngine.runtimeStatus(_state.value.videoSettings.modelId)
+    fun videoRuntimeStatus(): VideoRuntimeStatus {
+        if (ComputeTargetManager.state.value.remoteHasModality("video")) {
+            return VideoRuntimeStatus(localReady = true, missingComponents = emptyList())
+        }
+        return videoEngine.runtimeStatus(_state.value.videoSettings.modelId)
+    }
 
     private fun isMiniMaxH3Model(
         modelId: String,
@@ -698,8 +719,10 @@ class QwenViewModel(
     fun startVideoGeneration() {
         if (rejectIfBusy(TaskDomain.Video)) return
         val settings = _state.value.videoSettings
+        val remoteState = ComputeTargetManager.state.value
+        val remoteClient = if (remoteState.remoteHasModality("video")) ComputeTargetManager.activeClient(getApplication()) else null
         val runtime = videoEngine.runtimeStatus(settings.modelId)
-        if (!runtime.localReady) {
+        if (remoteClient == null && !runtime.localReady) {
             showTaskError(TaskDomain.Video, "本机视频模型缺少：${runtime.missingComponents.joinToString("、")}")
             return
         }
@@ -709,9 +732,19 @@ class QwenViewModel(
             return
         }
 
-        val modelLabel = _state.value.customVideoModels.firstOrNull { it.id == settings.modelId }?.name ?: "Wan2.2 Turbo"
-        val effectiveFps = if (isMiniMaxH3) 24 else settings.fps
-        val initialStage = if (settings.inputImageUri != null) "准备 $modelLabel 图生视频..." else "准备 $modelLabel 文生视频..."
+        val peerName = remoteState.activeRemotePeer?.deviceName
+        val modelLabel = if (remoteClient != null) {
+            "$peerName · ${remoteState.remoteModelsFor("video").firstOrNull()?.name ?: "远端视频"}"
+        } else {
+            _state.value.customVideoModels.firstOrNull { it.id == settings.modelId }?.name ?: "Wan2.2 Turbo"
+        }
+        val initialStage = if (remoteClient != null) {
+            "正在提交至 $peerName 生成视频…"
+        } else if (settings.inputImageUri != null) {
+            "准备 $modelLabel 图生视频..."
+        } else {
+            "准备 $modelLabel 文生视频..."
+        }
         val job = VideoJob(
             id = UUID.randomUUID().toString(),
             settings = settings,
@@ -729,32 +762,56 @@ class QwenViewModel(
         appendLog(TaskDomain.Video, "----------------------------------------", job.id)
         appendLog(TaskDomain.Video, "视频任务启动 [${job.id.take(8)}]：$modelLabel", job.id)
         appendLog(TaskDomain.Video, "提示词：${settings.prompt.take(60)}...", job.id)
-        appendLog(TaskDomain.Video, "模式：${if (settings.inputImageUri != null) "图生视频（App 所选参考首帧）" else "文生视频"}", job.id)
-        val samplerNote = if (isMiniMaxH3) "Euler · pi-Flow" else "Euler"
-        appendLog(TaskDomain.Video, "规格：${settings.width}×${settings.height} | ${settings.numFrames}帧 | ${effectiveFps}fps | ${settings.steps}步 $samplerNote | CFG ${settings.cfgScale}", job.id)
-        val streamSuffix = if (isMiniMaxH3 && settings.diskStreaming) " · 磁盘流式加载" else ""
-        appendLog(TaskDomain.Video, "执行设备：${if (settings.useOpenCl) "diffusion=GPUOpenCL, TE=CPU(${settings.threads}), VAE=CPU" else "全 CPU (${settings.threads} 线程)"}$streamSuffix", job.id)
 
         viewModelScope.launch(Dispatchers.Default) {
+            var tempStartFrame: File? = null
             runCatching {
-                inferenceCoordinator.evictOthers("qwen")
-                invalidateEngine()
-                videoEngine.executeGeneration(job) { update ->
-                    updateTask(TaskDomain.Video, job.id) {
-                        it.copy(progress = update.progress?.let { value -> (value * 100).toInt() }, status = update.stage)
+                if (remoteClient != null) {
+                    val remoteModelId = remoteState.remoteModelsFor("video").firstOrNull()?.id.orEmpty()
+                    tempStartFrame = settings.inputImageUri?.let { copyUriToCache(it, "${job.id}-vid-start") }
+                    val artifact = remoteClient.generateVideoWithFraction(
+                        prompt = settings.prompt,
+                        inputImageFile = tempStartFrame,
+                        width = settings.width,
+                        height = settings.height,
+                        numFrames = settings.numFrames,
+                        steps = settings.steps,
+                        requestedModelId = remoteModelId
+                    ) { stage, fraction ->
+                        updateTask(TaskDomain.Video, job.id) {
+                            it.copy(progress = fraction?.let { v -> (v * 100).toInt() }, status = stage)
+                        }
+                        _state.update { currentState ->
+                            currentState.copy(
+                                videoJobs = currentState.videoJobs.map { item ->
+                                    if (item.id == job.id) item.copy(progress = fraction ?: item.progress, stage = stage) else item
+                                }
+                            )
+                        }
                     }
-                    _state.update { currentState ->
-                        currentState.copy(
-                            videoJobs = currentState.videoJobs.map { item ->
-                                if (item.id == job.id) item.copy(
-                                    progress = update.progress ?: item.progress,
-                                    stage = update.stage
-                                ) else item
-                            }
-                        )
+                    videoEngine.importRemoteVideo(artifact.file, settings.prompt, settings.steps)
+                } else {
+                    inferenceCoordinator.evictOthers("qwen")
+                    invalidateEngine()
+                    videoEngine.executeGeneration(job) { update ->
+                        updateTask(TaskDomain.Video, job.id) {
+                            it.copy(progress = update.progress?.let { value -> (value * 100).toInt() }, status = update.stage)
+                        }
+                        _state.update { currentState ->
+                            currentState.copy(
+                                videoJobs = currentState.videoJobs.map { item ->
+                                    if (item.id == job.id) item.copy(
+                                        progress = update.progress ?: item.progress,
+                                        stage = update.stage
+                                    ) else item
+                                }
+                            )
+                        }
+                        update.log?.let { appendLog(TaskDomain.Video, it, job.id) }
                     }
-                    update.log?.let { appendLog(TaskDomain.Video, it, job.id) }
                 }
+            }.also {
+                tempStartFrame?.delete()
             }.onSuccess { videoItem ->
                 val completedAt = System.currentTimeMillis()
                 _state.update { currentState ->
@@ -807,6 +864,7 @@ class QwenViewModel(
 
     fun cancelVideoGeneration() {
         videoEngine.cancelGeneration()
+        ComputeTargetManager.activeClient(getApplication())?.cancelCurrent()
         val active = _state.value.activeTask ?: return
         if (active.domain == TaskDomain.Video) {
             updateTask(TaskDomain.Video, active.id) { it.copy(status = "正在取消视频生成…") }
@@ -855,7 +913,10 @@ class QwenViewModel(
             cotMode = track.cotMode
         )
     }
-    fun musicMissingComponents(): List<String> = musicEngine.missingComponents(_state.value.musicSettings.modelId)
+    fun musicMissingComponents(): List<String> {
+        if (ComputeTargetManager.state.value.remoteHasModality("music")) return emptyList()
+        return musicEngine.missingComponents(_state.value.musicSettings.modelId)
+    }
     fun setMusicGuidanceScale(scale: Float) = updateMusicSettings { it.copy(guidanceScale = scale.coerceIn(1f, 20f)) }
 
     fun playMusic(track: MusicTrack) {
@@ -876,6 +937,7 @@ class QwenViewModel(
     fun stopMusic() = musicEngine.stopPlayback()
     fun cancelMusicGeneration() {
         musicEngine.cancelGeneration()
+        ComputeTargetManager.activeClient(getApplication())?.cancelCurrent()
         val active = _state.value.activeTask ?: return
         if (active.domain == TaskDomain.Music) {
             updateTask(TaskDomain.Music, active.id) { it.copy(status = "正在取消音乐生成…") }
@@ -896,19 +958,26 @@ class QwenViewModel(
             showTaskError(TaskDomain.Music, error.message ?: "参数校验失败")
             return
         }
+        val remoteState = ComputeTargetManager.state.value
+        val remoteClient = if (remoteState.remoteHasModality("music")) ComputeTargetManager.activeClient(getApplication()) else null
         val missing = musicEngine.missingComponents(settings.modelId)
-        if (missing.isNotEmpty()) {
+        if (remoteClient == null && missing.isNotEmpty()) {
             showTaskError(TaskDomain.Music, "本机音乐模型缺少：${missing.joinToString("、")}")
             return
         }
 
-        val modelLabel = _state.value.customMusicModels.firstOrNull { it.id == settings.modelId }?.name ?: "YuE2-3B"
+        val peerName = remoteState.activeRemotePeer?.deviceName
+        val modelLabel = if (remoteClient != null) {
+            "$peerName · ${remoteState.remoteModelsFor("music").firstOrNull()?.name ?: "远端音乐"}"
+        } else {
+            _state.value.customMusicModels.firstOrNull { it.id == settings.modelId }?.name ?: "YuE2-3B"
+        }
         val job = MusicJob(
             id = UUID.randomUUID().toString(),
             title = settings.title.ifBlank { "未命名曲目" },
             settings = settings,
             state = "running",
-            stageDescription = "正在准备"
+            stageDescription = if (remoteClient != null) "正在提交至 $peerName 作曲…" else "正在准备"
         )
         if (!beginTask(TaskDomain.Music, job.id, VideoBackend.LocalYue2, "正在准备 $modelLabel")) return
 
@@ -918,27 +987,58 @@ class QwenViewModel(
                 musicSettings = it.musicSettings.copy(title = "", style = "", lyrics = "")
             )
         }
-        appendLog(TaskDomain.Music, "$modelLabel · ${if (settings.useVulkan) "Vulkan GPU" else "CPU(${settings.threads})"} · ${settings.targetDurationSec} 秒 · ${settings.odeSteps} 步", job.id)
+        appendLog(TaskDomain.Music, "$modelLabel · ${settings.targetDurationSec} 秒 · ${settings.bpm} BPM", job.id)
 
         viewModelScope.launch {
             runCatching {
-                inferenceCoordinator.evictOthers("qwen")
-                invalidateEngine()
-                musicEngine.executeGeneration(job) { update ->
-                    updateTask(TaskDomain.Music, job.id) {
-                        it.copy(progress = update.progress?.let { value -> (value * 100).toInt() }, status = update.stage)
+                if (remoteClient != null) {
+                    val remoteModelId = remoteState.remoteModelsFor("music").firstOrNull()?.id.orEmpty()
+                    val artifact = remoteClient.generateMusicWithFraction(
+                        style = settings.style,
+                        lyrics = settings.lyrics,
+                        title = job.title,
+                        durationSec = settings.targetDurationSec,
+                        bpm = settings.bpm,
+                        requestedModelId = remoteModelId
+                    ) { stage, fraction ->
+                        updateTask(TaskDomain.Music, job.id) {
+                            it.copy(progress = fraction?.let { v -> (v * 100).toInt() }, status = stage)
+                        }
+                        _state.update { currentState ->
+                            currentState.copy(
+                                musicJobs = currentState.musicJobs.map { item ->
+                                    if (item.id == job.id) item.copy(progress = fraction ?: item.progress, stageDescription = stage) else item
+                                }
+                            )
+                        }
                     }
-                    _state.update { currentState ->
-                        currentState.copy(
-                            musicJobs = currentState.musicJobs.map { item ->
-                                if (item.id == job.id) item.copy(
-                                    progress = update.progress ?: item.progress,
-                                    stageDescription = update.stage
-                                ) else item
-                            }
-                        )
+                    musicEngine.importRemoteTrack(
+                        sourceFile = artifact.file,
+                        title = job.title,
+                        style = settings.style,
+                        lyrics = settings.lyrics,
+                        bpm = settings.bpm,
+                        cotMode = settings.cotMode
+                    )
+                } else {
+                    inferenceCoordinator.evictOthers("qwen")
+                    invalidateEngine()
+                    musicEngine.executeGeneration(job) { update ->
+                        updateTask(TaskDomain.Music, job.id) {
+                            it.copy(progress = update.progress?.let { value -> (value * 100).toInt() }, status = update.stage)
+                        }
+                        _state.update { currentState ->
+                            currentState.copy(
+                                musicJobs = currentState.musicJobs.map { item ->
+                                    if (item.id == job.id) item.copy(
+                                        progress = update.progress ?: item.progress,
+                                        stageDescription = update.stage
+                                    ) else item
+                                }
+                            )
+                        }
+                        update.log?.let { appendLog(TaskDomain.Music, it, job.id) }
                     }
-                    update.log?.let { appendLog(TaskDomain.Music, it, job.id) }
                 }
             }.onSuccess { track ->
                 _state.update { currentState ->
@@ -1451,7 +1551,32 @@ class QwenViewModel(
 
     fun enqueue() {
         val current = _state.value
-        val job = when (current.imageBackend) {
+        val remoteState = ComputeTargetManager.state.value
+        val useRemoteImage = remoteState.remoteHasModality("image") && ComputeTargetManager.activeClient(getApplication()) != null
+        val job = if (useRemoteImage) {
+            val promptText = when (current.imageBackend) {
+                ImageGenerationBackend.QwenLocal -> current.settings.prompt.trim()
+                ImageGenerationBackend.MossLocal -> current.mossSettings.prompt.trim()
+                ImageGenerationBackend.CustomSd -> current.customSdSettings.prompt.trim()
+            }
+            if (promptText.isEmpty()) {
+                showTaskError(TaskDomain.Image, "请输入图像提示词")
+                return
+            }
+            val (w, h, st, sd) = when (current.imageBackend) {
+                ImageGenerationBackend.QwenLocal -> listOf(current.settings.width, current.settings.height, current.settings.steps, current.settings.seed)
+                ImageGenerationBackend.MossLocal -> listOf(current.mossSettings.local.width, current.mossSettings.local.height, current.mossSettings.local.steps, current.mossSettings.seed.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                ImageGenerationBackend.CustomSd -> listOf(current.customSdSettings.width, current.customSdSettings.height, current.customSdSettings.steps, current.customSdSettings.seed.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            }
+            val remoteImgModel = remoteState.remoteModelsFor("image").firstOrNull()
+            GenerationJob(
+                id = UUID.randomUUID().toString(),
+                settings = GenerationSettings(prompt = promptText, width = w, height = h, steps = st, seed = sd),
+                backend = current.imageBackend,
+                customModelId = "remote:${remoteImgModel?.id.orEmpty()}",
+                customModelName = "${remoteState.activeRemotePeer?.deviceName ?: "远端设备"} · ${remoteImgModel?.name ?: "远端生图"}"
+            )
+        } else when (current.imageBackend) {
             ImageGenerationBackend.QwenLocal -> {
                 val modelStatus = current.modelStatus
                 if (modelStatus?.ready != true) {
@@ -1584,6 +1709,7 @@ class QwenViewModel(
             }
         } else if (job.state == "running") {
             cancelledJobIds += id
+            ComputeTargetManager.activeClient(getApplication())?.cancelCurrent()
             when (job.backend) {
                 ImageGenerationBackend.QwenLocal -> engine?.cancel()
                 ImageGenerationBackend.MossLocal -> localMossEngine.cancelGeneration()
@@ -1636,6 +1762,10 @@ class QwenViewModel(
     fun exportPreset(): String = _state.value.settings.toJson().toString(2)
 
     private suspend fun runJob(job: GenerationJob) {
+        if (job.customModelId?.startsWith("remote:") == true) {
+            runRemoteImageJob(job)
+            return
+        }
         if (job.backend == ImageGenerationBackend.MossLocal) {
             runMossJob(job)
             return
@@ -1766,6 +1896,71 @@ class QwenViewModel(
             partialOutput.delete()
             input?.delete()
             input2?.delete()
+            cancelledJobIds -= job.id
+        }
+    }
+
+    private suspend fun runRemoteImageJob(job: GenerationJob) {
+        if (_state.value.jobs.firstOrNull { it.id == job.id }?.state != "queued") return
+        val client = ComputeTargetManager.activeClient(getApplication())
+        if (client == null) {
+            updateJob(job.id) { it.copy(state = "failed", error = "远端设备未连接") }
+            return
+        }
+        val settings = job.settings
+        val outputRoot = getApplication<Application>().getExternalFilesDir(null) ?: getApplication<Application>().filesDir
+        val output = File(outputRoot, "outputs/${job.id}.png").apply { parentFile?.mkdirs() }
+        if (!acquireImageTask(job.id)) return
+        updateJob(job.id) { current ->
+            if (current.state == "queued") current.copy(state = "running", progress = 5, error = null) else current
+        }
+        val startTime = System.currentTimeMillis()
+        try {
+            if (job.id in cancelledJobIds) throw CancellationException("已取消")
+            val remoteModelId = job.customModelId.orEmpty().removePrefix("remote:")
+            appendLog(TaskDomain.Image, "远端图像任务 ${job.id.take(8)} · ${job.customModelName ?: "远端设备"}", job.id)
+            val artifact = client.generateImageWithFraction(
+                prompt = settings.prompt,
+                requestedModelId = remoteModelId,
+                width = settings.width,
+                height = settings.height,
+                steps = settings.steps,
+                seed = settings.seed.toLong()
+            ) { stage, fraction ->
+                if (job.id in cancelledJobIds) throw CancellationException("已取消")
+                val pct = fraction?.let { (it * 100).toInt().coerceIn(0, 99) }
+                updateTask(TaskDomain.Image, job.id) { it.copy(progress = pct ?: it.progress, status = stage) }
+                if (pct != null) updateJob(job.id) { it.copy(progress = pct) }
+            }
+            artifact.file.copyTo(output, overwrite = true)
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(output.absolutePath, opts)
+            val elapsed = System.currentTimeMillis() - startTime
+            appendLog(TaskDomain.Image, "远端图像已保存 · ${"%.1f".format(elapsed / 1000.0)}s", job.id)
+            updateJob(job.id) {
+                it.copy(
+                    state = "done",
+                    progress = 100,
+                    outputPath = output.absolutePath,
+                    elapsedMs = elapsed,
+                    outputWidth = opts.outWidth.coerceAtLeast(settings.width),
+                    outputHeight = opts.outHeight.coerceAtLeast(settings.height),
+                    error = null
+                )
+            }
+            finishTask(TaskDomain.Image, job.id) {
+                it.copy(progress = 100, status = "远端图像已保存：${output.name}", error = null, resultPath = output.absolutePath)
+            }
+        } catch (error: CancellationException) {
+            val scopeCancelled = !currentCoroutineContext().isActive
+            updateJob(job.id) { it.copy(state = "cancelled", error = "用户取消") }
+            finishTask(TaskDomain.Image, job.id) { it.copy(status = "图像生成已取消", error = null) }
+            if (scopeCancelled) throw error
+        } catch (error: Throwable) {
+            val errorMsg = error.message ?: error.toString()
+            updateJob(job.id) { it.copy(state = "failed", error = errorMsg) }
+            finishTask(TaskDomain.Image, job.id, alert = errorMsg) { it.copy(status = "图像生成失败", error = errorMsg) }
+        } finally {
             cancelledJobIds -= job.id
         }
     }

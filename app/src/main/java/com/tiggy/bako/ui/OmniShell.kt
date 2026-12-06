@@ -36,6 +36,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Devices
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tiggy.bako.peer.ComputeTargetManager
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.filled.CheckCircle
@@ -480,6 +484,66 @@ fun OmniSidebar(
         }
 
         HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+
+        // Quiet Compute Device switcher row ("运行设备：本机 / 远端 <设备名>")
+        val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle()
+        val openComputeSheet = LocalOpenComputeTargetSheet.current
+        if (!selecting && openComputeSheet != null) {
+            val activePeer = computeState.activeRemotePeer
+            Surface(
+                onClick = openComputeSheet,
+                shape = RoundedCornerShape(10.dp),
+                color = if (activePeer != null) OmniColors.Selected else OmniColors.Field,
+                border = BorderStroke(0.5.dp, OmniColors.Line),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp)
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Devices,
+                        contentDescription = null,
+                        tint = if (activePeer != null) OmniColors.Accent else OmniColors.Muted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        tr(R.string.peer_sidebar_label),
+                        color = OmniColors.Dim,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Text(
+                        if (activePeer != null) {
+                            tr(R.string.peer_sidebar_remote_fmt, activePeer.deviceName)
+                        } else {
+                            tr(R.string.peer_sidebar_local)
+                        },
+                        color = OmniColors.Ink,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (activePeer != null) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (computeState.activeRemoteOnline) OmniColors.Success else OmniColors.Warning)
+                        )
+                    }
+                    Icon(
+                        Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = OmniColors.Dim,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+        }
 
         // Bottom Context Bar: Batch Action Bar while selecting, or Compact 5-item Utility Dock
         if (selecting) {

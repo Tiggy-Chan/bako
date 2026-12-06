@@ -63,7 +63,9 @@ import com.tiggy.bako.QwenViewModel
 import com.tiggy.bako.R
 import com.tiggy.bako.SpeechViewModel
 import com.tiggy.bako.TranscribeViewModel
+import com.tiggy.bako.api.LocalApiServerController
 import com.tiggy.bako.data.AppDomain
+import com.tiggy.bako.peer.ComputeTargetManager
 import com.tiggy.bako.data.AppUpdateManager
 import com.tiggy.bako.data.AppUpdateUiState
 import com.tiggy.bako.data.HubModelType
@@ -99,11 +101,14 @@ fun QwenApp(
     val ocrState by ocrViewModel.state.collectAsStateWithLifecycle()
     val enhanceState by imageEnhanceViewModel.state.collectAsStateWithLifecycle()
     val updateState by AppUpdateManager.state.collectAsStateWithLifecycle()
+    val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle()
+    val pendingPairRequests by LocalApiServerController.pendingPairRequests.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val appVersion = remember(context) { AppUpdateManager.currentAppVersion(context) }
     var page by rememberSaveable { mutableStateOf(AppPage.Workspace) }
     var previewImagePath by remember { mutableStateOf<String?>(null) }
     var showModeSheet by remember { mutableStateOf(false) }
+    var showComputeSheet by remember { mutableStateOf(false) }
     val spotlight = remember { SpotlightController() }
     val scope = rememberCoroutineScope()
 
@@ -132,7 +137,10 @@ fun QwenApp(
         }
     })
 
-    CompositionLocalProvider(LocalSpotlightController provides spotlight) {
+    CompositionLocalProvider(
+        LocalSpotlightController provides spotlight,
+        LocalOpenComputeTargetSheet provides { showComputeSheet = true }
+    ) {
     BoxWithConstraints(Modifier.fillMaxSize().background(OmniColors.Background)) {
         val wide = maxWidth >= 840.dp
         val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -281,6 +289,63 @@ fun QwenApp(
                 page = AppPage.Workspace
             },
             onDismiss = { showModeSheet = false }
+        )
+    }
+
+    if (showComputeSheet) {
+        ComputeTargetSheet(onDismiss = { showComputeSheet = false })
+    }
+
+    // Host Phone A owner-approval dialog for incoming LAN pairing requests
+    pendingPairRequests.firstOrNull()?.let { req ->
+        AlertDialog(
+            onDismissRequest = { LocalApiServerController.denyPendingPeer(req.requestId) },
+            containerColor = OmniColors.Raised,
+            title = { Text(tr(R.string.peer_approve_dialog_title), color = OmniColors.Ink) },
+            text = {
+                Text(
+                    tr(R.string.peer_approve_dialog_body, req.clientName, req.remoteIp),
+                    color = OmniColors.Muted
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { LocalApiServerController.approvePendingPeer(req.requestId) }) {
+                    Text(tr(R.string.peer_approve_allow), color = OmniColors.Accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { LocalApiServerController.denyPendingPeer(req.requestId) }) {
+                    Text(tr(R.string.peer_approve_deny), color = OmniColors.Danger)
+                }
+            }
+        )
+    }
+
+    // Client Phone B confirmation dialog when opened via NFC tap or QR `bako://connect?...`
+    computeState.pendingConnectUri?.let { uri ->
+        AlertDialog(
+            onDismissRequest = ComputeTargetManager::dismissPendingConnectUri,
+            containerColor = OmniColors.Raised,
+            title = { Text(tr(R.string.peer_incoming_uri_title), color = OmniColors.Ink) },
+            text = {
+                Text(
+                    tr(R.string.peer_incoming_uri_body, uri.deviceName ?: uri.host, uri.host, uri.port),
+                    color = OmniColors.Muted
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    ComputeTargetManager.connectAndPair(context, uri)
+                    showComputeSheet = true
+                }) {
+                    Text(tr(R.string.peer_connect_action), color = OmniColors.Accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = ComputeTargetManager::dismissPendingConnectUri) {
+                    Text(tr(R.string.common_cancel), color = OmniColors.Muted)
+                }
+            }
         )
     }
 

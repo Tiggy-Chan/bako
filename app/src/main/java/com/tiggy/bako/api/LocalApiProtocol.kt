@@ -89,10 +89,8 @@ object LocalApiProtocol {
         return ((chars / 3.2) + 8).toInt().coerceAtLeast(1)
     }
 
-    /** Constant-time token comparison supporting both `Authorization: Bearer` and `x-api-key`. */
-    fun isAuthorized(headers: Map<String, String>, expectedToken: String): Boolean {
-        val cleanExpected = expectedToken.trim()
-        if (cleanExpected.isEmpty()) return false
+    /** Extracts the presented Bearer or x-api-key token from request headers. */
+    fun extractPresentedToken(headers: Map<String, String>): String {
         val authHeader = headers["authorization"]?.trim().orEmpty()
         val bearer = if (authHeader.startsWith("Bearer ", ignoreCase = true)) {
             authHeader.substring(7).trim()
@@ -100,7 +98,14 @@ object LocalApiProtocol {
             ""
         }
         val apiKey = headers["x-api-key"]?.trim().orEmpty()
-        val candidate = bearer.ifEmpty { apiKey }
+        return bearer.ifEmpty { apiKey }
+    }
+
+    /** Constant-time token comparison supporting both `Authorization: Bearer` and `x-api-key`. */
+    fun isAuthorized(headers: Map<String, String>, expectedToken: String): Boolean {
+        val cleanExpected = expectedToken.trim()
+        if (cleanExpected.isEmpty()) return false
+        val candidate = extractPresentedToken(headers)
         if (candidate.isEmpty()) return false
         return MessageDigest.isEqual(
             candidate.toByteArray(StandardCharsets.UTF_8),

@@ -16,6 +16,7 @@ import com.tiggy.bako.data.PackagedModelStatus
 import com.tiggy.bako.engine.InferenceKeepAliveManager
 import com.tiggy.bako.engine.LocalInferenceCoordinator
 import com.tiggy.bako.engine.OcrEngine
+import com.tiggy.bako.peer.ComputeTargetManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -86,6 +87,9 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             hubRepo.models.collect { refreshModels() }
         }
+        viewModelScope.launch {
+            ComputeTargetManager.state.collect { refreshModels() }
+        }
     }
 
     fun refreshModels() {
@@ -95,6 +99,22 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
         val installed = hubRepo.models.value
 
         val options = buildList {
+            val remoteState = ComputeTargetManager.state.value
+            if (remoteState.remoteHasModality("ocr")) {
+                val peerName = remoteState.activeRemotePeer?.deviceName ?: "远端设备"
+                val remoteOcr = remoteState.remoteModelsFor("ocr").firstOrNull()
+                add(
+                    OcrModelOption(
+                        id = "remote:${remoteOcr?.id ?: "ocr"}",
+                        name = "$peerName · ${remoteOcr?.name ?: "远端文档识别"}",
+                        flavor = OcrModelFlavor.PaddleOcrVl,
+                        modelFile = null,
+                        mmprojFile = null,
+                        ready = true,
+                        isBuiltIn = false
+                    )
+                )
+            }
             add(
                 OcrModelOption(
                     id = OcrRecord.BUILTIN_PADDLEOCR_ID,
@@ -232,9 +252,11 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun launchOcr(imageFile: File, title: String) {
+        val remoteState = ComputeTargetManager.state.value
+        val remoteClient = if (remoteState.remoteHasModality("ocr")) ComputeTargetManager.activeClient(getApplication()) else null
         refreshModels()
         val model = _state.value.activeModel
-        if (model == null || !model.ready || model.modelFile == null || model.mmprojFile == null) {
+        if (remoteClient == null && (model == null || !model.ready || model.modelFile == null || model.mmprojFile == null)) {
             _state.update {
                 it.copy(
                     activeJob = null,
@@ -245,9 +267,10 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
         }
         activeOcrJob?.cancel()
         val mode = _state.value.mode
+        val initialStage = if (remoteClient != null) "正在发送至 ${remoteState.activeRemotePeer?.deviceName ?: "远端设备"} 识别…" else "等待推理队列…"
         _state.update {
             it.copy(
-                activeJob = OcrJob(UUID.randomUUID().toString(), title, 0.08f, "等待推理队列…"),
+                activeJob = OcrJob(UUID.randomUUID().toString(), title, 0.08f, initialStage),
                 streamingPreview = "",
                 error = null
             )
@@ -256,26 +279,38 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
             val app = getApplication<Application>()
             InferenceKeepAliveManager.begin(app, "文档扫描 OCR", title, onCancel = ::cancelActive)
             try {
-                val record = coordinator.withInference("ocr:${title.hashCode()}") {
-                    engine.recognize(
+                val record = if (remoteClient != null) {
+                    val remoteOcrId = remoteState.remoteModelsFor("ocr").firstOrNull()?.id.orEmpty()
+                    remoteClient.recognizeDocument(
                         imageFile = imageFile,
-                        title = title,
                         mode = mode,
-                        modelFile = model.modelFile,
-                        mmprojFile = model.mmprojFile,
-                        modelId = model.id,
-                        modelName = model.name,
-                        flavor = model.flavor,
-                        onStreamText = { preview ->
-                            _state.update { it.copy(streamingPreview = preview) }
-                        },
-                        onUpdate = { upd ->
-                            _state.update { s ->
-                                s.copy(activeJob = s.activeJob?.copy(progress = upd.progress ?: s.activeJob.progress, stage = upd.stage ?: s.activeJob.stage))
+                        requestedModelId = remoteOcrId
+                    ) { stage ->
+                        _state.update { s -> s.copy(activeJob = s.activeJob?.copy(progress = 0.55f, stage = stage)) }
+                        InferenceKeepAliveManager.update(stage, 0.55f)
+                    }.copy(title = title)
+                } else {
+                    coordinator.withInference("ocr:${title.hashCode()}") {
+                        engine.recognize(
+                            imageFile = imageFile,
+                            title = title,
+                            mode = mode,
+                            modelFile = requireNotNull(model?.modelFile),
+                            mmprojFile = requireNotNull(model.mmprojFile),
+                            modelId = model.id,
+                            modelName = model.name,
+                            flavor = model.flavor,
+                            onStreamText = { preview ->
+                                _state.update { it.copy(streamingPreview = preview) }
+                            },
+                            onUpdate = { upd ->
+                                _state.update { s ->
+                                    s.copy(activeJob = s.activeJob?.copy(progress = upd.progress ?: s.activeJob.progress, stage = upd.stage ?: s.activeJob.stage))
+                                }
+                                InferenceKeepAliveManager.update(upd.stage ?: title, upd.progress)
                             }
-                            InferenceKeepAliveManager.update(upd.stage ?: title, upd.progress)
-                        }
-                    )
+                        )
+                    }
                 }
                 if (record == null) {
                     _state.update { it.copy(activeJob = null, error = "当前有其他本地推理任务正在执行，请稍后再试") }
@@ -296,6 +331,7 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelActive() {
         engine.cancelActive()
+        ComputeTargetManager.activeClient(getApplication())?.cancelCurrent()
         activeOcrJob?.cancel()
         _state.update { it.copy(activeJob = null, streamingPreview = "") }
     }

@@ -90,7 +90,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.compose.foundation.BorderStroke
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiggy.bako.R
+import com.tiggy.bako.peer.ComputeTargetManager
 import com.tiggy.bako.data.TaskUiState
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
@@ -257,6 +260,38 @@ fun WorkspaceTopBar(
                                 modifier = Modifier.size(13.dp)
                             )
                         }
+                    }
+                }
+            }
+            val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle()
+            val openComputeSheet = LocalOpenComputeTargetSheet.current
+            val activePeer = computeState.activeRemotePeer
+            if (activePeer != null && openComputeSheet != null) {
+                Surface(
+                    onClick = openComputeSheet,
+                    shape = RoundedCornerShape(999.dp),
+                    color = OmniColors.Field,
+                    border = BorderStroke(0.5.dp, OmniColors.Line),
+                    modifier = Modifier.padding(end = 4.dp)
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(if (computeState.activeRemoteOnline) OmniColors.Success else OmniColors.Warning)
+                        )
+                        Text(
+                            activePeer.deviceName.take(12),
+                            color = OmniColors.Ink,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
