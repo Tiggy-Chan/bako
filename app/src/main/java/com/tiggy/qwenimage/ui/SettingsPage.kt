@@ -73,8 +73,8 @@ import kotlin.math.roundToInt
 
 private enum class SettingsTab { General, LocalApi, Agent, Chat, Decision, Image, Video, Music, Voice }
 
-private val ContextWindowPresets = listOf(2048, 4096, 8192, 16384, 32768, 65536)
-private val MaxNewTokenPresets = listOf(512, 1024, 2048, 4096, 8192)
+private val ContextWindowPresets = listOf(4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576)
+private val MaxNewTokenPresets = listOf(512, 1024, 2048, 4096, 8192, 16384)
 private val VideoFramePresets = listOf(9, 17, 25, 33)
 private val MiniMaxH3FramePresets = listOf(5, 22, 39, 56)
 private val MusicDurationPresets = listOf(15, 30, 60, 90)
@@ -346,7 +346,7 @@ fun SettingsPage(
                                         OmniTextField(
                                             value = contextInput,
                                             onValueChange = {
-                                                contextInput = it.filter(Char::isDigit).take(6)
+                                                contextInput = it.filter(Char::isDigit).take(7)
                                                 contextInputError = null
                                             },
                                             label = tr(R.string.settings_custom_context_label),
@@ -925,5 +925,8 @@ internal fun samplerDisplayLabel(sampler: String): String = when (sampler) {
     else -> sampler
 }
 
-private fun formatTokenCount(tokens: Int): String =
-    if (tokens >= 1024 && tokens % 1024 == 0) "${tokens / 1024}K" else tokens.toString()
+private fun formatTokenCount(tokens: Int): String = when {
+    tokens >= 1_048_576 && tokens % 1_048_576 == 0 -> "${tokens / 1_048_576}M"
+    tokens >= 1024 && tokens % 1024 == 0 -> "${tokens / 1024}K"
+    else -> tokens.toString()
+}

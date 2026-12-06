@@ -80,13 +80,13 @@
     <string name="settings_hub_mirror">モデルダウンロードミラー</string>
     <string name="settings_chat_inference">チャット推論</string>
     <string name="settings_max_context">最大コンテキスト長</string>
-    <string name="settings_custom_context_label">カスタム上限 (512–131072)</string>
+    <string name="settings_custom_context_label">カスタム上限 (512–1048576)</string>
     <string name="settings_int_range_error">%1$d から %2$d の整数を入力してください</string>
     <string name="settings_context_current">現在 %1$d tokens</string>
     <string name="settings_context_loaded">読込済みモデル上限 %1$d（有効 %2$d）</string>
     <string name="settings_context_mnn_note">MNN上限 65536；長文には Q8_0 / Q4_0 KV推奨</string>
     <string name="settings_max_output">最大出力トークン</string>
-    <string name="settings_custom_output_label">カスタム最大出力 (128–32768)</string>
+    <string name="settings_custom_output_label">カスタム最大出力 (128–65536)</string>
     <string name="settings_temperature">温度 (Temperature)</string>
     <string name="settings_temperature_greedy">0.00 · 確定的出力</string>
     <string name="settings_top_p">Top-P</string>

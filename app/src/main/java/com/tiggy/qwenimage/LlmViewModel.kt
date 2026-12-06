@@ -1758,9 +1758,9 @@ class LlmViewModel(
 
     companion object {
         const val MIN_CONTEXT_TOKENS = 512
-        const val MAX_CONTEXT_TOKENS = 131_072
+        const val MAX_CONTEXT_TOKENS = 1_048_576
         const val MIN_MAX_NEW_TOKENS = 128
-        const val MAX_MAX_NEW_TOKENS = 32_768
+        const val MAX_MAX_NEW_TOKENS = 65_536
         private const val DEFAULT_MODEL = "qwen35-0.8b"
         private const val DEFAULT_CONTEXT_TOKENS = 4096
         private const val DEFAULT_MAX_NEW_TOKENS = 1024
@@ -1768,7 +1768,7 @@ class LlmViewModel(
         private const val DEFAULT_TEMPERATURE = 0.7f
         private const val DEFAULT_TOP_P = 0.9f
         private const val DEFAULT_REPEAT_PENALTY = 1.1f
-        private const val MAX_INPUT_CHARACTERS = 32_000
+        private const val MAX_INPUT_CHARACTERS = 512_000
 
         fun newConversation(modelId: String = DEFAULT_MODEL) = LlmConversation(
             id = UUID.randomUUID().toString(), title = "新对话", modelId = modelId

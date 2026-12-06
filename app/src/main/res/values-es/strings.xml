@@ -80,13 +80,13 @@
     <string name="settings_hub_mirror">Espejo de descarga</string>
     <string name="settings_chat_inference">Inferencia de chat</string>
     <string name="settings_max_context">Ventana de contexto máx.</string>
-    <string name="settings_custom_context_label">Límite personalizado (512–131072)</string>
+    <string name="settings_custom_context_label">Límite personalizado (512–1048576)</string>
     <string name="settings_int_range_error">Introduce un entero entre %1$d y %2$d</string>
     <string name="settings_context_current">Actual: %1$d tokens</string>
     <string name="settings_context_loaded">Ventana del modelo %1$d (activa %2$d)</string>
     <string name="settings_context_mnn_note">Límite MNN 65536; se recomienda caché KV Q8_0 / Q4_0</string>
     <string name="settings_max_output">Máx. tokens de salida</string>
-    <string name="settings_custom_output_label">Salida personalizada (128–32768)</string>
+    <string name="settings_custom_output_label">Salida personalizada (128–65536)</string>
     <string name="settings_temperature">Temperatura</string>
     <string name="settings_temperature_greedy">0.00 · Determinista</string>
     <string name="settings_top_p">Top-P</string>

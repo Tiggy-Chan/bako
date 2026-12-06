@@ -80,13 +80,13 @@
     <string name="settings_hub_mirror">模型下載鏡像</string>
     <string name="settings_chat_inference">對話推論</string>
     <string name="settings_max_context">最大上下文視窗</string>
-    <string name="settings_custom_context_label">自訂上下文上限 (512–131072)</string>
+    <string name="settings_custom_context_label">自訂上下文上限 (512–1048576)</string>
     <string name="settings_int_range_error">請輸入 %1$d 到 %2$d 之間的整數</string>
     <string name="settings_context_current">目前已設 %1$d tokens</string>
     <string name="settings_context_loaded">已載入模型訓練視窗 %1$d（生效 %2$d）</string>
     <string name="settings_context_mnn_note">MNN 上限 65536；長視窗建議搭配 Q8_0 / Q4_0 KV 快取</string>
     <string name="settings_max_output">單次最大輸出</string>
-    <string name="settings_custom_output_label">自訂最大輸出 (128–32768)</string>
+    <string name="settings_custom_output_label">自訂最大輸出 (128–65536)</string>
     <string name="settings_temperature">溫度（Temperature）</string>
     <string name="settings_temperature_greedy">0.00 · 貪婪確定性輸出</string>
     <string name="settings_top_p">核採樣（Top-P）</string>

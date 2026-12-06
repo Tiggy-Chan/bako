@@ -659,6 +659,19 @@ struct LlamaChatSession::Impl {
         return tokens;
     }
 
+    // Tokenizes a mid-generation control fragment (e.g. "\n</think>\n\n") without prepending BOS.
+    std::vector<llama_token> TokenizeFragment(const std::string& text) const {
+        if (text.empty() || !vocab) return {};
+        const int32_t len = static_cast<int32_t>(std::min<size_t>(text.size(), INT32_MAX));
+        const int32_t count = llama_tokenize(vocab, text.data(), len, nullptr, 0, /*add_special=*/false, /*parse_special=*/true);
+        if (count >= 0) return {};
+        std::vector<llama_token> tokens(static_cast<size_t>(-count));
+        const int32_t written = llama_tokenize(vocab, text.data(), len, tokens.data(), -count, false, true);
+        if (written < 0) return {};
+        tokens.resize(static_cast<size_t>(written));
+        return tokens;
+    }
+
     std::string TokenToPiece(llama_token tok, bool special = false) const {
         char stackBuf[128];
         int32_t n = llama_token_to_piece(vocab, tok, stackBuf, sizeof(stackBuf), 0, special);
@@ -819,8 +832,8 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
     std::lock_guard<std::mutex> lock(impl_->executionMutex);
     impl_->cancelled.store(false);
     error.clear();
-    if (threadCount < 1 || threadCount > 16 || contextTokens < 512 || contextTokens > 131072) {
-        error = "推理线程或上下文预算无效（支持 512–131072 tokens）";
+    if (threadCount < 1 || threadCount > 16 || contextTokens < 512 || contextTokens > kMaxSupportedContextTokens) {
+        error = "推理线程或上下文预算无效（支持 512–1048576 tokens）";
         return false;
     }
     std::error_code ec;
@@ -971,24 +984,28 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
         const PerfCoreTopology topo = DetectPerfCoreTopology();
         const int decThreads = topo.hasHeterogeneousMask ? std::clamp(threadCount, 2, topo.perfCoreCount) : std::clamp(threadCount, 2, 8);
         const int batThreads = topo.hasHeterogeneousMask ? topo.perfCoreCount : std::clamp(std::max(threadCount, topo.perfCoreCount), 2, 8);
-        const int prefKv = (isQwen4 && kvQuantMode == 0) ? 1 : kvQuantMode;
+        const int prefKv = ResolvePreferredKvQuantMode(isQwen4, effectiveCtx, kvQuantMode);
         const int32_t initBatch = hexPlan.valid ? hexPlan.nBatch : kDefaultBatchSize;
-        const int32_t initUbatch = hexPlan.valid ? hexPlan.nUbatch : initBatch;
-        const uint32_t targetRsSeq = (nMtpLayers > 0) ? 6u : 2u;
+        const int32_t initUbatch = ResolveUltraLongContextUbatch(
+            effectiveCtx, hexPlan.valid ? hexPlan.nUbatch : initBatch, hexPlan.valid);
+        const bool wantMtp = ShouldEnableMtpForContext(effectiveCtx, nMtpLayers);
+        const uint32_t targetRsSeq = wantMtp ? 6u : 2u;
 
         auto makeCtx = [&](int ctxLen, int kvMode, int32_t bat, int32_t ubat, bool isMtp) -> llama_context* {
             auto cp = llama_context_default_params();
             if (isMtp) cp.ctx_type = LLAMA_CONTEXT_TYPE_MTP;
+            const int32_t safeUbat = std::max<int32_t>(4, ResolveUltraLongContextUbatch(ctxLen, ubat, hexPlan.valid));
+            const int32_t safeBat = std::max(bat, safeUbat);
             cp.n_ctx = static_cast<uint32_t>(ctxLen);
-            cp.n_batch = static_cast<uint32_t>(bat);
-            cp.n_ubatch = static_cast<uint32_t>(std::min(bat, ubat));
-            cp.n_rs_seq = isMtp ? 0u : targetRsSeq;
+            cp.n_batch = static_cast<uint32_t>(safeBat);
+            cp.n_ubatch = static_cast<uint32_t>(safeUbat);
+            cp.n_rs_seq = isMtp ? 0u : (ShouldEnableMtpForContext(ctxLen, nMtpLayers) ? 6u : 2u);
             cp.n_threads = decThreads;
             cp.n_threads_batch = batThreads;
             cp.flash_attn_type = isQwen4 ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
             if (kvMode == 1) { cp.type_k = GGML_TYPE_Q8_0; cp.type_v = GGML_TYPE_Q8_0; }
             else if (kvMode == 2) { cp.type_k = GGML_TYPE_Q4_0; cp.type_v = GGML_TYPE_Q4_0; }
-            cp.offload_kqv = offloadActive;
+            cp.offload_kqv = offloadActive && ShouldOffloadKqvToHexagon(ctxLen, hexPlan.valid);
             cp.op_offload = offloadActive;
             cp.abort_callback = [](void* d) { return static_cast<std::atomic<bool>*>(d)->load(); };
             cp.abort_callback_data = &impl_->cancelled;
@@ -999,22 +1016,42 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
         int32_t actualBatch = initBatch;
         int32_t actualUbatch = initUbatch;
         struct CtxAttempt { int ctx; int kv; int32_t bat; int32_t ubat; };
+        const int32_t compBat = std::min(initBatch, kCompactBatchSize);
+        const int32_t compUbat = std::min(initUbatch, hexPlan.valid ? 64 : kCompactBatchSize);
         std::vector<CtxAttempt> attempts = {
             {effectiveCtx, prefKv, initBatch, initUbatch},
-            {effectiveCtx, prefKv == 0 ? 1 : 0, initBatch, initUbatch},
-            {effectiveCtx, prefKv, std::min(initBatch, kCompactBatchSize), std::min(initUbatch, hexPlan.valid ? 64 : kCompactBatchSize)},
-            {effectiveCtx, 0, std::min(initBatch, kCompactBatchSize), std::min(initUbatch, hexPlan.valid ? 64 : kCompactBatchSize)},
         };
-        for (int c : {std::min(effectiveCtx / 2, 8192), 4096, 2048, 1024, 512}) {
+        if (effectiveCtx >= 524288 && hexPlan.valid) {
+            attempts.push_back({effectiveCtx, 2, std::min(initBatch, 32), 8});
+        } else {
+            if (prefKv != 2 && effectiveCtx >= 131072) {
+                attempts.push_back({effectiveCtx, 2, compBat, compUbat});
+            }
+            if (effectiveCtx < 131072) {
+                attempts.push_back({effectiveCtx, prefKv == 0 ? 1 : 0, initBatch, initUbatch});
+            }
+            attempts.push_back({effectiveCtx, prefKv, compBat, compUbat});
+            if (effectiveCtx < 131072) {
+                attempts.push_back({effectiveCtx, 0, compBat, compUbat});
+            }
+        }
+        for (int c : {524288, 262144, 131072, 65536, 32768, 16384, 8192, 4096, 2048, 1024, 512}) {
             if (c < effectiveCtx && c >= 512) {
-                attempts.push_back({c, prefKv == 0 ? 1 : prefKv, std::min(initBatch, kCompactBatchSize), std::min(initUbatch, hexPlan.valid ? 64 : kCompactBatchSize)});
-                attempts.push_back({c, 0, std::min(initBatch, kCompactBatchSize), std::min(initUbatch, hexPlan.valid ? 64 : kCompactBatchSize)});
+                const int stepKv = ResolvePreferredKvQuantMode(isQwen4, c, kvQuantMode);
+                const int32_t stepUbat = ResolveUltraLongContextUbatch(c, compUbat, hexPlan.valid);
+                attempts.push_back({c, stepKv, compBat, stepUbat});
+                if (stepKv != 0 && c < 131072) attempts.push_back({c, 0, compBat, stepUbat});
             }
         }
         ClearLastNativeError();
         for (const auto& a : attempts) {
             impl_->context = makeCtx(a.ctx, a.kv, a.bat, a.ubat, /*isMtp=*/false);
             if (impl_->context) {
+                if (a.ctx != effectiveCtx) {
+                    __android_log_print(ANDROID_LOG_WARN, kLogTag,
+                                        "Auto-adjusted context %d -> %d (kv=%d, batch=%d/%d) to fit available RAM",
+                                        effectiveCtx, a.ctx, a.kv, a.bat, a.ubat);
+                }
                 effectiveCtx = a.ctx; actualKv = a.kv; actualBatch = a.bat; actualUbatch = a.ubat;
                 break;
             }
@@ -1043,7 +1080,7 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             if (topo.hasHeterogeneousMask) backendLabel += " · P" + std::to_string(decThreads);
         }
 
-        if (nMtpLayers > 0) {
+        if (ShouldEnableMtpForContext(effectiveCtx, nMtpLayers)) {
             const int32_t mtpBat = hexPlan.valid ? std::min(actualBatch, hexPlan.mtpBatch) : actualBatch;
             const int32_t mtpUbat = hexPlan.valid ? std::min(actualUbatch, hexPlan.mtpUbatch) : actualUbatch;
             llama_context* mctx = makeCtx(effectiveCtx, actualKv, mtpBat, mtpUbat, /*isMtp=*/true);
@@ -1299,6 +1336,13 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             return result;
         }
         result.prefillUs = std::max<int64_t>(0, NowUs() - t0);
+        const size_t newPrefillTok = promptTokens.size() - common;
+        __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                            "Prefill %zu/%zu tok (reused=%zu) in %.2fs (%.1f tok/s) effort=%d maxNew=%d ctx=%d",
+                            newPrefillTok, promptTokens.size(), common,
+                            static_cast<double>(result.prefillUs) / 1e6,
+                            result.prefillUs > 0 ? (static_cast<double>(newPrefillTok) * 1e6 / static_cast<double>(result.prefillUs)) : 0.0,
+                            clampedEffort, request.maxNewTokens, impl_->contextTokens.load());
         impl_->kvTokens = promptTokens;
         currentPos = static_cast<int32_t>(promptTokens.size());
     }
@@ -1322,10 +1366,14 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
     Utf8Emitter emitter(onToken);
     if (promptOpenedThink) emitter.Feed("<think>\n", 8);
     bool stoppedByCb = false, hitEog = false, inInklingThink = false;
+    const bool isInkling = impl_->IsInklingModel();
+    bool inStandardThink = promptOpenedThink && !isInkling;
+    int thinkTokens = 0;
+    const int effectiveThinkBudget = ComputeEffectiveThinkingBudget(
+        request.maxNewTokens, request.thinkingBudgetTokens, ClampReasoningEffort(request.reasoningEffort));
     int generated = 0;
     const int64_t decodeStart = NowUs();
     std::string decodeError;
-    const bool isInkling = impl_->IsInklingModel();
     static constexpr const char* kStops[] = {
         "<|im_end|>", "<|eot_id|>", "<end_of_turn>", "<|endoftext|>", "<|end|>", "</s>", "<|content_model_end_sampling|>"
     };
@@ -1344,7 +1392,12 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             else if (sp == "<|end_message|>") { if (inInklingThink) { inInklingThink = false; piece = "\n</think>\n\n"; } }
             else if (sp != "<|message_model|>" && sp != "<|content_text|>") piece = impl_->TokenToPiece(tok, false);
         } else {
-            piece = (sp == "<think>" || sp == "</think>") ? sp : impl_->TokenToPiece(tok, false);
+            if (sp == "<think>") { inStandardThink = true; piece = sp; }
+            else if (sp == "</think>") { inStandardThink = false; piece = sp; }
+            else {
+                if (inStandardThink) ++thinkTokens;
+                piece = impl_->TokenToPiece(tok, false);
+            }
         }
         if (!piece.empty() && !emitter.Feed(piece.data(), piece.size())) {
             stoppedByCb = true;
@@ -1353,6 +1406,38 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
         }
         ++generated;
         return generated < request.maxNewTokens && currentPos < impl_->contextTokens;
+    };
+    // Gracefully closes </think> when thinking budget is reached so the post-think answer / tool call
+    // always gets generated cleanly without starving on max_tokens.
+    auto tryForceCloseThink = [&]() -> bool {
+        if (!inStandardThink || effectiveThinkBudget <= 0 || thinkTokens < effectiveThinkBudget || impl_->cancelled.load()) {
+            return false;
+        }
+        inStandardThink = false;
+        static constexpr const char kCloseThink[] = "\n</think>\n\n";
+        const auto closeToks = impl_->TokenizeFragment(kCloseThink);
+        if (closeToks.empty() || currentPos + static_cast<int32_t>(closeToks.size()) + 1 >= impl_->contextTokens) {
+            return false;
+        }
+        if (!emitter.Feed(kCloseThink, sizeof(kCloseThink) - 1)) {
+            stoppedByCb = true;
+            impl_->cancelled.store(true);
+            return true;
+        }
+        if (!impl_->DecodeTokens(closeToks.data(), closeToks.size(), currentPos, decodeError)) {
+            if (!impl_->cancelled.load()) result.error = decodeError;
+            return true;
+        }
+        if (!isVisionTurn) {
+            impl_->kvTokens.insert(impl_->kvTokens.end(), closeToks.begin(), closeToks.end());
+        }
+        impl_->mtpKvSynced = false;
+        currentPos += static_cast<int32_t>(closeToks.size());
+        generated += static_cast<int>(closeToks.size());
+        __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                            "Thinking budget reached (%d/%d tok), injected </think> cleanly at pos=%d",
+                            thinkTokens, effectiveThinkBudget, currentPos);
+        return true;
     };
 
     const bool useMtpSpec = !isVisionTurn && impl_->mtpContext && impl_->mtpKvSynced &&
@@ -1464,6 +1549,13 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
                     impl_->mtpKvSynced = false;
                 }
                 currentPos += static_cast<int32_t>(nCommitted);
+                if (tryForceCloseThink()) {
+                    if (impl_->cancelled.load() || !result.error.empty() || generated >= request.maxNewTokens) break;
+                    curToken = llama_sampler_sample(sampler, impl_->context, -1);
+                    keepGoing = emitToken(curToken);
+                    if (!keepGoing) break;
+                    continue;
+                }
                 if (!keepGoing || nextTok == LLAMA_TOKEN_NULL) break;
                 curToken = nextTok;
             }
@@ -1475,6 +1567,10 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             }
         } else {
             while (!impl_->cancelled.load() && generated < request.maxNewTokens && currentPos < impl_->contextTokens) {
+                if (tryForceCloseThink()) {
+                    if (impl_->cancelled.load() || !result.error.empty() || generated >= request.maxNewTokens) break;
+                    continue;
+                }
                 const llama_token nextTok = llama_sampler_sample(sampler, impl_->context, -1);
                 if (!emitToken(nextTok)) break;
                 if (generated >= request.maxNewTokens || currentPos + 1 >= impl_->contextTokens) break;
@@ -1493,6 +1589,11 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
     }
 
     result.decodeUs = std::max<int64_t>(0, NowUs() - decodeStart);
+    __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                        "Decode %d tok in %.2fs (%.1f tok/s) finish=%s",
+                        generated, static_cast<double>(result.decodeUs) / 1e6,
+                        result.decodeUs > 0 ? (static_cast<double>(generated) * 1e6 / static_cast<double>(result.decodeUs)) : 0.0,
+                        hitEog ? "eog" : (stoppedByCb ? "cancelled" : "max_tokens"));
     emitter.Finish(impl_->cancelled.load() || stoppedByCb);
     result.text = emitter.text();
     result.generatedTokens = generated;

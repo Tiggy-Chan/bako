@@ -145,6 +145,27 @@ static void ProveHexagonIovaInvariants() {
         const auto p = PlanHexagonOffload(q4Ud);
         assert(p.valid && p.neededSessions == 4 && p.nGpuLayers == -1 && p.nUbatch == 128 && !p.spillDenseToOpenCl);
     }
+    // Ultra-long context KV offload, ubatch scratchpad, KV floor, and MTP budget invariants.
+    assert(ShouldOffloadKqvToHexagon(4096, true));
+    assert(ShouldOffloadKqvToHexagon(65536, true));
+    assert(!ShouldOffloadKqvToHexagon(131072, true));
+    assert(!ShouldOffloadKqvToHexagon(1048576, true));
+    assert(ShouldOffloadKqvToHexagon(1048576, false));
+    assert(ResolveUltraLongContextUbatch(65536, 64, true) == 64);
+    assert(ResolveUltraLongContextUbatch(262144, 128, true) == 64);
+    assert(ResolveUltraLongContextUbatch(524288, 128, true) == 64);
+    assert(ResolveUltraLongContextUbatch(1048576, 64, true) == 64);
+    assert(ResolveUltraLongContextUbatch(1048576, 16, true) == 16);
+    assert(ResolveUltraLongContextUbatch(1048576, 128, false) == 128);
+    assert(ShouldEnableMtpForContext(262144, 1));
+    assert(!ShouldEnableMtpForContext(524288, 1));
+    assert(!ShouldEnableMtpForContext(1048576, 1));
+    assert(!ShouldEnableMtpForContext(4096, 0));
+    assert(ResolvePreferredKvQuantMode(true, 1048576, 0) == 2);
+    assert(ResolvePreferredKvQuantMode(true, 1048576, 1) == 2);
+    assert(ResolvePreferredKvQuantMode(false, 524288, 0) == 2);
+    assert(ResolvePreferredKvQuantMode(true, 262144, 0) == 2);
+    assert(ResolvePreferredKvQuantMode(true, 65536, 0) == 1);
     std::printf("[PASS] Hexagon IOVA safety & Qwen4 placement (50,000 property cases)\n");
 }
 
@@ -281,6 +302,22 @@ static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
     assert(std::string(InklingEffortString(ReasoningEffortLevel::XHigh)) == "1.0");
     assert(ClampReasoningEffort(-99) == ReasoningEffortLevel::Off);
     assert(ClampReasoningEffort(99) == ReasoningEffortLevel::XHigh);
+
+    // Thinking budget non-starvation invariant: never exhausts maxNewTokens inside <think>.
+    assert(ComputeEffectiveThinkingBudget(16384, 0, ReasoningEffortLevel::Off) == 0);
+    assert(ComputeEffectiveThinkingBudget(16384, 0, ReasoningEffortLevel::Low) == 1024);
+    assert(ComputeEffectiveThinkingBudget(16384, 0, ReasoningEffortLevel::High) == 2560);
+    assert(ComputeEffectiveThinkingBudget(16384, 0, ReasoningEffortLevel::XHigh) == 4096);
+    assert(ComputeEffectiveThinkingBudget(32768, 2048, ReasoningEffortLevel::XHigh) == 2048);
+    assert(ComputeEffectiveThinkingBudget(8192, 99999, ReasoningEffortLevel::XHigh) == 6144);
+    for (int maxNew : {128, 512, 2048, 8192, 16384, 32768, 65536}) {
+        for (int req : {0, 100, 2048, 20000, 100000}) {
+            for (auto lvl : {ReasoningEffortLevel::Low, ReasoningEffortLevel::High, ReasoningEffortLevel::XHigh}) {
+                const int b = ComputeEffectiveThinkingBudget(maxNew, req, lvl);
+                assert(b >= 64 && b < maxNew);
+            }
+        }
+    }
 
     // 3. UTF-8 byte sequence validity: reject overlong, surrogates (U+D800..U+DFFF), and > U+10FFFF.
     const std::string badUtf8[] = {

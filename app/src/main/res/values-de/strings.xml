@@ -80,13 +80,13 @@
     <string name="settings_hub_mirror">Modell-Mirror</string>
     <string name="settings_chat_inference">Chat-Inferenz</string>
     <string name="settings_max_context">Max. Kontextfenster</string>
-    <string name="settings_custom_context_label">Benutzerdefiniertes Limit (512–131072)</string>
+    <string name="settings_custom_context_label">Benutzerdefiniertes Limit (512–1048576)</string>
     <string name="settings_int_range_error">Bitte eine ganze Zahl zwischen %1$d und %2$d eingeben</string>
     <string name="settings_context_current">Eingestellt: %1$d Tokens</string>
     <string name="settings_context_loaded">Modell-Kontext %1$d (aktiv %2$d)</string>
     <string name="settings_context_mnn_note">MNN-Limit 65536; Q8_0 / Q4_0 KV für lange Kontexte empfohlen</string>
     <string name="settings_max_output">Max. Ausgabe-Tokens</string>
-    <string name="settings_custom_output_label">Benutzerdefinierte Ausgabe (128–32768)</string>
+    <string name="settings_custom_output_label">Benutzerdefinierte Ausgabe (128–65536)</string>
     <string name="settings_temperature">Temperatur</string>
     <string name="settings_temperature_greedy">0.00 · Deterministisch</string>
     <string name="settings_top_p">Top-P</string>

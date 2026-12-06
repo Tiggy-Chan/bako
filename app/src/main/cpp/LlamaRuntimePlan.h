@@ -15,6 +15,40 @@ namespace omni::plan {
 
 constexpr uint64_t kMiB = 1024ULL * 1024ULL;
 constexpr uint64_t kGiB = 1024ULL * kMiB;
+constexpr int32_t kMaxSupportedContextTokens = 1048576; // 1M native context (Qwen4-35B-A3B)
+
+// Formal Hexagon KV offload policy:
+// At n_ctx <= 65536, Q8_0 KV fits inside 4x HTP v75 session IOVA alongside 10.2 GiB weights.
+// Above 65536 (128K..1M), keep all weights on HTP NPU and place the large KV cache in host LPDDR5X RAM
+// so per-session HTP IOVA never exceeds the 3192 MiB hardware window.
+constexpr bool ShouldOffloadKqvToHexagon(int32_t ctxLen, bool usingHexagon) {
+    return !usingHexagon || ctxLen <= 65536;
+}
+
+// Formal ultra-long context Hexagon compute scratchpad bound:
+// With patches/llama-offload-kqv-flash-attn.patch keeping KV/QSA/flash-attn on CPU when offload_kqv=false,
+// HTP compute scratchpads drop to ~7-16 MiB even at 1M; capping ubatch <= 64 keeps CPU sparse mask
+// scratchpad bounded (<= 128 MiB @ 1M) while preserving full 55 tok/s Hexagon prefill speed.
+constexpr int32_t ResolveUltraLongContextUbatch(int32_t ctxLen, int32_t baseUbatch, bool usingHexagon) {
+    if (!usingHexagon) return baseUbatch;
+    if (ctxLen >= 262144) return std::min<int32_t>(baseUbatch, 64);
+    return baseUbatch;
+}
+
+// At >=512K context, disabling the secondary MTP context saves ~720 MiB MTP KV + ~1.18 GiB HTP3 compute
+// buffer + 50 MiB recurrent rollback slots so full 1M (1,048,576) native context fits inside 24 GB RAM.
+constexpr bool ShouldEnableMtpForContext(int32_t ctxLen, int32_t nMtpLayers) {
+    return nMtpLayers > 0 && ctxLen < 524288;
+}
+
+// Mandatory KV quantization safety floor for ultra-long contexts:
+// At 512K..1M, Q8_0 (14.4 GiB) or FP16 (28.8 GiB) KV cannot fit alongside 10 GiB weights on 24 GB RAM;
+// enforce Q4_0 (7.03 GiB @ 1M) automatically.
+constexpr int ResolvePreferredKvQuantMode(bool isQwen4, int32_t ctxLen, int requestedKvMode) {
+    if (ctxLen >= 524288) return 2;
+    if (isQwen4 && requestedKvMode == 0) return (ctxLen >= 262144) ? 2 : 1;
+    return requestedKvMode;
+}
 constexpr size_t kMaxHexagonSessions = 4;
 // Snapdragon 8 Gen 3 (HTP v75) virtual session window is ~3192 MiB (3347095552 B);
 // keep 192 MiB safety headroom below hardware vmem so fastrpc_mmap never overflows.
@@ -324,6 +358,25 @@ constexpr ReasoningEffortLevel ClampReasoningEffort(int raw) {
          : (raw == 1) ? ReasoningEffortLevel::Low
          : (raw == 2) ? ReasoningEffortLevel::High
                       : ReasoningEffortLevel::XHigh;
+}
+
+// Formal thinking-budget invariant:
+// Never let an unbounded <think> chain consume 100% of maxNewTokens and starve the final answer.
+// Always reserves answerReserve = clamp(maxNewTokens / 4, 512, 4096) tokens for the post-</think>
+// response / tool call. Honors explicit caller budgets (e.g. Anthropic thinking.budget_tokens)
+// while applying safe soft ceilings per effort tier when unspecified.
+constexpr int ComputeEffectiveThinkingBudget(int maxNewTokens, int requestedThinkingBudget, ReasoningEffortLevel effort) {
+    if (effort == ReasoningEffortLevel::Off || maxNewTokens <= 64) return 0;
+    const int quarter = maxNewTokens / 4;
+    const int answerReserve = std::min(maxNewTokens / 2, std::min(4096, std::max(512, quarter)));
+    const int maxAllowed = std::max(64, maxNewTokens - answerReserve);
+    if (requestedThinkingBudget > 0) {
+        return std::min(requestedThinkingBudget, maxAllowed);
+    }
+    const int tierCap = (effort == ReasoningEffortLevel::Low) ? 1024
+                      : (effort == ReasoningEffortLevel::High) ? 2560
+                      : 4096;
+    return std::min(maxAllowed, tierCap);
 }
 
 constexpr const char* Qwen4EffortString(ReasoningEffortLevel effort) {

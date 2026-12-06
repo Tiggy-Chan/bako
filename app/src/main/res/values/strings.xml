@@ -80,13 +80,13 @@
     <string name="settings_hub_mirror">Model download mirror</string>
     <string name="settings_chat_inference">Chat Inference</string>
     <string name="settings_max_context">Max context window</string>
-    <string name="settings_custom_context_label">Custom context limit (512–131072)</string>
+    <string name="settings_custom_context_label">Custom context limit (512–1048576)</string>
     <string name="settings_int_range_error">Enter an integer between %1$d and %2$d</string>
     <string name="settings_context_current">Set to %1$d tokens</string>
     <string name="settings_context_loaded">Loaded model train window %1$d (active %2$d)</string>
     <string name="settings_context_mnn_note">MNN cap 65536; Q8_0 / Q4_0 KV cache recommended for long windows</string>
     <string name="settings_max_output">Max output tokens</string>
-    <string name="settings_custom_output_label">Custom max output (128–32768)</string>
+    <string name="settings_custom_output_label">Custom max output (128–65536)</string>
     <string name="settings_temperature">Temperature</string>
     <string name="settings_temperature_greedy">0.00 · Greedy deterministic</string>
     <string name="settings_top_p">Top-P</string>

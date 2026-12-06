@@ -5,12 +5,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE="$ROOT/third_party/llama.cpp"
 PATCH="$ROOT/patches/llama-elephant-decision.patch"
 QWEN4_PATCH="$ROOT/patches/llama-qwen4-tokenizer.patch"
+OFFLOAD_KQV_PATCH="$ROOT/patches/llama-offload-kqv-flash-attn.patch"
 EXPECTED="6d8a8886fa44a4a404c58ace93052ea680193981"
 [[ "$(git -C "$SOURCE" rev-parse HEAD)" == "$EXPECTED" ]] || {
     echo "llama.cpp must be at $EXPECTED" >&2
     exit 1
 }
-for p in "$PATCH" "$QWEN4_PATCH"; do
+for p in "$PATCH" "$QWEN4_PATCH" "$OFFLOAD_KQV_PATCH"; do
     if git -C "$SOURCE" apply --check "$p" >/dev/null 2>&1; then
         git -C "$SOURCE" apply "$p"
     elif git -C "$SOURCE" apply --reverse --check "$p" >/dev/null 2>&1; then

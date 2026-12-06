@@ -80,13 +80,13 @@
     <string name="settings_hub_mirror">Downloadmirror</string>
     <string name="settings_chat_inference">Chat-inferentie</string>
     <string name="settings_max_context">Max. contextvenster</string>
-    <string name="settings_custom_context_label">Aangepaste limiet (512–131072)</string>
+    <string name="settings_custom_context_label">Aangepaste limiet (512–1048576)</string>
     <string name="settings_int_range_error">Voer een geheel getal in tussen %1$d en %2$d</string>
     <string name="settings_context_current">Ingesteld: %1$d tokens</string>
     <string name="settings_context_loaded">Modelvenster %1$d (actief %2$d)</string>
     <string name="settings_context_mnn_note">MNN-limiet 65536; Q8_0 / Q4_0 KV aanbevolen</string>
     <string name="settings_max_output">Max. uitvoertokens</string>
-    <string name="settings_custom_output_label">Aangepaste uitvoer (128–32768)</string>
+    <string name="settings_custom_output_label">Aangepaste uitvoer (128–65536)</string>
     <string name="settings_temperature">Temperatuur</string>
     <string name="settings_temperature_greedy">0.00 · Deterministisch</string>
     <string name="settings_top_p">Top-P</string>

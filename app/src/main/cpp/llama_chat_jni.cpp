@@ -84,8 +84,8 @@ JNIEXPORT jstring JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_n
 
 JNIEXPORT jobject JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeGenerate(
     JNIEnv* env, jclass, jlong handle, jstring conversationId, jobjectArray roles, jobjectArray contents,
-    jobjectArray imagePaths, jint maxNewTokens, jint reasoningEffort, jfloat temperature, jfloat topP, jint topK,
-    jfloat repeatPenalty, jobject callback) {
+    jobjectArray imagePaths, jint maxNewTokens, jint reasoningEffort, jint thinkingBudgetTokens,
+    jfloat temperature, jfloat topP, jint topK, jfloat repeatPenalty, jobject callback) {
     try {
         if (handle == 0) {
             ThrowIllegalState(env, "GGUF 模型尚未加载");
@@ -139,6 +139,7 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_n
                 std::move(messages),
                 maxNewTokens,
                 reasoningEffort,
+                thinkingBudgetTokens,
                 temperature,
                 topP,
                 topK,

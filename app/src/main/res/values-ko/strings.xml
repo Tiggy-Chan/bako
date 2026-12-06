@@ -80,13 +80,13 @@
     <string name="settings_hub_mirror">모델 다운로드 미러</string>
     <string name="settings_chat_inference">대화 추론</string>
     <string name="settings_max_context">최대 컨텍스트 창</string>
-    <string name="settings_custom_context_label">사용자 지정 상한 (512–131072)</string>
+    <string name="settings_custom_context_label">사용자 지정 상한 (512–1048576)</string>
     <string name="settings_int_range_error">%1$d에서 %2$d 사이의 정수를 입력하세요</string>
     <string name="settings_context_current">현재 설정 %1$d tokens</string>
     <string name="settings_context_loaded">로드된 모델 학습 창 %1$d (적용 %2$d)</string>
     <string name="settings_context_mnn_note">MNN 상한 65536; 긴 창에는 Q8_0 / Q4_0 KV 권장</string>
     <string name="settings_max_output">최대 출력 토큰</string>
-    <string name="settings_custom_output_label">사용자 지정 최대 출력 (128–32768)</string>
+    <string name="settings_custom_output_label">사용자 지정 최대 출력 (128–65536)</string>
     <string name="settings_temperature">온도 (Temperature)</string>
     <string name="settings_temperature_greedy">0.00 · 결정적 출력</string>
     <string name="settings_top_p">Top-P</string>
