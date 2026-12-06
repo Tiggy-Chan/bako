@@ -94,5 +94,5 @@ if [[ ! -x "$CONVERTER" ]]; then
     bash "$ROOT/scripts/build_mnnconvert_mac.sh"
 fi
 PYTHONPATH="$ROOT/third_party/MNN/transformers/llm/export" \
-    "$WORK/venv/bin/python" "$ROOT/export/elephant_convert.py" \
+    "$WORK/venv/bin/python" "$ROOT/tools/export/elephant_convert.py" \
     --source "$WORK" --output "$OUTPUT" --mnnconvert "$CONVERTER"

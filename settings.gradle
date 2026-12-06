@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "omni-pocket"
-include ':qwenimage21', ':demo', ':app'
+include ':runtime:mnn', ':app'

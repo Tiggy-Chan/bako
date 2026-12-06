@@ -132,7 +132,7 @@ OMNI_KEYSTORE_PATH=/path/to/release.jks \
 OMNI_KEYSTORE_PASSWORD='...' \
 OMNI_KEY_ALIAS='...' \
 OMNI_KEY_PASSWORD='...' \
-./gradlew :app:testDebugUnitTest :app:assembleRelease :qwenimage21:assembleRelease
+./gradlew :app:testDebugUnitTest :app:assembleRelease
 ```
 
 On every `v*` tag push, [`.github/workflows/build.yml`](.github/workflows/build.yml) compiles all native runtimes from pinned commits, executes unit and conversion tests, signs `omni-pocket-<tag>-arm64-v8a.apk` using repository secrets (`RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`), generates `SHA256SUMS.txt`, and publishes them to the GitHub Release.
@@ -156,7 +156,7 @@ bash scripts/push_video_models.sh <serial>
 Host verification:
 
 ```bash
-python3 -m unittest discover -s export -p 'test_conversion_utils.py'
+python3 -m unittest discover -s tools/export -p 'test_conversion_utils.py'
 bash scripts/test_llm_host.sh
 bash scripts/test_decision_host.sh
 ```

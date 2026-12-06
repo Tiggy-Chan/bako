@@ -13,8 +13,8 @@ from export_mnn import GGUFWeights
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--steps", type=int, default=8)
-ap.add_argument("--dump", default=os.path.join(HERE, "../outputs/dump"))
-ap.add_argument("--out", default=os.path.join(HERE, "../outputs/q2k_quality"))
+ap.add_argument("--dump", default=os.path.join(HERE, "../../outputs/dump"))
+ap.add_argument("--out", default=os.path.join(HERE, "../../outputs/q2k_quality"))
 a = ap.parse_args()
 os.makedirs(a.out, exist_ok=True)
 
@@ -51,12 +51,12 @@ def run(gguf_path, tag):
     return lat
 
 
-lat_q2k = run(os.path.join(HERE, "../models/gguf/qwen_image_2.1-Q2_K.gguf"), "2bit")
-lat_q4k = run(os.path.join(HERE, "../models/gguf/qwen_image_2.1-Q4_K.gguf"), "4bit")
+lat_q2k = run(os.path.join(HERE, "../../models/gguf/qwen_image_2.1-Q2_K.gguf"), "2bit")
+lat_q4k = run(os.path.join(HERE, "../../models/gguf/qwen_image_2.1-Q4_K.gguf"), "4bit")
 
 # decode both with the real VAE
 from diffusers.models.autoencoders.autoencoder_kl_qwenimage21 import AutoencoderKLQwenImage21
-vae = AutoencoderKLQwenImage21.from_pretrained(os.path.join(HERE, "../models/Qwen-Image-2.1/vae"),
+vae = AutoencoderKLQwenImage21.from_pretrained(os.path.join(HERE, "../../models/Qwen-Image-2.1/vae"),
                                                 torch_dtype=torch.float32).eval()
 mean = torch.tensor(vae.config.latents_mean).view(1, -1, 1, 1).float()
 std = torch.tensor(vae.config.latents_std).view(1, -1, 1, 1).float()

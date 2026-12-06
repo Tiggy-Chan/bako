@@ -20,7 +20,7 @@ by these upstream licenses.
 - **Source**: <https://github.com/scsonic/libQwenImage21>
 - **Copyright**: Copyright 2026 scsonic
 - **License**: Apache License 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>)
-- **Scope & Modifications**: The `qwenimage21/` Android library module, `demo/` module, and initial conversion utilities under `export/` originated from `scsonic/libQwenImage21` and have been modified and extended in Omni Pocket (including 16 KB ELF page alignment, Turbo conversion support, and JNI updates).
+- **Scope & Modifications**: The `runtime/mnn/` Android library module (formerly `qwenimage21/`) and initial conversion utilities under `tools/export/` (formerly `export/`) originated from `scsonic/libQwenImage21` and have been modified and extended in Omni Pocket (including 16 KB ELF page alignment, Turbo conversion support, and JNI updates).
 
 ### Alibaba MNN — Apache-2.0
 - **Source**: <https://github.com/alibaba/MNN> (forked branch `scsonic/MNN` `qwen-image-21`)

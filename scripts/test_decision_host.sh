@@ -35,5 +35,5 @@ with open(sys.argv[2], 'w', encoding='utf-8') as output:
 PY
 RESULT_LOG="$ROOT/build/decision-runtime/last-run.log"
 "$ROOT/build/llm-host/omni_decision_smoke" "$TEST_CONFIG" "$CACHE" 2>&1 | tee "$RESULT_LOG"
-python3 "$ROOT/export/elephant_reference.py" verify \
+python3 "$ROOT/tools/export/elephant_reference.py" verify \
     --reference "$ROOT/tools/decision-host/reference.json" --log "$RESULT_LOG"

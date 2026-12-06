@@ -45,7 +45,7 @@ with torch.no_grad():
 # scheduler vs diffusers
 from diffusers import FlowMatchEulerDiscreteScheduler
 import numpy as np, json
-cfg = json.load(open(os.path.join(os.path.dirname(__file__), "../models/Qwen-Image-2.1/scheduler/scheduler_config.json")))
+cfg = json.load(open(os.path.join(os.path.dirname(__file__), "../../models/Qwen-Image-2.1/scheduler/scheduler_config.json")))
 cfg.pop("_class_name"); cfg.pop("_diffusers_version")
 sch = FlowMatchEulerDiscreteScheduler(**cfg)
 steps = 20

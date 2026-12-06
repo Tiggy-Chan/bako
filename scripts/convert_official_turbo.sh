@@ -10,7 +10,7 @@
 #
 #   scripts/convert_official_turbo.sh
 #
-# Requires: `hf`, Python packages in export/requirements.txt, and
+# Requires: `hf`, Python packages in tools/export/requirements.txt, and
 # third_party/MNN/build_host/MNNConvert.
 set -euo pipefail
 
@@ -34,7 +34,7 @@ if [ ! -f "$GGUF_PATH" ]; then
 fi
 test -s "$GGUF_PATH"
 
-"$PY" "$ROOT/export/export_mnn.py" \
+"$PY" "$ROOT/tools/export/export_mnn.py" \
   --gguf "$GGUF_PATH" \
   --out "$OUT" \
   --only dit \

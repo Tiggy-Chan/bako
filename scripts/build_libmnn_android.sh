@@ -39,12 +39,12 @@ LIB_BUILD="${MNN_ANDROID_LIB_BUILD:-$ROOT/build/android/mnn-lib}"
 mkdir -p "$LIB_BUILD" && cd "$LIB_BUILD"
 cmake "$MNN" "${COMMON[@]}" -DANDROID_STL=c++_shared -DMNN_USE_LOGCAT=ON
 make -j"$JOBS" MNN
-cp libMNN.so "$ROOT/qwenimage21/src/main/jniLibs/arm64-v8a/"
-cp -R "$MNN/include/MNN" "$ROOT/qwenimage21/src/main/cpp/include/"
+cp libMNN.so "$ROOT/runtime/mnn/src/main/jniLibs/arm64-v8a/"
+cp -R "$MNN/include/MNN" "$ROOT/runtime/mnn/src/main/cpp/include/"
 cp "$MNN"/transformers/diffusion/engine/include/diffusion/{diffusion.hpp,qwen_image21_diffusion.hpp} \
-   "$ROOT/qwenimage21/src/main/cpp/include/diffusion/"
-mkdir -p "$ROOT/qwenimage21/src/main/cpp/include/llm"
-cp "$MNN"/transformers/llm/engine/include/llm/llm.hpp "$ROOT/qwenimage21/src/main/cpp/include/llm/"
+   "$ROOT/runtime/mnn/src/main/cpp/include/diffusion/"
+mkdir -p "$ROOT/runtime/mnn/src/main/cpp/include/llm"
+cp "$MNN"/transformers/llm/engine/include/llm/llm.hpp "$ROOT/runtime/mnn/src/main/cpp/include/llm/"
 
 # 2) command-line demo for adb (static STL, stdout logs)
 if [ "${BUILD_CLI:-0}" = "1" ]; then

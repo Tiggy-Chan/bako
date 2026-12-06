@@ -132,7 +132,7 @@ OMNI_KEYSTORE_PATH=/path/to/release.jks \
 OMNI_KEYSTORE_PASSWORD='...' \
 OMNI_KEY_ALIAS='...' \
 OMNI_KEY_PASSWORD='...' \
-./gradlew :app:testDebugUnitTest :app:assembleRelease :qwenimage21:assembleRelease
+./gradlew :app:testDebugUnitTest :app:assembleRelease
 ```
 
 推送 `v*` 版本标签后，[`.github/workflows/build.yml`](.github/workflows/build.yml) 会基于锁定版本自动编译全部原生推理引擎、执行测试、使用仓库 Secrets（`RELEASE_KEYSTORE_BASE64`、`RELEASE_KEYSTORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`）签发 `omni-pocket-<tag>-arm64-v8a.apk` 与 `SHA256SUMS.txt` 并上传至 GitHub Release。
@@ -156,7 +156,7 @@ bash scripts/push_video_models.sh <serial>
 主机与导出校验：
 
 ```bash
-python3 -m unittest discover -s export -p 'test_conversion_utils.py'
+python3 -m unittest discover -s tools/export -p 'test_conversion_utils.py'
 bash scripts/test_llm_host.sh
 bash scripts/test_decision_host.sh
 ```

@@ -84,7 +84,7 @@ tasks.named('preBuild') {
 }
 
 dependencies {
-    implementation project(':qwenimage21')
+    implementation project(':runtime:mnn')
 
     implementation platform('androidx.compose:compose-bom:2024.12.01')
     implementation 'androidx.activity:activity-compose:1.10.0'

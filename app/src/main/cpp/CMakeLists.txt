@@ -134,11 +134,11 @@ add_library(omni_llm SHARED
 )
 add_library(MNN SHARED IMPORTED)
 set_target_properties(MNN PROPERTIES
-    IMPORTED_LOCATION "${CMAKE_CURRENT_LIST_DIR}/../../../../qwenimage21/src/main/jniLibs/${ANDROID_ABI}/libMNN.so"
+    IMPORTED_LOCATION "${CMAKE_CURRENT_LIST_DIR}/../../../../runtime/mnn/src/main/jniLibs/${ANDROID_ABI}/libMNN.so"
 )
 target_include_directories(omni_llm PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}"
-    "${CMAKE_CURRENT_LIST_DIR}/../../../../qwenimage21/src/main/cpp/include"
+    "${CMAKE_CURRENT_LIST_DIR}/../../../../runtime/mnn/src/main/cpp/include"
 )
 target_compile_features(omni_llm PRIVATE cxx_std_17)
 target_link_libraries(omni_llm PRIVATE MNN android log)
@@ -155,7 +155,7 @@ add_library(omni_decision SHARED
 )
 target_include_directories(omni_decision PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}"
-    "${CMAKE_CURRENT_LIST_DIR}/../../../../qwenimage21/src/main/cpp/include"
+    "${CMAKE_CURRENT_LIST_DIR}/../../../../runtime/mnn/src/main/cpp/include"
     "${LLAMA_SOURCE}/include"
     "${LLAMA_SOURCE}/ggml/include"
     "${LLAMA_SOURCE}/tools/mtmd"

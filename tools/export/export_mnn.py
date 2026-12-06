@@ -12,8 +12,8 @@ import torch
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 for _export_root in (
-    os.path.join(HERE, "../ref/llmexport"),
-    os.path.join(HERE, "../third_party/MNN/transformers/llm/export"),
+    os.path.join(HERE, "../../ref/llmexport"),
+    os.path.join(HERE, "../../third_party/MNN/transformers/llm/export"),
 ):
     if os.path.isdir(_export_root):
         sys.path.insert(0, _export_root)
