@@ -1116,4 +1116,13 @@
     <string name="pet_diy_visual_label">外观画面描述</string>
     <string name="pet_diy_persona_label">性格人设提示词（可选）</string>
     <string name="pet_diy_start">开始生成</string>
+
+    <string name="pet_overlay_section">桌面悬浮窗桌宠（App 外）</string>
+    <string name="pet_overlay_enable">开启系统悬浮窗桌宠</string>
+    <string name="pet_overlay_enable_desc">默认关闭。在 Bako 切到后台跑 Wan2.2 视频 / YuE2 音乐 / Agent 时贴边提醒并支持气泡内直接审批；回到 Bako 前台自动隐藏。</string>
+    <string name="pet_overlay_grant_btn">授予悬浮窗权限</string>
+    <string name="pet_overlay_app_info_btn">打开应用信息</string>
+    <string name="pet_overlay_mode_active">有事时显示</string>
+    <string name="pet_overlay_mode_always">一直显示</string>
+    <string name="pet_overlay_hidden_today">悬浮窗桌宠今天已隐藏</string>
 </resources>

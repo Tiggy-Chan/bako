@@ -1116,4 +1116,13 @@
     <string name="pet_diy_visual_label">Appearance Prompt</string>
     <string name="pet_diy_persona_label">Persona System Prompt (Optional)</string>
     <string name="pet_diy_start">Generate</string>
+
+    <string name="pet_overlay_section">System Floating Pet (Outside App)</string>
+    <string name="pet_overlay_enable">Enable Floating Overlay Pet</string>
+    <string name="pet_overlay_enable_desc">Off by default. Snaps to screen edge when Bako runs in background (Wan2.2, YuE2, Agent, or tool approvals) and hides automatically while Bako is open.</string>
+    <string name="pet_overlay_grant_btn">Grant Overlay</string>
+    <string name="pet_overlay_app_info_btn">App Info</string>
+    <string name="pet_overlay_mode_active">Show When Active</string>
+    <string name="pet_overlay_mode_always">Always Show</string>
+    <string name="pet_overlay_hidden_today">Floating pet is hidden for today</string>
 </resources>

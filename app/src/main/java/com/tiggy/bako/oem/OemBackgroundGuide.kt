@@ -390,6 +390,122 @@ object OemBackgroundGuide {
         )
     }
 
+    /** Checks whether Android's system overlay (`SYSTEM_ALERT_WINDOW`) permission is granted. */
+    fun canDrawOverlays(context: Context): Boolean = runCatching {
+        Settings.canDrawOverlays(context.applicationContext)
+    }.getOrDefault(false)
+
+    /** Opens the system overlay permission page for Bako, with Xiaomi/MIUI fallback. */
+    fun openOverlayPermission(context: Context): Boolean {
+        val pkg = context.packageName
+        val standard = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$pkg"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(standard) }.isSuccess) return true
+        return openAppDetails(context)
+    }
+
+    /** Opens Android App Info so users on Android 13+ sideloaded installs can tap ⋮ → Allow restricted settings. */
+    fun openAppDetails(context: Context): Boolean {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { context.startActivity(intent) }.isSuccess
+    }
+
+    /**
+     * Brand-specific Android 13+ "Allow restricted settings" + overlay permission guidance for Chinese OEM ROMs
+     * where sideloaded APKs show a greyed-out overlay switch until restricted settings are unlocked.
+     */
+    fun overlayRestrictedGuidanceFor(family: OemFamily): OemGuidance = when (family) {
+        OemFamily.Xiaomi -> OemGuidance(
+            family = family,
+            displayName = "Xiaomi / HyperOS",
+            titleZh = "小米 / HyperOS 悬浮窗与受限设置授权",
+            titleEn = "Xiaomi / HyperOS Overlay & Restricted Settings",
+            stepsZh = listOf(
+                "若「显示在其他应用上层」开关为灰色，先点击下方「打开应用信息」。",
+                "在应用信息页滑到底部或点右上角「⋮」，点击「允许受限制的设置」并验证锁屏密码。",
+                "返回并开启「权限管理 → 显示悬浮窗」，同时建议开启「后台弹出界面」。"
+            ),
+            stepsEn = listOf(
+                "If the Display over other apps toggle is greyed out, open App Info below first.",
+                "Tap the top-right ⋮ menu (or scroll to bottom) and select Allow restricted settings.",
+                "Return to Permissions and enable Display pop-up windows / Draw over other apps."
+            )
+        )
+        OemFamily.OppoOnePlus -> OemGuidance(
+            family = family,
+            displayName = "OPPO / OnePlus / ColorOS",
+            titleZh = "OPPO / 一加 / ColorOS 悬浮窗与受限设置授权",
+            titleEn = "OPPO / OnePlus / ColorOS Overlay & Restricted Settings",
+            stepsZh = listOf(
+                "若侧载安装后悬浮窗开关无法打开，先点击「打开应用信息」。",
+                "点击右上角「⋮」→「允许受限制的设置」并完成身份验证。",
+                "回到「显示在其他应用上层」开启 Bako 的悬浮窗权限。"
+            ),
+            stepsEn = listOf(
+                "If the overlay switch is blocked after sideloading, open App Info first.",
+                "Tap top-right ⋮ → Allow restricted settings and authenticate.",
+                "Return and enable Display over other apps for Bako."
+            )
+        )
+        OemFamily.Vivo -> OemGuidance(
+            family = family,
+            displayName = "vivo / OriginOS",
+            titleZh = "vivo / iQOO / OriginOS 悬浮窗授权",
+            titleEn = "vivo / OriginOS Overlay Setup",
+            stepsZh = listOf(
+                "若系统提示受限设置，先打开「应用信息」点右上角「⋮」允许受限制的设置。",
+                "前往「i管家 → 应用管理 → 权限管理 → 悬浮窗」，开启 Bako 的悬浮窗开关。"
+            ),
+            stepsEn = listOf(
+                "If restricted settings block the toggle, open App Info → ⋮ → Allow restricted settings.",
+                "Open iManager → Permissions → Floating Window and allow Bako."
+            )
+        )
+        OemFamily.Huawei, OemFamily.Honor -> OemGuidance(
+            family = family,
+            displayName = "${family.name} / HarmonyOS & MagicOS",
+            titleZh = "华为 / 荣耀 悬浮窗授权",
+            titleEn = "Huawei / Honor Overlay Setup",
+            stepsZh = listOf(
+                "打开「设置 → 应用和服务 → 权限管理 → 悬浮窗」，找到 Bako 并开启。",
+                "如遇系统限制提示，请在「应用信息」右上角菜单中放行受限设置。"
+            ),
+            stepsEn = listOf(
+                "Go to Settings → Apps → Permissions → Dropzone / Draw over other apps and enable Bako.",
+                "If blocked by restricted settings, unlock it from App Info top-right menu."
+            )
+        )
+        OemFamily.Samsung -> OemGuidance(
+            family = family,
+            displayName = "Samsung / One UI",
+            titleZh = "三星 / One UI 悬浮窗与受限设置授权",
+            titleEn = "Samsung / One UI Overlay Setup",
+            stepsZh = listOf(
+                "若开关灰显，先打开「应用信息」点右上角「⋮」→「允许受限制的设置」。",
+                "再回到「出现在顶部」开启 Bako。"
+            ),
+            stepsEn = listOf(
+                "If greyed out, open App Info → ⋮ → Allow restricted settings.",
+                "Return and enable Appear on top for Bako."
+            )
+        )
+        OemFamily.Generic -> OemGuidance(
+            family = family,
+            displayName = "Android 13+",
+            titleZh = "Android 13+ 悬浮窗与受限设置授权",
+            titleEn = "Android 13+ Overlay & Restricted Settings",
+            stepsZh = listOf(
+                "点击「授予悬浮窗权限」开启「显示在其他应用上层」。",
+                "若直接安装的 APK 导致开关灰显，请先点「打开应用信息」→ 右上角「⋮」→「允许受限制的设置」后再返回开启。"
+            ),
+            stepsEn = listOf(
+                "Tap Grant Overlay Permission to enable Display over other apps.",
+                "On Android 13+ sideloaded APKs, open App Info → ⋮ → Allow restricted settings first."
+            )
+        )
+    }
+
     private fun resolveExportedActivity(pm: PackageManager, intent: Intent): Boolean? = runCatching {
         val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))

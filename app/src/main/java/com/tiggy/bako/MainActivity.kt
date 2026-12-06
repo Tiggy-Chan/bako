@@ -7,8 +7,10 @@ import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
 import com.tiggy.bako.api.LocalApiServerController
+import com.tiggy.bako.data.AppDomain
 import com.tiggy.bako.peer.ComputeTargetManager
 import com.tiggy.bako.pets.PetRepository
+import com.tiggy.bako.pets.overlay.FloatingPetController
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -72,6 +74,7 @@ class MainActivity : ComponentActivity() {
         LocalApiServerController.ensureInitialized(this)
         ComputeTargetManager.ensureInitialized(this, LocalApiServerController::localServerId)
         PetRepository.ensureInitialized(this)
+        FloatingPetController.ensureInitialized(this)
         dispatchConnectIntent(intent)
         enableEdgeToEdge()
         setContent {
@@ -104,6 +107,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        FloatingPetController.setAppInForeground(this, true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        FloatingPetController.setAppInForeground(this, false)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -112,6 +125,20 @@ class MainActivity : ComponentActivity() {
 
     private fun dispatchConnectIntent(intent: Intent?) {
         if (intent == null) return
+        val requestedDomain = intent.getStringExtra(EXTRA_OPEN_DOMAIN)
+        if (!requestedDomain.isNullOrBlank()) {
+            val targetDomain = AppDomain.entries.firstOrNull { it.name.equals(requestedDomain, ignoreCase = true) }
+            if (targetDomain != null) {
+                viewModel.setDomain(targetDomain)
+            }
+        }
+        if (intent.getBooleanExtra(EXTRA_FOCUS_URGENT, false)) {
+            viewModel.setDomain(AppDomain.Conversation)
+            val convId = PetRepository.state.value.liveStatus.activeConversationId
+            if (!convId.isNullOrBlank()) {
+                llmViewModel.selectConversation(convId)
+            }
+        }
         val dataStr = intent.dataString
         if (!dataStr.isNullOrBlank() && dataStr.startsWith("bako://connect", ignoreCase = true)) {
             ComputeTargetManager.handleIncomingConnectUri(this, dataStr)
@@ -135,6 +162,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_DOMAIN = "com.tiggy.bako.EXTRA_OPEN_DOMAIN"
+        const val EXTRA_FOCUS_URGENT = "com.tiggy.bako.EXTRA_FOCUS_URGENT"
     }
 }
 

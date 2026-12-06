@@ -58,12 +58,15 @@ import com.tiggy.bako.R
 import com.tiggy.bako.SpeechViewModel
 import com.tiggy.bako.data.SpeechFamily
 import com.tiggy.bako.data.SpeechSettings
+import com.tiggy.bako.oem.OemBackgroundGuide
 import com.tiggy.bako.pets.PetBitmapCache
 import com.tiggy.bako.pets.PetCustomization
 import com.tiggy.bako.pets.PetMood
 import com.tiggy.bako.pets.PetPack
 import com.tiggy.bako.pets.PetRepository
 import com.tiggy.bako.pets.PetSettings
+import com.tiggy.bako.pets.overlay.FloatingPetController
+import com.tiggy.bako.pets.overlay.FloatingVisibilityMode
 import kotlin.math.roundToInt
 
 /**
@@ -326,9 +329,14 @@ fun PetSettingsSheet(
 ) {
     val context = LocalContext.current
     val petState by PetRepository.state.collectAsStateWithLifecycle()
+    val floatingConfig by FloatingPetController.config.collectAsStateWithLifecycle()
     val speechState = speechViewModel?.state?.collectAsStateWithLifecycle()?.value
     val settings = petState.settings
     val activePet = petState.activePet
+    var hasOverlayPermission by remember { mutableStateOf(OemBackgroundGuide.canDrawOverlays(context)) }
+    var showRestrictedSteps by remember { mutableStateOf(false) }
+    val oemFamily = remember { OemBackgroundGuide.detectCurrentOem() }
+    val overlayOemGuidance = remember(oemFamily) { OemBackgroundGuide.overlayRestrictedGuidanceFor(oemFamily) }
 
     var personaDraft by remember(activePet?.id, petState.customizations[activePet?.id]) {
         mutableStateOf(petState.effectivePersonaPrompt(activePet))
@@ -409,6 +417,86 @@ fun PetSettingsSheet(
                     )
                 }
             )
+            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+
+            // Opt-in System Overlay Floating Pet (default OFF)
+            SectionLabel(tr(R.string.pet_overlay_section))
+            SettingRow(
+                title = tr(R.string.pet_overlay_enable),
+                detail = tr(R.string.pet_overlay_enable_desc),
+                trailing = {
+                    Switch(
+                        checked = floatingConfig.enabled && hasOverlayPermission,
+                        onCheckedChange = { wantEnable ->
+                            hasOverlayPermission = OemBackgroundGuide.canDrawOverlays(context)
+                            if (wantEnable && !hasOverlayPermission) {
+                                showRestrictedSteps = true
+                                OemBackgroundGuide.openOverlayPermission(context)
+                            } else {
+                                FloatingPetController.setEnabled(context, wantEnable)
+                            }
+                        }
+                    )
+                }
+            )
+            if (!hasOverlayPermission) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = OmniColors.Field,
+                    border = BorderStroke(0.5.dp, OmniColors.Line),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            overlayOemGuidance.title(isZh = true),
+                            color = OmniColors.Ink,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                OemBackgroundGuide.openOverlayPermission(context)
+                                hasOverlayPermission = OemBackgroundGuide.canDrawOverlays(context)
+                            }) {
+                                Text(tr(R.string.pet_overlay_grant_btn))
+                            }
+                            TextButton(onClick = { OemBackgroundGuide.openAppDetails(context) }) {
+                                Text(tr(R.string.pet_overlay_app_info_btn))
+                            }
+                            TextButton(onClick = { showRestrictedSteps = !showRestrictedSteps }) {
+                                Text(if (showRestrictedSteps) "收起步骤" else "受限设置指引")
+                            }
+                        }
+                        if (showRestrictedSteps) {
+                            overlayOemGuidance.steps(isZh = true).forEachIndexed { idx, step ->
+                                Text("${idx + 1}. $step", color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+            if (floatingConfig.enabled && hasOverlayPermission) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ComposerChip(
+                        label = tr(R.string.pet_overlay_mode_active),
+                        selected = floatingConfig.visibilityMode == FloatingVisibilityMode.WhenActive,
+                        onClick = { FloatingPetController.setVisibilityMode(context, FloatingVisibilityMode.WhenActive) }
+                    )
+                    ComposerChip(
+                        label = tr(R.string.pet_overlay_mode_always),
+                        selected = floatingConfig.visibilityMode == FloatingVisibilityMode.Always,
+                        onClick = { FloatingPetController.setVisibilityMode(context, FloatingVisibilityMode.Always) }
+                    )
+                }
+                if (floatingConfig.isHiddenToday()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr(R.string.pet_overlay_hidden_today), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { FloatingPetController.clearHideToday(context) }) {
+                            Text(tr(R.string.pet_wake_now))
+                        }
+                    }
+                }
+            }
             HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
 
             // Persona System Prompt toggle & editor
