@@ -45,7 +45,9 @@ import com.tiggy.bako.R
 import com.tiggy.bako.agent.EncryptedSecretStore
 import com.tiggy.bako.agent.ExternalApiProtocol
 import com.tiggy.bako.agent.ExternalLlmProfile
+import com.tiggy.bako.agent.ExternalMcpServerConfig
 import com.tiggy.bako.agent.OmniAgentTools
+import java.util.UUID
 
 /**
  * Settings section for configuring the Omni Agent Harness and optional HTTPS external cloud LLM
@@ -57,6 +59,7 @@ fun AgentSettingsContent(llmViewModel: LlmViewModel) {
     val context = LocalContext.current
     val llmState by llmViewModel.state.collectAsStateWithLifecycle()
     var editingProfile by remember { mutableStateOf<ExternalLlmProfile?>(null) }
+    var editingMcp by remember { mutableStateOf<ExternalMcpServerConfig?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
@@ -238,7 +241,89 @@ fun AgentSettingsContent(llmViewModel: LlmViewModel) {
                 }
             }
         }
+
+        HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            SectionLabel("外部 HTTP MCP 服务 (${llmState.externalMcpServers.size})")
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = {
+                editingMcp = ExternalMcpServerConfig(
+                    id = "mcp-${UUID.randomUUID().toString().take(8)}",
+                    name = "",
+                    url = "https://"
+                )
+            }) {
+                Icon(Icons.Outlined.Add, null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("添加 MCP")
+            }
+        }
+        if (llmState.externalMcpServers.isEmpty()) {
+            Text(
+                "支持连接标准 Streamable HTTP MCP 服务（远程须 https://，局域网/回环支持 http://），自动合并到 Agent 工具链。",
+                color = OmniColors.Dim,
+                style = MaterialTheme.typography.bodySmall
+            )
+        } else {
+            llmState.externalMcpServers.forEach { srv ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = OmniColors.Surface,
+                    border = BorderStroke(0.5.dp, OmniColors.Line),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(srv.name, color = OmniColors.Ink, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(srv.url, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = { editingMcp = srv }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Outlined.Key, tr(R.string.common_edit), tint = OmniColors.Muted, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { llmViewModel.deleteExternalMcpServer(srv.id) }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Outlined.DeleteOutline, tr(R.string.common_delete), tint = OmniColors.Danger, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        if (llmState.discoveredSkills.isNotEmpty()) {
+            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+            SectionLabel("已加载 SKILL.md (${llmState.discoveredSkills.size})")
+            llmState.discoveredSkills.forEach { sk ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = OmniColors.Field,
+                    border = BorderStroke(0.5.dp, OmniColors.Line),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(sk.name, color = OmniColors.Ink, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+                        if (sk.description.isNotBlank()) {
+                            Text(sk.description, color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(8.dp))
+    }
+
+    editingMcp?.let { initialMcp ->
+        ExternalMcpEditorSheet(
+            initial = initialMcp,
+            onSave = { updated, token ->
+                val err = llmViewModel.saveExternalMcpServer(updated, token)
+                if (err == null) editingMcp = null
+                err
+            },
+            onDismiss = { editingMcp = null }
+        )
     }
 
     editingProfile?.let { initial ->
@@ -343,6 +428,40 @@ private fun ExternalProviderEditorSheet(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
             ) {
                 Text(tr(R.string.common_save))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExternalMcpEditorSheet(
+    initial: ExternalMcpServerConfig,
+    onSave: (ExternalMcpServerConfig, String?) -> String?,
+    onDismiss: () -> Unit
+) {
+    var name by remember(initial.id) { mutableStateOf(initial.name) }
+    var url by remember(initial.id) { mutableStateOf(initial.url) }
+    var token by remember(initial.id) { mutableStateOf("") }
+    var error by remember(initial.id) { mutableStateOf<String?>(null) }
+
+    OmniSheet(title = "外部 MCP 服务配置", onDismiss = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OmniTextField(value = name, onValueChange = { name = it }, label = "服务名称（如 github / local-tools）", modifier = Modifier.fillMaxWidth())
+            OmniTextField(value = url, onValueChange = { url = it }, label = "Streamable HTTP URL（https:// 或 127.0.0.1）", modifier = Modifier.fillMaxWidth())
+            OmniTextField(value = token, onValueChange = { token = it }, label = "Bearer Token（可选，Android Keystore 加密存储）", modifier = Modifier.fillMaxWidth())
+            error?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text(tr(R.string.common_cancel)) }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        val updated = initial.copy(name = name.trim(), url = url.trim(), enabled = true)
+                        error = onSave(updated, token.takeIf { it.isNotBlank() })
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent)
+                ) {
+                    Text(tr(R.string.common_save))
+                }
             }
         }
     }

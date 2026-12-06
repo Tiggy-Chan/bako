@@ -8,13 +8,21 @@ import android.net.Uri
 import java.io.FileOutputStream
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.tiggy.bako.agent.AgentApprovalRequest
 import com.tiggy.bako.agent.AgentArtifact
 import com.tiggy.bako.agent.AgentBrain
+import com.tiggy.bako.agent.AgentSkillLoader
+import com.tiggy.bako.agent.AgentSkillSummary
 import com.tiggy.bako.agent.AgentToolTrace
+import com.tiggy.bako.agent.AgentWorkspaceManager
 import com.tiggy.bako.agent.EncryptedSecretStore
 import com.tiggy.bako.agent.ExternalLlmProfile
+import com.tiggy.bako.agent.ExternalMcpClient
+import com.tiggy.bako.agent.ExternalMcpRepository
+import com.tiggy.bako.agent.ExternalMcpServerConfig
 import com.tiggy.bako.agent.ExternalProviderRepository
 import com.tiggy.bako.agent.OmniAgentHarness
+import com.tiggy.bako.agent.WorkspaceInfo
 import com.tiggy.bako.data.DocumentTextExtractor
 import com.tiggy.bako.data.ExtractedDocument
 import com.tiggy.bako.data.GgufHeaderParser
@@ -52,6 +60,7 @@ import com.tiggy.bako.engine.LocalMultimodalRuntime
 import com.tiggy.bako.engine.NativeLlmResult
 import com.tiggy.bako.engine.ThermalPowerProfile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -132,6 +141,11 @@ data class LlmUiState(
     val agentModeEnabled: Boolean = false,
     val externalProviders: List<ExternalLlmProfile> = emptyList(),
     val activeExternalProviderId: String? = null,
+    val activeWorkspaceName: String = AgentWorkspaceManager.DEFAULT_WORKSPACE,
+    val workspaces: List<WorkspaceInfo> = emptyList(),
+    val discoveredSkills: List<AgentSkillSummary> = emptyList(),
+    val externalMcpServers: List<ExternalMcpServerConfig> = emptyList(),
+    val pendingApproval: AgentApprovalRequest? = null,
     val alert: String? = null,
     val error: String? = null
 ) {
@@ -185,6 +199,7 @@ class LlmViewModel(
     private var activeMessageId: String? = null
     @Volatile private var activeBackend: ChatEngineBackend? = null
     @Volatile private var cancelRequested = false
+    @Volatile private var pendingApprovalDeferred: CompletableDeferred<Boolean>? = null
     private val evictionKey = "llm:${System.identityHashCode(this)}"
     private var persistenceEnabled = false
     private var storageErrorShown = false
@@ -204,6 +219,7 @@ class LlmViewModel(
                 ThermalPowerProfile.Performance -> "burst"
             }
             LocalLlamaChatEngine.configureHexagonSkels(application, hexPowerMode)
+            refreshAgentWorkbench()
             val caps = LocalLlamaChatEngine.probeBackends()
             val shouldApplyAutoThreads = !prefs.contains("threads")
             val tunedThreads = caps.recommendedThreads.coerceIn(2, 8)
@@ -687,6 +703,61 @@ class LlmViewModel(
         refreshExternalProviders()
     }
 
+    fun refreshAgentWorkbench() {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val wsMgr = AgentWorkspaceManager.get(ctx)
+            val activeName = wsMgr.activeWorkspaceName()
+            val activeDir = wsMgr.activeWorkspaceDir()
+            val workspaces = wsMgr.listWorkspaces()
+            val sharedSkillsDir = File(wsMgr.workspacesBaseDir().parentFile ?: activeDir.parentFile, "skills")
+            val skills = AgentSkillLoader.discoverSkills(activeDir, sharedSkillsDir)
+            val mcpServers = ExternalMcpRepository.listServers(ctx)
+            _state.update {
+                it.copy(
+                    activeWorkspaceName = activeName,
+                    workspaces = workspaces,
+                    discoveredSkills = skills,
+                    externalMcpServers = mcpServers
+                )
+            }
+        }
+    }
+
+    fun selectOrCreateWorkspace(name: String): String? {
+        return runCatching {
+            val wsMgr = AgentWorkspaceManager.get(getApplication())
+            wsMgr.selectOrCreateWorkspace(name)
+            refreshAgentWorkbench()
+            null
+        }.getOrElse { err -> err.message ?: "工作区名称不合法" }
+    }
+
+    fun saveExternalMcpServer(config: ExternalMcpServerConfig, bearerToken: String?): String? {
+        return runCatching {
+            ExternalMcpRepository.saveServer(getApplication(), config, bearerToken)
+            refreshAgentWorkbench()
+            null
+        }.getOrElse { err -> err.message ?: "MCP 配置保存失败" }
+    }
+
+    fun deleteExternalMcpServer(id: String) {
+        ExternalMcpRepository.deleteServer(getApplication(), id)
+        refreshAgentWorkbench()
+    }
+
+    fun resolvePendingApproval(approved: Boolean) {
+        val deferred = pendingApprovalDeferred
+        pendingApprovalDeferred = null
+        _state.update { it.copy(pendingApproval = null) }
+        deferred?.complete(approved)
+    }
+
+    fun fallbackToLocalBrain() {
+        selectExternalProvider(null)
+        _state.update { it.copy(error = null) }
+    }
+
     fun send() {
         val snapshot = _state.value
         if (!snapshot.ready || snapshot.busy) return
@@ -824,7 +895,8 @@ class LlmViewModel(
         apiKey: String,
         attachedImage: String?
     ) {
-        val runtime = LocalMultimodalRuntime.get(getApplication())
+        val ctx = getApplication<Application>()
+        val runtime = LocalMultimodalRuntime.get(ctx)
         val harness = OmniAgentHarness(runtime)
         val snapshot = _state.value
         val conv = snapshot.conversations.firstOrNull { it.id == conversationId } ?: return
@@ -837,8 +909,9 @@ class LlmViewModel(
             AgentBrain.ExternalHttps(
                 profile = externalProvider,
                 apiKey = apiKey,
-                maxTokens = snapshot.maxNewTokens.coerceAtLeast(1024),
-                temperature = snapshot.temperature
+                maxTokens = snapshot.maxNewTokens.coerceAtLeast(2048),
+                temperature = snapshot.temperature,
+                reasoningEffort = conv.reasoningEffort
             )
         } else {
             AgentBrain.LocalModel(
@@ -847,8 +920,21 @@ class LlmViewModel(
                 maxTokens = snapshot.maxNewTokens,
                 temperature = snapshot.temperature,
                 topP = snapshot.topP,
-                thinking = conv.thinking
+                thinking = conv.thinking,
+                reasoningEffort = conv.reasoningEffort
             )
+        }
+        val wsMgr = AgentWorkspaceManager.get(ctx)
+        val workspaceDir = withContext(Dispatchers.IO) { wsMgr.activeWorkspaceDir() }
+        val sharedSkillsDir = File(wsMgr.workspacesBaseDir().parentFile ?: workspaceDir.parentFile, "skills")
+        val skills = withContext(Dispatchers.IO) { AgentSkillLoader.discoverSkills(workspaceDir, sharedSkillsDir) }
+        val externalMcpTools = withContext(Dispatchers.IO) {
+            ExternalMcpRepository.listServers(ctx)
+                .filter { it.enabled }
+                .flatMap { srv ->
+                    val tok = ExternalMcpRepository.getBearerToken(ctx, srv.id)
+                    runCatching { ExternalMcpClient.discoverTools(srv, tok) }.getOrDefault(emptyList())
+                }
         }
         try {
             val result = harness.run(
@@ -856,31 +942,54 @@ class LlmViewModel(
                 systemPrompt = systemPrompt,
                 conversationTurns = turns,
                 attachedImagePath = attachedImage,
+                workspaceDir = workspaceDir,
+                skills = skills,
+                externalMcpTools = externalMcpTools,
                 onTracesUpdated = { traces ->
                     updateAgentMessage(conversationId, messageId, traces = traces)
                 },
+                onArtifactsUpdated = { arts ->
+                    updateAgentMessage(conversationId, messageId, artifacts = arts)
+                },
                 onStreamText = { text ->
                     updateAgentMessage(conversationId, messageId, text = text)
+                },
+                onStreamReasoning = { reasoning ->
+                    updateAgentMessage(conversationId, messageId, reasoning = reasoning)
+                },
+                onApprovalRequired = { req ->
+                    val deferred = CompletableDeferred<Boolean>()
+                    pendingApprovalDeferred = deferred
+                    _state.update { it.copy(pendingApproval = req) }
+                    try {
+                        deferred.await()
+                    } finally {
+                        if (pendingApprovalDeferred === deferred) pendingApprovalDeferred = null
+                        _state.update { it.copy(pendingApproval = null) }
+                    }
                 }
             )
             updateAgentMessage(
                 conversationId = conversationId,
                 messageId = messageId,
                 text = result.finalText,
+                reasoning = result.reasoning.takeIf { it.isNotBlank() },
                 traces = result.traces,
                 artifacts = result.artifacts,
                 status = if (cancelRequested) LlmMessageStatus.Cancelled else LlmMessageStatus.Complete
             )
+            refreshAgentWorkbench()
             _state.update {
                 it.copy(
                     phase = LlmPhase.Idle,
                     workingModelId = null,
+                    pendingApproval = null,
                     usage = LlmUsage(result.totalInputTokens, result.totalOutputTokens, 0, 0L, 0L)
                 )
             }
         } catch (ce: CancellationException) {
             updateAgentMessage(conversationId, messageId, status = LlmMessageStatus.Cancelled)
-            _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null) }
+            _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null) }
             throw ce
         } catch (err: Throwable) {
             updateAgentMessage(conversationId, messageId, status = LlmMessageStatus.Failed)
@@ -888,10 +997,13 @@ class LlmViewModel(
                 it.copy(
                     phase = LlmPhase.Idle,
                     workingModelId = null,
+                    pendingApproval = null,
                     error = if (it.selectedId == conversationId) err.message ?: err.toString() else it.error
                 )
             }
         } finally {
+            pendingApprovalDeferred?.cancel()
+            pendingApprovalDeferred = null
             activeConversationId = null
             activeMessageId = null
             operation = null
@@ -902,6 +1014,7 @@ class LlmViewModel(
         conversationId: String,
         messageId: String,
         text: String? = null,
+        reasoning: String? = null,
         traces: List<AgentToolTrace>? = null,
         artifacts: List<AgentArtifact>? = null,
         status: LlmMessageStatus? = null
@@ -911,6 +1024,7 @@ class LlmViewModel(
                 if (msg.id == messageId) {
                     msg.copy(
                         content = text ?: msg.content,
+                        reasoning = reasoning ?: msg.reasoning,
                         toolTraces = traces ?: msg.toolTraces,
                         artifacts = artifacts ?: msg.artifacts,
                         status = status ?: msg.status
@@ -926,6 +1040,43 @@ class LlmViewModel(
         val conversation = snapshot.conversation ?: return
         val messages = conversation.messages
         if (messages.size < 2 || messages.last().role != "assistant") return
+        val externalBrain = snapshot.activeExternalProvider
+        val useAgentHarness = snapshot.agentModeEnabled || externalBrain != null
+        if (useAgentHarness) {
+            val apiKey = if (externalBrain != null) EncryptedSecretStore.getSecret(getApplication(), externalBrain.id) else ""
+            if (externalBrain != null && apiKey.isBlank()) {
+                _state.update { it.copy(alert = "请先在「设置 → Agent」为 ${externalBrain.name} 配置加密 API Key") }
+                return
+            }
+            val choice = snapshot.chatModels.firstOrNull { it.id == conversation.modelId }
+            if (externalBrain == null && choice?.ready != true) {
+                _state.update { it.copy(alert = "请先下载或选择已就绪的对话模型") }
+                return
+            }
+            cancelRequested = false
+            val replacement = LlmMessage(UUID.randomUUID().toString(), "assistant", "", status = LlmMessageStatus.Streaming)
+            val prevImg = messages.dropLast(1).lastOrNull { it.role == "user" }?.imagePath
+            updateConversation(conversation.id) { current ->
+                current.copy(
+                    messages = current.messages.dropLast(1) + replacement,
+                    updatedAt = System.currentTimeMillis()
+                )
+            }
+            _state.update {
+                it.copy(
+                    phase = LlmPhase.Generating,
+                    workingModelId = externalBrain?.id ?: conversation.modelId,
+                    usage = null,
+                    error = null
+                )
+            }
+            activeConversationId = conversation.id
+            activeMessageId = replacement.id
+            operation = viewModelScope.launch {
+                runAgentHarnessTurn(conversation.id, replacement.id, externalBrain, apiKey, prevImg)
+            }
+            return
+        }
         val choice = snapshot.chatModels.firstOrNull { it.id == conversation.modelId }
         if (choice?.ready != true) {
             _state.update { it.copy(alert = "请先下载或选择已就绪的对话模型") }
@@ -1481,6 +1632,9 @@ class LlmViewModel(
     }
 
     fun cancel() {
+        pendingApprovalDeferred?.complete(false)
+        pendingApprovalDeferred = null
+        _state.update { it.copy(pendingApproval = null) }
         if (_state.value.phase == LlmPhase.Loading || _state.value.phase == LlmPhase.Generating) {
             cancelRequested = true
         }
