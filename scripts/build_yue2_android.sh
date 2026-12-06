@@ -188,7 +188,7 @@ grep -Eq 'LOAD.*[[:space:]]0x(4000|10000)[[:space:]]*$' <<<"$PROG_HEADERS" || {
     exit 1
 }
 DYN_SYMS="$("$TOOLCHAIN/bin/llvm-readelf" --dyn-syms "$OUTPUT")"
-grep -q 'Java_com_tiggy_qwenimage_engine_NativeEngineBridge_nativeRunYue2' <<<"$DYN_SYMS" || {
+grep -q 'Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunYue2' <<<"$DYN_SYMS" || {
     echo "libyue2_jni.so missing JNI entry symbol" >&2
     exit 1
 }

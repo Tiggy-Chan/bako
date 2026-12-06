@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Omni Pocket</string>
+    <string name="app_name">Bako</string>
     <string name="nav_workspaces">Workspaces</string>
     <string name="nav_chat">Chat</string>
     <string name="nav_decision">Decision</string>
@@ -159,7 +159,7 @@
     <string name="about_version">Version</string>
     <string name="about_section_project">Author &amp; Repository</string>
     <string name="about_author">Author</string>
-    <string name="about_repo_title">Omni Pocket on GitHub</string>
+    <string name="about_repo_title">Bako on GitHub</string>
     <string name="about_section_licenses">Licenses &amp; Notices</string>
     <string name="about_app_license">App License</string>
     <string name="about_app_license_detail">PolyForm Noncommercial 1.0.0 · Free for personal &amp; noncommercial use</string>
@@ -169,7 +169,7 @@
     <string name="about_license_full_notice">Full Notice Text</string>
     <string name="about_license_view_text">Tap to read full license text</string>
     <string name="about_license_upstream_note">Upstream open-source components remain governed by their own original licenses (Apache-2.0 / MIT / BSD / Unlicense). Optional Qualcomm Hexagon HTP binaries are built via the Snapdragon toolchain; AI model weights are downloaded independently by users under their own publisher licenses.</string>
-    <string name="about_star_prompt">If Omni Pocket helps you, please consider giving it a Star on GitHub.</string>
+    <string name="about_star_prompt">If Bako helps you, please consider giving it a Star on GitHub.</string>
     <string name="about_star_button">Star on GitHub</string>
     <string name="about_local_note">Chat (MNN / llama.cpp GGUF), Decision (Elephant-1), Image (Qwen / MOSS / SD / Z-Image / FLUX.2 Klein), Music (YuE2 / ACE-Step / HeartMuLa / Stable Audio 3), and Video (Wan2.2 / Wan2.1 / MiniMax-H3) all run locally on your phone with zero cloud inference.</string>
     <string name="chat_start_title">Start a conversation</string>
@@ -673,7 +673,7 @@
     <string name="settings_thermal_balanced_desc">Uses performance cores only — best speed-to-heat ratio on mobile SoCs.</string>
     <string name="settings_thermal_performance_desc">Higher thread count for faster prompt prefill; may run warmer under sustained load.</string>
     <string name="about_section_sponsor">Sponsor the Author</string>
-    <string name="about_sponsor_desc">Omni Pocket is source-available, free for personal noncommercial use, and runs offline on your device. If you enjoy it, you can support ongoing maintenance via WeChat Pay or Alipay.</string>
+    <string name="about_sponsor_desc">Bako is source-available, free for personal noncommercial use, and runs offline on your device. If you enjoy it, you can support ongoing maintenance via WeChat Pay or Alipay.</string>
     <string name="about_wechat_pay">WeChat Pay</string>
     <string name="about_alipay">Alipay</string>
     <string name="about_save_qr">Save QR to Photos</string>
@@ -691,18 +691,18 @@
     <string name="models_storage_dir_short">Storage</string>
     <string name="models_source_linked">Shared mount</string>
     <string name="models_unlink_short">Unlink</string>
-    <string name="models_unlink_confirm_body">Only removes this link from Omni Pocket. Your shared model files on disk will not be deleted.</string>
+    <string name="models_unlink_confirm_body">Only removes this link from Bako. Your shared model files on disk will not be deleted.</string>
     <string name="settings_model_storage">Model storage &amp; shared folders</string>
     <string name="storage_sheet_title">Model Storage &amp; Shared Folders</string>
     <string name="storage_active_dir_label">Active download directory</string>
     <string name="storage_mode_private">App Private</string>
-    <string name="storage_mode_shared_download">Download/OmniPocket</string>
+    <string name="storage_mode_shared_download">Download/Bako</string>
     <string name="storage_mode_private_desc">Zero permissions required. Models are stored in Android/data and cleared if the app is uninstalled.</string>
-    <string name="storage_mode_shared_desc">Stores newly downloaded models under Download/OmniPocket/models — survives app uninstall and easy to share with other local AI apps.</string>
+    <string name="storage_mode_shared_desc">Stores newly downloaded models under Download/Bako/models — survives app uninstall and easy to share with other local AI apps.</string>
     <string name="storage_mode_custom_desc">Stores newly downloaded models in your chosen folder. Previously downloaded models remain usable.</string>
     <string name="storage_download_root_title">Download directory</string>
     <string name="storage_pick_custom_dir">Choose custom folder</string>
-    <string name="storage_perm_desc">Grant All Files Access to use Download/OmniPocket or zero-copy mount shared model folders (such as IRIDIS, Nightmare, or Local Dream).</string>
+    <string name="storage_perm_desc">Grant All Files Access to use Download/Bako or zero-copy mount shared model folders (such as IRIDIS, Nightmare, or Local Dream).</string>
     <string name="storage_grant_perm">Grant Access</string>
     <string name="storage_refresh_perm">Refresh</string>
     <string name="storage_linked_title">Shared external folders (zero-copy)</string>
@@ -1022,7 +1022,7 @@
     <string name="local_api_connect_guide">Quick Connect Snippets</string>
     <string name="local_api_tab_multimodal">All Modalities</string>
     <string name="local_api_recent_requests">Recent API Requests</string>
-    <string name="local_api_notif_title">Omni Pocket Local API</string>
+    <string name="local_api_notif_title">Bako Local API</string>
     <string name="local_api_notif_detail">Listening on %1$s · %2$d requests served</string>
 
     <string name="settings_tab_agent">Agent</string>

@@ -9,7 +9,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="${SRC_DIR:-$ROOT/models/minimax_h3}"
-APP_ID="${OMNI_APP_ID:-com.tiggy.omnipocket}"
+APP_ID="${BAKO_APP_ID:-${OMNI_APP_ID:-com.tiggy.bako}}"
 HUB_DIR="/sdcard/Android/data/$APP_ID/files/models/hub"
 COMP_DIR="$HUB_DIR/_companions"
 MODEL_ID="minimax-h3-unsloth-minimax-h3-gguf-minimax_h3_fl2va_pruned-q2_k"

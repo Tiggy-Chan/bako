@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Omni Pocket</string>
+    <string name="app_name">Bako</string>
     <string name="nav_workspaces">工作區</string>
     <string name="nav_chat">對話</string>
     <string name="nav_decision">決策</string>
@@ -159,7 +159,7 @@
     <string name="about_version">版本</string>
     <string name="about_section_project">作者與專案倉庫</string>
     <string name="about_author">作者</string>
-    <string name="about_repo_title">Omni Pocket GitHub 倉庫</string>
+    <string name="about_repo_title">Bako GitHub 倉庫</string>
     <string name="about_section_licenses">授權與第三方聲明</string>
     <string name="about_app_license">應用授權協議</string>
     <string name="about_app_license_detail">PolyForm Noncommercial 1.0.0 · 個人與非商業免費</string>
@@ -169,7 +169,7 @@
     <string name="about_license_full_notice">檢視完整聲明原文</string>
     <string name="about_license_view_text">點擊檢視協議全文</string>
     <string name="about_license_upstream_note">以上上游開源元件各自繼續受原有開源授權（Apache-2.0 / MIT / BSD / Unlicense）約束，不受本應用非商用條款限制。可選 Qualcomm Hexagon HTP 預編譯元件依賴高通工具鏈條款；裝置端自行下載的模型權重各自遵循原發布者協議。</string>
-    <string name="about_star_prompt">如果 Omni Pocket 對你有幫助，歡迎到 GitHub 點一顆 Star 支持專案持續更新。</string>
+    <string name="about_star_prompt">如果 Bako 對你有幫助，歡迎到 GitHub 點一顆 Star 支持專案持續更新。</string>
     <string name="about_star_button">前往給 Star</string>
     <string name="about_local_note">對話（MNN / llama.cpp GGUF）、決策（Elephant-1）、圖像（Qwen / MOSS / SD / Z-Image / FLUX.2 Klein）、音樂（YuE2 / ACE-Step / HeartMuLa / Stable Audio 3）與影片（Wan2.2 / Wan2.1 / MiniMax-H3）全部在手機本機執行，推論無需連網。</string>
     <string name="chat_start_title">開始對話</string>
@@ -673,7 +673,7 @@
     <string name="settings_thermal_balanced_desc">僅排程大中核心，兼顧推理速度與機身溫控。</string>
     <string name="settings_thermal_performance_desc">提高執行緒並行度以加快長文處理，持續生成時機身可能較熱。</string>
     <string name="about_section_sponsor">贊助支持</string>
-    <string name="about_sponsor_desc">Omni Pocket 面向個人與非商業免費使用、全端本機執行。如果這個專案幫到了你，可以透過微信支付或支付寶贊助支持作者持續維護。</string>
+    <string name="about_sponsor_desc">Bako 面向個人與非商業免費使用、全端本機執行。如果這個專案幫到了你，可以透過微信支付或支付寶贊助支持作者持續維護。</string>
     <string name="about_wechat_pay">微信支付</string>
     <string name="about_alipay">支付寶</string>
     <string name="about_save_qr">儲存收款碼到相簿</string>
@@ -691,18 +691,18 @@
     <string name="models_storage_dir_short">儲存目錄</string>
     <string name="models_source_linked">共享掛載</string>
     <string name="models_unlink_short">移除</string>
-    <string name="models_unlink_confirm_body">僅移除 Omni Pocket 內的關聯，不會刪除原共享目錄中的模型檔案。</string>
+    <string name="models_unlink_confirm_body">僅移除 Bako 內的關聯，不會刪除原共享目錄中的模型檔案。</string>
     <string name="settings_model_storage">模型儲存與共享目錄</string>
     <string name="storage_sheet_title">模型儲存與共享目錄</string>
     <string name="storage_active_dir_label">目前下載存放目錄</string>
     <string name="storage_mode_private">應用私有</string>
     <string name="storage_mode_shared_download">Download 共享</string>
     <string name="storage_mode_private_desc">預設模式，無需任何儲存權限；檔案位於 Android/data，解除安裝時會被系統清除。</string>
-    <string name="storage_mode_shared_desc">新下載的模型將存放於 Download/OmniPocket/models，重裝不遺失，亦方便跨應用共享。</string>
+    <string name="storage_mode_shared_desc">新下載的模型將存放於 Download/Bako/models，重裝不遺失，亦方便跨應用共享。</string>
     <string name="storage_mode_custom_desc">新下載的模型將存放於你指定的外部目錄，原有已下載模型仍可直接使用。</string>
     <string name="storage_download_root_title">模型下載目錄</string>
     <string name="storage_pick_custom_dir">選擇自訂資料夾</string>
-    <string name="storage_perm_desc">如需將模型存到 Download/OmniPocket 或零複製掛載其他應用的共享目錄，請先授予所有檔案存取權限。</string>
+    <string name="storage_perm_desc">如需將模型存到 Download/Bako 或零複製掛載其他應用的共享目錄，請先授予所有檔案存取權限。</string>
     <string name="storage_grant_perm">前往授權</string>
     <string name="storage_refresh_perm">重新整理</string>
     <string name="storage_linked_title">外部共享目錄（零複製掛載）</string>
@@ -1022,7 +1022,7 @@
     <string name="local_api_connect_guide">快速接入範例</string>
     <string name="local_api_tab_multimodal">全模態介面</string>
     <string name="local_api_recent_requests">近期請求紀錄</string>
-    <string name="local_api_notif_title">Omni Pocket 本機 API 服務</string>
+    <string name="local_api_notif_title">Bako 本機 API 服務</string>
     <string name="local_api_notif_detail">監聽 %1$s · 已處理 %2$d 次請求</string>
 
     <string name="settings_tab_agent">Agent</string>

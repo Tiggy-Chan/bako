@@ -25,7 +25,7 @@ void ThrowIllegalState(JNIEnv* env, const std::string& message) {
 
 extern "C" {
 
-JNIEXPORT jlong JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeCreate(JNIEnv* env, jclass) {
+JNIEXPORT jlong JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_nativeCreate(JNIEnv* env, jclass) {
     try {
         auto* session = new (std::nothrow) omni::LlamaChatSession();
         if (session == nullptr) ThrowIllegalState(env, "无法分配 GGUF 对话会话");
@@ -39,7 +39,7 @@ JNIEXPORT jlong JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nat
     }
 }
 
-JNIEXPORT jstring JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeLoad(
+JNIEXPORT jstring JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_nativeLoad(
     JNIEnv* env, jclass, jlong handle, jstring modelPath, jstring mmprojPath, jint threads, jint contextTokens,
     jint kvQuantMode, jint backendPref) {
     try {
@@ -57,22 +57,22 @@ JNIEXPORT jstring JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_n
     }
 }
 
-JNIEXPORT jboolean JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeHasVision(
+JNIEXPORT jboolean JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_nativeHasVision(
     JNIEnv*, jclass, jlong handle) {
     return (handle != 0 && ChatSession(handle)->HasVisionLoaded()) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jint JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeEffectiveContext(
+JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_nativeEffectiveContext(
     JNIEnv*, jclass, jlong handle) {
     return handle != 0 ? ChatSession(handle)->EffectiveContextTokens() : 0;
 }
 
-JNIEXPORT jint JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeTrainContext(
+JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_nativeTrainContext(
     JNIEnv*, jclass, jlong handle) {
     return handle != 0 ? ChatSession(handle)->ModelTrainContextTokens() : 0;
 }
 
-JNIEXPORT jstring JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeActiveBackendLabel(
+JNIEXPORT jstring JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_nativeActiveBackendLabel(
     JNIEnv* env, jclass, jlong handle) {
     try {
         const std::string label = handle != 0 ? ChatSession(handle)->ActiveBackendLabel() : "";
@@ -82,7 +82,7 @@ JNIEXPORT jstring JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_n
     }
 }
 
-JNIEXPORT jobject JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeGenerate(
+JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_nativeGenerate(
     JNIEnv* env, jclass, jlong handle, jstring conversationId, jobjectArray roles, jobjectArray contents,
     jobjectArray imagePaths, jint maxNewTokens, jint reasoningEffort, jint thinkingBudgetTokens,
     jfloat temperature, jfloat topP, jint topK, jfloat repeatPenalty, jobject callback) {
@@ -155,7 +155,7 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_n
                 return keepGoing == JNI_TRUE && !env->ExceptionCheck();
             });
         if (env->ExceptionCheck()) return nullptr;
-        const jclass resultClass = env->FindClass("com/tiggy/qwenimage/engine/NativeLlmResult");
+        const jclass resultClass = env->FindClass("com/tiggy/bako/engine/NativeLlmResult");
         if (resultClass == nullptr) return nullptr;
         const jmethodID constructor = env->GetMethodID(
             resultClass, "<init>", "(ILjava/lang/String;Ljava/lang/String;IIIJJ)V");
@@ -184,7 +184,7 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_n
     }
 }
 
-JNIEXPORT void JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeSetCacheDir(
+JNIEXPORT void JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_nativeSetCacheDir(
     JNIEnv* env, jclass, jstring cacheDir) {
     try {
         omni::LlamaChatSession::SetKernelCacheDir(StringValue(env, cacheDir));
@@ -192,7 +192,7 @@ JNIEXPORT void JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nati
     }
 }
 
-JNIEXPORT void JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeSetKvCacheDir(
+JNIEXPORT void JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_nativeSetKvCacheDir(
     JNIEnv* env, jclass, jstring cacheDir) {
     try {
         omni::LlamaChatSession::SetKvCacheDir(StringValue(env, cacheDir));
@@ -200,7 +200,7 @@ JNIEXPORT void JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nati
     }
 }
 
-JNIEXPORT void JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeConfigureHexagon(
+JNIEXPORT void JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_nativeConfigureHexagon(
     JNIEnv* env, jclass, jstring skelDir, jstring powerMode) {
     try {
         omni::LlamaChatSession::ConfigureHexagon(
@@ -210,11 +210,11 @@ JNIEXPORT void JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nati
     }
 }
 
-JNIEXPORT jobject JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeProbeBackends(
+JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_nativeProbeBackends(
     JNIEnv* env, jclass) {
     try {
         const auto caps = omni::LlamaChatSession::ProbeBackends();
-        const jclass cls = env->FindClass("com/tiggy/qwenimage/engine/GgufBackendCapabilities");
+        const jclass cls = env->FindClass("com/tiggy/bako/engine/GgufBackendCapabilities");
         if (cls == nullptr) return nullptr;
         const jmethodID ctor = env->GetMethodID(
             cls, "<init>", "(ZZLjava/lang/String;ZLjava/lang/String;ZZZI)V");
@@ -246,7 +246,7 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_n
     }
 }
 
-JNIEXPORT jboolean JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeHasGpuBackend(
+JNIEXPORT jboolean JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_nativeHasGpuBackend(
     JNIEnv*, jclass) {
     try {
         return omni::LlamaChatSession::HasRuntimeGpuDevice() ? JNI_TRUE : JNI_FALSE;
@@ -255,7 +255,7 @@ JNIEXPORT jboolean JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_
     }
 }
 
-JNIEXPORT jstring JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeGpuDeviceName(
+JNIEXPORT jstring JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_nativeGpuDeviceName(
     JNIEnv* env, jclass) {
     try {
         const std::string name = omni::LlamaChatSession::RuntimeGpuDeviceName();
@@ -265,12 +265,12 @@ JNIEXPORT jstring JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_n
     }
 }
 
-JNIEXPORT void JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeCancel(
+JNIEXPORT void JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_nativeCancel(
     JNIEnv*, jclass, jlong handle) {
     if (handle != 0) ChatSession(handle)->Cancel();
 }
 
-JNIEXPORT void JNICALL Java_com_tiggy_qwenimage_engine_LocalLlamaChatEngine_nativeDestroy(
+JNIEXPORT void JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_nativeDestroy(
     JNIEnv*, jclass, jlong handle) {
     delete ChatSession(handle);
 }

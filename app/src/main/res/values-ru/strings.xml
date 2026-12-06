@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Omni Pocket</string>
+    <string name="app_name">Bako</string>
     <string name="nav_workspaces">Пространства</string>
     <string name="nav_chat">Чат</string>
     <string name="nav_decision">Решение</string>
@@ -158,8 +158,8 @@
     <string name="about_version">Версия</string>
     <string name="about_section_project">Автор и Open Source</string>
     <string name="about_author">Автор</string>
-    <string name="about_repo_title">Omni Pocket на GitHub</string>
-    <string name="about_star_prompt">Если Omni Pocket оказался полезен, поставьте звёздочку на GitHub.</string>
+    <string name="about_repo_title">Bako на GitHub</string>
+    <string name="about_star_prompt">Если Bako оказался полезен, поставьте звёздочку на GitHub.</string>
     <string name="about_star_button">Поставить Star</string>
     <string name="about_local_note">Чат, решения, изображения, музыка и видео работают полностью локально на телефоне без облака.</string>
     <string name="chat_start_title">Начать чат</string>
@@ -663,7 +663,7 @@
     <string name="settings_thermal_balanced_desc">Только производительные ядра — лучший баланс скорости и нагрева.</string>
     <string name="settings_thermal_performance_desc">Больше потоков для быстрого prefill; возможен заметный нагрев.</string>
     <string name="about_section_sponsor">Поддержать автора</string>
-    <string name="about_sponsor_desc">Omni Pocket бесплатен, с открытым исходным кодом и работает офлайн. Поддержать проект можно через WeChat Pay или Alipay.</string>
+    <string name="about_sponsor_desc">Bako бесплатен, с открытым исходным кодом и работает офлайн. Поддержать проект можно через WeChat Pay или Alipay.</string>
     <string name="about_wechat_pay">WeChat Pay</string>
     <string name="about_alipay">Alipay</string>
     <string name="about_save_qr">Сохранить QR в Фото</string>

@@ -54,7 +54,7 @@ std::string ResultJson(const MNN::Transformer::DecisionResult& result) {
 
 extern "C" {
 
-JNIEXPORT jlong JNICALL Java_com_tiggy_qwenimage_engine_LocalDecisionEngine_nativeCreate(JNIEnv* env, jclass) {
+JNIEXPORT jlong JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeCreate(JNIEnv* env, jclass) {
     try {
         auto* session = new (std::nothrow) omni::DecisionSession();
         if (session == nullptr) Throw(env, "无法分配决策会话");
@@ -68,7 +68,7 @@ JNIEXPORT jlong JNICALL Java_com_tiggy_qwenimage_engine_LocalDecisionEngine_nati
     }
 }
 
-JNIEXPORT jstring JNICALL Java_com_tiggy_qwenimage_engine_LocalDecisionEngine_nativeLoad(
+JNIEXPORT jstring JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeLoad(
     JNIEnv* env, jclass, jlong handle, jstring config, jstring cache, jint threads) {
     try {
         if (handle == 0) return omni::jni::Utf8ToJString(env, "Decision session released");
@@ -83,7 +83,7 @@ JNIEXPORT jstring JNICALL Java_com_tiggy_qwenimage_engine_LocalDecisionEngine_na
     }
 }
 
-JNIEXPORT jstring JNICALL Java_com_tiggy_qwenimage_engine_LocalDecisionEngine_nativeLoadGguf(
+JNIEXPORT jstring JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeLoadGguf(
     JNIEnv* env, jclass, jlong handle, jstring ggufPath, jstring cache, jint threads, jboolean causalAttention) {
     try {
         if (handle == 0) return omni::jni::Utf8ToJString(env, "Decision session released");
@@ -99,7 +99,7 @@ JNIEXPORT jstring JNICALL Java_com_tiggy_qwenimage_engine_LocalDecisionEngine_na
     }
 }
 
-JNIEXPORT jobjectArray JNICALL Java_com_tiggy_qwenimage_engine_LocalDecisionEngine_nativeSlotLabels(
+JNIEXPORT jobjectArray JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeSlotLabels(
     JNIEnv* env, jclass, jlong handle) {
     try {
         if (handle == 0) {
@@ -129,7 +129,7 @@ JNIEXPORT jobjectArray JNICALL Java_com_tiggy_qwenimage_engine_LocalDecisionEngi
     }
 }
 
-JNIEXPORT jobject JNICALL Java_com_tiggy_qwenimage_engine_LocalDecisionEngine_nativeDecide(
+JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeDecide(
     JNIEnv* env, jclass, jlong handle, jstring state, jobjectArray suffixes, jintArray counts, jobject callback) {
     try {
         if (handle == 0 || suffixes == nullptr || counts == nullptr ||
@@ -172,7 +172,7 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_qwenimage_engine_LocalDecisionEngine_na
         }
         const auto result = Session(handle)->Decide(StringValue(env, state), questions, progress);
         if (env->ExceptionCheck()) return nullptr;
-        const jclass resultClass = env->FindClass("com/tiggy/qwenimage/engine/NativeDecisionResult");
+        const jclass resultClass = env->FindClass("com/tiggy/bako/engine/NativeDecisionResult");
         if (resultClass == nullptr) return nullptr;
         const jmethodID constructor = env->GetMethodID(resultClass, "<init>",
             "(ZLjava/lang/String;Ljava/lang/String;)V");
@@ -198,12 +198,12 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_qwenimage_engine_LocalDecisionEngine_na
     }
 }
 
-JNIEXPORT void JNICALL Java_com_tiggy_qwenimage_engine_LocalDecisionEngine_nativeCancel(
+JNIEXPORT void JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeCancel(
     JNIEnv*, jclass, jlong handle) {
     if (handle != 0) Session(handle)->Cancel();
 }
 
-JNIEXPORT void JNICALL Java_com_tiggy_qwenimage_engine_LocalDecisionEngine_nativeDestroy(
+JNIEXPORT void JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeDestroy(
     JNIEnv*, jclass, jlong handle) {
     delete Session(handle);
 }

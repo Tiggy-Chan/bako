@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Omni Pocket</string>
+    <string name="app_name">Bako</string>
     <string name="nav_workspaces">Espacios</string>
     <string name="nav_chat">Chat</string>
     <string name="nav_decision">Decisión</string>
@@ -158,8 +158,8 @@
     <string name="about_version">Versión</string>
     <string name="about_section_project">Autor y código abierto</string>
     <string name="about_author">Autor</string>
-    <string name="about_repo_title">Omni Pocket en GitHub</string>
-    <string name="about_star_prompt">Si Omni Pocket te resulta útil, déjanos una estrella en GitHub para apoyar el proyecto.</string>
+    <string name="about_repo_title">Bako en GitHub</string>
+    <string name="about_star_prompt">Si Bako te resulta útil, déjanos una estrella en GitHub para apoyar el proyecto.</string>
     <string name="about_star_button">Dar estrella</string>
     <string name="about_local_note">Chat, Decisión, Imagen, Música y Video se ejecutan localmente en tu teléfono sin inferencia en la nube.</string>
     <string name="chat_start_title">Iniciar conversación</string>
@@ -663,7 +663,7 @@
     <string name="settings_thermal_balanced_desc">Solo núcleos de rendimiento para el mejor equilibrio.</string>
     <string name="settings_thermal_performance_desc">Más hilos para prefill más rápido; puede calentarse más.</string>
     <string name="about_section_sponsor">Apoyar al autor</string>
-    <string name="about_sponsor_desc">Omni Pocket es gratuito, de código abierto y sin conexión. Puedes apoyar su mantenimiento mediante WeChat Pay o Alipay.</string>
+    <string name="about_sponsor_desc">Bako es gratuito, de código abierto y sin conexión. Puedes apoyar su mantenimiento mediante WeChat Pay o Alipay.</string>
     <string name="about_wechat_pay">WeChat Pay</string>
     <string name="about_alipay">Alipay</string>
     <string name="about_save_qr">Guardar QR en Fotos</string>

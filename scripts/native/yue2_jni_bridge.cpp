@@ -73,7 +73,7 @@ std::string JStringToStd(JNIEnv* env, jstring s) {
 
 extern "C" {
 
-JNIEXPORT jint JNICALL Java_com_tiggy_qwenimage_engine_NativeEngineBridge_nativeRunYue2(
+JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunYue2(
     JNIEnv* env,
     jclass,
     jobjectArray argsArray,

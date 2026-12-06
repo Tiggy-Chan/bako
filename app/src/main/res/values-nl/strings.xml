@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Omni Pocket</string>
+    <string name="app_name">Bako</string>
     <string name="nav_workspaces">Werkruimten</string>
     <string name="nav_chat">Chat</string>
     <string name="nav_decision">Beslissing</string>
@@ -158,8 +158,8 @@
     <string name="about_version">Versie</string>
     <string name="about_section_project">Auteur &amp; Open Source</string>
     <string name="about_author">Auteur</string>
-    <string name="about_repo_title">Omni Pocket op GitHub</string>
-    <string name="about_star_prompt">Vind je Omni Pocket handig? Geef het project een Star op GitHub.</string>
+    <string name="about_repo_title">Bako op GitHub</string>
+    <string name="about_star_prompt">Vind je Bako handig? Geef het project een Star op GitHub.</string>
     <string name="about_star_button">Geef een Star</string>
     <string name="about_local_note">Chat, Beslissing, Beeld, Muziek en Video draaien volledig lokaal op je telefoon zonder cloud.</string>
     <string name="chat_start_title">Start een gesprek</string>
@@ -663,7 +663,7 @@
     <string name="settings_thermal_balanced_desc">Alleen prestatiekernen voor de beste balans tussen snelheid en warmte.</string>
     <string name="settings_thermal_performance_desc">Meer threads voor snellere prefill; kan warmer worden.</string>
     <string name="about_section_sponsor">Steun de auteur</string>
-    <string name="about_sponsor_desc">Omni Pocket is gratis, open-source en offline. Je kunt onderhoud steunen via WeChat Pay of Alipay.</string>
+    <string name="about_sponsor_desc">Bako is gratis, open-source en offline. Je kunt onderhoud steunen via WeChat Pay of Alipay.</string>
     <string name="about_wechat_pay">WeChat Pay</string>
     <string name="about_alipay">Alipay</string>
     <string name="about_save_qr">QR opslaan in Foto’s</string>

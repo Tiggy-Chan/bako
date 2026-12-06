@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="${1:-$ROOT/models/qwen_image21}"
 A="adb ${2:+-s $2}"
-APP_ID="${OMNI_APP_ID:-com.tiggy.omnipocket}"
+APP_ID="${BAKO_APP_ID:-${OMNI_APP_ID:-com.tiggy.bako}}"
 DST="/sdcard/Android/data/${APP_ID}/files/models/qwen_image21_uc_q4km"
 
 hash_file() {

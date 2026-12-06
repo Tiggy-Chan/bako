@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/models/yue2/Yue2-3B-GGUF"
-APP_ID="${OMNI_APP_ID:-com.tiggy.omnipocket}"
+APP_ID="${BAKO_APP_ID:-${OMNI_APP_ID:-com.tiggy.bako}}"
 DST="/sdcard/Android/data/$APP_ID/files/models/yue2"
 HF_ENDPOINT="${HF_ENDPOINT:-https://huggingface.co}"
 HF_BASE="${HF_ENDPOINT%/}/audio-cpp/Yue2-3B-GGUF/resolve/main"

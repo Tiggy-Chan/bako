@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Omni Pocket</string>
+    <string name="app_name">Bako</string>
     <string name="nav_workspaces">ワークスペース</string>
     <string name="nav_chat">チャット</string>
     <string name="nav_decision">意思決定</string>
@@ -158,8 +158,8 @@
     <string name="about_version">バージョン</string>
     <string name="about_section_project">作者とオープンソース</string>
     <string name="about_author">作者</string>
-    <string name="about_repo_title">Omni Pocket GitHub リポジトリ</string>
-    <string name="about_star_prompt">Omni Pocket が役に立ったら、ぜひ GitHub で Star を付けて応援してください。</string>
+    <string name="about_repo_title">Bako GitHub リポジトリ</string>
+    <string name="about_star_prompt">Bako が役に立ったら、ぜひ GitHub で Star を付けて応援してください。</string>
     <string name="about_star_button">GitHub で Star</string>
     <string name="about_local_note">チャット・意思決定・画像・音楽・動画のすべての推論がスマートフォン本体で完結し、クラウド通信は不要です。</string>
     <string name="chat_start_title">チャットを始める</string>
@@ -663,7 +663,7 @@
     <string name="settings_thermal_balanced_desc">高性能コアのみを使用し、速度と発熱のバランスを最適化します。</string>
     <string name="settings_thermal_performance_desc">スレッド数を増やして長文処理を高速化します（発熱が増える場合があります）。</string>
     <string name="about_section_sponsor">開発者を支援</string>
-    <string name="about_sponsor_desc">Omni Pocket は無料のオープンソース・オフライン AI アプリです。WeChat Pay または Alipay で継続開発を支援できます。</string>
+    <string name="about_sponsor_desc">Bako は無料のオープンソース・オフライン AI アプリです。WeChat Pay または Alipay で継続開発を支援できます。</string>
     <string name="about_wechat_pay">WeChat Pay</string>
     <string name="about_alipay">Alipay</string>
     <string name="about_save_qr">QR を写真に保存</string>

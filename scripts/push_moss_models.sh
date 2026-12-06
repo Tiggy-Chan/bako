@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/models/moss_image"
-APP_ID="${OMNI_APP_ID:-com.tiggy.omnipocket}"
+APP_ID="${BAKO_APP_ID:-${OMNI_APP_ID:-com.tiggy.bako}}"
 DST="/sdcard/Android/data/$APP_ID/files/models/moss_image"
 ADB=(adb)
 

@@ -27,7 +27,7 @@ bool Throw(JNIEnv* env, const std::string& message) {
 
 extern "C" {
 
-JNIEXPORT jlong JNICALL Java_com_tiggy_qwenimage_engine_LocalLlmEngine_nativeCreate(JNIEnv* env, jclass) {
+JNIEXPORT jlong JNICALL Java_com_tiggy_bako_engine_LocalLlmEngine_nativeCreate(JNIEnv* env, jclass) {
     try {
         auto* session = new (std::nothrow) omni::LocalLlmSession();
         if (session == nullptr) Throw(env, "无法分配 LLM 会话");
@@ -41,7 +41,7 @@ JNIEXPORT jlong JNICALL Java_com_tiggy_qwenimage_engine_LocalLlmEngine_nativeCre
     }
 }
 
-JNIEXPORT jstring JNICALL Java_com_tiggy_qwenimage_engine_LocalLlmEngine_nativeLoad(
+JNIEXPORT jstring JNICALL Java_com_tiggy_bako_engine_LocalLlmEngine_nativeLoad(
     JNIEnv* env, jclass, jlong handle, jstring config, jstring cache, jint threads, jint contextTokens, jboolean useOpenCl) {
     try {
         if (handle == 0) return omni::jni::Utf8ToJString(env, "LLM 会话已释放");
@@ -57,7 +57,7 @@ JNIEXPORT jstring JNICALL Java_com_tiggy_qwenimage_engine_LocalLlmEngine_nativeL
     }
 }
 
-JNIEXPORT jobject JNICALL Java_com_tiggy_qwenimage_engine_LocalLlmEngine_nativeGenerate(
+JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalLlmEngine_nativeGenerate(
     JNIEnv* env, jclass, jlong handle, jstring conversationId, jobjectArray roles, jobjectArray contents,
     jint maxNewTokens, jboolean thinking, jfloat temperature, jfloat topP, jfloat repeatPenalty, jobject callback) {
     try {
@@ -110,7 +110,7 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_qwenimage_engine_LocalLlmEngine_nativeG
                 return keepGoing == JNI_TRUE && !env->ExceptionCheck();
             });
         if (env->ExceptionCheck()) return nullptr;
-        const jclass resultClass = env->FindClass("com/tiggy/qwenimage/engine/NativeLlmResult");
+        const jclass resultClass = env->FindClass("com/tiggy/bako/engine/NativeLlmResult");
         if (resultClass == nullptr) return nullptr;
         const jmethodID constructor = env->GetMethodID(resultClass, "<init>",
             "(ILjava/lang/String;Ljava/lang/String;IIIJJ)V");
@@ -138,12 +138,12 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_qwenimage_engine_LocalLlmEngine_nativeG
     }
 }
 
-JNIEXPORT void JNICALL Java_com_tiggy_qwenimage_engine_LocalLlmEngine_nativeCancel(
+JNIEXPORT void JNICALL Java_com_tiggy_bako_engine_LocalLlmEngine_nativeCancel(
     JNIEnv*, jclass, jlong handle) {
     if (handle != 0) Session(handle)->Cancel();
 }
 
-JNIEXPORT void JNICALL Java_com_tiggy_qwenimage_engine_LocalLlmEngine_nativeDestroy(
+JNIEXPORT void JNICALL Java_com_tiggy_bako_engine_LocalLlmEngine_nativeDestroy(
     JNIEnv*, jclass, jlong handle) {
     delete Session(handle);
 }

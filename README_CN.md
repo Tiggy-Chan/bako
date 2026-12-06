@@ -1,19 +1,19 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.png" />
-    <img src="docs/assets/logo.png" width="120" height="120" alt="Omni Pocket Logo" />
+    <img src="docs/assets/logo.png" width="120" height="120" alt="Bako Logo" />
   </picture>
 </p>
 
-<h1 align="center">Omni Pocket</h1>
+<h1 align="center">Bako</h1>
 
 <p align="center">
-  <strong>八种模态，全部装进口袋。全端本地离线，零云端依赖。</strong><br />
+  <strong>八种模态，装进一个本地 AI 盒子。全端本地离线，零云端依赖。</strong><br />
   运行在 Android 手机端（<code>arm64-v8a</code>）的本地多模态 AI 对话（含离线语音通话）、决策、图像与精修、音乐、视频、语音（TTS）、转写（ASR）与文档扫描（OCR）工作台。
 </p>
 
 <p align="center">
-  <a href="https://github.com/Tiggy-Chan/omni-pocket/releases/tag/v0.2.5"><img src="https://img.shields.io/badge/release-v0.2.5-3A6FE0?style=flat-square" alt="Release v0.2.5" /></a>
+  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.5-3A6FE0?style=flat-square" alt="Releases" /></a>
   <img src="https://img.shields.io/badge/Android-9%2B%20(arm64--v8a)-1F2328?style=flat-square" alt="Android 9+ arm64-v8a" />
   <img src="https://img.shields.io/badge/推理方式-100%25%20手机本地-2E7D32?style=flat-square" alt="100% 手机本地" />
   <img src="https://img.shields.io/badge/界面语言-14%20种-5B6678?style=flat-square" alt="14 种语言" />
@@ -21,20 +21,20 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="README_CN.md"><strong>简体中文</strong></a> · <a href="https://github.com/Tiggy-Chan/omni-pocket/releases">下载安装包</a>
+  <a href="README.md">English</a> · <a href="README_CN.md"><strong>简体中文</strong></a> · <a href="https://github.com/Tiggy-Chan/bako/releases">下载安装包</a>
 </p>
 
 <p align="center">
-  <img src="docs/assets/showcase/hero-zh.png" width="100%" alt="Omni Pocket — 对话、决策、图像、音乐、视频五模态全端本地实机运行界面" />
+  <img src="docs/assets/showcase/hero-zh.png" width="100%" alt="Bako — 对话、决策、图像、音乐、视频五模态全端本地实机运行界面" />
 </p>
 
-**Omni Pocket** 把一台普通 Android 手机变成完全独立的离线多模态 AI 工作台。每一段流式思考、每一次概率决策、每一幅图像、每一首 48 kHz 立体声乐曲、每一帧视频，都直接在你的手机本机完成计算 —— **无需云端账号、无需 API Key、无需远程电脑工作站，下载权重后开飞行模式也能全程使用**。
+**Bako**（原 Omni Pocket）把你的设备变成完全独立的离线多模态 AI 工作台。每一段流式思考、每一次概率决策、每一幅图像、每一首 48 kHz 立体声乐曲、每一帧视频，都直接在你的设备本机完成计算 —— **无需云端账号、无需 API Key、无需远程电脑工作站，下载权重后开飞行模式也能全程使用**。
 
 ---
 
 ## 真实手机端实跑演示
 
-下方所有动图、界面截图、图片与视频作品均在零售 Android 手机（`arm64-v8a`，Snapdragon 8 Gen 3，24 GB 内存）上通过 Omni Pocket **100% 本机离线运行**实时录制与直出。
+下方所有动图、界面截图、图片与视频作品均在零售 Android 手机（`arm64-v8a`，Snapdragon 8 Gen 3，24 GB 内存）上通过 Bako **100% 本机离线运行**实时录制与直出。
 
 <table>
   <tr>
@@ -90,7 +90,7 @@
 
 - **全模态实时能力榜单（`能力参考`）**：直接拉取并展示 [Artificial Analysis](https://artificialanalysis.ai/) 9 大赛道公开排行榜（`开源 LLM`、`Decision Index v2.1`、`图像 T2I` 与 `图像编辑`、`视频 T2V`、`音乐人声与纯音乐`、`语音 TTS 同音色克隆与原生音色`、`端到端语音通话 S2S`、`语音转写 STT AA-WER`），同时接入 [Jev Decision Index](https://huggingface.co/spaces/multimodalart/jev-decision-index) 与 [Hugging Face Open LLM Leaderboard (≤10B)](https://huggingface.co/spaces/open-llm-leaderboard/open_llm_leaderboard)；清晰标注原始数据来源与原文链接，支持本地磁盘缓存、离线端侧精选降级、按当前手机内存实时评估流畅度，并可一键跳转到 Hugging Face 搜索下载。
 - **Hugging Face 与国内镜像无缝切换**：在 **模型 → 切换源** 或 **设置 → 模型下载镜像** 中一键切换 `Hugging Face (https://huggingface.co)`、`HF-Mirror 国内镜像 (https://hf-mirror.com)`（中国大陆语言环境默认启用）或自定义 HTTPS 镜像，支持填写受限仓库 Access Token 与延迟测速。数 GB 权重通过 `ModelDownloadService` 前台服务后台稳定下载，支持断点续传、严格 `Content-Range` 校验与 SHA-256 / LFS OID 完整性校验。
-- **自定义共享模型目录、零复制外部挂载与原生导出分享**：默认免权限使用应用私有目录，也可在 **模型 → 存储目录** 或 **设置 → 模型存储与共享目录** 切换至 `/sdcard/Download/OmniPocket/models` 或自定义文件夹（卸载不丢失），并支持**零复制扫描挂载**其他本地 AI 应用（如 IRIDIS / Nightmare / Local Dream）的共享目录（自动配对同目录 `mmproj*.gguf`，移除不删源文件）；同时保留 SAF 零权限导入、本地 RAG、文档摘要，以及原生 `MediaCodec` / `PdfDocument` / MIDI 导出（`.mp4`、`.m4a`、`.abc`、`.mid`、Markdown、PDF）。
+- **自定义共享模型目录、零复制外部挂载与原生导出分享**：默认免权限使用应用私有目录，也可在 **模型 → 存储目录** 或 **设置 → 模型存储与共享目录** 切换至 `/sdcard/Download/Bako/models` 或自定义文件夹（卸载不丢失，自动兼容读取旧版 `Download/OmniPocket/models`），并支持**零复制扫描挂载**其他本地 AI 应用（如 IRIDIS / Nightmare / Local Dream）的共享目录（自动配对同目录 `mmproj*.gguf`，移除不删源文件）；同时保留 SAF 零权限导入、本地 RAG、文档摘要，以及原生 `MediaCodec` / `PdfDocument` / MIDI 导出（`.mp4`、`.m4a`、`.abc`、`.mid`、Markdown、PDF）。
 - **合规 16KB 原生架构、R8 轻量瘦身与 Android 16 实时胶囊**：全部推理引擎封装为 16KB ELF 页对齐原生 JNI 动态库，无任何命令行子进程调用，隔离运行于私有 `:engine` 进程，经 R8 裁剪后包体仅约 41 MB，支持 APK v1 + v2 + v3 完整签名与后台保活通知（Android 16+ 自动升级为 Live Updates 实时进度胶囊）。
 - **安静克制的玻璃界面、分页设置与 14 种语言**：采用真实 backdrop blur 与高光折射的浅色/深色玻璃界面（老版本 Android 平滑降级），按模态清晰分页的设置页，默认跟随系统并支持即时切换 **14 种常用语言**（`English`、`简体中文`、`繁體中文`、`日本語`、`한국어`、`Deutsch`、`Français`、`Español`、`Italiano`、`Português (Brasil)`、`Русский`、`Nederlands`、`Polski`、`Türkçe`）。
 
@@ -98,13 +98,12 @@
 
 ## 快速上手
 
-1. 下载正式签名版 `omni-pocket-v0.2.5-arm64-v8a.apk`，安装到 `arm64-v8a` Android 9+ 手机（请勿使用早期 `v0.1.0`，该旧版在 Android 15/16 上存在 `/system/bin/nice` 链接报错）：
-   - **GitHub 官方下载**：[GitHub Releases (`v0.2.5`)](https://github.com/Tiggy-Chan/omni-pocket/releases/latest)
-   - **国内高速镜像直链（任选其一）**：[镜像 1 (`ghfast.top`)](https://ghfast.top/https://github.com/Tiggy-Chan/omni-pocket/releases/latest/download/omni-pocket-v0.2.5-arm64-v8a.apk) · [镜像 2 (`gh-proxy.com`)](https://gh-proxy.com/https://github.com/Tiggy-Chan/omni-pocket/releases/latest/download/omni-pocket-v0.2.5-arm64-v8a.apk)（安装后应用内置多镜像自动检查更新）
+1. 下载正式签名版 `bako-<version>-arm64-v8a.apk`，安装到 `arm64-v8a` Android 9+ 手机：
+   - **GitHub 官方下载**：[GitHub Releases](https://github.com/Tiggy-Chan/bako/releases/latest)（安装后应用内置多镜像自动检查更新）
 2. 打开 **模型 → 本地模型**，可根据顶部 **本机内存起步推荐** 一键拉取适合 8 GB / 12 GB / 16 GB+ 手机的首选模型，或点击 **存储目录** 挂载 `/sdcard/Download/` 下的已有共享权重。
-3. 权重就绪后即可随时离线使用，全部 6 个工作区零云端请求。
+3. 权重就绪后即可随时离线使用，全部工作区零云端请求。
 
-> **覆盖升级提示**：正式版均使用固定签名密钥签发（包名 `com.tiggy.omnipocket`）。后续升级请直接覆盖安装，**切勿卸载重装**（或在「模型 → 存储目录」切换到 `Download/OmniPocket` 以实现卸载保留）。
+> **从旧版 Omni Pocket（`v0.2.5`）迁移提示**：Bako 采用新包名 `com.tiggy.bako`，安装后会与旧版 `com.tiggy.omnipocket` 并存。卸载旧版前请先在旧版「模型 → 存储目录」将模型移至 `Download/OmniPocket/models`（或 `Download/Bako/models`），Bako 会自动兼容识别两个共享目录，无需重新下载模型。
 
 ---
 
@@ -135,7 +134,7 @@ OMNI_KEY_PASSWORD='...' \
 ./gradlew :app:testDebugUnitTest :app:assembleRelease
 ```
 
-推送 `v*` 版本标签后，[`.github/workflows/build.yml`](.github/workflows/build.yml) 会基于锁定版本自动编译全部原生推理引擎、执行测试、使用仓库 Secrets（`RELEASE_KEYSTORE_BASE64`、`RELEASE_KEYSTORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`）签发 `omni-pocket-<tag>-arm64-v8a.apk` 与 `SHA256SUMS.txt` 并上传至 GitHub Release。
+推送 `v*` 版本标签后，[`.github/workflows/build.yml`](.github/workflows/build.yml) 会基于锁定版本自动编译全部原生推理引擎、执行测试、使用仓库 Secrets（`RELEASE_KEYSTORE_BASE64`、`RELEASE_KEYSTORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`）签发 `bako-<tag>-arm64-v8a.apk` 与 `SHA256SUMS.txt` 并上传至 GitHub Release。
 
 <details>
 <summary><strong>可选：电脑端 USB 推送模型与主机校验脚本</strong></summary>
@@ -175,8 +174,8 @@ bash scripts/test_decision_host.sh
 - [audio.cpp](https://github.com/0xShug0/audio.cpp) — Apache-2.0（`3a0dd44`）；[Ming-3.0-tts](https://github.com/inclusionAI/Ming-3.0-tts) 权重 — MIT；[YuE2](https://github.com/multimodal-art-projection/YuE) 权重 — CC-BY-NC-4.0（仅限非商业）
 - [Elephant-1](https://huggingface.co/baselabs/elephant-1) — MIT；[OneJev](https://github.com/OmniJev/OneJev) 协议 — Apache-2.0
 - [Haze](https://github.com/chrisbanes/haze) — Apache-2.0；[ONNX Runtime](https://github.com/microsoft/onnxruntime) — MIT
-- **Omni Pocket** 应用代码 — **[PolyForm Noncommercial License 1.0.0](LICENSE)**（`PolyForm-Noncommercial-1.0.0`，源码可用）：允许个人、学习研究、教育及非营利机构免费使用、修改与非商业分发；任何商业用途需另行获得版权人书面商业授权（版权人保留官方商店收费与商业发行权利）。
-  - `Required Notice: Copyright 2026 Tiggy-Chan (https://github.com/Tiggy-Chan/omni-pocket)`
+- **Bako** 应用代码 — **[PolyForm Noncommercial License 1.0.0](LICENSE)**（`PolyForm-Noncommercial-1.0.0`，源码可用）：允许个人、学习研究、教育及非营利机构免费使用、修改与非商业分发；任何商业用途需另行获得版权人书面商业授权（版权人保留官方商店收费与商业发行权利）。
+  - `Required Notice: Copyright 2026 Tiggy-Chan (https://github.com/Tiggy-Chan/bako)`
   - 完整上游开源版权与许可清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
   - 注：此前已按 Apache-2.0 发布的旧版本不受追溯影响，本协议自切换后的提交及新版本起生效。
 
@@ -184,9 +183,9 @@ bash scripts/test_decision_host.sh
 
 ## 支持作者
 
-如果 Omni Pocket 让你在手机上更自由地体验本地 AI，欢迎前往 GitHub 给本仓库点一颗 **Star**（[`Tiggy-Chan/omni-pocket`](https://github.com/Tiggy-Chan/omni-pocket)）—— 你的支持会让更多开发者看到这个项目。
+如果 Bako 让你在设备上更自由地体验本地 AI，欢迎前往 GitHub 给本仓库点一颗 **Star**（[`Tiggy-Chan/bako`](https://github.com/Tiggy-Chan/bako)）—— 你的支持会让更多开发者看到这个项目。
 
-Omni Pocket 面向个人非商业免费、源码可用且全端本地运行。如果你喜欢这个项目，可以通过微信或支付宝请作者喝杯咖啡：
+Bako 面向个人非商业免费、源码可用且全端本地运行。如果你喜欢这个项目，可以通过微信或支付宝请作者喝杯咖啡：
 
 <div align="center">
 
@@ -200,10 +199,10 @@ Omni Pocket 面向个人非商业免费、源码可用且全端本地运行。�
 
 ## 社区交流群
 
-欢迎加入 Omni Pocket QQ 交流群，获取版本更新、手机端实测进展、模型适配信息并参与用户讨论。
+欢迎加入 Bako QQ 交流群，获取版本更新、手机端实测进展、模型适配信息并参与用户讨论。
 
 <p align="center">
-  <img src="docs/assets/community-qr.jpg" width="280" alt="Omni Pocket QQ 群二维码：Tiggy_Chan的小窝（群号 1128661823）" />
+  <img src="docs/assets/community-qr.jpg" width="280" alt="Bako QQ 群二维码：Tiggy_Chan的小窝（群号 1128661823）" />
 </p>
 
 <p align="center">

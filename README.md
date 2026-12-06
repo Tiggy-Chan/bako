@@ -1,19 +1,19 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.png" />
-    <img src="docs/assets/logo.png" width="120" height="120" alt="Omni Pocket Logo" />
+    <img src="docs/assets/logo.png" width="120" height="120" alt="Bako Logo" />
   </picture>
 </p>
 
-<h1 align="center">Omni Pocket</h1>
+<h1 align="center">Bako</h1>
 
 <p align="center">
-  <strong>Eight AI modalities. One pocket. Zero cloud.</strong><br />
+  <strong>Eight AI modalities. One local box. Zero cloud.</strong><br />
   On-device Chat (with Live Voice Call), Decision, Image &amp; Edit, Music, Video, Voice (TTS), Transcribe (ASR) &amp; Scan (OCR) Studio for Android (<code>arm64-v8a</code>).
 </p>
 
 <p align="center">
-  <a href="https://github.com/Tiggy-Chan/omni-pocket/releases/tag/v0.2.5"><img src="https://img.shields.io/badge/release-v0.2.5-3A6FE0?style=flat-square" alt="Release v0.2.5" /></a>
+  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.5-3A6FE0?style=flat-square" alt="Releases" /></a>
   <img src="https://img.shields.io/badge/Android-9%2B%20(arm64--v8a)-1F2328?style=flat-square" alt="Android 9+ arm64-v8a" />
   <img src="https://img.shields.io/badge/Inference-100%25%20On--Device-2E7D32?style=flat-square" alt="100% On-Device" />
   <img src="https://img.shields.io/badge/Languages-14-5B6678?style=flat-square" alt="14 Languages" />
@@ -21,20 +21,20 @@
 </p>
 
 <p align="center">
-  <a href="README.md"><strong>English</strong></a> · <a href="README_CN.md">简体中文</a> · <a href="https://github.com/Tiggy-Chan/omni-pocket/releases">Download APK</a>
+  <a href="README.md"><strong>English</strong></a> · <a href="README_CN.md">简体中文</a> · <a href="https://github.com/Tiggy-Chan/bako/releases">Download APK</a>
 </p>
 
 <p align="center">
-  <img src="docs/assets/showcase/hero-en.png" width="100%" alt="Omni Pocket — Chat, Decision, Image, Music, and Video running locally on Android" />
+  <img src="docs/assets/showcase/hero-en.png" width="100%" alt="Bako — Chat, Decision, Image, Music, and Video running locally on Android" />
 </p>
 
-**Omni Pocket** turns an Android phone into a completely self-contained multimodal AI studio. Every token, probability distribution, painting, 48 kHz audio track, and video frame is computed directly on your device — **no cloud accounts, no API keys, no remote workstation, and no internet connection required after downloading weights**.
+**Bako** *(formerly Omni Pocket)* turns your device into a completely self-contained multimodal AI studio. Every token, probability distribution, painting, 48 kHz audio track, and video frame is computed directly on your device — **no cloud accounts, no API keys, no remote workstation, and no internet connection required after downloading weights**.
 
 ---
 
 ## Real On-Device Demos
 
-Every screenshot, animation, image, and video clip below was captured live on a retail Android phone (`arm64-v8a`, Snapdragon 8 Gen 3, 24 GB RAM) running Omni Pocket completely locally.
+Every screenshot, animation, image, and video clip below was captured live on a retail Android phone (`arm64-v8a`, Snapdragon 8 Gen 3, 24 GB RAM) running Bako completely locally.
 
 <table>
   <tr>
@@ -90,7 +90,7 @@ Every screenshot, animation, image, and video clip below was captured live on a 
 
 - **Live Multi-Modality Leaderboards (`Reference`)**: pulls live public rankings from [Artificial Analysis](https://artificialanalysis.ai/) across 9 tracks (`Open Weights LLMs`, `Decision Index v2.1`, `Image T2I` & `Image Editing`, `Video T2V`, `Music Vocals / Instrumental`, `Text-to-Speech Controlled / Provider Voice`, `Speech-to-Speech Arena`, and `Speech-to-Text AA-WER`), plus [Jev Decision Index](https://huggingface.co/spaces/multimodalart/jev-decision-index) and [Hugging Face Open LLM Leaderboard (≤10B)](https://huggingface.co/spaces/open-llm-leaderboard/open_llm_leaderboard) — with transparent source attribution, local disk caching, offline curated fallback, real-time device RAM suitability checks, and 1-tap Hugging Face discovery.
 - **Hugging Face & `hf-mirror` Model Hub**: switch seamlessly between `https://huggingface.co`, `https://hf-mirror.com` (default for China locales), or any custom HTTPS mirror, with optional gated-repo Access Token and latency test. Multi-GB weights download in the background via `ModelDownloadService` with HTTP `Range` resume, strict `Content-Range` validation, and SHA-256 / LFS OID verification.
-- **Shared Model Storage, Zero-Copy Mounting & Native Sharing**: stays zero-permission in app-private storage by default, or switch to `/sdcard/Download/OmniPocket/models` / a custom directory (survives uninstall) and **zero-copy mount** shared external model folders (e.g. IRIDIS, Nightmare, Local Dream) with automatic sibling `mmproj` pairing; also supports SAF local import, on-device RAG, document summary, and native sharing as `.mp4` (H.264/AAC), `.m4a`, `.abc`, Standard MIDI (`.mid`), Markdown, or PDF.
+- **Shared Model Storage, Zero-Copy Mounting & Native Sharing**: stays zero-permission in app-private storage by default, or switch to `/sdcard/Download/Bako/models` / a custom directory (survives uninstall, with automatic read compatibility for legacy `Download/OmniPocket/models`) and **zero-copy mount** shared external model folders (e.g. IRIDIS, Nightmare, Local Dream) with automatic sibling `mmproj` pairing; also supports SAF local import, on-device RAG, document summary, and native sharing as `.mp4` (H.264/AAC), `.m4a`, `.abc`, Standard MIDI (`.mid`), Markdown, or PDF.
 - **Clean 16KB-Aligned Native Architecture & Android 16 Live Updates**: all native runtimes are packaged as 16 KB ELF-aligned JNI shared libraries with zero shell/subprocess execution, isolated inside a private `:engine` worker process, R8-shrunk (~41 MB APK), signed with APK Signature Schemes v1 + v2 + v3, with background keep-alive notifications that upgrade to Android 16+ Live Updates.
 - **Calm Glass UI, Tabbed Settings & 14 Languages**: restrained Light & Dark themes with translucent backdrop blur (gracefully degraded on older Android versions), modality-tabbed Settings, and live switching across **14 languages** (`English`, `简体中文`, `繁體中文`, `日本語`, `한국어`, `Deutsch`, `Français`, `Español`, `Italiano`, `Português (Brasil)`, `Русский`, `Nederlands`, `Polski`, `Türkçe`).
 
@@ -98,13 +98,12 @@ Every screenshot, animation, image, and video clip below was captured live on a 
 
 ## Quick Start
 
-1. Download the signed `omni-pocket-v0.2.5-arm64-v8a.apk` and install it on an `arm64-v8a` Android 9+ phone:
-   - **Official GitHub Releases**: [GitHub Releases (`v0.2.5`)](https://github.com/Tiggy-Chan/omni-pocket/releases/latest)
-   - **China-friendly APK mirrors**: [Mirror 1 (`ghfast.top`)](https://ghfast.top/https://github.com/Tiggy-Chan/omni-pocket/releases/latest/download/omni-pocket-v0.2.5-arm64-v8a.apk) · [Mirror 2 (`gh-proxy.com`)](https://gh-proxy.com/https://github.com/Tiggy-Chan/omni-pocket/releases/latest/download/omni-pocket-v0.2.5-arm64-v8a.apk)
+1. Download the signed `bako-<version>-arm64-v8a.apk` and install it on an `arm64-v8a` Android 9+ phone:
+   - **Official GitHub Releases**: [GitHub Releases](https://github.com/Tiggy-Chan/bako/releases/latest)
 2. Open **Models → Local** to pick 1-tap starter recommendations matched to your phone's RAM (8 GB / 12 GB / 16 GB+), or tap **Storage** to link existing shared weights under `/sdcard/Download/`.
 3. Switch to Airplane Mode whenever you like — every workspace runs 100% offline.
 
-> **Upgrading tip**: Official releases are signed with a persistent release key (`com.tiggy.omnipocket`). Install newer releases directly over older ones without uninstalling (or move your storage directory to `Download/OmniPocket` so weights survive uninstalls).
+> **Upgrading from Omni Pocket (`v0.2.5`)**: Bako uses the new package ID `com.tiggy.bako` and installs alongside legacy `com.tiggy.omnipocket`. Before uninstalling `v0.2.5`, move your downloaded weights into `/sdcard/Download/OmniPocket/models` (or `/sdcard/Download/Bako/models`) — Bako automatically detects both directories without re-downloading models.
 
 ---
 
@@ -135,7 +134,7 @@ OMNI_KEY_PASSWORD='...' \
 ./gradlew :app:testDebugUnitTest :app:assembleRelease
 ```
 
-On every `v*` tag push, [`.github/workflows/build.yml`](.github/workflows/build.yml) compiles all native runtimes from pinned commits, executes unit and conversion tests, signs `omni-pocket-<tag>-arm64-v8a.apk` using repository secrets (`RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`), generates `SHA256SUMS.txt`, and publishes them to the GitHub Release.
+On every `v*` tag push, [`.github/workflows/build.yml`](.github/workflows/build.yml) compiles all native runtimes from pinned commits, executes unit and conversion tests, signs `bako-<tag>-arm64-v8a.apk` using repository secrets (`RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`), generates `SHA256SUMS.txt`, and publishes them to the GitHub Release.
 
 <details>
 <summary><strong>Optional: Desktop USB Model Push &amp; Host Verification Scripts</strong></summary>
@@ -175,8 +174,8 @@ bash scripts/test_decision_host.sh
 - [audio.cpp](https://github.com/0xShug0/audio.cpp) — Apache-2.0 (`3a0dd44`); [Ming-3.0-tts](https://github.com/inclusionAI/Ming-3.0-tts) weights — MIT; [YuE2](https://github.com/multimodal-art-projection/YuE) weights — CC-BY-NC-4.0
 - [Elephant-1](https://huggingface.co/baselabs/elephant-1) — MIT; [OneJev](https://github.com/OmniJev/OneJev) protocol — Apache-2.0
 - [Haze](https://github.com/chrisbanes/haze) — Apache-2.0; [ONNX Runtime](https://github.com/microsoft/onnxruntime) — MIT
-- **Omni Pocket** application code — **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`): source-available and free for personal, research, educational, and noncommercial use; commercial use requires a separate written license from the author.
-  - `Required Notice: Copyright 2026 Tiggy-Chan (https://github.com/Tiggy-Chan/omni-pocket)`
+- **Bako** application code — **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`): source-available and free for personal, research, educational, and noncommercial use; commercial use requires a separate written license from the author.
+  - `Required Notice: Copyright 2026 Tiggy-Chan (https://github.com/Tiggy-Chan/bako)`
   - See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full upstream open-source copyright and license notices.
   - Note: Releases published prior to this license change under Apache-2.0 remain under their original release terms.
 
@@ -184,9 +183,9 @@ bash scripts/test_decision_host.sh
 
 ## Support the Author
 
-If Omni Pocket helps you run AI freely on your own device, please give this repository a **Star** on GitHub ([`Tiggy-Chan/omni-pocket`](https://github.com/Tiggy-Chan/omni-pocket)) — it means a lot and helps more developers find the project.
+If Bako helps you run AI freely on your own device, please give this repository a **Star** on GitHub ([`Tiggy-Chan/bako`](https://github.com/Tiggy-Chan/bako)) — it means a lot and helps more developers find the project.
 
-Omni Pocket is source-available, free for personal non-commercial use, and offline-first. If you'd like to support ongoing maintenance, you can buy the author a coffee via WeChat Pay or Alipay:
+Bako is source-available, free for personal non-commercial use, and offline-first. If you'd like to support ongoing maintenance, you can buy the author a coffee via WeChat Pay or Alipay:
 
 <div align="center">
 
@@ -200,10 +199,10 @@ Omni Pocket is source-available, free for personal non-commercial use, and offli
 
 ## Community
 
-Join the Omni Pocket QQ community for release updates, on-device testing, model compatibility notes, and user discussion.
+Join the Bako QQ community for release updates, on-device testing, model compatibility notes, and user discussion.
 
 <p align="center">
-  <img src="docs/assets/community-qr.jpg" width="280" alt="Omni Pocket QQ group QR code — Tiggy_Chan的小窝, group 1128661823" />
+  <img src="docs/assets/community-qr.jpg" width="280" alt="Bako QQ group QR code — Tiggy_Chan的小窝, group 1128661823" />
 </p>
 
 <p align="center">

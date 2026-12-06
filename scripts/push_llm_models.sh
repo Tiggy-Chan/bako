@@ -41,7 +41,7 @@ for file in expected['files']:
 print('Local SHA-256 verification passed')
 PY
 [[ "$(adb get-state)" == "device" ]] || { echo "no ready Android device" >&2; exit 1; }
-APP_ID="${OMNI_APP_ID:-com.tiggy.omnipocket}"
+APP_ID="${BAKO_APP_ID:-${OMNI_APP_ID:-com.tiggy.bako}}"
 BASE="/sdcard/Android/data/$APP_ID/files/models/llm"
 REMOTE="$BASE/$MODEL_ID"
 STAGING="$BASE/.$MODEL_ID.uploading"
