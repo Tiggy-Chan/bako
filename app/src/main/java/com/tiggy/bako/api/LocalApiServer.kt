@@ -74,16 +74,19 @@ data class LocalApiServerStatus(
 )
 
 /**
- * Embedded HTTP/1.1 + SSE inference server running directly on the Android device.
- * Exposes OpenAI (`/v1/...`), Anthropic Messages (`/v1/messages` for Claude Code), and all 8 local
- * Omni Pocket modalities + Embeddings + Knowledge Base RAG behind mandatory token authentication.
+ * Embedded HTTP/1.1 + SSE inference & Streamable HTTP MCP server running directly on the Android device.
+ * Exposes OpenAI (`/v1/...`), Anthropic Messages (`/v1/messages` for Claude Code), Streamable HTTP MCP (`/mcp`),
+ * and all 8 local Bako modalities + Embeddings + Knowledge Base RAG + sandboxed workspace tools.
  */
 class LocalApiServer(
     private val backend: LocalApiBackend,
-    private val tempDir: File
+    private val tempDir: File,
+    private val workspaceDirProvider: () -> File? = { null }
 ) {
     private val _status = MutableStateFlow(LocalApiServerStatus())
     val status: StateFlow<LocalApiServerStatus> = _status.asStateFlow()
+
+    private val mcpHandler = McpServerHandler(backend, workspaceDirProvider)
 
     @Volatile private var config: LocalApiConfig = LocalApiConfig()
     @Volatile private var serverSocket: ServerSocket? = null
@@ -295,11 +298,42 @@ class LocalApiServer(
             request.method == "POST" && request.path == "/v1/decision" -> handleDecision(request, out)
             request.method == "POST" && request.path == "/v1/knowledge/search" -> handleKnowledgeSearch(request, out)
             request.method == "GET" && request.path.startsWith("/v1/jobs/") -> handleJobs(request, out)
+            request.method == "POST" && request.path == "/mcp" -> handleMcpPost(request, out)
+            request.method == "DELETE" && request.path == "/mcp" -> {
+                mcpHandler.closeSession(request.headers["mcp-session-id"])
+                writeEmptyResponse(out, 204, "No Content")
+                204 to "mcp:close"
+            }
+            request.method == "GET" && request.path == "/mcp" -> {
+                writeJson(
+                    out,
+                    405,
+                    McpServerHandler.jsonRpcError(JSONObject.NULL, -32600, "Use POST /mcp for Streamable HTTP MCP requests"),
+                    extraHeaders = mapOf("Allow" to "POST, DELETE, OPTIONS")
+                )
+                405 to "mcp:method_not_allowed"
+            }
             else -> {
                 writeJson(out, 404, LocalApiProtocol.buildOpenAiError("Unknown endpoint: ${request.method} ${request.path}", "not_found"))
                 404 to ""
             }
         }
+    }
+
+    private suspend fun handleMcpPost(request: HttpRequest, out: OutputStream): Pair<Int, String> {
+        val outcome = mcpHandler.handlePost(request)
+        if (outcome.jsonBody == null) {
+            writeEmptyResponse(out, outcome.statusCode, httpReason(outcome.statusCode), outcome.extraHeaders)
+        } else {
+            writeBinary(
+                out = out,
+                status = outcome.statusCode,
+                contentType = "application/json; charset=utf-8",
+                bytes = outcome.jsonBody.toByteArray(StandardCharsets.UTF_8),
+                extraHeaders = outcome.extraHeaders
+            )
+        }
+        return outcome.statusCode to outcome.logDetail
     }
 
     private fun handleListModels(out: OutputStream): Pair<Int, String> {
@@ -1929,19 +1963,38 @@ class LocalApiServer(
         }
     }
 
-    private fun writeJson(out: OutputStream, status: Int, json: JSONObject) {
-        writeBinary(out, status, "application/json; charset=utf-8", json.toString().toByteArray(StandardCharsets.UTF_8))
+    private fun writeJson(
+        out: OutputStream,
+        status: Int,
+        json: JSONObject,
+        extraHeaders: Map<String, String> = emptyMap()
+    ) {
+        writeBinary(
+            out = out,
+            status = status,
+            contentType = "application/json; charset=utf-8",
+            bytes = json.toString().toByteArray(StandardCharsets.UTF_8),
+            extraHeaders = extraHeaders
+        )
     }
 
-    private fun writeBinary(out: OutputStream, status: Int, contentType: String, bytes: ByteArray) {
+    private fun writeBinary(
+        out: OutputStream,
+        status: Int,
+        contentType: String,
+        bytes: ByteArray,
+        extraHeaders: Map<String, String> = emptyMap()
+    ) {
         val reason = httpReason(status)
         val header = buildString {
             append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n")
             append("Content-Type: ").append(contentType).append("\r\n")
             append("Content-Length: ").append(bytes.size).append("\r\n")
             append("Access-Control-Allow-Origin: *\r\n")
-            append("Access-Control-Allow-Headers: Authorization, Content-Type, x-api-key, anthropic-version\r\n")
-            append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
+            append("Access-Control-Allow-Headers: Authorization, Content-Type, x-api-key, anthropic-version, Mcp-Session-Id, MCP-Protocol-Version\r\n")
+            append("Access-Control-Expose-Headers: Mcp-Session-Id, MCP-Protocol-Version\r\n")
+            append("Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n")
+            extraHeaders.forEach { (k, v) -> append(k).append(": ").append(v).append("\r\n") }
             append("Connection: close\r\n\r\n")
         }
         out.write(header.toByteArray(StandardCharsets.ISO_8859_1))
@@ -1949,12 +2002,19 @@ class LocalApiServer(
         out.flush()
     }
 
-    private fun writeEmptyResponse(out: OutputStream, status: Int, reason: String) {
+    private fun writeEmptyResponse(
+        out: OutputStream,
+        status: Int,
+        reason: String,
+        extraHeaders: Map<String, String> = emptyMap()
+    ) {
         val header = buildString {
             append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n")
             append("Access-Control-Allow-Origin: *\r\n")
-            append("Access-Control-Allow-Headers: Authorization, Content-Type, x-api-key, anthropic-version\r\n")
-            append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
+            append("Access-Control-Allow-Headers: Authorization, Content-Type, x-api-key, anthropic-version, Mcp-Session-Id, MCP-Protocol-Version\r\n")
+            append("Access-Control-Expose-Headers: Mcp-Session-Id, MCP-Protocol-Version\r\n")
+            append("Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n")
+            extraHeaders.forEach { (k, v) -> append(k).append(": ").append(v).append("\r\n") }
             append("Content-Length: 0\r\n")
             append("Connection: close\r\n\r\n")
         }
@@ -1986,6 +2046,7 @@ class LocalApiServer(
         400 -> "Bad Request"
         401 -> "Unauthorized"
         404 -> "Not Found"
+        405 -> "Method Not Allowed"
         409 -> "Conflict"
         else -> "Internal Server Error"
     }

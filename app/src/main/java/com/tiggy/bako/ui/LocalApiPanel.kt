@@ -62,7 +62,7 @@ import androidx.compose.foundation.background
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class ApiSnippetTab { ClaudeCode, OpenAiCurl, MultimodalCurl }
+private enum class ApiSnippetTab { Mcp, ClaudeCode, OpenAiCurl, MultimodalCurl }
 
 /**
  * Settings section for configuring and running the on-device Local API Inference Server
@@ -89,7 +89,7 @@ fun LocalApiSettingsContent() {
 
     var portText by remember(config.port) { mutableStateOf(config.port.toString()) }
     var portError by remember { mutableStateOf<String?>(null) }
-    var snippetTab by remember { mutableStateOf(ApiSnippetTab.ClaudeCode) }
+    var snippetTab by remember { mutableStateOf(ApiSnippetTab.Mcp) }
 
     val copiedMsg = tr(R.string.common_copied)
     fun copyText(label: String, text: String) {
@@ -368,6 +368,7 @@ fun LocalApiSettingsContent() {
         // Copyable client connection snippets (Claude Code + OpenAI + All Modalities)
         SectionLabel(tr(R.string.local_api_connect_guide))
         val snippetLabels = mapOf(
+            ApiSnippetTab.Mcp to "MCP",
             ApiSnippetTab.ClaudeCode to "Claude Code",
             ApiSnippetTab.OpenAiCurl to "OpenAI",
             ApiSnippetTab.MultimodalCurl to tr(R.string.local_api_tab_multimodal)
@@ -379,6 +380,19 @@ fun LocalApiSettingsContent() {
             onSelect = { snippetTab = it }
         )
         val snippetText = when (snippetTab) {
+            ApiSnippetTab.Mcp -> buildString {
+                if (!config.allowLan) {
+                    append("# USB forward:\n")
+                    append("adb forward tcp:${status.port} tcp:${status.port}\n\n")
+                }
+                val authArg = if (config.requireAuth) " --header \"Authorization: Bearer ${config.apiToken}\"" else ""
+                append("# Claude Code (Streamable HTTP MCP):\n")
+                append("claude mcp add --transport http bako $baseUrl/mcp$authArg\n\n")
+                append("# Codex CLI:\n")
+                append("codex mcp add bako --url $baseUrl/mcp\n\n")
+                append("# pi / dsh-Go:\n")
+                append("{\"mcpServers\":{\"bako\":{\"type\":\"http\",\"url\":\"$baseUrl/mcp\"}}}")
+            }
             ApiSnippetTab.ClaudeCode -> buildString {
                 if (!config.allowLan) {
                     append("# USB port forward from Mac/PC:\n")

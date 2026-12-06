@@ -84,23 +84,32 @@ data class AgentToolTrace(
 data class AgentToolOutcome(
     val observationText: String,
     val artifact: AgentArtifact? = null,
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val diff: String = ""
 )
 
+enum class AgentToolCategory {
+    Multimodal,
+    Knowledge,
+    Decision,
+    Workspace
+}
+
 /**
- * Registry & local executor exposing all 8 Omni Pocket on-device modalities + RAG + Decision
- * as structured Agent Tools callable by either a local LLM or an optional HTTPS cloud LLM brain.
+ * Unified Registry & local executor exposing all 8 Bako on-device modalities + RAG + Decision
+ * + sandboxed Code Workspace tools. Shared by both the in-app [OmniAgentHarness] and the
+ * Streamable HTTP MCP Server (`POST /mcp`).
  */
 object OmniAgentTools {
-    val AllToolSpecs: List<ParsedToolSpec> = listOf(
+    val MultimodalToolSpecs: List<ParsedToolSpec> = listOf(
         ParsedToolSpec(
             name = "list_local_capabilities",
-            description = "Inspect which local AI models, modalities, and saved voice profiles are currently ready on this phone.",
+            description = "Inspect which local AI models, modalities, and saved voice profiles are currently ready on this device.",
             inputSchemaJson = JSONObject().put("type", "object").put("properties", JSONObject())
         ),
         ParsedToolSpec(
             name = "generate_image",
-            description = "Generate an image locally on the phone using installed diffusion models (MOSS / SD / FLUX / Z-Image).",
+            description = "Generate an image locally on the device using installed diffusion models (MOSS / Qwen-Image / SD / FLUX / Z-Image).",
             inputSchemaJson = schema(
                 "prompt" to prop("string", "Detailed visual description of the image to generate"),
                 "width" to prop("integer", "Image width in pixels (default 512)"),
@@ -125,7 +134,7 @@ object OmniAgentTools {
         ),
         ParsedToolSpec(
             name = "synthesize_speech",
-            description = "Synthesize natural speech audio locally on the phone (supports Ming-3.0-tts and saved cloned voice profiles).",
+            description = "Synthesize natural speech audio locally on the device (supports Ming-3.0-tts and saved cloned voice profiles).",
             inputSchemaJson = schema(
                 "text" to prop("string", "Text to speak aloud"),
                 "language" to prop("string", "Language hint: auto, zh, en, ja, ko"),
@@ -134,8 +143,17 @@ object OmniAgentTools {
             )
         ),
         ParsedToolSpec(
+            name = "transcribe_audio",
+            description = "Transcribe a local audio file (WAV/M4A/MP3) offline using SenseVoice ASR.",
+            inputSchemaJson = schema(
+                "audio_path" to prop("string", "Local path to the audio file to transcribe"),
+                "language" to prop("string", "Language hint: auto, zh, en, ja, ko, yue (default auto)"),
+                required = listOf("audio_path")
+            )
+        ),
+        ParsedToolSpec(
             name = "scan_document_ocr",
-            description = "Extract Markdown, tables, or formulas locally from an attached image using PaddleOCR-VL.",
+            description = "Extract Markdown, tables, or formulas locally from an image using PaddleOCR-VL.",
             inputSchemaJson = schema(
                 "mode" to prop("string", "Extraction mode: markdown, table, formula, chart, or plain"),
                 "image_path" to prop("string", "Optional local image path; omit to scan the attached chat image")
@@ -143,7 +161,7 @@ object OmniAgentTools {
         ),
         ParsedToolSpec(
             name = "compose_music",
-            description = "Compose an offline music track locally on the phone using YuE2 / ACE-Step / HeartMuLa.",
+            description = "Compose an offline music track locally on the device using YuE2 / ACE-Step / HeartMuLa (takes minutes).",
             inputSchemaJson = schema(
                 "style" to prop("string", "Musical style, mood, instruments, and vocal description"),
                 "lyrics" to prop("string", "Optional song lyrics with [Verse] / [Chorus] tags"),
@@ -153,7 +171,7 @@ object OmniAgentTools {
         ),
         ParsedToolSpec(
             name = "generate_video",
-            description = "Generate a short video locally on the phone using Wan2.2 / MiniMax-H3 (takes several minutes).",
+            description = "Generate a short video locally on the device using Wan2.2 / MiniMax-H3 (takes several minutes).",
             inputSchemaJson = schema(
                 "prompt" to prop("string", "Visual motion prompt for the video"),
                 "num_frames" to prop("integer", "Frame count (9, 17, or 25; default 17)"),
@@ -181,13 +199,92 @@ object OmniAgentTools {
         )
     )
 
+    val WorkspaceToolSpecs: List<ParsedToolSpec> = listOf(
+        ParsedToolSpec(
+            name = "list_files",
+            description = "List files and directories inside the active sandboxed project workspace.",
+            inputSchemaJson = schema(
+                "path" to prop("string", "Optional relative subdirectory inside workspace (default root)"),
+                "recursive" to prop("boolean", "List recursively (default false)"),
+                "max_entries" to prop("integer", "Max entries to return (default 200)")
+            )
+        ),
+        ParsedToolSpec(
+            name = "read_file",
+            description = "Read UTF-8 text lines from a file inside the active sandboxed workspace.",
+            inputSchemaJson = schema(
+                "path" to prop("string", "Relative file path inside workspace"),
+                "start_line" to prop("integer", "1-based start line (default 1)"),
+                "end_line" to prop("integer", "1-based inclusive end line (default 200)"),
+                required = listOf("path")
+            )
+        ),
+        ParsedToolSpec(
+            name = "write_file",
+            description = "Create or overwrite a UTF-8 file (code, HTML, SVG, Markdown, JSON) inside the active sandboxed workspace.",
+            inputSchemaJson = schema(
+                "path" to prop("string", "Relative file path inside workspace"),
+                "content" to prop("string", "Full UTF-8 file contents"),
+                "overwrite" to prop("boolean", "Overwrite existing file (default true)"),
+                required = listOf("path", "content")
+            )
+        ),
+        ParsedToolSpec(
+            name = "edit_file",
+            description = "Replace exact matching text inside an existing workspace file and return a compact unified diff.",
+            inputSchemaJson = schema(
+                "path" to prop("string", "Relative file path inside workspace"),
+                "target" to prop("string", "Exact existing text to replace"),
+                "replacement" to prop("string", "Replacement text"),
+                "replace_all" to prop("boolean", "Replace all occurrences (default false)"),
+                required = listOf("path", "target", "replacement")
+            )
+        ),
+        ParsedToolSpec(
+            name = "grep_search",
+            description = "Search text or regex across files inside the active sandboxed workspace.",
+            inputSchemaJson = schema(
+                "pattern" to prop("string", "Search string or regular expression"),
+                "path" to prop("string", "Optional relative file or subdirectory to search"),
+                "is_regex" to prop("boolean", "Treat pattern as regular expression (default false)"),
+                "case_sensitive" to prop("boolean", "Case-sensitive search (default true)"),
+                required = listOf("pattern")
+            )
+        ),
+        ParsedToolSpec(
+            name = "delete_file",
+            description = "Delete a file or directory inside the active sandboxed workspace (destructive).",
+            inputSchemaJson = schema(
+                "path" to prop("string", "Relative file or directory path inside workspace"),
+                required = listOf("path")
+            )
+        )
+    )
+
+    val AllToolSpecs: List<ParsedToolSpec> = MultimodalToolSpecs + WorkspaceToolSpecs
+
+    fun allToolSpecs(includeWorkspace: Boolean = true): List<ParsedToolSpec> =
+        if (includeWorkspace) AllToolSpecs else MultimodalToolSpecs
+
     val AllowedToolNames: Set<String> = AllToolSpecs.map { it.name }.toSet()
+
+    val ApprovalRequiredTools: Set<String> = setOf("delete_file", "generate_video", "compose_music")
+
+    fun requiresApproval(toolName: String): Boolean = toolName in ApprovalRequiredTools
+
+    fun categoryOf(toolName: String): AgentToolCategory = when (toolName) {
+        "search_knowledge_base" -> AgentToolCategory.Knowledge
+        "run_decision_analysis" -> AgentToolCategory.Decision
+        "list_files", "read_file", "write_file", "edit_file", "grep_search", "delete_file" -> AgentToolCategory.Workspace
+        else -> AgentToolCategory.Multimodal
+    }
 
     suspend fun execute(
         backend: LocalApiBackend,
         call: ParsedToolCall,
         contextImagePath: String?,
-        onProgress: (String) -> Unit = {}
+        onProgress: (String) -> Unit = {},
+        workspaceDir: File? = null
     ): AgentToolOutcome {
         val args = call.arguments
         return runCatching {
@@ -201,6 +298,9 @@ object OmniAgentTools {
                         if (voices.isNotEmpty()) {
                             append("Saved voice clone profiles:\n")
                             voices.forEach { append("- ${it.name} (id=${it.id})\n") }
+                        }
+                        if (workspaceDir != null) {
+                            append("Active sandboxed workspace: ${workspaceDir.name}\n")
                         }
                     }.trim()
                     AgentToolOutcome(summary)
@@ -253,9 +353,21 @@ object OmniAgentTools {
                     )
                 }
 
+                "transcribe_audio" -> {
+                    val audioPath = args.optString("audio_path").trim()
+                    require(audioPath.isNotEmpty()) { "Missing audio_path" }
+                    val file = resolveReadableLocalFile(audioPath, workspaceDir)
+                        ?: throw IllegalArgumentException("Audio file not found: $audioPath")
+                    val lang = args.optString("language", "auto")
+                    val rec = backend.transcribeAudio(file, language = lang, onProgress = onProgress)
+                    AgentToolOutcome(
+                        observationText = "ASR (${rec.modelName}, ${String.format(Locale.US, "%.1fs", rec.elapsedSec)}):\n${rec.text.take(4000)}"
+                    )
+                }
+
                 "scan_document_ocr" -> {
                     val path = args.optString("image_path").ifBlank { contextImagePath.orEmpty() }
-                    val file = File(path).takeIf { path.isNotBlank() && it.isFile }
+                    val file = resolveReadableLocalFile(path, workspaceDir)
                         ?: throw IllegalArgumentException("请先在聊天输入框附带需要扫描的文档/表格图片")
                     val mode = OcrTaskMode.fromWire(args.optString("mode", OcrTaskMode.DocumentMarkdown.wire))
                     val rec = backend.recognizeDocument(file, mode = mode, onProgress = onProgress)
@@ -320,11 +432,90 @@ object OmniAgentTools {
                     AgentToolOutcome("Decision model ($modelId): Yes probability = ${String.format(Locale.US, "%.1f%%", yesPct)}")
                 }
 
+                "list_files" -> {
+                    val root = requireWorkspaceDir(workspaceDir)
+                    val res = WorkspaceFileOps.listFiles(
+                        workspaceRoot = root,
+                        relativePath = args.optString("path"),
+                        recursive = args.optBoolean("recursive", false),
+                        maxEntries = args.optInt("max_entries", 200)
+                    )
+                    AgentToolOutcome(res.text, res.artifact, res.isError, res.diff)
+                }
+
+                "read_file" -> {
+                    val root = requireWorkspaceDir(workspaceDir)
+                    val res = WorkspaceFileOps.readFile(
+                        workspaceRoot = root,
+                        relativePath = args.optString("path"),
+                        startLine = args.optInt("start_line", 1),
+                        endLine = args.optInt("end_line", 200)
+                    )
+                    AgentToolOutcome(res.text, res.artifact, res.isError, res.diff)
+                }
+
+                "write_file" -> {
+                    val root = requireWorkspaceDir(workspaceDir)
+                    val res = WorkspaceFileOps.writeFile(
+                        workspaceRoot = root,
+                        relativePath = args.optString("path"),
+                        content = args.optString("content"),
+                        overwrite = args.optBoolean("overwrite", true)
+                    )
+                    AgentToolOutcome(res.text, res.artifact, res.isError, res.diff)
+                }
+
+                "edit_file" -> {
+                    val root = requireWorkspaceDir(workspaceDir)
+                    val res = WorkspaceFileOps.editFile(
+                        workspaceRoot = root,
+                        relativePath = args.optString("path"),
+                        target = args.optString("target"),
+                        replacement = args.optString("replacement"),
+                        replaceAll = args.optBoolean("replace_all", false)
+                    )
+                    AgentToolOutcome(res.text, res.artifact, res.isError, res.diff)
+                }
+
+                "grep_search" -> {
+                    val root = requireWorkspaceDir(workspaceDir)
+                    val res = WorkspaceFileOps.grepSearch(
+                        workspaceRoot = root,
+                        pattern = args.optString("pattern"),
+                        relativePath = args.optString("path"),
+                        isRegex = args.optBoolean("is_regex", false),
+                        caseSensitive = args.optBoolean("case_sensitive", true)
+                    )
+                    AgentToolOutcome(res.text, res.artifact, res.isError, res.diff)
+                }
+
+                "delete_file" -> {
+                    val root = requireWorkspaceDir(workspaceDir)
+                    val res = WorkspaceFileOps.deleteFile(
+                        workspaceRoot = root,
+                        relativePath = args.optString("path")
+                    )
+                    AgentToolOutcome(res.text, res.artifact, res.isError, res.diff)
+                }
+
                 else -> AgentToolOutcome("Unknown local tool: ${call.name}", isError = true)
             }
         }.getOrElse { err ->
             AgentToolOutcome("Tool '${call.name}' failed: ${err.message ?: err.javaClass.simpleName}", isError = true)
         }
+    }
+
+    private fun requireWorkspaceDir(workspaceDir: File?): File =
+        workspaceDir ?: throw IllegalStateException("Workspace tools are not enabled for this session.")
+
+    private fun resolveReadableLocalFile(rawPath: String, workspaceDir: File?): File? {
+        val trimmed = rawPath.trim()
+        if (trimmed.isEmpty()) return null
+        if (workspaceDir != null && !trimmed.startsWith("/")) {
+            val wsFile = runCatching { WorkspaceFileOps.resolveSafe(workspaceDir, trimmed, allowRoot = false) }.getOrNull()
+            if (wsFile != null && wsFile.isFile) return wsFile
+        }
+        return File(trimmed).takeIf { it.isFile }
     }
 
     private fun prop(type: String, description: String): JSONObject =

@@ -14,6 +14,7 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.tiggy.bako.MainActivity
 import com.tiggy.bako.R
+import com.tiggy.bako.agent.AgentWorkspaceManager
 import com.tiggy.bako.engine.LocalMultimodalRuntime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +52,8 @@ object LocalApiServerController {
                     _config.value = LocalApiPreferences.load(appCtx)
                     val srv = LocalApiServer(
                         backend = LocalMultimodalRuntime.get(appCtx),
-                        tempDir = java.io.File(appCtx.cacheDir, "local-api-tmp")
+                        tempDir = java.io.File(appCtx.cacheDir, "local-api-tmp"),
+                        workspaceDirProvider = { AgentWorkspaceManager.get(appCtx).activeWorkspaceDir() }
                     )
                     server = srv
                     statusCollectorJob?.cancel()
