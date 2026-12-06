@@ -1,12 +1,17 @@
 package com.tiggy.bako.ui
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -35,12 +41,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,10 +72,15 @@ import com.tiggy.bako.data.AppLanguageManager
 import com.tiggy.bako.data.CoTMode
 import com.tiggy.bako.data.LlmConversation
 import com.tiggy.bako.data.ThemeMode
+import com.tiggy.bako.diagnostics.DiagnosticsExporter
 import com.tiggy.bako.engine.GgufComputeBackend
 import com.tiggy.bako.engine.KvCachePrecision
 import com.tiggy.bako.engine.SUPPORTED_SD_SAMPLERS
 import com.tiggy.bako.engine.ThermalPowerProfile
+import com.tiggy.bako.oem.OemBackgroundGuide
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -178,40 +191,93 @@ fun SettingsPage(
         }
     }
 
+    val scope = rememberCoroutineScope()
+    var exportingDiagnostics by remember { mutableStateOf(false) }
+    var showOemSteps by remember { mutableStateOf(false) }
+    var ignoringBatteryOpt by remember { mutableStateOf(OemBackgroundGuide.isIgnoringBatteryOptimizations(context)) }
+    val oemFamily = remember { OemBackgroundGuide.detectCurrentOem() }
+    val oemGuidance = remember(oemFamily) { OemBackgroundGuide.guidanceFor(oemFamily) }
+
+    @Composable
+    fun tabLabel(tab: SettingsTab): String = when (tab) {
+        SettingsTab.General -> tr(R.string.settings_tab_general)
+        SettingsTab.LocalApi -> tr(R.string.settings_tab_local_api)
+        SettingsTab.Agent -> tr(R.string.settings_tab_agent)
+        SettingsTab.Chat -> tr(R.string.nav_chat)
+        SettingsTab.Decision -> tr(R.string.nav_decision)
+        SettingsTab.Image -> tr(R.string.nav_image)
+        SettingsTab.Video -> tr(R.string.nav_video)
+        SettingsTab.Music -> tr(R.string.nav_music)
+        SettingsTab.Voice -> tr(R.string.nav_voice)
+    }
+
     WorkspaceScaffold(title = tr(R.string.nav_settings), onMenu = onMenu) { padding ->
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = ContentMaxWidth)
-                    .fillMaxSize()
-                    .padding(top = padding.calculateTopPadding())
-            ) {
-                // Paged category tabs (prevents endless vertical scrolling)
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth().spotlightAnchor(SpotlightAnchor.SettingsTabs).padding(vertical = 8.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(SettingsTab.entries) { tab ->
-                        val label = when (tab) {
-                            SettingsTab.General -> tr(R.string.settings_tab_general)
-                            SettingsTab.LocalApi -> tr(R.string.settings_tab_local_api)
-                            SettingsTab.Agent -> tr(R.string.settings_tab_agent)
-                            SettingsTab.Chat -> tr(R.string.nav_chat)
-                            SettingsTab.Decision -> tr(R.string.nav_decision)
-                            SettingsTab.Image -> tr(R.string.nav_image)
-                            SettingsTab.Video -> tr(R.string.nav_video)
-                            SettingsTab.Music -> tr(R.string.nav_music)
-                            SettingsTab.Voice -> tr(R.string.nav_voice)
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .padding(top = padding.calculateTopPadding())
+        ) {
+            val dualPane = maxWidth >= 840.dp
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center) {
+                if (dualPane) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .width(220.dp)
+                            .fillMaxHeight()
+                            .spotlightAnchor(SpotlightAnchor.SettingsTabs),
+                        contentPadding = PaddingValues(
+                            start = 12.dp,
+                            end = 12.dp,
+                            top = 12.dp,
+                            bottom = padding.calculateBottomPadding() + 24.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(SettingsTab.entries) { tab ->
+                            val selected = activeTab == tab
+                            Surface(
+                                onClick = { activeTab = tab },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) OmniColors.AccentSoft else androidx.compose.ui.graphics.Color.Transparent,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = tabLabel(tab),
+                                    color = if (selected) OmniColors.Accent else OmniColors.Ink,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                )
+                            }
                         }
-                        ComposerChip(
-                            label = label,
-                            onClick = { activeTab = tab },
-                            selected = activeTab == tab
-                        )
                     }
+                    VerticalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                 }
-                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = ContentMaxWidth)
+                            .fillMaxSize()
+                    ) {
+                        if (!dualPane) {
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth().spotlightAnchor(SpotlightAnchor.SettingsTabs).padding(vertical = 8.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(SettingsTab.entries) { tab ->
+                                    ComposerChip(
+                                        label = tabLabel(tab),
+                                        onClick = { activeTab = tab },
+                                        selected = activeTab == tab
+                                    )
+                                }
+                            }
+                            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                        }
 
                 LazyColumn(
                     state = settingsListState,
@@ -291,6 +357,100 @@ fun SettingsPage(
                                             showStorageSheet = true
                                         }) {
                                             Text(tr(R.string.common_change))
+                                        }
+                                    }
+                                )
+                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                            }
+                            item(key = "oem-background") {
+                                SectionLabel("后台保活与省电放行", Modifier.padding(top = 18.dp))
+                                SettingRow(
+                                    title = "${oemGuidance.title(isZh = true)}（${if (ignoringBatteryOpt) "已放行电池优化" else "建议放行"}）",
+                                    detail = "避免长推理、模型下载或本机 API 在国产 ROM 后台被清理",
+                                    onClick = {
+                                        OemBackgroundGuide.openBatteryWhitelist(context)
+                                        ignoringBatteryOpt = OemBackgroundGuide.isIgnoringBatteryOptimizations(context)
+                                    },
+                                    trailing = {
+                                        TextButton(onClick = {
+                                            OemBackgroundGuide.openBatteryWhitelist(context)
+                                            ignoringBatteryOpt = OemBackgroundGuide.isIgnoringBatteryOptimizations(context)
+                                        }) {
+                                            Text("前往设置")
+                                        }
+                                    }
+                                )
+                                Text(
+                                    if (showOemSteps) "收起机型放行步骤" else "查看 ${oemFamily.name} 放行步骤",
+                                    color = OmniColors.Accent,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier
+                                        .clickable { showOemSteps = !showOemSteps }
+                                        .padding(bottom = 8.dp)
+                                )
+                                if (showOemSteps) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = OmniColors.Field,
+                                        border = BorderStroke(0.5.dp, OmniColors.Line),
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                                    ) {
+                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            oemGuidance.steps(isZh = true).forEachIndexed { idx, step ->
+                                                Text("${idx + 1}. $step", color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                    }
+                                }
+                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                            }
+                            item(key = "diagnostics-export") {
+                                SectionLabel("排障与诊断", Modifier.padding(top = 18.dp))
+                                SettingRow(
+                                    title = "导出脱敏诊断包 (.zip)",
+                                    detail = "打包 SoC/内存、引擎就绪态与近期日志，自动剥离 API Key、Token、对话内容与序列号",
+                                    onClick = {
+                                        if (!exportingDiagnostics) {
+                                            exportingDiagnostics = true
+                                            scope.launch {
+                                                runCatching {
+                                                    val zip = withContext(Dispatchers.IO) { DiagnosticsExporter.export(context) }
+                                                    context.startActivity(
+                                                        Intent.createChooser(
+                                                            DiagnosticsExporter.buildShareIntent(context, zip),
+                                                            zip.name
+                                                        )
+                                                    )
+                                                }.onFailure { err ->
+                                                    Toast.makeText(context, err.message ?: "诊断包导出失败", Toast.LENGTH_SHORT).show()
+                                                }
+                                                exportingDiagnostics = false
+                                            }
+                                        }
+                                    },
+                                    trailing = {
+                                        if (exportingDiagnostics) {
+                                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = OmniColors.Accent)
+                                        } else {
+                                            TextButton(onClick = {
+                                                exportingDiagnostics = true
+                                                scope.launch {
+                                                    runCatching {
+                                                        val zip = withContext(Dispatchers.IO) { DiagnosticsExporter.export(context) }
+                                                        context.startActivity(
+                                                            Intent.createChooser(
+                                                                DiagnosticsExporter.buildShareIntent(context, zip),
+                                                                zip.name
+                                                            )
+                                                        )
+                                                    }.onFailure { err ->
+                                                        Toast.makeText(context, err.message ?: "诊断包导出失败", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                    exportingDiagnostics = false
+                                                }
+                                            }) {
+                                                Text("导出")
+                                            }
                                         }
                                     }
                                 )
@@ -805,6 +965,8 @@ fun SettingsPage(
                             }
                         }
                     }
+                }
+            }
                 }
             }
         }

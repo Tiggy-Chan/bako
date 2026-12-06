@@ -69,6 +69,8 @@ by these upstream licenses.
 - **AndroidX, Jetpack Compose, Lifecycle, DocumentFile** — Apache-2.0 (Google / AOSP)
 - **Kotlin & kotlinx.coroutines** — Apache-2.0 (JetBrains)
 - **ONNX Runtime Android (`com.microsoft.onnxruntime:onnxruntime-android`)** — MIT (Microsoft Corporation)
+- **Silero VAD v6.2 (`silero_vad.onnx`)** — MIT (Copyright (c) 2020-present Silero Team, <https://github.com/snakers4/silero-vad>; bundled in `app/src/main/assets/speech/silero_vad.onnx`)
+- **Smart-Turn v3.2 (`smart-turn-v3.2-cpu.onnx`)** — BSD-2-Clause (Copyright (c) 2024-2025 Daily, <https://github.com/pipecat-ai/smart-turn>; bundled in `app/src/main/assets/speech/smart-turn-v3.2-cpu.onnx`)
 - **Haze (`dev.chrisbanes.haze:haze`)** — Apache-2.0 (Chris Banes)
 - **JUnit 4 (`junit:junit`, test only)** — Eclipse Public License 1.0
 - **org.json (`org.json:json`, test only)** — Public Domain / JSON License
@@ -87,7 +89,11 @@ the Qualcomm Hexagon SDK remains subject to applicable Qualcomm Hexagon SDK lice
 
 ## 4. Model Weights
 
-Bako does **not** bundle any AI model weights in its source repository or APK releases.
-All model weights (e.g., Qwen, Inkling-2, Elephant-1, OneJev, MOSS-Image, Wan2.2, MiniMax-H3,
+Bako does **not** bundle any large generative LLM, image, music, video, ASR, TTS, OCR, or decision
+model weights in its source repository or APK releases.
+Only two lightweight open-source speech turn-detection ONNX utilities (`silero_vad.onnx` under MIT
+and `smart-turn-v3.2-cpu.onnx` under BSD-2-Clause) are bundled under `app/src/main/assets/speech/`
+for offline voice activity and end-of-turn detection.
+All generative model weights (e.g., Qwen, Inkling-2, Elephant-1, OneJev, MOSS-Image, Wan2.2, MiniMax-H3,
 YuE2, Ming-3.0-tts, SenseVoice, PaddleOCR-VL, BiRefNet-lite, Real-ESRGAN) are downloaded
 independently by users and remain governed by their respective publishers' licenses.

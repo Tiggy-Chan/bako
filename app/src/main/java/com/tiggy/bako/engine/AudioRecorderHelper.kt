@@ -8,6 +8,8 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.net.Uri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -327,6 +329,24 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
                 putInt(dataInt)
             }.array()
         }
+
+        /** Writes 16 kHz mono float32 PCM (`[-1f..1f]`) to a standard 16-bit PCM WAV file. */
+        fun writePcmFloatToMono16kWav(samples: FloatArray, outputWav: File): File {
+            outputWav.parentFile?.mkdirs()
+            val dataBytes = samples.size.toLong() * 2L
+            FileOutputStream(outputWav).use { out ->
+                out.write(buildWavHeader(dataBytes, SAMPLE_RATE, 1, 16))
+                val buf = ByteArray(samples.size * 2)
+                for (i in samples.indices) {
+                    val v = (samples[i].coerceIn(-1f, 1f) * 32767f).toInt().coerceIn(-32768, 32767)
+                    buf[i * 2] = (v and 0xFF).toByte()
+                    buf[i * 2 + 1] = ((v ushr 8) and 0xFF).toByte()
+                }
+                out.write(buf)
+                out.flush()
+            }
+            return outputWav
+        }
     }
 
     private val _isRecording = MutableStateFlow(false)
@@ -346,7 +366,13 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
     @Volatile private var activeSampleRate = SAMPLE_RATE
 
     @SuppressLint("MissingPermission")
-    fun start(outputWav: File, sampleRate: Int = SAMPLE_RATE): Result<Unit> {
+    fun start(
+        outputWav: File,
+        sampleRate: Int = SAMPLE_RATE,
+        chunkSamples: Int = 0,
+        enableVoiceEffects: Boolean = false,
+        onPcmChunk: ((ShortArray, Int) -> Unit)? = null
+    ): Result<Unit> {
         if (_isRecording.value) return Result.failure(IllegalStateException("正在录音中"))
         var chosenRate = sampleRate.coerceIn(16_000, 48_000)
         var minBuf = AudioRecord.getMinBufferSize(chosenRate, CHANNEL_CONFIG, AUDIO_FORMAT)
@@ -356,9 +382,14 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
         }
         if (minBuf <= 0) return Result.failure(IllegalStateException("无法初始化麦克风录音缓冲"))
         val bufferSize = maxOf(minBuf * 2, chosenRate) // >= 0.5s buffer
+        val audioSource = if (enableVoiceEffects) {
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        } else {
+            MediaRecorder.AudioSource.VOICE_RECOGNITION
+        }
         val recorder = try {
             AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                audioSource,
                 chosenRate,
                 CHANNEL_CONFIG,
                 AUDIO_FORMAT,
@@ -374,6 +405,13 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
             return Result.failure(IllegalStateException("麦克风初始化失败"))
         }
 
+        val aec = if (enableVoiceEffects && AcousticEchoCanceler.isAvailable()) {
+            runCatching { AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true } }.getOrNull()
+        } else null
+        val ns = if (enableVoiceEffects && NoiseSuppressor.isAvailable()) {
+            runCatching { NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true } }.getOrNull()
+        } else null
+
         outputWav.parentFile?.mkdirs()
         currentOutputFile = outputWav
         activeSampleRate = chosenRate
@@ -384,7 +422,8 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
         _elapsedSec.value = 0
 
         recordJob = scope.launch(Dispatchers.IO) {
-            val shortBuf = ShortArray((chosenRate / 10).coerceAtLeast(1600)) // 100 ms chunks
+            val readSize = if (chunkSamples > 0) chunkSamples else (chosenRate / 10).coerceAtLeast(1600)
+            val shortBuf = ShortArray(readSize)
             val byteBuf = ByteArray(shortBuf.size * 2)
             try {
                 FileOutputStream(outputWav).use { out ->
@@ -406,11 +445,14 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
                             val rms = sqrt(sumSq / read.toDouble()) / 12_000.0
                             _amplitude.value = rms.toFloat().coerceIn(0f, 1f)
                             _elapsedSec.value = ((System.currentTimeMillis() - startedAt) / 1000L).toInt()
+                            onPcmChunk?.invoke(shortBuf, read)
                         }
                     }
                     out.flush()
                 }
             } finally {
+                runCatching { aec?.release() }
+                runCatching { ns?.release() }
                 runCatching { recorder.stop() }
                 runCatching { recorder.release() }
                 patchWavHeader(outputWav, recordedSamples * 2L, chosenRate)

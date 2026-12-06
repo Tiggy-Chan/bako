@@ -146,6 +146,7 @@ data class LlmUiState(
     val discoveredSkills: List<AgentSkillSummary> = emptyList(),
     val externalMcpServers: List<ExternalMcpServerConfig> = emptyList(),
     val pendingApproval: AgentApprovalRequest? = null,
+    val queuedFollowUp: String? = null,
     val alert: String? = null,
     val error: String? = null
 ) {
@@ -758,6 +759,59 @@ class LlmViewModel(
         _state.update { it.copy(error = null) }
     }
 
+    fun queueFollowUp(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val convId = _state.value.selectedId
+        _state.update { cur ->
+            cur.copy(
+                queuedFollowUp = clean,
+                drafts = if (convId != null) cur.drafts + (convId to "") else cur.drafts
+            )
+        }
+    }
+
+    fun clearQueuedFollowUp() {
+        _state.update { it.copy(queuedFollowUp = null) }
+    }
+
+    fun steerNow(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val convId = _state.value.selectedId ?: return
+        _state.update { cur ->
+            cur.copy(
+                queuedFollowUp = null,
+                drafts = cur.drafts + (convId to clean)
+            )
+        }
+        val runningJob = operation
+        cancel()
+        viewModelScope.launch {
+            runCatching { runningJob?.join() }
+            if (!_state.value.busy && _state.value.selectedId == convId && _state.value.draft.isNotBlank()) {
+                send()
+            }
+        }
+    }
+
+    private fun dispatchQueuedFollowUpIfAny() {
+        val queued = _state.value.queuedFollowUp?.trim().orEmpty()
+        if (queued.isEmpty() || cancelRequested) return
+        val convId = _state.value.selectedId ?: return
+        _state.update { cur ->
+            cur.copy(
+                queuedFollowUp = null,
+                drafts = cur.drafts + (convId to queued)
+            )
+        }
+        viewModelScope.launch {
+            if (!_state.value.busy && _state.value.selectedId == convId) {
+                send()
+            }
+        }
+    }
+
     fun send() {
         val snapshot = _state.value
         if (!snapshot.ready || snapshot.busy) return
@@ -1007,6 +1061,7 @@ class LlmViewModel(
             activeConversationId = null
             activeMessageId = null
             operation = null
+            dispatchQueuedFollowUpIfAny()
         }
     }
 
@@ -1396,6 +1451,7 @@ class LlmViewModel(
             activeMessageId = null
             activeBackend = null
             operation = null
+            dispatchQueuedFollowUpIfAny()
         }
     }
 

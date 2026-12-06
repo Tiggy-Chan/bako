@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -77,6 +78,7 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -110,6 +112,7 @@ import com.tiggy.bako.agent.AgentApprovalRequest
 import com.tiggy.bako.agent.AgentArtifact
 import com.tiggy.bako.agent.AgentArtifactKind
 import com.tiggy.bako.agent.AgentToolTrace
+import com.tiggy.bako.agent.AgentWorkspaceManager
 import com.tiggy.bako.agent.WorkspaceFileOps
 import com.tiggy.bako.data.ExtractedDocument
 import com.tiggy.bako.data.KnowledgeBaseSummary
@@ -123,7 +126,9 @@ import com.tiggy.bako.engine.ReasoningEffort
 import com.tiggy.bako.engine.DocumentSummaryStage
 import com.tiggy.bako.engine.ExportFormatters
 import com.tiggy.bako.engine.MediaExportBridge
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
@@ -488,7 +493,9 @@ fun LlmChatScreen(
             val attachedImg = state.attachedImagePath
             val docProgress = state.documentProgress
             val pendingApproval = state.pendingApproval
-            val hasStatus = loading || state.documentLoading || attachedImg != null || attachedDoc != null || docProgress != null || pendingApproval != null || state.error != null
+            val queuedFollowUp = state.queuedFollowUp
+            val showMidGenControls = state.busy && state.draft.isNotBlank()
+            val hasStatus = loading || state.documentLoading || attachedImg != null || attachedDoc != null || docProgress != null || pendingApproval != null || queuedFollowUp != null || showMidGenControls || state.error != null
             val status: (@Composable () -> Unit)? = if (hasStatus) ({
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (pendingApproval != null) {
@@ -497,6 +504,62 @@ fun LlmChatScreen(
                             onApprove = { viewModel.resolvePendingApproval(true) },
                             onDecline = { viewModel.resolvePendingApproval(false) }
                         )
+                    }
+                    if (queuedFollowUp != null) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = OmniColors.Field,
+                            border = BorderStroke(0.5.dp, OmniColors.Line),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    "已排队：${queuedFollowUp.take(36)}",
+                                    color = OmniColors.Ink,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = { viewModel.steerNow(queuedFollowUp) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text("立即插话", style = MaterialTheme.typography.labelSmall)
+                                }
+                                IconButton(
+                                    onClick = viewModel::clearQueuedFollowUp,
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(Icons.Outlined.Close, tr(R.string.common_cancel), tint = OmniColors.Dim, modifier = Modifier.size(15.dp))
+                                }
+                            }
+                        }
+                    }
+                    if (showMidGenControls) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = { viewModel.queueFollowUp(state.draft) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            ) {
+                                Text("排队发送", style = MaterialTheme.typography.labelSmall, color = OmniColors.Ink)
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            TextButton(
+                                onClick = { viewModel.steerNow(state.draft) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            ) {
+                                Text("打断并立即发送", style = MaterialTheme.typography.labelSmall, color = OmniColors.Accent)
+                            }
+                        }
                     }
                     if (state.documentLoading) {
                         Text(tr(R.string.chat_doc_reading), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
@@ -631,24 +694,155 @@ fun LlmChatScreen(
         }
     ) { padding ->
         val readAloudNeedModel = tr(R.string.chat_read_aloud_need_model)
-        Transcript(
-            state = state,
-            padding = padding,
-            onModels = onModels,
-            onRegenerate = viewModel::regenerateLast,
-            activeReadAloudId = speechState?.chatReadAloudMessageId,
-            readAloudSynthesizing = speechState?.running == true,
-            readAloudPlaying = speechState?.isPlaying == true,
-            onReadAloud = if (speechViewModel != null) { msg ->
-                speechViewModel.speakChatMessage(msg.id, msg.content) {
-                    Toast.makeText(context, readAloudNeedModel, Toast.LENGTH_SHORT).show()
+        val isDarkCanvas = OmniColors.Surface.red < 0.5f
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val showAgentSidePane = maxWidth >= 840.dp && (state.agentModeEnabled || activeExternal != null)
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    Transcript(
+                        state = state,
+                        padding = padding,
+                        onModels = onModels,
+                        onRegenerate = viewModel::regenerateLast,
+                        activeReadAloudId = speechState?.chatReadAloudMessageId,
+                        readAloudSynthesizing = speechState?.running == true,
+                        readAloudPlaying = speechState?.isPlaying == true,
+                        onReadAloud = if (speechViewModel != null) { msg ->
+                            speechViewModel.speakChatMessage(msg.id, msg.content) {
+                                Toast.makeText(context, readAloudNeedModel, Toast.LENGTH_SHORT).show()
+                            }
+                        } else null,
+                        onShareCard = { msg, promptText ->
+                            scope.launch {
+                                runCatching {
+                                    val png = withContext(Dispatchers.IO) {
+                                        renderReplyShareCardToPng(
+                                            context = context,
+                                            replyMarkdown = msg.content,
+                                            promptText = promptText,
+                                            modelName = modelName,
+                                            darkTheme = isDarkCanvas
+                                        )
+                                    }
+                                    context.startActivity(
+                                        android.content.Intent.createChooser(
+                                            ShareCardRenderer.buildShareIntent(context, png),
+                                            exportShareTitle
+                                        )
+                                    )
+                                }.onFailure { err ->
+                                    Toast.makeText(context, err.message ?: "分享卡生成失败", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        onPreviewImage = onPreviewImage,
+                        onPreviewArtifact = { previewingArtifact = it },
+                        previewingAudioPath = speechState?.previewingRefPath,
+                        onTogglePlayAudio = if (speechViewModel != null) ({ path -> speechViewModel.togglePreviewReferenceAudio(path) }) else null
+                    )
                 }
-            } else null,
-            onPreviewImage = onPreviewImage,
-            onPreviewArtifact = { previewingArtifact = it },
-            previewingAudioPath = speechState?.previewingRefPath,
-            onTogglePlayAudio = if (speechViewModel != null) ({ path -> speechViewModel.togglePreviewReferenceAudio(path) }) else null
-        )
+                if (showAgentSidePane) {
+                    VerticalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                    TabletWorkspaceInspectorPane(
+                        state = state,
+                        padding = padding,
+                        onOpenArtifact = { previewingArtifact = it },
+                        onOpenAgentSheet = { pickingAgent = true }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletWorkspaceInspectorPane(
+    state: LlmUiState,
+    padding: PaddingValues,
+    onOpenArtifact: (AgentArtifact) -> Unit,
+    onOpenAgentSheet: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val files = remember(state.activeWorkspaceName, state.workspaces, state.phase) {
+        runCatching {
+            val dir = AgentWorkspaceManager.get(context).activeWorkspaceDir()
+            dir.listFiles()
+                ?.filter { it.isFile }
+                ?.sortedByDescending { it.lastModified() }
+                ?.take(30)
+                .orEmpty()
+        }.getOrDefault(emptyList())
+    }
+    Column(
+        modifier = Modifier
+            .width(268.dp)
+            .fillMaxHeight()
+            .background(OmniColors.Surface)
+            .padding(
+                start = 12.dp,
+                end = 12.dp,
+                top = padding.calculateTopPadding() + 12.dp,
+                bottom = padding.calculateBottomPadding() + 12.dp
+            ),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            SectionLabel("工作区 · ${state.activeWorkspaceName}", Modifier.weight(1f))
+            TextButton(
+                onClick = onOpenAgentSheet,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+            ) {
+                Text("切换", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        if (files.isEmpty()) {
+            Text("当前工作区暂无文件，可让 Agent 创建 HTML / SVG / 代码文件并在此预览。", color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
+        } else {
+            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(files, key = { it.absolutePath }) { f ->
+                    val mime = WorkspaceFileOps.guessMimeType(f.name)
+                    val previewable = WorkspaceFileOps.isPreviewableWebArtifact(mime, f.absolutePath)
+                    Surface(
+                        onClick = {
+                            onOpenArtifact(
+                                AgentArtifact(
+                                    kind = AgentArtifactKind.Document,
+                                    filePath = f.absolutePath,
+                                    mimeType = mime,
+                                    label = f.name,
+                                    summary = "${f.length()}B"
+                                )
+                            )
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = OmniColors.Field,
+                        border = BorderStroke(0.5.dp, OmniColors.Line),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                if (previewable) Icons.Outlined.Visibility else Icons.Outlined.Code,
+                                null,
+                                tint = OmniColors.Accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(f.name, color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(if (previewable) "离线预览" else "${f.length()}B", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (state.discoveredSkills.isNotEmpty()) {
+            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+            Text("已加载 ${state.discoveredSkills.size} 个 SKILL.md", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
+        }
     }
 }
 
@@ -662,6 +856,7 @@ private fun Transcript(
     readAloudSynthesizing: Boolean = false,
     readAloudPlaying: Boolean = false,
     onReadAloud: ((LlmMessage) -> Unit)? = null,
+    onShareCard: ((LlmMessage, String?) -> Unit)? = null,
     onPreviewImage: (String) -> Unit = {},
     onPreviewArtifact: (AgentArtifact) -> Unit = {},
     previewingAudioPath: String? = null,
@@ -705,7 +900,11 @@ private fun Transcript(
             }
         } else {
             val lastId = messages.last().id
-            items(messages, key = { it.id }) { message ->
+            items(messages.size, key = { messages[it].id }) { idx ->
+                val message = messages[idx]
+                val prevUserPrompt = if (message.role == "assistant") {
+                    (idx - 1 downTo 0).firstOrNull { messages[it].role == "user" }?.let { messages[it].content }
+                } else null
                 ReadingColumn {
                     val isLast = message.id == lastId
                     MessageItem(
@@ -716,6 +915,7 @@ private fun Transcript(
                         readAloudBusy = activeReadAloudId == message.id && readAloudSynthesizing,
                         readAloudPlaying = activeReadAloudId == message.id && readAloudPlaying,
                         onReadAloud = if (onReadAloud != null && !state.busy && message.role == "assistant") ({ onReadAloud(message) }) else null,
+                        onShareCard = if (onShareCard != null && message.role == "assistant") ({ onShareCard(message, prevUserPrompt) }) else null,
                         onPreviewImage = onPreviewImage,
                         onPreviewArtifact = onPreviewArtifact,
                         previewingAudioPath = previewingAudioPath,
@@ -736,6 +936,7 @@ private fun MessageItem(
     readAloudBusy: Boolean = false,
     readAloudPlaying: Boolean = false,
     onReadAloud: ((() -> Unit))? = null,
+    onShareCard: (() -> Unit)? = null,
     onPreviewImage: (String) -> Unit = {},
     onPreviewArtifact: (AgentArtifact) -> Unit = {},
     previewingAudioPath: String? = null,
@@ -837,6 +1038,11 @@ private fun MessageItem(
                         modifier = Modifier.size(40.dp)
                     ) {
                         Icon(Icons.Outlined.ContentCopy, copyLabel, tint = OmniColors.Dim, modifier = Modifier.size(17.dp))
+                    }
+                    if (onShareCard != null) {
+                        IconButton(onClick = onShareCard, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Outlined.Share, "生成分享卡", tint = OmniColors.Dim, modifier = Modifier.size(17.dp))
+                        }
                     }
                     if (onReadAloud != null) {
                         IconButton(onClick = onReadAloud, modifier = Modifier.size(40.dp)) {

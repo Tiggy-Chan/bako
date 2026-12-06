@@ -36,10 +36,13 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,8 +60,13 @@ import com.tiggy.bako.LlmViewModel
 import com.tiggy.bako.R
 import com.tiggy.bako.SpeechViewModel
 import com.tiggy.bako.TranscribeViewModel
+import com.tiggy.bako.engine.AudioRecorderHelper
+import com.tiggy.bako.voice.OrtVoiceTurnDetector
+import com.tiggy.bako.voice.TurnEvent
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -72,9 +80,8 @@ private data class LiveVoiceTurn(
 
 /**
  * Calm iOS-style Offline Live Voice Call sheet launched directly from the Chat top bar.
- * Supports:
- * - Universal Cascaded mode: Local ASR (SenseVoice/Qwen3-ASR) -> Active Local Chat LLM -> Local TTS (Ming-3.0-tts)
- * - Native S2S mode: End-to-end audio-in -> audio-out via LFM3-Audio 2B / Ming-3.0-Audio
+ * Powered by ONNX Runtime Silero VAD v6.2 (MIT) + Smart-Turn v3.2 (BSD-2-Clause) for hands-free
+ * noise-resistant turn detection & barge-in, with manual tap-to-stop fallback.
  */
 @Composable
 fun LiveVoiceCallSheet(
@@ -91,12 +98,31 @@ fun LiveVoiceCallSheet(
 
     val hasNativeS2s = asrState.activeS2sModel?.ready == true
     var mode by remember { mutableStateOf(if (hasNativeS2s) LiveCallBackendMode.NativeS2s else LiveCallBackendMode.Cascaded) }
+    var handsFreeAutoTurn by remember { mutableStateOf(true) }
     var stageText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var vadLabel by remember { mutableStateOf("初始化语音端点检测…") }
+    var liveVadProb by remember { mutableFloatStateOf(0f) }
     val turns = remember { mutableStateListOf<LiveVoiceTurn>() }
 
     val mediaPlayerRef = remember { mutableStateOf<MediaPlayer?>(null) }
+    val detectorRef = remember { mutableStateOf<OrtVoiceTurnDetector?>(null) }
+    val autoTurnPendingRef = remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val det = withContext(Dispatchers.IO) { OrtVoiceTurnDetector.create(context) }
+        detectorRef.value = det
+        vadLabel = when {
+            det.usingNeuralVad && det.usingSmartTurn -> "Silero VAD v6.2 · Smart-Turn v3.2（防误触/防抢话）"
+            det.usingNeuralVad -> "Silero VAD v6.2（本地神经端点检测）"
+            else -> "自适应能量 VAD"
+        }
+    }
+
+    LaunchedEffect(speechState.isPlaying) {
+        detectorRef.value?.setAssistantSpeaking(speechState.isPlaying || (mediaPlayerRef.value?.isPlaying == true))
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -106,10 +132,20 @@ fun LiveVoiceCallSheet(
                 mediaPlayerRef.value = null
             }
             transcribeViewModel.cancelRecording()
+            runCatching { detectorRef.value?.close() }
+            detectorRef.value = null
         }
     }
 
-    fun playWavReply(file: File) {
+    fun stopAllPlayback() {
+        runCatching {
+            mediaPlayerRef.value?.let { if (it.isPlaying) it.stop() }
+        }
+        speechViewModel.stopPlayback()
+        detectorRef.value?.setAssistantSpeaking(false)
+    }
+
+    fun playWavReply(file: File, onFinished: () -> Unit = {}) {
         runCatching {
             mediaPlayerRef.value?.release()
             val mp = MediaPlayer().apply {
@@ -120,44 +156,23 @@ fun LiveVoiceCallSheet(
                         .build()
                 )
                 setDataSource(file.absolutePath)
-                setOnCompletionListener { stageText = "" }
+                setOnCompletionListener {
+                    stageText = ""
+                    detectorRef.value?.setAssistantSpeaking(false)
+                    onFinished()
+                }
                 prepare()
                 start()
             }
             mediaPlayerRef.value = mp
+            detectorRef.value?.setAssistantSpeaking(true)
         }
     }
 
-    val micDeniedMsg = tr(R.string.asr_mic_permission_denied)
-    val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            transcribeViewModel.startRecording()
-        } else {
-            Toast.makeText(context, micDeniedMsg, Toast.LENGTH_SHORT).show()
-        }
-    }
+    lateinit var startTurnRecording: () -> Unit
 
-    fun startTurnRecording() {
-        errorMsg = null
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            mediaPlayerRef.value?.let { runCatching { if (it.isPlaying) it.stop() } }
-            speechViewModel.stopPlayback()
-            transcribeViewModel.startRecording()
-        } else {
-            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
-
-    fun stopAndRespond() {
+    fun processRecordedWav(wavFile: File, resumeHandsFree: Boolean) {
         scope.launch {
-            val captured = transcribeViewModel.recorder.stop()
-            if (captured == null) {
-                errorMsg = "未录到有效语音，请再试一次"
-                return@launch
-            }
-            val (wavFile, _) = captured
             busy = true
             errorMsg = null
             try {
@@ -170,13 +185,14 @@ fun LiveVoiceCallSheet(
                             turns += LiveVoiceTurn("a-${System.currentTimeMillis()}", "assistant", turn.replyText)
                         }
                         stageText = "正在播放回复…"
-                        playWavReply(turn.replyWavFile)
+                        playWavReply(turn.replyWavFile) {
+                            if (resumeHandsFree && handsFreeAutoTurn) startTurnRecording()
+                        }
                     }.onFailure { err ->
                         errorMsg = err.message ?: "端到端语音回复失败"
                         stageText = ""
                     }
                 } else {
-                    // Cascaded mode: Local ASR -> Active Chat LLM -> Local TTS
                     stageText = "正在离线转写语音…"
                     val asrRes = transcribeViewModel.transcribeAudioDirect(wavFile)
                     val userText = asrRes.getOrElse { err ->
@@ -195,7 +211,6 @@ fun LiveVoiceCallSheet(
                     val beforeCount = llmViewModel.state.value.conversation?.messages?.size ?: 0
                     llmViewModel.updateDraft(userText)
                     llmViewModel.send()
-                    // Wait until generation completes cleanly.
                     llmViewModel.state.first { s ->
                         s.phase != com.tiggy.bako.LlmPhase.Generating &&
                             s.phase != com.tiggy.bako.LlmPhase.Loading &&
@@ -220,8 +235,99 @@ fun LiveVoiceCallSheet(
                 }
             } finally {
                 busy = false
+                autoTurnPendingRef.value = false
                 wavFile.delete()
             }
+        }
+    }
+
+    fun handleAutoTurnCompleted() {
+        if (autoTurnPendingRef.value || busy) return
+        autoTurnPendingRef.value = true
+        scope.launch {
+            val det = detectorRef.value
+            val pcm = det?.snapshotUtterancePcm()
+            val captured = transcribeViewModel.recorder.stop()
+            if (pcm != null && pcm.size >= 4_000) {
+                captured?.first?.delete()
+                val utteranceWav = withContext(Dispatchers.IO) {
+                    AudioRecorderHelper.writePcmFloatToMono16kWav(pcm, transcribeViewModel.newTempVoiceWavFile())
+                }
+                det.reset()
+                processRecordedWav(utteranceWav, resumeHandsFree = true)
+            } else if (captured != null) {
+                det?.reset()
+                processRecordedWav(captured.first, resumeHandsFree = true)
+            } else {
+                autoTurnPendingRef.value = false
+            }
+        }
+    }
+
+    val micDeniedMsg = tr(R.string.asr_mic_permission_denied)
+    val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            startTurnRecording()
+        } else {
+            Toast.makeText(context, micDeniedMsg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    startTurnRecording = {
+        errorMsg = null
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            stopAllPlayback()
+            val det = detectorRef.value
+            if (handsFreeAutoTurn && det != null) {
+                autoTurnPendingRef.value = false
+                det.startListening(assistantSpeaking = false)
+                stageText = "等待说话…"
+                val floatChunk = FloatArray(512)
+                transcribeViewModel.startVoiceCallRecording { shortBuf, read ->
+                    if (!handsFreeAutoTurn || autoTurnPendingRef.value) return@startVoiceCallRecording
+                    if (read == 512) {
+                        for (i in 0 until 512) floatChunk[i] = shortBuf[i] / 32768f
+                        val evt = det.processChunk(floatChunk)
+                        val prob = det.telemetry.vadProb
+                        scope.launch {
+                            liveVadProb = prob
+                            when (evt) {
+                                TurnEvent.SpeechStarted -> stageText = "检测到说话，正在聆听…"
+                                TurnEvent.BargeIn -> {
+                                    stopAllPlayback()
+                                    stageText = "已打断播报，正在聆听…"
+                                }
+                                TurnEvent.TurnCompleted -> {
+                                    stageText = "检测到说完，准备回复…"
+                                    handleAutoTurnCompleted()
+                                }
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
+            } else {
+                transcribeViewModel.startRecording()
+            }
+        } else {
+            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun stopAndRespondManual() {
+        if (autoTurnPendingRef.value || busy) return
+        autoTurnPendingRef.value = true
+        scope.launch {
+            val captured = transcribeViewModel.recorder.stop()
+            detectorRef.value?.reset()
+            if (captured == null) {
+                autoTurnPendingRef.value = false
+                errorMsg = "未录到有效语音，请再试一次"
+                return@launch
+            }
+            processRecordedWav(captured.first, resumeHandsFree = false)
         }
     }
 
@@ -229,9 +335,8 @@ fun LiveVoiceCallSheet(
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Mode toggle
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val cascadedSelected = mode == LiveCallBackendMode.Cascaded
                 Surface(
@@ -263,8 +368,32 @@ fun LiveVoiceCallSheet(
                 }
             }
 
-            // Real-time amplitude ring (size scales strictly with actual RMS microphone amplitude)
-            val ringDp = (76f + (if (asrState.isRecording) asrState.micAmplitude * 28f else 0f)).dp
+            // Hands-free Silero VAD + Smart-Turn toggle
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = OmniColors.Field,
+                border = BorderStroke(0.5.dp, OmniColors.Line),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("智能断句自动轮转", style = MaterialTheme.typography.labelMedium, color = OmniColors.Ink)
+                        Text(vadLabel, style = MaterialTheme.typography.labelSmall, color = OmniColors.Dim)
+                    }
+                    Switch(
+                        checked = handsFreeAutoTurn,
+                        onCheckedChange = { if (!asrState.isRecording && !busy) handsFreeAutoTurn = it },
+                        enabled = !asrState.isRecording && !busy
+                    )
+                }
+            }
+
+            // Real-time amplitude ring (scales with actual microphone RMS or VAD speech probability)
+            val visualLevel = if (asrState.isRecording) maxOf(asrState.micAmplitude, liveVadProb * 0.75f) else 0f
+            val ringDp = (76f + visualLevel * 28f).dp
             Box(
                 modifier = Modifier.size(112.dp),
                 contentAlignment = Alignment.Center
@@ -292,6 +421,13 @@ fun LiveVoiceCallSheet(
             }
 
             val statusLine = when {
+                asrState.isRecording && stageText.isNotBlank() -> String.format(
+                    Locale.US,
+                    "%s · %02d:%02d",
+                    stageText,
+                    asrState.recordingSec / 60,
+                    asrState.recordingSec % 60
+                )
                 asrState.isRecording -> String.format(
                     Locale.US,
                     "%s · %02d:%02d",
@@ -349,7 +485,7 @@ fun LiveVoiceCallSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
-                    onClick = { if (asrState.isRecording) stopAndRespond() else startTurnRecording() },
+                    onClick = { if (asrState.isRecording) stopAndRespondManual() else startTurnRecording() },
                     enabled = !busy,
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(14.dp),

@@ -40,6 +40,8 @@ class LicenseAssetsSyncTest {
             "audio.cpp",
             "KleidiAI",
             "ONNX Runtime",
+            "Silero VAD v6.2",
+            "Smart-Turn v3.2",
             "Haze"
         )) {
             assertTrue("Missing upstream notice: $expected", bundledNotices.contains(expected))

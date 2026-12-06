@@ -16,6 +16,7 @@ import com.tiggy.bako.MainActivity
 import com.tiggy.bako.R
 import com.tiggy.bako.agent.AgentWorkspaceManager
 import com.tiggy.bako.engine.LocalMultimodalRuntime
+import com.tiggy.bako.oem.XiaomiFocusHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -109,9 +110,9 @@ object LocalApiServerController {
     fun stop(context: Context) {
         stopServerInternal()
         val appCtx = context.applicationContext
-        runCatching {
-            appCtx.stopService(Intent(appCtx, LocalApiForegroundService::class.java))
-        }
+        val stopIntent = Intent(appCtx, LocalApiForegroundService::class.java).apply { action = LocalApiForegroundService.ACTION_STOP }
+        runCatching { appCtx.startService(stopIntent) }
+            .onFailure { runCatching { appCtx.stopService(Intent(appCtx, LocalApiForegroundService::class.java)) } }
     }
 
     internal fun startServerInternal(): Result<Int> {
@@ -190,6 +191,15 @@ class LocalApiForegroundService : Service() {
         return START_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android 15+ dataSync FGS timeout contract: release wake lock and stop gracefully without crash.
+        syncInferenceWakeLock(false)
+        notificationJob?.cancel()
+        LocalApiServerController.stopServerInternal()
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopSelf()
+    }
+
     override fun onDestroy() {
         syncInferenceWakeLock(false)
         notificationJob?.cancel()
@@ -242,7 +252,7 @@ class LocalApiForegroundService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
-        return builder
+        builder
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(detail)
@@ -256,7 +266,14 @@ class LocalApiForegroundService : Service() {
                     stopIntent
                 ).build()
             )
-            .build()
+        XiaomiFocusHelper.applyToBuilder(
+            builder = builder,
+            title = title,
+            content = detail,
+            shortChipText = ":${status.port}",
+            business = "bako_local_api"
+        )
+        return builder.build()
     }
 
     companion object {

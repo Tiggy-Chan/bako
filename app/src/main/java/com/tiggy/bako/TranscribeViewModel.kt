@@ -289,6 +289,22 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun startVoiceCallRecording(onPcmChunk: (ShortArray, Int) -> Unit) {
+        val out = engine.newRecordingFile()
+        val res = recorder.start(
+            outputWav = out,
+            sampleRate = AudioRecorderHelper.SAMPLE_RATE,
+            chunkSamples = 512,
+            enableVoiceEffects = true,
+            onPcmChunk = onPcmChunk
+        )
+        res.onFailure { err ->
+            _state.update { it.copy(error = err.message ?: "无法启动语音通话录音") }
+        }
+    }
+
+    fun newTempVoiceWavFile(): File = engine.newRecordingFile()
+
     fun cancelRecording() {
         viewModelScope.launch { recorder.cancel() }
     }

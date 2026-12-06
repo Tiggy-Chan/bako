@@ -205,7 +205,10 @@ class InferenceKeepAliveService : Service() {
         LiveUpdateNotificationHelper.applyProgressAndLiveUpdate(
             builder = builder,
             fraction = active?.fraction,
-            shortChipText = active?.shortChip
+            shortChipText = active?.shortChip,
+            title = title,
+            content = detail,
+            business = "bako_inference"
         )
         return builder.build()
     }

@@ -365,7 +365,10 @@ class ModelDownloadService : Service() {
         LiveUpdateNotificationHelper.applyProgressAndLiveUpdate(
             builder = builder,
             fraction = fraction,
-            shortChipText = chipText
+            shortChipText = chipText,
+            title = title,
+            content = text,
+            business = "bako_download"
         )
         return builder.build()
     }

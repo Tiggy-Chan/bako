@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import com.tiggy.bako.oem.XiaomiFocusHelper
 
 /**
  * Reflection-safe helper that upgrades ongoing download and local inference progress notifications
@@ -32,10 +33,24 @@ object LiveUpdateNotificationHelper {
     fun applyProgressAndLiveUpdate(
         builder: Notification.Builder,
         fraction: Float?,
-        shortChipText: String? = null
+        shortChipText: String? = null,
+        title: String = "",
+        content: String = "",
+        business: String = XiaomiFocusHelper.DEFAULT_BUSINESS
     ) {
         val pct1000 = fraction?.let { (it * 1000f).toInt().coerceIn(0, 1000) }
         val pct100 = fraction?.let { (it * 100f).toInt().coerceIn(0, 100) }
+
+        if (title.isNotBlank() || content.isNotBlank()) {
+            XiaomiFocusHelper.applyToBuilder(
+                builder = builder,
+                title = title.ifBlank { "Bako" },
+                content = content,
+                fraction = fraction,
+                shortChipText = shortChipText,
+                business = business
+            )
+        }
 
         if (isSupportedDevice()) {
             val applied = runCatching {
