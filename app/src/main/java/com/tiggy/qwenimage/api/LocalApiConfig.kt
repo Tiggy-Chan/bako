@@ -60,8 +60,8 @@ object LocalApiPreferences {
             apiToken = token,
             keepModelLoaded = prefs.getBoolean(KEY_KEEP_LOADED, true),
             defaultChatModelId = prefs.getString(KEY_DEFAULT_MODEL, "").orEmpty(),
-            maxContextTokens = prefs.getInt(KEY_MAX_CONTEXT, 4096).coerceIn(1024, 32768),
-            defaultMaxTokens = prefs.getInt(KEY_DEFAULT_MAX_TOKENS, 2048).coerceIn(128, 16384)
+            maxContextTokens = prefs.getInt(KEY_MAX_CONTEXT, 4096).coerceIn(1024, 1_048_576),
+            defaultMaxTokens = prefs.getInt(KEY_DEFAULT_MAX_TOKENS, 2048).coerceIn(128, 65_536)
         )
     }
 
@@ -75,8 +75,8 @@ object LocalApiPreferences {
             .putString(KEY_TOKEN, cleanToken)
             .putBoolean(KEY_KEEP_LOADED, config.keepModelLoaded)
             .putString(KEY_DEFAULT_MODEL, config.defaultChatModelId)
-            .putInt(KEY_MAX_CONTEXT, config.maxContextTokens.coerceIn(1024, 32768))
-            .putInt(KEY_DEFAULT_MAX_TOKENS, config.defaultMaxTokens.coerceIn(128, 16384))
+            .putInt(KEY_MAX_CONTEXT, config.maxContextTokens.coerceIn(1024, 1_048_576))
+            .putInt(KEY_DEFAULT_MAX_TOKENS, config.defaultMaxTokens.coerceIn(128, 65_536))
             .apply()
     }
 

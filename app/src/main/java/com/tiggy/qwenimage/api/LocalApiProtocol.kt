@@ -62,12 +62,31 @@ data class ParsedChatRequest(
     val stream: Boolean,
     val thinking: Boolean,
     val reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking),
+    val thinkingBudgetTokens: Int = 0,
     val stopSequences: List<String>
 )
 
 object LocalApiProtocol {
     const val MAX_HEADER_BYTES = 32 * 1024
     const val MAX_BODY_BYTES = 48 * 1024 * 1024 // 48 MB cap for audio/image uploads
+
+    private val MODEL_CTX_SUFFIX_REGEX = Regex("""\[\d+[kKmM]\]$""")
+
+    /** Strips client-side context suffix tags such as `[1M]` or `[256k]` (used by Claude Code). */
+    fun stripModelContextSuffix(model: String): String =
+        model.trim().replace(MODEL_CTX_SUFFIX_REGEX, "").trim()
+
+    /** Rough UTF-8 token estimator for Anthropic `/v1/messages/count_tokens`. */
+    fun estimateAnthropicInputTokens(json: JSONObject): Int {
+        var chars = 0
+        when (val sys = json.opt("system")) {
+            is String -> chars += sys.length
+            is JSONArray -> chars += sys.toString().length
+        }
+        json.optJSONArray("messages")?.let { chars += it.toString().length }
+        json.optJSONArray("tools")?.let { chars += it.toString().length }
+        return ((chars / 3.2) + 8).toInt().coerceAtLeast(1)
+    }
 
     /** Constant-time token comparison supporting both `Authorization: Bearer` and `x-api-key`. */
     fun isAuthorized(headers: Map<String, String>, expectedToken: String): Boolean {
@@ -293,7 +312,7 @@ object LocalApiProtocol {
             json.optInt("max_completion_tokens", 0).takeIf { it > 0 }
                 ?: json.optInt("max_tokens", 0).takeIf { it > 0 }
                 ?: defaultMaxTokens
-            ).coerceIn(16, 32_768)
+            ).coerceIn(16, 65_536)
         val temperature = json.optDouble("temperature", 0.7).toFloat().coerceIn(0f, 2f)
         val topP = json.optDouble("top_p", 0.9).toFloat().coerceIn(0.05f, 1f)
         val explicitEffortRaw = json.optString("reasoning_effort").takeIf { it.isNotBlank() }
@@ -306,6 +325,7 @@ object LocalApiProtocol {
             ReasoningEffort.Off
         }
         val thinking = reasoningEffort.isEnabled
+        val thinkingBudget = json.optInt("thinking_budget_tokens", 0).coerceIn(0, 65_536)
         val stops = parseStopSequences(json.opt("stop"))
 
         val tools = parseOpenAiTools(json.optJSONArray("tools"))
@@ -367,6 +387,7 @@ object LocalApiProtocol {
             stream = stream,
             thinking = thinking,
             reasoningEffort = reasoningEffort,
+            thinkingBudgetTokens = thinkingBudget,
             stopSequences = stops
         )
     }
@@ -375,13 +396,15 @@ object LocalApiProtocol {
     fun parseAnthropicMessagesRequest(json: JSONObject, defaultMaxTokens: Int = 2048): ParsedChatRequest {
         val model = json.optString("model").trim()
         val stream = json.optBoolean("stream", false)
-        val maxTokens = json.optInt("max_tokens", defaultMaxTokens).coerceIn(16, 32_768)
+        val maxTokens = json.optInt("max_tokens", defaultMaxTokens).coerceIn(16, 65_536)
         val temperature = json.optDouble("temperature", 0.7).toFloat().coerceIn(0f, 2f)
         val topP = json.optDouble("top_p", 0.9).toFloat().coerceIn(0.05f, 1f)
         val thinkingObj = json.optJSONObject("thinking")
         val thinkingType = thinkingObj?.optString("type")?.trim()?.lowercase(Locale.US).orEmpty()
         val explicitEffortRaw = json.optString("reasoning_effort").takeIf { it.isNotBlank() }
             ?: json.optJSONObject("output_config")?.optString("effort")?.takeIf { it.isNotBlank() }
+            ?: thinkingObj?.optString("effort")?.takeIf { it.isNotBlank() }
+            ?: json.optString("effort").takeIf { it.isNotBlank() }
         val reasoningEffort = when {
             thinkingType == "disabled" -> ReasoningEffort.Off
             explicitEffortRaw != null -> ReasoningEffort.fromRaw(explicitEffortRaw, fallback = ReasoningEffort.High)
@@ -396,6 +419,7 @@ object LocalApiProtocol {
             else -> ReasoningEffort.Off
         }
         val thinking = reasoningEffort.isEnabled
+        val thinkingBudget = (thinkingObj?.optInt("budget_tokens", 0) ?: 0).coerceIn(0, 65_536)
         val stops = parseStopSequences(json.opt("stop_sequences"))
 
         val systemPrompt = when (val sys = json.opt("system")) {
@@ -430,6 +454,7 @@ object LocalApiProtocol {
             stream = stream,
             thinking = thinking,
             reasoningEffort = reasoningEffort,
+            thinkingBudgetTokens = thinkingBudget,
             stopSequences = stops
         )
     }
@@ -538,6 +563,28 @@ object LocalApiProtocol {
         else -> emptyList()
     }
 
+    /** Escapes raw text for inclusion inside a JSON string literal (without outer quotes). */
+    fun jsonEscapeFragment(raw: String): String {
+        val sb = StringBuilder(raw.length + 8)
+        for (ch in raw) {
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                '"' -> sb.append("\\\"")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                '\b' -> sb.append("\\b")
+                '\u000C' -> sb.append("\\f")
+                else -> if (ch.code < 0x20) {
+                    sb.append(String.format(Locale.US, "\\u%04x", ch.code))
+                } else {
+                    sb.append(ch)
+                }
+            }
+        }
+        return sb.toString()
+    }
+
     /** Augments system prompt with compact tool schemas when client supplies tool definitions. */
     fun buildSystemPromptWithTools(baseSystem: String, tools: List<ParsedToolSpec>): String {
         val cleanBase = baseSystem.trim().ifBlank {
@@ -546,7 +593,9 @@ object LocalApiProtocol {
         if (tools.isEmpty()) return cleanBase
         val sb = StringBuilder(cleanBase)
         sb.append("\n\nYou have access to the following tools. When you need to invoke a tool, emit one or more ")
-        sb.append("<tool_call>{\"name\":\"tool_name\",\"arguments\":{...}}</tool_call> blocks and wait for the tool result.\n")
+        sb.append("<tool_call><function=tool_name><parameter=arg_name>value</parameter></function></tool_call> ")
+        sb.append("(preferred for multiline code/HTML) or <tool_call>{\"name\":\"tool_name\",\"arguments\":{...}}</tool_call> ")
+        sb.append("blocks and wait for the tool result.\n")
         sb.append("Available tools:\n")
         tools.forEach { t ->
             sb.append("- ").append(t.name)
@@ -560,30 +609,82 @@ object LocalApiProtocol {
     }
 
     /**
-     * Parses `<tool_call>{...}</tool_call>` blocks out of model text into clean prose + structured calls.
-     * Reused by both Local API Server (OpenAI/Anthropic) and Omni Agent Harness.
+     * Parses `<tool_call>{...}</tool_call>` JSON blocks, wrapped Qwen XML
+     * `<tool_call><function=Name><parameter=k>v</parameter></function></tool_call>` blocks,
+     * and bare `<function=Name><parameter=k>v</parameter></function>` blocks out of model text.
      */
     fun extractToolCalls(rawOutput: String, allowedNames: Set<String> = emptySet()): Pair<String, List<ParsedToolCall>> {
-        val regex = Regex("""<tool_call>\s*(\{[\s\S]*?\})\s*</tool_call>""", RegexOption.IGNORE_CASE)
+        val blockRegex = Regex("""<tool_call>\s*([\s\S]*?)\s*</tool_call>""", RegexOption.IGNORE_CASE)
+        val xmlFnRegex = Regex("""<function=([^>\s]+)>([\s\S]*?)</function>""", RegexOption.IGNORE_CASE)
+        val xmlParamRegex = Regex("""<parameter=([^>\s]+)>([\s\S]*?)</parameter>""", RegexOption.IGNORE_CASE)
         val calls = mutableListOf<ParsedToolCall>()
-        val cleaned = regex.replace(rawOutput) { match ->
-            val obj = runCatching { JSONObject(match.groupValues[1]) }.getOrNull()
-            val name = obj?.optString("name")?.trim().orEmpty()
-            if (obj != null && name.isNotEmpty() && (allowedNames.isEmpty() || name in allowedNames)) {
-                val args = obj.optJSONObject("arguments")
-                    ?: obj.optJSONObject("input")
-                    ?: obj.optString("arguments").takeIf { it.startsWith("{") }?.let {
-                        runCatching { JSONObject(it) }.getOrNull()
+        fun parseXmlFunction(fnNameRaw: String, body: String): Pair<String, JSONObject> {
+            val args = JSONObject()
+            xmlParamRegex.findAll(body).forEach { pm ->
+                val k = pm.groupValues[1].trim()
+                val rawVal = pm.groupValues[2].removePrefix("\n").removeSuffix("\n")
+                if (k.isNotEmpty()) {
+                    val trimmedVal = rawVal.trim()
+                    val typed: Any = when {
+                        trimmedVal.equals("true", ignoreCase = true) -> true
+                        trimmedVal.equals("false", ignoreCase = true) -> false
+                        trimmedVal.startsWith("{") && trimmedVal.endsWith("}") ->
+                            runCatching { JSONObject(trimmedVal) }.getOrDefault(rawVal)
+                        trimmedVal.startsWith("[") && trimmedVal.endsWith("]") ->
+                            runCatching { JSONArray(trimmedVal) }.getOrDefault(rawVal)
+                        else -> rawVal
                     }
-                    ?: JSONObject()
+                    args.put(k, typed)
+                }
+            }
+            return fnNameRaw.trim() to args
+        }
+        val afterWrapped = blockRegex.replace(rawOutput) { match ->
+            val inner = match.groupValues[1].trim()
+            var parsedName = ""
+            var parsedArgs: JSONObject? = null
+            if (inner.startsWith("{")) {
+                val obj = runCatching { JSONObject(inner) }.getOrNull()
+                if (obj != null) {
+                    parsedName = obj.optString("name").trim()
+                    parsedArgs = obj.optJSONObject("arguments")
+                        ?: obj.optJSONObject("input")
+                        ?: obj.optString("arguments").takeIf { it.startsWith("{") }?.let {
+                            runCatching { JSONObject(it) }.getOrNull()
+                        }
+                        ?: JSONObject()
+                }
+            } else {
+                val fnMatch = xmlFnRegex.find(inner)
+                if (fnMatch != null) {
+                    val (n, a) = parseXmlFunction(fnMatch.groupValues[1], fnMatch.groupValues[2])
+                    parsedName = n
+                    parsedArgs = a
+                }
+            }
+            if (parsedName.isNotEmpty() && parsedArgs != null && (allowedNames.isEmpty() || parsedName in allowedNames)) {
                 calls += ParsedToolCall(
                     id = "toolu_${UUID.randomUUID().toString().replace("-", "").take(16)}",
-                    name = name,
-                    arguments = args
+                    name = parsedName,
+                    arguments = parsedArgs
                 )
                 ""
             } else {
                 match.value
+            }
+        }
+        // Also accept bare Qwen4 `<function=Name>...</function>` blocks emitted without `<tool_call>` wrapper.
+        val cleaned = xmlFnRegex.replace(afterWrapped) { fnMatch ->
+            val (parsedName, parsedArgs) = parseXmlFunction(fnMatch.groupValues[1], fnMatch.groupValues[2])
+            if (parsedName.isNotEmpty() && (allowedNames.isEmpty() || parsedName in allowedNames)) {
+                calls += ParsedToolCall(
+                    id = "toolu_${UUID.randomUUID().toString().replace("-", "").take(16)}",
+                    name = parsedName,
+                    arguments = parsedArgs
+                )
+                ""
+            } else {
+                fnMatch.value
             }
         }.trim()
         return cleaned to calls

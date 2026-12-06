@@ -86,6 +86,7 @@ interface LocalApiBackend {
         repeatPenalty: Float = 1.1f,
         thinking: Boolean = false,
         reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking),
+        thinkingBudgetTokens: Int = 0,
         onDelta: (String) -> Boolean = { true }
     ): LocalChatCompletionOutput
 
@@ -312,10 +313,16 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         repeatPenalty: Float,
         thinking: Boolean,
         reasoningEffort: ReasoningEffort,
+        thinkingBudgetTokens: Int,
         onDelta: (String) -> Boolean
     ): LocalChatCompletionOutput = opMutex.withLock {
         val target = resolveChatTarget(requestedModelId)
         val threads = llmPrefs.getInt("threads", 4).coerceIn(2, 8)
+        // Inherit the user's Chat context window setting when it is larger than the Local API default.
+        val effectiveContextTokens = maxOf(
+            contextTokens,
+            llmPrefs.getInt("contextTokens", 4096)
+        ).coerceIn(1024, 1_048_576)
         val kvPrecision = runCatching {
             KvCachePrecision.valueOf(llmPrefs.getString("ggufKvPrecision", KvCachePrecision.Fp16.name).orEmpty())
         }.getOrDefault(KvCachePrecision.Fp16)
@@ -324,7 +331,9 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
             legacyGpuFlag = llmPrefs.getBoolean("ggufUseVulkanGpu", false)
         )
         val mnnOpenCl = llmPrefs.getBoolean("mnnUseOpenCl", false)
-        val convId = "api-${UUID.randomUUID().toString().take(8)}"
+        // Reuse a stable per-model conversation key so LlamaChatSession's exact token-level
+        // commonPrefix() KV cache kicks in across multi-turn Claude Code / API tool loops.
+        val convId = "local-api-${target.id}"
         val sampling = ChatSamplingParams(temperature = temperature, topP = topP, repeatPenalty = repeatPenalty)
         val normalizedMessages = ensureSystemMessage(messages)
 
@@ -342,7 +351,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                     modelFile = target.entryFile,
                     modelKey = target.id,
                     threads = threads,
-                    contextTokens = contextTokens,
+                    contextTokens = effectiveContextTokens,
                     kvPrecision = kvPrecision,
                     backend = activeBackend,
                     mmprojFile = target.mmprojFile
@@ -355,7 +364,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                         modelFile = target.entryFile,
                         modelKey = target.id,
                         threads = threads,
-                        contextTokens = contextTokens,
+                        contextTokens = effectiveContextTokens,
                         kvPrecision = kvPrecision,
                         backend = GgufComputeBackend.Cpu,
                         mmprojFile = target.mmprojFile
@@ -372,6 +381,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                         sampling = sampling,
                         imagePaths = imagePaths,
                         reasoningEffort = reasoningEffort,
+                        thinkingBudgetTokens = thinkingBudgetTokens,
                         callback = LlmStreamCallback { token ->
                             emittedAny = true
                             onDelta(token)
@@ -393,7 +403,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                         modelFile = target.entryFile,
                         modelKey = target.id,
                         threads = threads,
-                        contextTokens = contextTokens,
+                        contextTokens = effectiveContextTokens,
                         kvPrecision = kvPrecision,
                         backend = GgufComputeBackend.Cpu,
                         mmprojFile = target.mmprojFile
@@ -408,6 +418,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                                 sampling = sampling,
                                 imagePaths = imagePaths,
                                 reasoningEffort = reasoningEffort,
+                                thinkingBudgetTokens = thinkingBudgetTokens,
                                 callback = LlmStreamCallback { token ->
                                     emittedAny = true
                                     onDelta(token)
@@ -430,7 +441,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                     config = target.entryFile,
                     modelKey = target.id,
                     threads = threads,
-                    contextTokens = contextTokens,
+                    contextTokens = effectiveContextTokens.coerceAtMost(65_536),
                     useOpenCl = mnnOpenCl
                 )
                 check(err == null) { err ?: "加载 MNN 模型失败" }

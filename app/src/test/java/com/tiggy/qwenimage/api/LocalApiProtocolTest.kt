@@ -114,4 +114,31 @@ class LocalApiProtocolTest {
         assertEquals(2, anthropicResp.getJSONArray("content").length())
         assertEquals("tool_use", anthropicResp.getJSONArray("content").getJSONObject(1).getString("type"))
     }
+
+    @Test
+    fun stripsContextSuffixAndParsesQwenXmlToolCalls() {
+        assertEquals("gguf_qwen4_hex_iq2_xxs", LocalApiProtocol.stripModelContextSuffix("gguf_qwen4_hex_iq2_xxs[1M]"))
+        assertEquals("qwen4", LocalApiProtocol.stripModelContextSuffix("qwen4[256k]"))
+        assertEquals("inkling2-mini", LocalApiProtocol.stripModelContextSuffix("inkling2-mini"))
+
+        val xmlRaw = """
+            好的，我来写入文件。
+            <tool_call>
+            <function=Write>
+            <parameter=file_path>
+            pelican.html
+            </parameter>
+            <parameter=content>
+            <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40"/></svg>
+            </parameter>
+            </function>
+            </tool_call>
+        """.trimIndent()
+        val (prose, calls) = LocalApiProtocol.extractToolCalls(xmlRaw, allowedNames = setOf("Write"))
+        assertEquals("好的，我来写入文件。", prose)
+        assertEquals(1, calls.size)
+        assertEquals("Write", calls.single().name)
+        assertEquals("pelican.html", calls.single().arguments.getString("file_path"))
+        assertTrue(calls.single().arguments.getString("content").contains("<svg"))
+    }
 }

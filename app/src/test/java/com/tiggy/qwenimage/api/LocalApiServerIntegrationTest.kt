@@ -31,7 +31,10 @@ import java.util.Base64
 class LocalApiServerIntegrationTest {
     private class FakeBackend(
         private val workDir: File,
-        private val failChatWith: String? = null
+        private val failChatWith: String? = null,
+        private val customStreamChunks: List<String>? = null,
+        private val customText: String? = null,
+        private val customReasoning: String = ""
     ) : LocalApiBackend {
         @Volatile var lastReasoningEffort: ReasoningEffort = ReasoningEffort.Off
         override fun listReadyModels(): List<LocalApiModelInfo> = listOf(
@@ -54,18 +57,19 @@ class LocalApiServerIntegrationTest {
             repeatPenalty: Float,
             thinking: Boolean,
             reasoningEffort: ReasoningEffort,
+            thinkingBudgetTokens: Int,
             onDelta: (String) -> Boolean
         ): LocalChatCompletionOutput {
             lastReasoningEffort = reasoningEffort
             failChatWith?.let { throw java.io.IOException(it) }
-            onDelta("Hello ")
-            onDelta("from phone!")
+            val chunks = customStreamChunks ?: listOf("Hello ", "from phone!")
+            chunks.forEach { onDelta(it) }
             return LocalChatCompletionOutput(
                 modelId = requestedModelId.ifBlank { "inkling2-mini" },
-                text = "Hello from phone!",
-                reasoning = "",
+                text = customText ?: "Hello from phone!",
+                reasoning = customReasoning,
                 promptTokens = 10,
-                completionTokens = 4
+                completionTokens = chunks.size
             )
         }
 
@@ -423,6 +427,170 @@ class LocalApiServerIntegrationTest {
                 .toString()
             assertEquals(200, http(port, "POST", "/v1/messages", emptyMap(), anthOff).first)
             assertEquals(ReasoningEffort.Off, backend.lastReasoningEffort)
+
+            // Anthropic /v1/messages/count_tokens (used by Claude Code)
+            val countReq = JSONObject()
+                .put("model", "inkling2-mini[1M]")
+                .put("system", "You are Claude Code.")
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Draw a pelican riding a bicycle")))
+                .toString()
+            val (cntCode, cntBody) = http(port, "POST", "/v1/messages/count_tokens", emptyMap(), countReq)
+            assertEquals(200, cntCode)
+            assertTrue(JSONObject(cntBody).getInt("input_tokens") > 10)
+
+            // Anthropic streaming with [1M] model suffix + tools + xhigh effort
+            val anthTools = JSONObject()
+                .put("model", "inkling2-mini[1M]")
+                .put("max_tokens", 512)
+                .put("stream", true)
+                .put("output_config", JSONObject().put("effort", "xhigh"))
+                .put("tools", JSONArray().put(JSONObject().put("name", "Write").put("input_schema", JSONObject().put("type", "object"))))
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Hi")))
+                .toString()
+            val (tCode, tSse) = http(port, "POST", "/v1/messages", emptyMap(), anthTools)
+            assertEquals(200, tCode)
+            assertEquals(ReasoningEffort.XHigh, backend.lastReasoningEffort)
+            assertTrue(tSse.contains("event: message_start"))
+            assertTrue(tSse.contains("event: message_stop"))
+        } finally {
+            server.stop()
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun streamsLiveAnthropicThinkingDeltasAndToolUseBlocks() {
+        val tmpDir = createTempDir("local-api-think-sse")
+        val backend = FakeBackend(
+            workDir = tmpDir,
+            customStreamChunks = listOf(
+                "<think>\n",
+                "Step 1: plan SVG coordinates. ",
+                "Step 2: invoke Bash.</th",
+                "ink>\n<tool_call>{\"name\":\"Bash\",\"arguments\":{\"command\":\"echo ok\"}}</tool_call>"
+            ),
+            customText = "<tool_call>{\"name\":\"Bash\",\"arguments\":{\"command\":\"echo ok\"}}</tool_call>",
+            customReasoning = "Step 1: plan SVG coordinates. Step 2: invoke Bash."
+        )
+        val server = LocalApiServer(backend, tmpDir)
+        try {
+            val port = server.start(LocalApiConfig(port = 0)).getOrThrow()
+            val req = JSONObject()
+                .put("model", "inkling2-mini[1M]")
+                .put("max_tokens", 1024)
+                .put("stream", true)
+                .put("output_config", JSONObject().put("effort", "xhigh"))
+                .put("tools", JSONArray().put(JSONObject().put("name", "Bash").put("input_schema", JSONObject().put("type", "object"))))
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Run echo ok")))
+                .toString()
+            val (code, sse) = http(port, "POST", "/v1/messages", emptyMap(), req)
+            assertEquals(200, code)
+            assertTrue(sse.contains("\"type\":\"thinking\""))
+            assertTrue(sse.contains("\"type\":\"thinking_delta\""))
+            val joinedThinking = sse.lines()
+                .filter { it.startsWith("data: ") }
+                .mapNotNull { runCatching { JSONObject(it.removePrefix("data: ")) }.getOrNull() }
+                .filter { it.optString("type") == "content_block_delta" && it.optJSONObject("delta")?.optString("type") == "thinking_delta" }
+                .joinToString("") { it.getJSONObject("delta").getString("thinking") }
+            assertEquals("Step 1: plan SVG coordinates. Step 2: invoke Bash.", joinedThinking)
+            assertTrue(sse.contains("\"type\":\"signature_delta\""))
+            assertTrue(sse.contains("\"type\":\"tool_use\""))
+            assertTrue(sse.contains("\"name\":\"Bash\""))
+            assertTrue(sse.contains("\"stop_reason\":\"tool_use\""))
+            assertTrue(sse.contains("event: message_stop"))
+            val joinedJson = sse.lines()
+                .filter { it.startsWith("data: ") }
+                .mapNotNull { runCatching { JSONObject(it.removePrefix("data: ")) }.getOrNull() }
+                .filter { it.optString("type") == "content_block_delta" && it.optJSONObject("delta")?.optString("type") == "input_json_delta" }
+                .joinToString("") { it.getJSONObject("delta").getString("partial_json") }
+            assertEquals("echo ok", JSONObject(joinedJson).getString("command"))
+        } finally {
+            server.stop()
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun streamsLiveQwenXmlToolCallWithHtmlQuotesIntoValidAnthropicInputJson() {
+        val tmpDir = createTempDir("local-api-xml-tool-sse")
+        val xmlChunks = listOf(
+            "<think>\nPlan SVG.</think>\n<tool_",
+            "call>\n<function=Bash>\n<parameter=command>\ncat <<'EOF' > pelican.html\n",
+            "<svg viewBox=\"0 0 800 560\"><circle cx=\"50\" cy=\"50\" r=\"20\"/></svg>\nEOF\n",
+            "</parameter>\n</function>\n</tool_call>"
+        )
+        val backend = FakeBackend(
+            workDir = tmpDir,
+            customStreamChunks = xmlChunks,
+            customText = xmlChunks.joinToString("").substringAfter("</think>\n"),
+            customReasoning = "Plan SVG."
+        )
+        val server = LocalApiServer(backend, tmpDir)
+        try {
+            val port = server.start(LocalApiConfig(port = 0)).getOrThrow()
+            val req = JSONObject()
+                .put("model", "inkling2-mini[1M]")
+                .put("max_tokens", 2048)
+                .put("stream", true)
+                .put("output_config", JSONObject().put("effort", "xhigh"))
+                .put("tools", JSONArray().put(JSONObject().put("name", "Bash").put("input_schema", JSONObject().put("type", "object"))))
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Write pelican.html")))
+                .toString()
+            val (code, sse) = http(port, "POST", "/v1/messages", emptyMap(), req)
+            assertEquals(200, code)
+            assertTrue(sse.contains("\"type\":\"thinking_delta\""))
+            assertTrue(sse.contains("\"type\":\"tool_use\""))
+            assertTrue(sse.contains("\"name\":\"Bash\""))
+            assertTrue(sse.contains("\"stop_reason\":\"tool_use\""))
+            val joinedJson = sse.lines()
+                .filter { it.startsWith("data: ") }
+                .mapNotNull { runCatching { JSONObject(it.removePrefix("data: ")) }.getOrNull() }
+                .filter { it.optString("type") == "content_block_delta" && it.optJSONObject("delta")?.optString("type") == "input_json_delta" }
+                .joinToString("") { it.getJSONObject("delta").getString("partial_json") }
+            val parsedCmd = JSONObject(joinedJson).getString("command")
+            assertTrue(parsedCmd.contains("viewBox=\"0 0 800 560\""))
+            assertTrue(parsedCmd.contains("cat <<'EOF' > pelican.html"))
+        } finally {
+            server.stop()
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun streamsBareQwenFunctionXmlWithoutToolCallWrapper() {
+        val tmpDir = createTempDir("local-api-bare-fn-sse")
+        val bareChunks = listOf(
+            "<think>\nQuick plan.</think>\n<func",
+            "tion=Bash>\n<parameter=command>\necho \"bare ok\"\n</parameter>\n</function>\n"
+        )
+        val backend = FakeBackend(
+            workDir = tmpDir,
+            customStreamChunks = bareChunks,
+            customText = bareChunks.joinToString("").substringAfter("</think>\n"),
+            customReasoning = "Quick plan."
+        )
+        val server = LocalApiServer(backend, tmpDir)
+        try {
+            val port = server.start(LocalApiConfig(port = 0)).getOrThrow()
+            val req = JSONObject()
+                .put("model", "inkling2-mini[1M]")
+                .put("max_tokens", 1024)
+                .put("stream", true)
+                .put("output_config", JSONObject().put("effort", "xhigh"))
+                .put("tools", JSONArray().put(JSONObject().put("name", "Bash").put("input_schema", JSONObject().put("type", "object"))))
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Echo")))
+                .toString()
+            val (code, sse) = http(port, "POST", "/v1/messages", emptyMap(), req)
+            assertEquals(200, code)
+            assertTrue(sse.contains("\"type\":\"tool_use\""))
+            assertTrue(sse.contains("\"name\":\"Bash\""))
+            assertTrue(sse.contains("\"stop_reason\":\"tool_use\""))
+            val joinedJson = sse.lines()
+                .filter { it.startsWith("data: ") }
+                .mapNotNull { runCatching { JSONObject(it.removePrefix("data: ")) }.getOrNull() }
+                .filter { it.optString("type") == "content_block_delta" && it.optJSONObject("delta")?.optString("type") == "input_json_delta" }
+                .joinToString("") { it.getJSONObject("delta").getString("partial_json") }
+            assertEquals("echo \"bare ok\"", JSONObject(joinedJson).getString("command"))
         } finally {
             server.stop()
             tmpDir.deleteRecursively()

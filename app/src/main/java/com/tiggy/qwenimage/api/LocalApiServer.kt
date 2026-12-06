@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -279,6 +280,7 @@ class LocalApiServer(
             request.method == "GET" && request.path == "/v1/models" -> handleListModels(out)
             request.method == "POST" && request.path == "/v1/chat/completions" -> handleOpenAiChat(request, out, onSseCommit)
             request.method == "POST" && request.path == "/v1/messages" -> handleAnthropicMessages(request, out, onSseCommit)
+            request.method == "POST" && request.path == "/v1/messages/count_tokens" -> handleAnthropicCountTokens(request, out)
             request.method == "POST" && request.path == "/v1/embeddings" -> handleEmbeddings(request, out)
             request.method == "POST" && request.path == "/v1/audio/speech" -> handleAudioSpeech(request, out)
             request.method == "POST" && request.path == "/v1/audio/transcriptions" -> handleAudioTranscriptions(request, out)
@@ -329,6 +331,13 @@ class LocalApiServer(
         return 200 to "${models.size} models"
     }
 
+    private fun handleAnthropicCountTokens(request: HttpRequest, out: OutputStream): Pair<Int, String> {
+        val json = JSONObject(request.bodyUtf8())
+        val estimated = LocalApiProtocol.estimateAnthropicInputTokens(json)
+        writeJson(out, 200, JSONObject().put("input_tokens", estimated))
+        return 200 to "count_tokens:$estimated"
+    }
+
     private suspend fun handleOpenAiChat(
         request: HttpRequest,
         out: OutputStream,
@@ -336,7 +345,7 @@ class LocalApiServer(
     ): Pair<Int, String> {
         val json = JSONObject(request.bodyUtf8())
         val parsed = LocalApiProtocol.parseOpenAiChatRequest(json, config.defaultMaxTokens)
-        val effectiveModel = parsed.model.ifBlank { config.defaultChatModelId }
+        val effectiveModel = LocalApiProtocol.stripModelContextSuffix(parsed.model).ifBlank { config.defaultChatModelId }
         val (messages, tempImages) = materializeMessages(parsed)
         val completionId = "chatcmpl-${UUID.randomUUID().toString().replace("-", "").take(16)}"
         val allowedTools = parsed.tools.map { it.name }.toSet()
@@ -360,6 +369,7 @@ class LocalApiServer(
                     topP = parsed.topP,
                     thinking = parsed.thinking,
                     reasoningEffort = parsed.reasoningEffort,
+                    thinkingBudgetTokens = parsed.thinkingBudgetTokens,
                     onDelta = { token ->
                         runCatching {
                             ensureStarted()
@@ -383,7 +393,8 @@ class LocalApiServer(
                 temperature = parsed.temperature,
                 topP = parsed.topP,
                 thinking = parsed.thinking,
-                reasoningEffort = parsed.reasoningEffort
+                reasoningEffort = parsed.reasoningEffort,
+                thinkingBudgetTokens = parsed.thinkingBudgetTokens
             )
             val (prose, toolCalls) = if (parsed.tools.isNotEmpty()) {
                 LocalApiProtocol.extractToolCalls(res.text, allowedTools)
@@ -452,103 +463,568 @@ class LocalApiServer(
     ): Pair<Int, String> {
         val json = JSONObject(request.bodyUtf8())
         val parsed = LocalApiProtocol.parseAnthropicMessagesRequest(json, config.defaultMaxTokens)
-        val explicitLocalMatch = parsed.model.isNotBlank() && backend.listReadyModels().any {
-            it.modality == "chat" && (it.id == parsed.model || it.name.equals(parsed.model, ignoreCase = true))
+        val cleanModel = LocalApiProtocol.stripModelContextSuffix(parsed.model)
+        val explicitLocalMatch = cleanModel.isNotBlank() && backend.listReadyModels().any {
+            it.modality == "chat" && (it.id == cleanModel || it.name.equals(cleanModel, ignoreCase = true))
         }
-        val effectiveModel = if (explicitLocalMatch) parsed.model else config.defaultChatModelId.ifBlank { parsed.model }
+        val effectiveModel = if (explicitLocalMatch) cleanModel else config.defaultChatModelId.ifBlank { cleanModel }
         val (messages, tempImages) = materializeMessages(parsed)
         val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(20)}"
         val allowedTools = parsed.tools.map { it.name }.toSet()
         try {
-            if (parsed.stream && parsed.tools.isEmpty()) {
-                val displayModel = effectiveModel.ifBlank { parsed.model.ifBlank { "omni-local" } }
-                var started = false
-                fun ensureStarted() {
-                    if (!started) {
-                        started = true
+            if (parsed.stream) {
+                val displayModel = effectiveModel.ifBlank { cleanModel.ifBlank { "omni-local" } }
+                val sseLock = Any()
+                var sseStarted = false
+                var clientClosed = false
+                var blockIdx = 0
+                var thinkStarted = false
+                var thinkClosed = !parsed.thinking
+                var textStarted = false
+                val thinkPending = StringBuilder()
+
+                fun ensureMessageStartedLocked(inputTokens: Int = 1) {
+                    if (!sseStarted) {
+                        sseStarted = true
                         onSseCommit()
                         writeSseHeaders(out)
-                        writeSseRaw(
-                            out,
-                            LocalApiProtocol.formatAnthropicSseEvent(
-                                "message_start",
-                                JSONObject().put(
-                                    "type", "message_start"
-                                ).put(
-                                    "message",
-                                    JSONObject()
-                                        .put("id", msgId)
-                                        .put("type", "message")
-                                        .put("role", "assistant")
-                                        .put("content", JSONArray())
-                                        .put("model", displayModel)
-                                        .put("stop_reason", JSONObject.NULL)
-                                        .put("stop_sequence", JSONObject.NULL)
-                                        .put("usage", JSONObject().put("input_tokens", 1).put("output_tokens", 0))
-                                )
-                            )
-                        )
+                        writeAnthropicMessageStart(out, msgId, displayModel, inputTokens)
+                    }
+                }
+
+                fun emitThinkingDeltaLocked(chunk: String) {
+                    if (chunk.isEmpty()) return
+                    ensureMessageStartedLocked()
+                    if (!thinkStarted) {
+                        thinkStarted = true
                         writeSseRaw(
                             out,
                             LocalApiProtocol.formatAnthropicSseEvent(
                                 "content_block_start",
-                                JSONObject()
-                                    .put("type", "content_block_start")
-                                    .put("index", 0)
+                                JSONObject().put("type", "content_block_start").put("index", blockIdx)
+                                    .put("content_block", JSONObject().put("type", "thinking").put("thinking", ""))
+                            )
+                        )
+                    }
+                    writeSseRaw(
+                        out,
+                        LocalApiProtocol.formatAnthropicSseEvent(
+                            "content_block_delta",
+                            JSONObject().put("type", "content_block_delta").put("index", blockIdx)
+                                .put("delta", JSONObject().put("type", "thinking_delta").put("thinking", chunk))
+                        )
+                    )
+                }
+
+                fun closeThinkingLocked() {
+                    if (thinkStarted && !thinkClosed) {
+                        writeSseRaw(
+                            out,
+                            LocalApiProtocol.formatAnthropicSseEvent(
+                                "content_block_delta",
+                                JSONObject().put("type", "content_block_delta").put("index", blockIdx)
+                                    .put("delta", JSONObject().put("type", "signature_delta").put("signature", "omni_local"))
+                            )
+                        )
+                        writeSseRaw(
+                            out,
+                            LocalApiProtocol.formatAnthropicSseEvent(
+                                "content_block_stop",
+                                JSONObject().put("type", "content_block_stop").put("index", blockIdx)
+                            )
+                        )
+                        blockIdx++
+                    }
+                    thinkClosed = true
+                }
+
+                fun emitTextDeltaLocked(chunk: String) {
+                    if (chunk.isEmpty()) return
+                    ensureMessageStartedLocked()
+                    if (!textStarted) {
+                        textStarted = true
+                        writeSseRaw(
+                            out,
+                            LocalApiProtocol.formatAnthropicSseEvent(
+                                "content_block_start",
+                                JSONObject().put("type", "content_block_start").put("index", blockIdx)
                                     .put("content_block", JSONObject().put("type", "text").put("text", ""))
                             )
                         )
                     }
+                    writeSseRaw(
+                        out,
+                        LocalApiProtocol.formatAnthropicSseEvent(
+                            "content_block_delta",
+                            JSONObject().put("type", "content_block_delta").put("index", blockIdx)
+                                .put("delta", JSONObject().put("type", "text_delta").put("text", chunk))
+                        )
+                    )
                 }
-                val res = backend.chatCompletion(
-                    requestedModelId = effectiveModel,
-                    messages = messages,
-                    imagePaths = tempImages.map { it.absolutePath },
-                    maxTokens = parsed.maxTokens,
-                    contextTokens = config.maxContextTokens,
-                    temperature = parsed.temperature,
-                    topP = parsed.topP,
-                    thinking = parsed.thinking,
-                    reasoningEffort = parsed.reasoningEffort,
-                    onDelta = { token ->
-                        runCatching {
-                            ensureStarted()
+
+                fun closeTextLocked() {
+                    if (textStarted) {
+                        writeSseRaw(
+                            out,
+                            LocalApiProtocol.formatAnthropicSseEvent(
+                                "content_block_stop",
+                                JSONObject().put("type", "content_block_stop").put("index", blockIdx)
+                            )
+                        )
+                        textStarted = false
+                        blockIdx++
+                    }
+                }
+
+                // Live post-</think> streaming parser for prose + JSON/XML <tool_call> blocks so
+                // multi-thousand-token file writes emit live input_json_delta chunks every token
+                // and never trigger Claude Code's content-idle stream watchdog.
+                var postState = 0 // 0=PROSE, 1=TOOL_HEADER, 2=XML_BETWEEN, 3=XML_VAL, 4=JSON_ARGS, 5=WAIT_CLOSE
+                val postBuf = StringBuilder()
+                var toolBlockOpen = false
+                var emittedToolCalls = 0
+                var xmlParamCount = 0
+                var xmlLeadingNlStripped = false
+                var jsonBraceDepth = 0
+                var jsonInString = false
+                var jsonEscape = false
+                val xmlFnHeaderRegex = Regex("""^<function=([^>\s]+)>""", RegexOption.IGNORE_CASE)
+                val xmlParamStartRegex = Regex("""^<parameter=([^>\s]+)>""", RegexOption.IGNORE_CASE)
+                val jsonHeaderRegex = Regex("""^\{\s*"name"\s*:\s*"([^"]+)"[\s\S]*?"(?:arguments|input)"\s*:\s*\{""")
+
+                fun openToolBlockLocked(toolName: String) {
+                    closeTextLocked()
+                    ensureMessageStartedLocked()
+                    val toolId = "toolu_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+                    writeSseRaw(
+                        out,
+                        LocalApiProtocol.formatAnthropicSseEvent(
+                            "content_block_start",
+                            JSONObject().put("type", "content_block_start").put("index", blockIdx)
+                                .put(
+                                    "content_block",
+                                    JSONObject().put("type", "tool_use").put("id", toolId).put("name", toolName).put("input", JSONObject())
+                                )
+                        )
+                    )
+                    toolBlockOpen = true
+                    emittedToolCalls++
+                }
+
+                fun emitToolJsonDeltaLocked(partial: String) {
+                    if (partial.isEmpty() || !toolBlockOpen) return
+                    writeSseRaw(
+                        out,
+                        LocalApiProtocol.formatAnthropicSseEvent(
+                            "content_block_delta",
+                            JSONObject().put("type", "content_block_delta").put("index", blockIdx)
+                                .put("delta", JSONObject().put("type", "input_json_delta").put("partial_json", partial))
+                        )
+                    )
+                }
+
+                fun closeToolBlockLocked() {
+                    if (toolBlockOpen) {
+                        writeSseRaw(
+                            out,
+                            LocalApiProtocol.formatAnthropicSseEvent(
+                                "content_block_stop",
+                                JSONObject().put("type", "content_block_stop").put("index", blockIdx)
+                            )
+                        )
+                        toolBlockOpen = false
+                        blockIdx++
+                    }
+                }
+
+                fun drainPostThinkLocked(eof: Boolean) {
+                    var progress = true
+                    while (progress) {
+                        progress = false
+                        when (postState) {
+                            0 -> { // PROSE
+                                val s = postBuf.toString()
+                                val tcIdx = s.indexOf("<tool_call>", ignoreCase = true)
+                                val fnIdx = s.indexOf("<function=", ignoreCase = true)
+                                val openIdx = when {
+                                    tcIdx >= 0 && fnIdx >= 0 -> minOf(tcIdx, fnIdx)
+                                    tcIdx >= 0 -> tcIdx
+                                    else -> fnIdx
+                                }
+                                if (openIdx >= 0) {
+                                    val before = s.substring(0, openIdx)
+                                    if (textStarted) {
+                                        if (before.isNotEmpty()) emitTextDeltaLocked(before)
+                                        closeTextLocked()
+                                    } else if (before.isNotBlank()) {
+                                        emitTextDeltaLocked(before.trimStart())
+                                        closeTextLocked()
+                                    }
+                                    val isWrapped = (openIdx == tcIdx)
+                                    postBuf.delete(0, if (isWrapped) openIdx + "<tool_call>".length else openIdx)
+                                    postState = 1
+                                    progress = true
+                                } else if (eof) {
+                                    val rem = if (textStarted) s else s.trim()
+                                    if (rem.isNotEmpty()) emitTextDeltaLocked(rem)
+                                    postBuf.setLength(0)
+                                } else if (s.length > 11) {
+                                    val safeLen = s.length - 11
+                                    val chunk = s.substring(0, safeLen)
+                                    if (textStarted || chunk.isNotBlank()) {
+                                        emitTextDeltaLocked(if (textStarted) chunk else chunk.trimStart())
+                                        postBuf.delete(0, safeLen)
+                                    } else if (s.length > 64) {
+                                        postBuf.delete(0, safeLen)
+                                    }
+                                }
+                            }
+                            1 -> { // TOOL_HEADER
+                                while (postBuf.isNotEmpty() && postBuf[0].isWhitespace()) postBuf.deleteCharAt(0)
+                                val s = postBuf.toString()
+                                val xmlMatch = xmlFnHeaderRegex.find(s)
+                                val jsonMatch = if (xmlMatch == null) jsonHeaderRegex.find(s) else null
+                                val closeIdx = s.indexOf("</tool_call>", ignoreCase = true)
+                                if (xmlMatch != null) {
+                                    val name = xmlMatch.groupValues[1].trim()
+                                    postBuf.delete(0, xmlMatch.range.last + 1)
+                                    if (allowedTools.isEmpty() || name in allowedTools) {
+                                        openToolBlockLocked(name)
+                                        emitToolJsonDeltaLocked("{")
+                                        xmlParamCount = 0
+                                        postState = 2
+                                    } else {
+                                        postState = 5
+                                    }
+                                    progress = true
+                                } else if (jsonMatch != null) {
+                                    val name = jsonMatch.groupValues[1].trim()
+                                    postBuf.delete(0, jsonMatch.range.last + 1)
+                                    if (allowedTools.isEmpty() || name in allowedTools) {
+                                        openToolBlockLocked(name)
+                                        emitToolJsonDeltaLocked("{")
+                                        jsonBraceDepth = 1
+                                        jsonInString = false
+                                        jsonEscape = false
+                                        postState = 4
+                                    } else {
+                                        postState = 5
+                                    }
+                                    progress = true
+                                } else if (closeIdx >= 0 || eof) {
+                                    val end = if (closeIdx >= 0) closeIdx else s.length
+                                    val rawBlock = "<tool_call>${s.substring(0, end)}</tool_call>"
+                                    val (_, parsedCalls) = LocalApiProtocol.extractToolCalls(rawBlock, allowedTools)
+                                    parsedCalls.forEach { tc ->
+                                        openToolBlockLocked(tc.name)
+                                        emitToolJsonDeltaLocked(tc.arguments.toString())
+                                        closeToolBlockLocked()
+                                    }
+                                    postBuf.delete(0, if (closeIdx >= 0) closeIdx + "</tool_call>".length else s.length)
+                                    postState = 0
+                                    if (postBuf.isNotEmpty() && !eof) progress = true
+                                }
+                            }
+                            2 -> { // XML_BETWEEN
+                                while (postBuf.isNotEmpty() && postBuf[0].isWhitespace()) postBuf.deleteCharAt(0)
+                                val s = postBuf.toString()
+                                val pm = xmlParamStartRegex.find(s)
+                                if (pm != null) {
+                                    val key = pm.groupValues[1].trim()
+                                    postBuf.delete(0, pm.range.last + 1)
+                                    val prefix = if (xmlParamCount > 0) "," else ""
+                                    emitToolJsonDeltaLocked("$prefix\"${LocalApiProtocol.jsonEscapeFragment(key)}\":\"")
+                                    xmlParamCount++
+                                    xmlLeadingNlStripped = false
+                                    postState = 3
+                                    progress = true
+                                } else if (s.startsWith("</function>", ignoreCase = true)) {
+                                    postBuf.delete(0, "</function>".length)
+                                    emitToolJsonDeltaLocked("}")
+                                    closeToolBlockLocked()
+                                    postState = 5
+                                    progress = true
+                                } else if (s.startsWith("</tool_call>", ignoreCase = true)) {
+                                    postBuf.delete(0, "</tool_call>".length)
+                                    emitToolJsonDeltaLocked("}")
+                                    closeToolBlockLocked()
+                                    postState = 0
+                                    progress = true
+                                } else if (eof) {
+                                    emitToolJsonDeltaLocked("}")
+                                    closeToolBlockLocked()
+                                    postBuf.setLength(0)
+                                    postState = 0
+                                }
+                            }
+                            3 -> { // XML_VAL
+                                if (!xmlLeadingNlStripped && postBuf.isNotEmpty()) {
+                                    if (postBuf[0] == '\n') postBuf.deleteCharAt(0)
+                                    xmlLeadingNlStripped = true
+                                }
+                                val s = postBuf.toString()
+                                val endIdx = s.indexOf("</parameter>", ignoreCase = true)
+                                if (endIdx >= 0) {
+                                    val rawVal = s.substring(0, endIdx).removeSuffix("\n")
+                                    if (rawVal.isNotEmpty()) emitToolJsonDeltaLocked(LocalApiProtocol.jsonEscapeFragment(rawVal))
+                                    emitToolJsonDeltaLocked("\"")
+                                    postBuf.delete(0, endIdx + "</parameter>".length)
+                                    postState = 2
+                                    progress = true
+                                } else if (eof) {
+                                    val rawVal = s.removeSuffix("\n")
+                                    if (rawVal.isNotEmpty()) emitToolJsonDeltaLocked(LocalApiProtocol.jsonEscapeFragment(rawVal))
+                                    emitToolJsonDeltaLocked("\"}")
+                                    closeToolBlockLocked()
+                                    postBuf.setLength(0)
+                                    postState = 0
+                                } else if (s.length > 13) {
+                                    val safeLen = s.length - 13
+                                    emitToolJsonDeltaLocked(LocalApiProtocol.jsonEscapeFragment(s.substring(0, safeLen)))
+                                    postBuf.delete(0, safeLen)
+                                }
+                            }
+                            4 -> { // JSON_ARGS
+                                val s = postBuf.toString()
+                                var consumed = 0
+                                var finishedArgs = false
+                                while (consumed < s.length) {
+                                    val ch = s[consumed]
+                                    consumed++
+                                    if (jsonInString) {
+                                        if (jsonEscape) {
+                                            jsonEscape = false
+                                        } else if (ch == '\\') {
+                                            jsonEscape = true
+                                        } else if (ch == '"') {
+                                            jsonInString = false
+                                        }
+                                    } else {
+                                        when (ch) {
+                                            '"' -> jsonInString = true
+                                            '{' -> jsonBraceDepth++
+                                            '}' -> {
+                                                jsonBraceDepth--
+                                                if (jsonBraceDepth == 0) {
+                                                    finishedArgs = true
+                                                    break
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (consumed > 0) {
+                                    emitToolJsonDeltaLocked(s.substring(0, consumed))
+                                    postBuf.delete(0, consumed)
+                                }
+                                if (finishedArgs) {
+                                    closeToolBlockLocked()
+                                    postState = 5
+                                    progress = true
+                                } else if (eof) {
+                                    closeToolBlockLocked()
+                                    postBuf.setLength(0)
+                                    postState = 0
+                                }
+                            }
+                            5 -> { // WAIT_CLOSE
+                                while (postBuf.isNotEmpty() && postBuf[0].isWhitespace()) postBuf.deleteCharAt(0)
+                                val s = postBuf.toString()
+                                val closeIdx = s.indexOf("</tool_call>", ignoreCase = true)
+                                if (closeIdx >= 0) {
+                                    postBuf.delete(0, closeIdx + "</tool_call>".length)
+                                    postState = 0
+                                    progress = true
+                                } else if (eof || (s.length >= 12 && !"</tool_call>".startsWith(s, ignoreCase = true))) {
+                                    // Bare <function=...> had no trailing </tool_call>; return immediately to PROSE.
+                                    postState = 0
+                                    if (postBuf.isNotEmpty() && !eof) progress = true
+                                }
+                            }
+                        }
+                    }
+                }
+
+                fun feedPostThinkLocked(chunk: String) {
+                    if (chunk.isEmpty()) return
+                    if (parsed.tools.isEmpty()) {
+                        emitTextDeltaLocked(chunk)
+                    } else {
+                        postBuf.append(chunk)
+                        drainPostThinkLocked(eof = false)
+                    }
+                }
+
+                // Keep TCP/HTTP alive during multi-minute 1M prefill.
+                val keepaliveJob: Job? = scope?.launch {
+                    delay(3_000L)
+                    while (isActive && !clientClosed) {
+                        synchronized(sseLock) {
+                            if (!clientClosed) {
+                                runCatching {
+                                    if (!sseStarted) {
+                                        ensureMessageStartedLocked()
+                                    } else {
+                                        writeSseRaw(
+                                            out,
+                                            LocalApiProtocol.formatAnthropicSseEvent("ping", JSONObject().put("type", "ping"))
+                                        )
+                                    }
+                                }.onFailure {
+                                    clientClosed = true
+                                    backend.cancelCurrent()
+                                }
+                            }
+                        }
+                        delay(8_000L)
+                    }
+                }
+
+                val res = try {
+                    backend.chatCompletion(
+                        requestedModelId = effectiveModel,
+                        messages = messages,
+                        imagePaths = tempImages.map { it.absolutePath },
+                        maxTokens = parsed.maxTokens,
+                        contextTokens = config.maxContextTokens,
+                        temperature = parsed.temperature,
+                        topP = parsed.topP,
+                        thinking = parsed.thinking,
+                        reasoningEffort = parsed.reasoningEffort,
+                        thinkingBudgetTokens = parsed.thinkingBudgetTokens,
+                        onDelta = { token ->
+                            synchronized(sseLock) {
+                                if (clientClosed) return@synchronized false
+                                runCatching {
+                                    if (!thinkClosed) {
+                                        thinkPending.append(token)
+                                        var s = thinkPending.toString()
+                                        if (!thinkStarted) {
+                                            if (s.startsWith("<think>")) {
+                                                s = s.removePrefix("<think>").removePrefix("\n")
+                                                thinkPending.setLength(0)
+                                                thinkPending.append(s)
+                                                thinkStarted = true
+                                                ensureMessageStartedLocked()
+                                                writeSseRaw(
+                                                    out,
+                                                    LocalApiProtocol.formatAnthropicSseEvent(
+                                                        "content_block_start",
+                                                        JSONObject().put("type", "content_block_start").put("index", blockIdx)
+                                                            .put("content_block", JSONObject().put("type", "thinking").put("thinking", ""))
+                                                    )
+                                                )
+                                            } else if (s.length >= 7 || (s.isNotEmpty() && !"<think>".startsWith(s))) {
+                                                // Model did not emit a <think> prefix; treat as direct answer.
+                                                thinkClosed = true
+                                                thinkPending.setLength(0)
+                                                feedPostThinkLocked(s)
+                                            }
+                                        }
+                                        if (thinkStarted && !thinkClosed) {
+                                            val cur = thinkPending.toString()
+                                            val closeIdx = cur.indexOf("</think>")
+                                            if (closeIdx >= 0) {
+                                                emitThinkingDeltaLocked(cur.substring(0, closeIdx))
+                                                closeThinkingLocked()
+                                                val after = cur.substring(closeIdx + "</think>".length).trimStart('\n')
+                                                thinkPending.setLength(0)
+                                                if (after.isNotEmpty()) {
+                                                    feedPostThinkLocked(after)
+                                                }
+                                            } else if (cur.length > 8) {
+                                                val safeLen = cur.length - 8
+                                                emitThinkingDeltaLocked(cur.substring(0, safeLen))
+                                                thinkPending.delete(0, safeLen)
+                                            }
+                                        }
+                                    } else {
+                                        feedPostThinkLocked(token)
+                                    }
+                                    true
+                                }.getOrElse {
+                                    clientClosed = true
+                                    backend.cancelCurrent()
+                                    false
+                                }
+                            }
+                        }
+                    )
+                } finally {
+                    keepaliveJob?.cancel()
+                }
+
+                val (prose, toolCalls) = if (parsed.tools.isNotEmpty()) {
+                    LocalApiProtocol.extractToolCalls(res.text, allowedTools)
+                } else {
+                    res.text to emptyList()
+                }
+
+                synchronized(sseLock) {
+                    if (!clientClosed) {
+                        ensureMessageStartedLocked(res.promptTokens)
+                        if (!thinkClosed) {
+                            val rem = thinkPending.toString()
+                            if (thinkStarted && rem.isNotEmpty()) {
+                                emitThinkingDeltaLocked(rem)
+                            }
+                            closeThinkingLocked()
+                        } else if (!thinkStarted && res.reasoning.isNotBlank() && parsed.tools.isNotEmpty()) {
+                            emitThinkingDeltaLocked(res.reasoning)
+                            thinkClosed = false
+                            closeThinkingLocked()
+                        }
+
+                        if (parsed.tools.isEmpty()) {
+                            if (!textStarted && prose.isNotEmpty()) {
+                                emitTextDeltaLocked(prose)
+                            }
+                            closeTextLocked()
+                            val stopReason = if (res.completionTokens >= parsed.maxTokens) "max_tokens" else "end_turn"
                             writeSseRaw(
                                 out,
                                 LocalApiProtocol.formatAnthropicSseEvent(
-                                    "content_block_delta",
+                                    "message_delta",
                                     JSONObject()
-                                        .put("type", "content_block_delta")
-                                        .put("index", 0)
-                                        .put("delta", JSONObject().put("type", "text_delta").put("text", token))
+                                        .put("type", "message_delta")
+                                        .put("delta", JSONObject().put("stop_reason", stopReason).put("stop_sequence", JSONObject.NULL))
+                                        .put("usage", JSONObject().put("output_tokens", res.completionTokens))
                                 )
                             )
-                            true
-                        }.getOrDefault(false)
+                            writeSseRaw(
+                                out,
+                                LocalApiProtocol.formatAnthropicSseEvent("message_stop", JSONObject().put("type", "message_stop"))
+                            )
+                        } else {
+                            drainPostThinkLocked(eof = true)
+                            closeTextLocked()
+                            closeToolBlockLocked()
+                            if (emittedToolCalls == 0 && !textStarted && blockIdx == 0) {
+                                writeAnthropicPostThinkSseBody(out, blockIdx, prose, toolCalls, res.completionTokens, parsed.maxTokens)
+                            } else {
+                                val stopReason = when {
+                                    emittedToolCalls > 0 -> "tool_use"
+                                    res.completionTokens >= parsed.maxTokens -> "max_tokens"
+                                    else -> "end_turn"
+                                }
+                                writeSseRaw(
+                                    out,
+                                    LocalApiProtocol.formatAnthropicSseEvent(
+                                        "message_delta",
+                                        JSONObject()
+                                            .put("type", "message_delta")
+                                            .put("delta", JSONObject().put("stop_reason", stopReason).put("stop_sequence", JSONObject.NULL))
+                                            .put("usage", JSONObject().put("output_tokens", res.completionTokens))
+                                    )
+                                )
+                                writeSseRaw(
+                                    out,
+                                    LocalApiProtocol.formatAnthropicSseEvent("message_stop", JSONObject().put("type", "message_stop"))
+                                )
+                            }
+                        }
                     }
-                )
-                ensureStarted()
-                writeSseRaw(
-                    out,
-                    LocalApiProtocol.formatAnthropicSseEvent(
-                        "content_block_stop",
-                        JSONObject().put("type", "content_block_stop").put("index", 0)
-                    )
-                )
-                writeSseRaw(
-                    out,
-                    LocalApiProtocol.formatAnthropicSseEvent(
-                        "message_delta",
-                        JSONObject()
-                            .put("type", "message_delta")
-                            .put("delta", JSONObject().put("stop_reason", "end_turn").put("stop_sequence", JSONObject.NULL))
-                            .put("usage", JSONObject().put("output_tokens", res.completionTokens))
-                    )
-                )
-                writeSseRaw(
-                    out,
-                    LocalApiProtocol.formatAnthropicSseEvent("message_stop", JSONObject().put("type", "message_stop"))
-                )
+                }
                 return 200 to res.modelId
             }
 
@@ -561,18 +1037,13 @@ class LocalApiServer(
                 temperature = parsed.temperature,
                 topP = parsed.topP,
                 thinking = parsed.thinking,
-                reasoningEffort = parsed.reasoningEffort
+                reasoningEffort = parsed.reasoningEffort,
+                thinkingBudgetTokens = parsed.thinkingBudgetTokens
             )
             val (prose, toolCalls) = if (parsed.tools.isNotEmpty()) {
                 LocalApiProtocol.extractToolCalls(res.text, allowedTools)
             } else {
                 res.text to emptyList()
-            }
-            if (parsed.stream) {
-                onSseCommit()
-                writeSseHeaders(out)
-                writeAnthropicFullSse(out, msgId, res.modelId, prose, toolCalls, res.promptTokens, res.completionTokens)
-                return 200 to res.modelId
             }
             val body = LocalApiProtocol.buildAnthropicMessageResponse(
                 id = msgId,
@@ -590,14 +1061,11 @@ class LocalApiServer(
         }
     }
 
-    private fun writeAnthropicFullSse(
+    private fun writeAnthropicMessageStart(
         out: OutputStream,
         msgId: String,
         model: String,
-        text: String,
-        toolCalls: List<ParsedToolCall>,
-        inputTokens: Int,
-        outputTokens: Int
+        inputTokens: Int
     ) {
         writeSseRaw(
             out,
@@ -617,7 +1085,17 @@ class LocalApiServer(
                 )
             )
         )
-        var blockIdx = 0
+    }
+
+    private fun writeAnthropicPostThinkSseBody(
+        out: OutputStream,
+        startBlockIdx: Int,
+        text: String,
+        toolCalls: List<ParsedToolCall>,
+        outputTokens: Int,
+        maxTokens: Int = Int.MAX_VALUE
+    ) {
+        var blockIdx = startBlockIdx
         if (text.isNotBlank() || toolCalls.isEmpty()) {
             writeSseRaw(
                 out,
@@ -675,7 +1153,11 @@ class LocalApiServer(
             )
             blockIdx++
         }
-        val stopReason = if (toolCalls.isNotEmpty()) "tool_use" else "end_turn"
+        val stopReason = when {
+            toolCalls.isNotEmpty() -> "tool_use"
+            outputTokens >= maxTokens -> "max_tokens"
+            else -> "end_turn"
+        }
         writeSseRaw(
             out,
             LocalApiProtocol.formatAnthropicSseEvent(

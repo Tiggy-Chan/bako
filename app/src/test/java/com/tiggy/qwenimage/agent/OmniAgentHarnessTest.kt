@@ -49,6 +49,7 @@ class OmniAgentHarnessTest {
             repeatPenalty: Float,
             thinking: Boolean,
             reasoningEffort: ReasoningEffort,
+            thinkingBudgetTokens: Int,
             onDelta: (String) -> Boolean
         ): LocalChatCompletionOutput {
             chatTurn++
