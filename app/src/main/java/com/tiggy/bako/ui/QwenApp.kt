@@ -108,7 +108,9 @@ fun QwenApp(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        AppUpdateManager.autoCheckOnce(context)
+        if (com.tiggy.bako.BuildConfig.ENABLE_SELF_UPDATER) {
+            AppUpdateManager.autoCheckOnce(context)
+        }
         if (!OnboardingPreferences.hasCompleted(context)) {
             delay(350L)
             spotlight.start(fromSettings = false)
@@ -282,7 +284,7 @@ fun QwenApp(
         )
     }
 
-    if (updateState.showDialog && updateState.latest != null) {
+    if (com.tiggy.bako.BuildConfig.ENABLE_SELF_UPDATER && updateState.showDialog && updateState.latest != null) {
         AppUpdateDialog(
             state = updateState,
             onDownloadOrInstall = {

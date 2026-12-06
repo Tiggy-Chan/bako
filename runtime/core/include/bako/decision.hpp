@@ -1,6 +1,7 @@
 #ifndef OMNI_DECISION_HPP
 #define OMNI_DECISION_HPP
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>

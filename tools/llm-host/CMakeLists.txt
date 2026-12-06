@@ -54,10 +54,12 @@ target_link_libraries(omni_llm_smoke PRIVATE MNN)
 
 add_executable(omni_decision_smoke
     ../decision-host/smoke.cpp
-    "${OMNI_ROOT}/app/src/main/cpp/DecisionSession.cpp"
-    "${OMNI_ROOT}/app/src/main/cpp/decision_backend.cpp"
+    "${OMNI_ROOT}/runtime/core/src/DecisionSession.cpp"
+    "${OMNI_ROOT}/runtime/core/src/decision_backend.cpp"
 )
 target_include_directories(omni_decision_smoke PRIVATE
+    "${OMNI_ROOT}/runtime/core/include"
+    "${OMNI_ROOT}/runtime/core/include/bako"
     "${OMNI_ROOT}/app/src/main/cpp"
     "${OMNI_ROOT}/third_party/MNN/include"
     "${OMNI_ROOT}/third_party/llama.cpp/include"

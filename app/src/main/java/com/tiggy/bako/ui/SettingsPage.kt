@@ -686,8 +686,15 @@ fun SettingsPage(
                                     )
                                     Text(tr(R.string.settings_gguf_backend), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge)
                                     val caps = llmState.ggufCapabilities
+                                    val visibleBackends = if (com.tiggy.bako.BuildConfig.ENABLE_HEXAGON_NPU) {
+                                        GgufComputeBackend.entries
+                                    } else {
+                                        GgufComputeBackend.entries.filterNot {
+                                            it == GgufComputeBackend.HexagonNpu || it == GgufComputeBackend.HeteroNpuGpuCpu
+                                        }
+                                    }
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(GgufComputeBackend.entries) { backend ->
+                                        items(visibleBackends) { backend ->
                                             val label = when (backend) {
                                                 GgufComputeBackend.Auto -> tr(R.string.settings_gguf_backend_auto)
                                                 GgufComputeBackend.Cpu -> tr(R.string.settings_gguf_backend_cpu)
@@ -719,7 +726,7 @@ fun SettingsPage(
                                             GgufComputeBackend.HeteroNpuGpuCpu ->
                                                 add(tr(R.string.settings_gguf_backend_hetero_ready))
                                         }
-                                        if (!caps.hasHexagonRuntime && caps.hasHexagonFastRpc) {
+                                        if (com.tiggy.bako.BuildConfig.ENABLE_HEXAGON_NPU && !caps.hasHexagonRuntime && caps.hasHexagonFastRpc) {
                                             add(tr(R.string.settings_gguf_backend_hexagon_fastrpc))
                                         }
                                         if (llmState.loadedBackendLabel.isNotBlank()) {

@@ -5,13 +5,13 @@
 #
 # Outputs:
 #   - build/hexagon-android/lib/libggml-hexagon.a
-#   - app/src/main/assets/hexagon/libggml-htp-v{73,75,79,81,85}.so
+#   - app/src/community/assets/hexagon/libggml-htp-v{73,75,79,81,85}.so
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LLAMA_SRC="$ROOT/third_party/llama.cpp"
 OUT_ROOT="${HEXAGON_BUILD_DIR:-$ROOT/build/hexagon-android}"
-SKEL_ASSETS="$ROOT/app/src/main/assets/hexagon"
+SKEL_ASSETS="$ROOT/app/src/community/assets/hexagon"
 IMAGE="${SNAPDRAGON_TOOLCHAIN_IMAGE:-ghcr.io/snapdragon-toolchain/arm64-android:v0.8}"
 JOBS="${JOBS:-4}"
 HEXAGON_ARCHES="${HEXAGON_ARCHES:-v73 v75 v79 v81 v85}"

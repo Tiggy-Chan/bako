@@ -53,6 +53,7 @@ enum class GgufBackendPref : int {
     OpenCl = 3,
     HexagonNpu = 4,
     HeteroNpuGpuCpu = 5,
+    Metal = 6,
 };
 
 struct BackendCapabilities {
@@ -65,6 +66,8 @@ struct BackendCapabilities {
     bool hasHexagonRuntime = false;
     bool hasHexagonFastRpc = false;
     int recommendedThreads = 4;
+    bool hasMetal = false;
+    std::string metalName;
 };
 
 class LlamaChatSession {

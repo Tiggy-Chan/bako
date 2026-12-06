@@ -1,5 +1,6 @@
-#include "LlamaChatSession.h"
-#include "LlamaRuntimePlan.h"
+#include <bako/CoreLog.h>
+#include <bako/LlamaChatSession.h>
+#include <bako/LlamaRuntimePlan.h>
 
 #include "ggml-backend.h"
 #include "ggml-cpu.h"
@@ -13,9 +14,12 @@
 #include "mtmd-helper.h"
 #endif
 
-#include <android/log.h>
+#if defined(__ANDROID__)
 #include <dlfcn.h>
 #include <unistd.h>
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -72,10 +76,10 @@ std::string TakeLastNativeError() {
     return out.size() > 220 ? out.substr(out.size() - 220) : out;
 }
 
-void LlamaAndroidLog(ggml_log_level level, const char* text, void*) {
+void LlamaCoreLog(ggml_log_level level, const char* text, void*) {
     if (text == nullptr || text[0] == '\0') return;
     if (level == GGML_LOG_LEVEL_ERROR) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "%s", text);
+        BAKO_LOGE(kLogTag, "%s", text);
         std::string line(text);
         while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
         if (!line.empty()) {
@@ -83,15 +87,15 @@ void LlamaAndroidLog(ggml_log_level level, const char* text, void*) {
             gLastNativeError = std::move(line);
         }
     } else if (level == GGML_LOG_LEVEL_WARN) {
-        __android_log_print(ANDROID_LOG_WARN, kLogTag, "%s", text);
+        BAKO_LOGW(kLogTag, "%s", text);
     } else if (level == GGML_LOG_LEVEL_INFO) {
         static constexpr const char* kKeys[] = {
-            "ggml_opencl", "ggml_vulkan", "ggml_hexagon", "ggml-hex",
+            "ggml_metal", "ggml_opencl", "ggml_vulkan", "ggml_hexagon", "ggml-hex",
             "kleidiai", "lazy", "nextn", "mtp", "offloaded", "buffer size"
         };
         for (const char* k : kKeys) {
             if (std::strstr(text, k) != nullptr) {
-                __android_log_print(ANDROID_LOG_INFO, kLogTag, "%s", text);
+                BAKO_LOGI(kLogTag, "%s", text);
                 return;
             }
         }
@@ -113,6 +117,7 @@ struct PerfCoreTopology {
 
 PerfCoreTopology DetectPerfCoreTopology() {
     PerfCoreTopology topo;
+#if defined(__ANDROID__) || defined(__linux__)
     std::vector<std::pair<int, long>> freqs;
     for (int cpu = 0; cpu < 16 && cpu < GGML_MAX_N_THREADS; ++cpu) {
         std::ifstream f("/sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/cpufreq/cpuinfo_max_freq");
@@ -137,6 +142,14 @@ PerfCoreTopology DetectPerfCoreTopology() {
             }
         }
     }
+#elif defined(__APPLE__)
+    int32_t perfCores = 0;
+    size_t perfSize = sizeof(perfCores);
+    if (sysctlbyname("hw.perflevel0.physicalcpu", &perfCores, &perfSize, nullptr, 0) == 0 && perfCores > 0) {
+        topo.perfCoreCount = std::clamp(static_cast<int>(perfCores), 2, 16);
+        return topo;
+    }
+#endif
     const unsigned int hw = std::thread::hardware_concurrency();
     topo.perfCoreCount = hw >= 8 ? 6 : (hw >= 4 ? 4 : std::max(2u, hw));
     return topo;
@@ -238,6 +251,7 @@ ModelPreloadInfo InspectModelPreloadInfo(const std::string& modelPath, std::erro
 }
 
 bool ProbeHexagonFastRpcAvailable() {
+#if defined(__ANDROID__)
     static std::once_flag once;
     static bool available = false;
     std::call_once(once, [] {
@@ -250,13 +264,15 @@ bool ProbeHexagonFastRpcAvailable() {
         if (handle) {
             dlclose(handle);
             available = true;
-            __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                                "Hexagon FastRPC library detected (devAccessible=%d)", devAccessible ? 1 : 0);
+            BAKO_LOGI(kLogTag, "Hexagon FastRPC library detected (devAccessible=%d)", devAccessible ? 1 : 0);
         } else {
             available = devAccessible;
         }
     });
     return available;
+#else
+    return false;
+#endif
 }
 
 std::vector<ggml_backend_dev_t> CollectBackendDevices(GgufBackendPref pref) {
@@ -266,9 +282,14 @@ std::vector<ggml_backend_dev_t> CollectBackendDevices(GgufBackendPref pref) {
         if (!dev) continue;
         const char* name = ggml_backend_dev_name(dev);
         const char* desc = ggml_backend_dev_description(dev);
+        const ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(dev);
+        const char* regName = reg ? ggml_backend_reg_name(reg) : nullptr;
         const auto type = ggml_backend_dev_type(dev);
         const bool isGpu = (type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU);
-        if ((pref == GgufBackendPref::Vulkan && isGpu &&
+        if ((pref == GgufBackendPref::Metal && isGpu &&
+             (StartsWithCaseInsensitive(name, "MTL") || ContainsCaseInsensitive(name, "Metal") ||
+              ContainsCaseInsensitive(desc, "Metal") || StartsWithCaseInsensitive(regName, "Metal"))) ||
+            (pref == GgufBackendPref::Vulkan && isGpu &&
              (StartsWithCaseInsensitive(name, "Vulkan") || ContainsCaseInsensitive(desc, "Vulkan"))) ||
             (pref == GgufBackendPref::OpenCl && isGpu &&
              (ContainsCaseInsensitive(name, "OpenCL") || ContainsCaseInsensitive(desc, "OpenCL"))) ||
@@ -289,18 +310,18 @@ ggml_backend_dev_t FindBackendDevice(GgufBackendPref pref) {
 void EnsureLlamaRuntimeInitialized() {
     static std::once_flag once;
     std::call_once(once, [] {
-        llama_log_set(LlamaAndroidLog, nullptr);
+        llama_log_set(LlamaCoreLog, nullptr);
         ggml_backend_load_all();
 #if defined(OMNI_LLAMA_HEXAGON_PREBUILT)
         try {
             if (ggml_backend_reg_t hexReg = ggml_backend_hexagon_reg()) {
                 ggml_backend_register(hexReg);
-                __android_log_print(ANDROID_LOG_INFO, kLogTag, "Registered prebuilt Qualcomm Hexagon HTP backend");
+                BAKO_LOGI(kLogTag, "Registered prebuilt Qualcomm Hexagon HTP backend");
             }
         } catch (const std::exception& e) {
-            __android_log_print(ANDROID_LOG_WARN, kLogTag, "Hexagon backend registration failed: %s", e.what());
+            BAKO_LOGW(kLogTag, "Hexagon backend registration failed: %s", e.what());
         } catch (...) {
-            __android_log_print(ANDROID_LOG_WARN, kLogTag, "Hexagon backend registration failed");
+            BAKO_LOGW(kLogTag, "Hexagon backend registration failed");
         }
 #endif
     });
@@ -355,9 +376,9 @@ void SafeRelease(Ptr*& slot, Fn&& deleter, const char* label) noexcept {
         try {
             deleter(p);
         } catch (const std::exception& e) {
-            __android_log_print(ANDROID_LOG_WARN, kLogTag, "%s suppressed: %s", label, e.what());
+            BAKO_LOGW(kLogTag, "%s suppressed: %s", label, e.what());
         } catch (...) {
-            __android_log_print(ANDROID_LOG_WARN, kLogTag, "%s unknown exception suppressed", label);
+            BAKO_LOGW(kLogTag, "%s unknown exception suppressed", label);
         }
     }
 }
@@ -766,7 +787,9 @@ void LlamaChatSession::SetKernelCacheDir(const std::string& cacheDir) {
     if (cacheDir.empty()) return;
     std::error_code ec;
     std::filesystem::create_directories(cacheDir, ec);
+#if !defined(_WIN32)
     setenv("GGML_OPENCL_KERNEL_CACHE_DIR", cacheDir.c_str(), 1);
+#endif
 }
 
 void LlamaChatSession::SetKvCacheDir(const std::string& cacheDir) {
@@ -778,6 +801,7 @@ void LlamaChatSession::SetKvCacheDir(const std::string& cacheDir) {
 }
 
 void LlamaChatSession::ConfigureHexagon(const std::string& skelDir, const std::string& powerMode) {
+#if defined(__ANDROID__)
     if (!skelDir.empty()) {
         std::error_code ec;
         std::filesystem::create_directories(skelDir, ec);
@@ -789,6 +813,10 @@ void LlamaChatSession::ConfigureHexagon(const std::string& skelDir, const std::s
     }
     if (!powerMode.empty()) setenv("GGML_HEXAGON_POWER_MODE", powerMode.c_str(), 1);
     setenv("GGML_HEXAGON_DEVICES", "4", 0);
+#else
+    (void)skelDir;
+    (void)powerMode;
+#endif
 }
 
 BackendCapabilities LlamaChatSession::ProbeBackends() {
@@ -799,12 +827,22 @@ BackendCapabilities LlamaChatSession::ProbeBackends() {
 #if defined(OMNI_LLAMA_HAS_HEXAGON)
     caps.hasHexagonCompiled = true;
 #endif
-    caps.recommendedThreads = std::clamp(DetectPerfCoreTopology().perfCoreCount, 4, 6);
+    caps.recommendedThreads = std::clamp(DetectPerfCoreTopology().perfCoreCount, 4, 8);
     caps.hasHexagonFastRpc = ProbeHexagonFastRpcAvailable();
     try {
         EnsureLlamaRuntimeInitialized();
-        if (auto vk = FindBackendDevice(GgufBackendPref::Vulkan)) { caps.hasVulkan = true; caps.vulkanName = DeviceDisplayLabel(vk, "Vulkan GPU"); }
-        if (auto cl = FindBackendDevice(GgufBackendPref::OpenCl)) { caps.hasOpenCl = true; caps.openClName = DeviceDisplayLabel(cl, "OpenCL GPU"); }
+        if (auto mtl = FindBackendDevice(GgufBackendPref::Metal)) {
+            caps.hasMetal = true;
+            caps.metalName = DeviceDisplayLabel(mtl, "Apple Metal GPU");
+        }
+        if (auto vk = FindBackendDevice(GgufBackendPref::Vulkan)) {
+            caps.hasVulkan = true;
+            caps.vulkanName = DeviceDisplayLabel(vk, "Vulkan GPU");
+        }
+        if (auto cl = FindBackendDevice(GgufBackendPref::OpenCl)) {
+            caps.hasOpenCl = true;
+            caps.openClName = DeviceDisplayLabel(cl, "OpenCL GPU");
+        }
         caps.hasHexagonRuntime = FindBackendDevice(GgufBackendPref::HexagonNpu) != nullptr;
     } catch (...) {}
     return caps;
@@ -812,12 +850,15 @@ BackendCapabilities LlamaChatSession::ProbeBackends() {
 
 std::string LlamaChatSession::RuntimeGpuDeviceName() {
     const auto c = ProbeBackends();
-    return c.hasVulkan ? c.vulkanName : (c.hasOpenCl ? c.openClName : std::string());
+    if (c.hasMetal) return c.metalName;
+    if (c.hasVulkan) return c.vulkanName;
+    if (c.hasOpenCl) return c.openClName;
+    return std::string();
 }
 
 bool LlamaChatSession::HasRuntimeGpuDevice() {
     const auto c = ProbeBackends();
-    return c.hasVulkan || c.hasOpenCl || c.hasHexagonRuntime;
+    return c.hasMetal || c.hasVulkan || c.hasOpenCl || c.hasHexagonRuntime;
 }
 
 LlamaChatSession::LlamaChatSession() : impl_(std::make_unique<Impl>()) {}
@@ -846,7 +887,7 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
         impl_->Clear();
         EnsureLlamaRuntimeInitialized();
 
-        const auto pref = (backendPrefRaw >= 0 && backendPrefRaw <= 5)
+        const auto pref = (backendPrefRaw >= 0 && backendPrefRaw <= 6)
             ? static_cast<GgufBackendPref>(backendPrefRaw) : GgufBackendPref::Auto;
         const ModelPreloadInfo preload = InspectModelPreloadInfo(modelPath, ec);
         const SplitGgufInfo split = ParseSplitGgufPath(modelPath);
@@ -894,14 +935,30 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
                    (hexPlan.spillDenseToOpenCl ? " + OpenCL" : " + OpenCL(视觉)") + " + CPU" + layerTag)
                 : ("Hexagon HTP · " + DeviceDisplayLabel(htpDevs.front(), "Hexagon") +
                    (hexPlan.neededSessions > 1 ? (" (" + std::to_string(hexPlan.neededSessions) + "×会话)") : "") + layerTag);
-            __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                                "Hexagon plan: sessions=%zu ngl=%d batch=%d/%d hexBytes=%.2f GiB trunk=%.2f GiB pleLazy=%d",
-                                hexPlan.neededSessions, hexPlan.nGpuLayers, hexPlan.nBatch, hexPlan.nUbatch,
-                                static_cast<double>(preload.hexagonSupportedBytes) / kGiB,
-                                static_cast<double>(preload.activeTrunkBytes) / kGiB, preload.hasLazyPleShard ? 1 : 0);
+            BAKO_LOGI(kLogTag,
+                      "Hexagon plan: sessions=%zu ngl=%d batch=%d/%d hexBytes=%.2f GiB trunk=%.2f GiB pleLazy=%d",
+                      hexPlan.neededSessions, hexPlan.nGpuLayers, hexPlan.nBatch, hexPlan.nUbatch,
+                      static_cast<double>(preload.hexagonSupportedBytes) / kGiB,
+                      static_cast<double>(preload.activeTrunkBytes) / kGiB, preload.hasLazyPleShard ? 1 : 0);
         };
 
-        if (pref == GgufBackendPref::HeteroNpuGpuCpu) {
+        auto applyMetalDevice = [&](ggml_backend_dev_t mtlDev) {
+            selectedDevs = {mtlDev, nullptr};
+            modelParams.devices = selectedDevs.data();
+            modelParams.n_gpu_layers = -1;
+            visionDev = mtlDev;
+            offloadActive = true;
+            backendLabel = "Metal · " + DeviceDisplayLabel(mtlDev, "Apple Metal");
+        };
+
+        if (pref == GgufBackendPref::Metal) {
+            if (auto mtlDev = FindBackendDevice(GgufBackendPref::Metal)) {
+                applyMetalDevice(mtlDev);
+            } else {
+                error = "当前设备未检测到可用的 Apple Metal GPU 后端";
+                return false;
+            }
+        } else if (pref == GgufBackendPref::HeteroNpuGpuCpu) {
             auto htpDevs = CollectBackendDevices(GgufBackendPref::HexagonNpu);
             auto clDev = FindBackendDevice(GgufBackendPref::OpenCl);
             if (!htpDevs.empty()) {
@@ -946,11 +1003,20 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
                 }
             }
         } else {
-            if (auto cpuDev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU)) {
-                selectedDevs = {cpuDev, nullptr};
-                modelParams.devices = selectedDevs.data();
+#if defined(__APPLE__)
+            if (pref == GgufBackendPref::Auto) {
+                if (auto mtlDev = FindBackendDevice(GgufBackendPref::Metal)) {
+                    applyMetalDevice(mtlDev);
+                }
             }
-            modelParams.n_gpu_layers = 0;
+#endif
+            if (!offloadActive) {
+                if (auto cpuDev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU)) {
+                    selectedDevs = {cpuDev, nullptr};
+                    modelParams.devices = selectedDevs.data();
+                }
+                modelParams.n_gpu_layers = 0;
+            }
         }
 
         modelParams.load_mode = LLAMA_LOAD_MODE_MMAP;
@@ -988,8 +1054,6 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
         const int32_t initBatch = hexPlan.valid ? hexPlan.nBatch : kDefaultBatchSize;
         const int32_t initUbatch = ResolveUltraLongContextUbatch(
             effectiveCtx, hexPlan.valid ? hexPlan.nUbatch : initBatch, hexPlan.valid);
-        const bool wantMtp = ShouldEnableMtpForContext(effectiveCtx, nMtpLayers);
-        const uint32_t targetRsSeq = wantMtp ? 6u : 2u;
 
         auto makeCtx = [&](int ctxLen, int kvMode, int32_t bat, int32_t ubat, bool isMtp) -> llama_context* {
             auto cp = llama_context_default_params();
@@ -1048,9 +1112,9 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             impl_->context = makeCtx(a.ctx, a.kv, a.bat, a.ubat, /*isMtp=*/false);
             if (impl_->context) {
                 if (a.ctx != effectiveCtx) {
-                    __android_log_print(ANDROID_LOG_WARN, kLogTag,
-                                        "Auto-adjusted context %d -> %d (kv=%d, batch=%d/%d) to fit available RAM",
-                                        effectiveCtx, a.ctx, a.kv, a.bat, a.ubat);
+                    BAKO_LOGW(kLogTag,
+                              "Auto-adjusted context %d -> %d (kv=%d, batch=%d/%d) to fit available RAM",
+                              effectiveCtx, a.ctx, a.kv, a.bat, a.ubat);
                 }
                 effectiveCtx = a.ctx; actualKv = a.kv; actualBatch = a.bat; actualUbatch = a.ubat;
                 break;
@@ -1097,9 +1161,9 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
                 llama_set_embeddings_nextn(impl_->context, true, false);
                 llama_set_embeddings_nextn(mctx, true, true);
                 backendLabel += " · MTP";
-                __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                                    "Enabled in-file MTP speculative decoding (layers=%d embd_out=%d n_rs_seq=%u)",
-                                    nMtpLayers, embdOut, llama_n_rs_seq(impl_->context));
+                BAKO_LOGI(kLogTag,
+                          "Enabled in-file MTP speculative decoding (layers=%d embd_out=%d n_rs_seq=%u)",
+                          nMtpLayers, embdOut, llama_n_rs_seq(impl_->context));
             } else if (mctx) {
                 llama_free(mctx);
             }
@@ -1112,7 +1176,7 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
         impl_->activeBackendLabel = backendLabel;
 #if defined(OMNI_LLAMA_HAS_MTMD)
         if (!mmprojPath.empty() && std::filesystem::is_regular_file(mmprojPath, ec) && !ec) {
-            mtmd_helper_log_set(LlamaAndroidLog, nullptr);
+            mtmd_helper_log_set(LlamaCoreLog, nullptr);
             if (visionDev) {
                 impl_->visionBackendKeepAlive = ggml_backend_dev_init(visionDev, nullptr);
                 if (!impl_->visionBackendKeepAlive) visionDev = nullptr;
@@ -1132,16 +1196,19 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             }
             if (impl_->mtmdCtx) {
                 impl_->hasVision.store(mtmd_support_vision(impl_->mtmdCtx));
-                __android_log_print(ANDROID_LOG_INFO, kLogTag, "Loaded mtmd projector (%s) supportsVision=%d",
-                                    mmprojPath.c_str(), impl_->hasVision.load() ? 1 : 0);
+                BAKO_LOGI(kLogTag, "Loaded mtmd projector (%s) supportsVision=%d",
+                          mmprojPath.c_str(), impl_->hasVision.load() ? 1 : 0);
             }
         }
+#else
+        (void)visionDev;
+        (void)mmprojPath;
 #endif
-        __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                            "Loaded GGUF model arch=%s on [%s] n_ctx=%d kv=%d batch=%d/%d threads=%d vision=%d mtp=%d",
-                            impl_->modelArch.c_str(), backendLabel.c_str(), effectiveCtx, actualKv,
-                            actualBatch, actualUbatch, decThreads, impl_->hasVision.load() ? 1 : 0,
-                            impl_->mtpContext != nullptr ? 1 : 0);
+        BAKO_LOGI(kLogTag,
+                  "Loaded GGUF model arch=%s on [%s] n_ctx=%d kv=%d batch=%d/%d threads=%d vision=%d mtp=%d",
+                  impl_->modelArch.c_str(), backendLabel.c_str(), effectiveCtx, actualKv,
+                  actualBatch, actualUbatch, decThreads, impl_->hasVision.load() ? 1 : 0,
+                  impl_->mtpContext != nullptr ? 1 : 0);
         return true;
     } catch (const std::exception& e) {
         impl_->Clear();
@@ -1337,12 +1404,12 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
         }
         result.prefillUs = std::max<int64_t>(0, NowUs() - t0);
         const size_t newPrefillTok = promptTokens.size() - common;
-        __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                            "Prefill %zu/%zu tok (reused=%zu) in %.2fs (%.1f tok/s) effort=%d maxNew=%d ctx=%d",
-                            newPrefillTok, promptTokens.size(), common,
-                            static_cast<double>(result.prefillUs) / 1e6,
-                            result.prefillUs > 0 ? (static_cast<double>(newPrefillTok) * 1e6 / static_cast<double>(result.prefillUs)) : 0.0,
-                            clampedEffort, request.maxNewTokens, impl_->contextTokens.load());
+        BAKO_LOGI(kLogTag,
+                  "Prefill %zu/%zu tok (reused=%zu) in %.2fs (%.1f tok/s) effort=%d maxNew=%d ctx=%d",
+                  newPrefillTok, promptTokens.size(), common,
+                  static_cast<double>(result.prefillUs) / 1e6,
+                  result.prefillUs > 0 ? (static_cast<double>(newPrefillTok) * 1e6 / static_cast<double>(result.prefillUs)) : 0.0,
+                  clampedEffort, request.maxNewTokens, impl_->contextTokens.load());
         impl_->kvTokens = promptTokens;
         currentPos = static_cast<int32_t>(promptTokens.size());
     }
@@ -1407,8 +1474,6 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
         ++generated;
         return generated < request.maxNewTokens && currentPos < impl_->contextTokens;
     };
-    // Gracefully closes </think> when thinking budget is reached so the post-think answer / tool call
-    // always gets generated cleanly without starving on max_tokens.
     auto tryForceCloseThink = [&]() -> bool {
         if (!inStandardThink || effectiveThinkBudget <= 0 || thinkTokens < effectiveThinkBudget || impl_->cancelled.load()) {
             return false;
@@ -1434,9 +1499,8 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
         impl_->mtpKvSynced = false;
         currentPos += static_cast<int32_t>(closeToks.size());
         generated += static_cast<int>(closeToks.size());
-        __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                            "Thinking budget reached (%d/%d tok), injected </think> cleanly at pos=%d",
-                            thinkTokens, effectiveThinkBudget, currentPos);
+        BAKO_LOGI(kLogTag, "Thinking budget reached (%d/%d tok), injected </think> cleanly at pos=%d",
+                  thinkTokens, effectiveThinkBudget, currentPos);
         return true;
     };
 
@@ -1478,7 +1542,6 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
                     }
                     llama_memory_seq_rm(mtpMem, 0, static_cast<llama_pos>(currentPos), -1);
                 }
-                // Zero-cost Prompt-Lookup N-gram fallback when MTP stops early on repeated/structured spans.
                 if (drafts.empty() && maxStep >= 1 && !impl_->kvTokens.empty()) {
                     std::vector<int32_t> probe = impl_->kvTokens;
                     probe.push_back(curToken);
@@ -1513,7 +1576,6 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
                     const llama_token tgt = llama_sampler_sample(sampler, impl_->context, static_cast<int32_t>(j));
                     if (tgt == drafts[j]) {
                         keepGoing = emitToken(tgt);
-                        // Formal KV invariant: never commit a stop-marker/EOG token into kvTokens.
                         if (!hitEog && !stoppedByCb) { ++nAccepted; ++accTot; }
                         if (!keepGoing) break;
                     } else {
@@ -1560,10 +1622,9 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
                 curToken = nextTok;
             }
             if (passes > 0) {
-                __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                                    "MTP stats: accepted %d/%d drafts (%.1f%%), %.2f tok/pass (%d passes)",
-                                    accTot, draftsTot, draftsTot ? 100.0f * accTot / draftsTot : 0.0f,
-                                    static_cast<float>(generated) / passes, passes);
+                BAKO_LOGI(kLogTag, "MTP stats: accepted %d/%d drafts (%.1f%%), %.2f tok/pass (%d passes)",
+                          accTot, draftsTot, draftsTot ? 100.0f * accTot / draftsTot : 0.0f,
+                          static_cast<float>(generated) / passes, passes);
             }
         } else {
             while (!impl_->cancelled.load() && generated < request.maxNewTokens && currentPos < impl_->contextTokens) {
@@ -1589,11 +1650,10 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
     }
 
     result.decodeUs = std::max<int64_t>(0, NowUs() - decodeStart);
-    __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                        "Decode %d tok in %.2fs (%.1f tok/s) finish=%s",
-                        generated, static_cast<double>(result.decodeUs) / 1e6,
-                        result.decodeUs > 0 ? (static_cast<double>(generated) * 1e6 / static_cast<double>(result.decodeUs)) : 0.0,
-                        hitEog ? "eog" : (stoppedByCb ? "cancelled" : "max_tokens"));
+    BAKO_LOGI(kLogTag, "Decode %d tok in %.2fs (%.1f tok/s) finish=%s",
+              generated, static_cast<double>(result.decodeUs) / 1e6,
+              result.decodeUs > 0 ? (static_cast<double>(generated) * 1e6 / static_cast<double>(result.decodeUs)) : 0.0,
+              hitEog ? "eog" : (stoppedByCb ? "cancelled" : "max_tokens"));
     emitter.Finish(impl_->cancelled.load() || stoppedByCb);
     result.text = emitter.text();
     result.generatedTokens = generated;

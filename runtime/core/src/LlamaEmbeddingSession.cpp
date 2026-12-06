@@ -1,9 +1,8 @@
-#include "LlamaEmbeddingSession.h"
+#include <bako/CoreLog.h>
+#include <bako/LlamaEmbeddingSession.h>
 
 #include "ggml-backend.h"
 #include "llama.h"
-
-#include <android/log.h>
 
 #include <algorithm>
 #include <cmath>
@@ -115,8 +114,7 @@ bool LlamaEmbeddingSession::Load(const std::string& modelPath, int threads, int 
     if (impl_->embeddingDim <= 0) {
         impl_->embeddingDim = llama_model_n_embd(impl_->model);
     }
-    __android_log_print(
-        ANDROID_LOG_INFO,
+    BAKO_LOGI(
         kEmbLogTag,
         "Loaded embedding model dim=%d n_ctx=%d encoderOnly=%d pooling=%d",
         impl_->embeddingDim,

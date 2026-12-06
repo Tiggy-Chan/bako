@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tiggy.bako.BuildConfig
 import com.tiggy.bako.R
 import com.tiggy.bako.data.AppUpdateManager
 import kotlinx.coroutines.Dispatchers
@@ -195,26 +196,12 @@ private val THIRD_PARTY_CREDITS = listOf(
     )
 )
 
-private enum class AboutQrAsset(@DrawableRes val qrRes: Int, val fileName: String) {
-    WeChat(R.drawable.donate_wechat, "bako-wechat-pay.png"),
-    Alipay(R.drawable.donate_alipay, "bako-alipay.jpg")
-}
-
-private enum class SponsorChannel(val asset: AboutQrAsset) {
-    WeChat(AboutQrAsset.WeChat),
-    Alipay(AboutQrAsset.Alipay)
-}
-
 @Composable
 fun AboutPage(onMenu: (() -> Unit)?) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
     val updateState by AppUpdateManager.state.collectAsStateWithLifecycle()
 
-    var sponsorChannel by rememberSaveable { mutableStateOf(SponsorChannel.WeChat) }
-    var zoomedQr by remember { mutableStateOf<AboutQrAsset?>(null) }
-    var sponsorFeedback by remember { mutableStateOf<String?>(null) }
     var copiedRepo by remember { mutableStateOf(false) }
     var showThirdPartySheet by remember { mutableStateOf(false) }
     var activeLicenseDoc by remember { mutableStateOf<LicenseDocumentPreview?>(null) }
@@ -227,9 +214,6 @@ fun AboutPage(onMenu: (() -> Unit)?) {
             context.startActivity(intent)
         }
     }
-
-    val sponsorSavedMsg = tr(R.string.about_qr_saved)
-    val saveFailedMsg = tr(R.string.about_qr_save_failed)
 
     WorkspaceScaffold(title = tr(R.string.nav_about), onMenu = onMenu) { padding ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -260,15 +244,18 @@ fun AboutPage(onMenu: (() -> Unit)?) {
                         Spacer(Modifier.height(6.dp))
                         Surface(
                             onClick = {
-                                if (updateState.hasUpdate) {
-                                    AppUpdateManager.openUpdateDialog()
-                                } else if (!updateState.checking) {
-                                    AppUpdateManager.checkForUpdate(context, manual = true)
+                                if (BuildConfig.ENABLE_SELF_UPDATER) {
+                                    if (updateState.hasUpdate) {
+                                        AppUpdateManager.openUpdateDialog()
+                                    } else if (!updateState.checking) {
+                                        AppUpdateManager.checkForUpdate(context, manual = true)
+                                    }
                                 }
                             },
+                            enabled = BuildConfig.ENABLE_SELF_UPDATER,
                             shape = RoundedCornerShape(10.dp),
-                            color = if (updateState.hasUpdate) OmniColors.AccentSoft else OmniColors.Field,
-                            border = BorderStroke(0.5.dp, if (updateState.hasUpdate) OmniColors.Accent.copy(alpha = 0.35f) else OmniColors.Line)
+                            color = if (BuildConfig.ENABLE_SELF_UPDATER && updateState.hasUpdate) OmniColors.AccentSoft else OmniColors.Field,
+                            border = BorderStroke(0.5.dp, if (BuildConfig.ENABLE_SELF_UPDATER && updateState.hasUpdate) OmniColors.Accent.copy(alpha = 0.35f) else OmniColors.Line)
                         ) {
                             Row(
                                 Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -277,13 +264,15 @@ fun AboutPage(onMenu: (() -> Unit)?) {
                             ) {
                                 Text(
                                     text = "${tr(R.string.about_version)} $version",
-                                    color = if (updateState.hasUpdate) OmniColors.Accent else OmniColors.Muted,
+                                    color = if (BuildConfig.ENABLE_SELF_UPDATER && updateState.hasUpdate) OmniColors.Accent else OmniColors.Muted,
                                     style = MaterialTheme.typography.labelMedium
                                 )
-                                if (updateState.checking) {
-                                    CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.6.dp, color = OmniColors.Accent)
-                                } else if (updateState.hasUpdate) {
-                                    UpdateNewBadge()
+                                if (BuildConfig.ENABLE_SELF_UPDATER) {
+                                    if (updateState.checking) {
+                                        CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.6.dp, color = OmniColors.Accent)
+                                    } else if (updateState.hasUpdate) {
+                                        UpdateNewBadge()
+                                    }
                                 }
                             }
                         }
@@ -450,88 +439,9 @@ fun AboutPage(onMenu: (() -> Unit)?) {
                     }
                 }
 
-                // Sponsor QR codes (WeChat Pay / Alipay)
+                // Flavor-specific distribution section (Community QR vs Play Store edition)
                 item(key = "sponsor") {
-                    val wechatLabel = tr(R.string.about_wechat_pay)
-                    val alipayLabel = tr(R.string.about_alipay)
-                    SectionLabel(tr(R.string.about_section_sponsor))
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = OmniColors.Surface,
-                        border = BorderStroke(0.5.dp, OmniColors.Line),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = tr(R.string.about_sponsor_desc),
-                                color = OmniColors.Muted,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OmniTabs(
-                                items = SponsorChannel.entries,
-                                selected = sponsorChannel,
-                                label = {
-                                    when (it) {
-                                        SponsorChannel.WeChat -> wechatLabel
-                                        SponsorChannel.Alipay -> alipayLabel
-                                    }
-                                },
-                                onSelect = {
-                                    sponsorChannel = it
-                                    sponsorFeedback = null
-                                }
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color.White,
-                                border = BorderStroke(0.5.dp, OmniColors.Line),
-                                modifier = Modifier
-                                    .widthIn(max = 240.dp)
-                                    .fillMaxWidth()
-                                    .clickable { zoomedQr = sponsorChannel.asset }
-                            ) {
-                                Image(
-                                    painter = painterResource(sponsorChannel.asset.qrRes),
-                                    contentDescription = if (sponsorChannel == SponsorChannel.WeChat) wechatLabel else alipayLabel,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(0.82f).padding(8.dp)
-                                )
-                            }
-                            Text(
-                                text = tr(R.string.about_tap_zoom),
-                                color = OmniColors.Dim,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        val ok = saveQrToGallery(context, sponsorChannel.asset)
-                                        sponsorFeedback = if (ok) sponsorSavedMsg else saveFailedMsg
-                                    }
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(0.5.dp, OmniColors.Line),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
-                            ) {
-                                Icon(Icons.Outlined.Download, null, tint = OmniColors.Accent, modifier = Modifier.size(17.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.about_save_qr), color = OmniColors.Accent)
-                            }
-                            sponsorFeedback?.let { feedback ->
-                                Text(
-                                    text = feedback,
-                                    color = if (feedback == sponsorSavedMsg) OmniColors.Success else OmniColors.Danger,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    }
+                    FlavorAboutSection()
                 }
 
                 // Local-first privacy note
@@ -737,88 +647,4 @@ fun AboutPage(onMenu: (() -> Unit)?) {
             }
         }
     }
-
-    zoomedQr?.let { qr ->
-        Dialog(
-            onDismissRequest = { zoomedQr = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.92f))
-                    .clickable { zoomedQr = null },
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color.White,
-                        modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth()
-                    ) {
-                        Image(
-                            painter = painterResource(qr.qrRes),
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxWidth().padding(10.dp)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TextButton(onClick = {
-                            scope.launch {
-                                val ok = saveQrToGallery(context, qr)
-                                sponsorFeedback = if (ok) sponsorSavedMsg else saveFailedMsg
-                            }
-                        }) {
-                            Text(tr(R.string.about_save_qr), color = Color.White)
-                        }
-                        IconButton(onClick = { zoomedQr = null }) {
-                            Icon(Icons.Outlined.Close, tr(R.string.common_close_preview), tint = Color.White)
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
-
-private suspend fun saveQrToGallery(context: Context, asset: AboutQrAsset): Boolean =
-    withContext(Dispatchers.IO) {
-        val bitmap = BitmapFactory.decodeResource(context.resources, asset.qrRes) ?: return@withContext false
-        var insertedUri: Uri? = null
-        try {
-            val isPng = asset.fileName.endsWith(".png", ignoreCase = true)
-            val mime = if (isPng) "image/png" else "image/jpeg"
-            val format = if (isPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-            val resolver = context.contentResolver
-            val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, asset.fileName)
-                put(MediaStore.Images.Media.MIME_TYPE, mime)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Bako")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
-            }
-            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@withContext false
-            insertedUri = uri
-            resolver.openOutputStream(uri)?.use { out ->
-                check(bitmap.compress(format, 96, out))
-            } ?: error("Failed to open gallery output stream")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                values.clear()
-                values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
-            }
-            insertedUri = null
-            true
-        } catch (_: Throwable) {
-            insertedUri?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
-            false
-        } finally {
-            bitmap.recycle()
-        }
-    }

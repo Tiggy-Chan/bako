@@ -1,13 +1,15 @@
-// Host C++17 property-based tests & exhaustive formal invariant verifier for LlamaRuntimePlan.h.
+// Host C++17 property-based tests & exhaustive formal invariant verifier for bako/LlamaRuntimePlan.h.
 // Build & run with:
 //   clang++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined \
-//     -I app/src/main/cpp app/src/test/cpp/LlamaRuntimePlanPropertyTest.cpp -o /tmp/plan_prop_test && /tmp/plan_prop_test
+//     -I runtime/core/include runtime/core/tests/LlamaRuntimePlanPropertyTest.cpp \
+//     -o /tmp/bako_core_plan_test && /tmp/bako_core_plan_test
 
-#include "LlamaRuntimePlan.h"
+#include <bako/LlamaRuntimePlan.h>
 
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #include <random>
 #include <string>
@@ -69,15 +71,6 @@ static void ProveSplitGgufInvariants() {
 static void ProveHexagonIovaInvariants() {
     std::mt19937_64 rng(0xBEEF42ULL);
 
-    // Property: For EVERY possible model size (1 MiB .. 128 GiB), session count (0..16),
-    // blockCount (0..256), expertCount (0..512), OpenCL availability:
-    //   1) availSessions == 0  ==> !plan.valid
-    //   2) availSessions > 0   ==> 1 <= neededSessions <= min(availSessions, 4)
-    //   3) 0 < nUbatch <= nBatch && 0 < mtpUbatch <= mtpBatch <= nBatch
-    //   4) Formal per-session IOVA safety invariant whenever blockCount > 0 and !spillDenseToOpenCl:
-    //        effectiveOffloadBytes / neededSessions + compute(nUbatch) + kHexagonOverheadBytes
-    //          <= kHexagonSessionVmemSafeBytes (3000 MiB < 3192 MiB HTP v75 hardware vmem)
-    //   5) MoE models (expertCount > 0) NEVER spill layers to OpenCL GPU (eliminates 80x ping-pong).
     for (int iter = 0; iter < 50000; ++iter) {
         HexagonPlanInput in;
         in.availSessions = rng() % 10;
@@ -123,7 +116,6 @@ static void ProveHexagonIovaInvariants() {
                     std::floor(static_cast<double>(hexBytes) * static_cast<double>(p.nGpuLayers) / static_cast<double>(in.blockCount)));
             }
             const uint64_t perSess = offloadedBytes / p.neededSessions;
-            // Only exception: single pathological layer alone > 2.6 GiB (clamped to 1 layer)
             if (p.nGpuLayers != 1) {
                 assert(perSess + computeBytes + kHexagonOverheadBytes <= kHexagonSessionVmemSafeBytes + kMiB);
             }
@@ -131,21 +123,16 @@ static void ProveHexagonIovaInvariants() {
     }
 
     // Specific Qwen4-35B-A3B proofs:
-    // Case A: 100%-Hexagon-native Qwen4-35B-A3B (~10.2 GiB trunk, 40 blocks, 256 experts, 4 HTP sessions)
-    // MUST fit ALL 40 layers (nGpuLayers == -1) via adaptive ubatch=64 across 4 sessions!
     {
         HexagonPlanInput q4Native{4, 10200ULL * kMiB, 10200ULL * kMiB, 40, 256, true, true};
         const auto p = PlanHexagonOffload(q4Native);
         assert(p.valid && p.neededSessions == 4 && p.nGpuLayers == -1 && p.nUbatch == 64 && !p.spillDenseToOpenCl);
     }
-    // Case B: Unsloth UD-IQ2_XXS (5.21 GiB Hexagon-supported, 11.06 GiB trunk, 4 HTP sessions)
-    // MUST fit ALL layers with high-speed ubatch=128 across 4 sessions!
     {
         HexagonPlanInput q4Ud{4, 11325ULL * kMiB, 5335ULL * kMiB, 41, 256, true, true};
         const auto p = PlanHexagonOffload(q4Ud);
         assert(p.valid && p.neededSessions == 4 && p.nGpuLayers == -1 && p.nUbatch == 128 && !p.spillDenseToOpenCl);
     }
-    // Ultra-long context KV offload, ubatch scratchpad, KV floor, and MTP budget invariants.
     assert(ShouldOffloadKqvToHexagon(4096, true));
     assert(ShouldOffloadKqvToHexagon(65536, true));
     assert(!ShouldOffloadKqvToHexagon(131072, true));
@@ -173,16 +160,13 @@ static void ProveMtpSpeculativeInvariants() {
     std::mt19937 rng(0x1337C0DEu);
     std::uniform_real_distribution<float> dist(-12.0f, 12.0f);
 
-    // 1. Algebraic equivalence proof: SelectMtpDraftCandidate MUST match exact O(V) double-precision softmax!
     for (int iter = 0; iter < 5000; ++iter) {
         const int32_t nVocab = 2 + static_cast<int32_t>(rng() % 512);
         std::vector<float> logits(static_cast<size_t>(nVocab));
         for (float& x : logits) x = dist(rng);
-        // Randomly inject a strong peak to test both accept and reject branches
         if (iter % 2 == 0) logits[rng() % static_cast<size_t>(nVocab)] += 10.0f;
         const float minProb = 0.55f;
 
-        // Exact reference softmax
         int32_t refBest = 0;
         float refMax = logits[0];
         for (int32_t i = 1; i < nVocab; ++i) {
@@ -202,7 +186,6 @@ static void ProveMtpSpeculativeInvariants() {
         }
     }
 
-    // 2. Adversarial NaN / +Inf / -Inf logits MUST ALWAYS be rejected cleanly.
     {
         float nanLogits[4] = {std::numeric_limits<float>::quiet_NaN(), 5.0f, 1.0f, 0.0f};
         assert(!SelectMtpDraftCandidate(nanLogits, 4, 0.55f).accepted);
@@ -212,7 +195,6 @@ static void ProveMtpSpeculativeInvariants() {
         assert(!SelectMtpDraftCandidate(negInfLogits, 4, 0.55f).accepted);
     }
 
-    // 3. Exhaustive n_rs_seq / context / maxNewTokens rollback bound proof (Counterexample #1 fix).
     for (int maxD = 0; maxD <= 8; ++maxD) {
         for (uint32_t rs = 0; rs <= 8; ++rs) {
             for (int ctx = 4; ctx <= 32; ctx += 7) {
@@ -224,7 +206,7 @@ static void ProveMtpSpeculativeInvariants() {
                             if (step > 0) {
                                 assert(rs >= 2 && static_cast<uint32_t>(step) <= rs - 1u);
                                 assert(gen + step <= maxNew);
-                                assert(pos + 1 + step < ctx); // verifyTokens size = 1 + step fits strictly in ctx
+                                assert(pos + 1 + step < ctx);
                             }
                         }
                     }
@@ -238,17 +220,15 @@ static void ProveMtpSpeculativeInvariants() {
 static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
     std::mt19937 rng(0xFACEB00Cu);
 
-    // 1. Prompt-Lookup N-gram soundness: every drafted sequence MUST have appeared verbatim after the same n-gram.
     for (int iter = 0; iter < 5000; ++iter) {
         const size_t len = rng() % 80;
         std::vector<int32_t> hist(len);
-        for (int32_t& t : hist) t = static_cast<int32_t>(rng() % 8); // small alphabet triggers frequent matches
+        for (int32_t& t : hist) t = static_cast<int32_t>(rng() % 8);
         const int maxD = 1 + static_cast<int>(rng() % 6);
         const auto drafts = LookupPromptNgramDraft(hist, maxD, 3);
         assert(static_cast<int>(drafts.size()) <= maxD);
         if (!drafts.empty()) {
             assert(hist.size() >= 5);
-            // Verify there exists an earlier occurrence of the 3-gram followed verbatim by drafts
             bool witnessed = false;
             const size_t suf = hist.size() - 3;
             for (size_t i = 0; i + 3 + drafts.size() <= hist.size() && i < suf; ++i) {
@@ -264,7 +244,6 @@ static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
         }
     }
 
-    // 2. Qwen4 prompt template: all 5 effort levels (off / low / medium->high / high / xhigh) + Inkling numeric mapping.
     const std::pair<ReasoningEffortLevel, const char*> tiers[] = {
         {ReasoningEffortLevel::Off,    "off"},
         {ReasoningEffortLevel::Low,    "low"},
@@ -306,7 +285,6 @@ static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
     assert(ClampReasoningEffort(2) == ReasoningEffortLevel::Medium);
     assert(ClampReasoningEffort(99) == ReasoningEffortLevel::XHigh);
 
-    // Thinking budget non-starvation invariant: never exhausts maxNewTokens inside <think>.
     assert(ComputeEffectiveThinkingBudget(16384, 0, ReasoningEffortLevel::Off) == 0);
     assert(ComputeEffectiveThinkingBudget(16384, 0, ReasoningEffortLevel::Low) == 1024);
     assert(ComputeEffectiveThinkingBudget(16384, 0, ReasoningEffortLevel::Medium) == 2048);
@@ -323,19 +301,17 @@ static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
         }
     }
 
-    // 3. UTF-8 byte sequence validity: reject overlong, surrogates (U+D800..U+DFFF), and > U+10FFFF.
     const std::string badUtf8[] = {
-        std::string("\xC0\xAF", 2),         // overlong '/'
-        std::string("\xE0\x80\xAF", 3),     // overlong 3-byte
-        std::string("\xED\xA0\x80", 3),     // UTF-16 surrogate U+D800
-        std::string("\xF0\x80\x80\x80", 4), // overlong 4-byte
-        std::string("\xF4\x90\x80\x80", 4), // > U+10FFFF
+        std::string("\xC0\xAF", 2),
+        std::string("\xE0\x80\xAF", 3),
+        std::string("\xED\xA0\x80", 3),
+        std::string("\xF0\x80\x80\x80", 4),
+        std::string("\xF4\x90\x80\x80", 4),
     };
     for (const auto& b : badUtf8) {
         const int len = Utf8LeadLength(static_cast<unsigned char>(b[0]));
         assert(len == 0 || !ValidUtf8Sequence(b, 0, len, false));
     }
-    // Valid 4-byte emoji U+1F680 (F0 9F 9A 80) + incremental prefixes
     const std::string rocket("\xF0\x9F\x9A\x80", 4);
     assert(Utf8LeadLength(static_cast<unsigned char>(rocket[0])) == 4);
     assert(ValidUtf8Sequence(rocket.substr(0, 1), 0, 4, true));

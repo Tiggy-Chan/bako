@@ -96,12 +96,14 @@ object AppUpdateManager {
     }.getOrNull().orEmpty().ifBlank { "0.2.2" }
 
     fun autoCheckOnce(context: Context) {
+        if (!com.tiggy.bako.BuildConfig.ENABLE_SELF_UPDATER) return
         if (hasAutoChecked) return
         hasAutoChecked = true
         checkForUpdate(context, manual = false)
     }
 
     fun checkForUpdate(context: Context, manual: Boolean) {
+        if (!com.tiggy.bako.BuildConfig.ENABLE_SELF_UPDATER) return
         val appContext = context.applicationContext
         val current = currentAppVersion(appContext)
         _state.update {

@@ -1,8 +1,8 @@
-#include "llm/decision.hpp"
+#include <bako/decision.hpp>
 
-#include "llama.h"
 #include "ggml-backend.h"
 #include "json.hpp"
+#include "llama.h"
 
 #include <algorithm>
 #include <atomic>
@@ -411,7 +411,7 @@ bool DecisionLlm::load(std::string& error) {
             return !static_cast<std::atomic<bool>*>(data)->load();
         };
         modelParams.progress_callback_user_data = &mImpl->cancelled;
-        mImpl->model = llama_model_load_from_file(mImpl->modelPath.c_str(), modelParams);
+        mImpl->model = llama_model_load_from_file(mImpl->modelPath.string().c_str(), modelParams);
         if (mImpl->model == nullptr) {
             error = mImpl->cancelled.load() ? "已取消加载" : "Elephant GGUF 加载失败，请检查文件和可用内存";
             return false;
@@ -461,7 +461,7 @@ bool DecisionLlm::loadGguf(const std::string& ggufPath, bool causalAttention, st
             return !static_cast<std::atomic<bool>*>(data)->load();
         };
         modelParams.progress_callback_user_data = &mImpl->cancelled;
-        mImpl->model = llama_model_load_from_file(mImpl->modelPath.c_str(), modelParams);
+        mImpl->model = llama_model_load_from_file(mImpl->modelPath.string().c_str(), modelParams);
         if (mImpl->model == nullptr) {
             error = mImpl->cancelled.load() ? "Loading cancelled" : "Failed to load Decision GGUF (check file and free memory)";
             return false;

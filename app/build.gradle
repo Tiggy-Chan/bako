@@ -25,6 +25,40 @@ android {
         }
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    flavorDimensions += 'distribution'
+    productFlavors {
+        community {
+            dimension 'distribution'
+            buildConfigField 'String', 'DISTRIBUTION_CHANNEL', '"community"'
+            buildConfigField 'boolean', 'ENABLE_DONATION_QR', 'true'
+            buildConfigField 'boolean', 'ENABLE_SELF_UPDATER', 'true'
+            buildConfigField 'boolean', 'ENABLE_HEXAGON_NPU', 'true'
+            buildConfigField 'boolean', 'ENABLE_PLAY_BILLING_CONTRACT', 'false'
+            externalNativeBuild {
+                cmake {
+                    arguments '-DANDROID_STL=c++_shared', '-DOMNI_ENABLE_HEXAGON=ON'
+                }
+            }
+        }
+        playStore {
+            dimension 'distribution'
+            buildConfigField 'String', 'DISTRIBUTION_CHANNEL', '"playStore"'
+            buildConfigField 'boolean', 'ENABLE_DONATION_QR', 'false'
+            buildConfigField 'boolean', 'ENABLE_SELF_UPDATER', 'false'
+            buildConfigField 'boolean', 'ENABLE_HEXAGON_NPU', 'false'
+            buildConfigField 'boolean', 'ENABLE_PLAY_BILLING_CONTRACT', 'true'
+            externalNativeBuild {
+                cmake {
+                    arguments '-DANDROID_STL=c++_shared', '-DOMNI_ENABLE_HEXAGON=OFF'
+                }
+            }
+        }
+    }
+
     externalNativeBuild {
         cmake {
             path 'src/main/cpp/CMakeLists.txt'

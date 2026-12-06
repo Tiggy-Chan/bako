@@ -166,6 +166,7 @@ class LocalLlamaChatEngine : AutoCloseable {
          * before backend initialization. Safe no-op if no skels are packaged in the APK.
          */
         fun configureHexagonSkels(context: android.content.Context, powerMode: String = "balanced") {
+            if (!com.tiggy.bako.BuildConfig.ENABLE_HEXAGON_NPU) return
             runCatching {
                 val assetManager = context.assets
                 val skelFiles = assetManager.list("hexagon").orEmpty()
