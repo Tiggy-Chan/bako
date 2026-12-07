@@ -38,6 +38,17 @@ data class ExtractedDocument(
 object DocumentTextExtractor {
     const val MAX_FILE_BYTES: Long = 24L * 1024L * 1024L
     const val MAX_EXTRACTED_CHARS: Int = 360_000
+    private const val MAX_DOCX_XML_BYTES: Long = 16L * 1024L * 1024L
+    private val IMAGE_EXTS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif", "avif")
+    private val PDF_PAGE_REGEX = Regex("/Type\\s*/Page\\b")
+    private val CMAP_CS_REGEX = Regex("begincodespacerange(.*?)endcodespacerange", RegexOption.DOT_MATCHES_ALL)
+    private val CMAP_BFCHAR_REGEX = Regex("beginbfchar(.*?)endbfchar", RegexOption.DOT_MATCHES_ALL)
+    private val CMAP_BFRANGE_REGEX = Regex("beginbfrange(.*?)endbfrange", RegexOption.DOT_MATCHES_ALL)
+    private val CMAP_HEX1_REGEX = Regex("<([0-9A-Fa-f]+)>")
+    private val CMAP_HEX2_REGEX = Regex("<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>")
+    private val CMAP_HEX3_REGEX = Regex("<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>")
+    private val CMAP_RANGE_ARR_REGEX = Regex("<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>\\s*\\[(.*?)]", RegexOption.DOT_MATCHES_ALL)
+    private val BLOCK_BREAK_TAGS = setOf("br", "/p", "/div", "/li", "/tr", "/h1", "/h2", "/h3", "/h4", "/h5", "/h6", "/section", "/article")
 
     fun extractFromUri(context: Context, uri: Uri): ExtractedDocument {
         val resolver = context.contentResolver
@@ -85,7 +96,7 @@ object DocumentTextExtractor {
         val lowerMime = mimeType.orEmpty().lowercase(Locale.US)
         if (lowerMime.startsWith("image/")) return true
         val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
-        if (ext in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif", "avif")) return true
+        if (ext in IMAGE_EXTS) return true
         if (bytes.size >= 8 &&
             bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte() &&
             bytes[2] == 'N'.code.toByte() && bytes[3] == 'G'.code.toByte()
@@ -212,40 +223,205 @@ object DocumentTextExtractor {
         )
     }
 
-    private fun normalizeLineEndings(text: String): String =
-        text.replace("\r\n", "\n").replace('\r', '\n').replace(Regex("\n{3,}"), "\n\n")
-
-    internal fun stripHtml(html: String): String {
-        var s = html
-            .replace(Regex("(?is)<script[^>]*>.*?</script>"), " ")
-            .replace(Regex("(?is)<style[^>]*>.*?</style>"), " ")
-            .replace(Regex("(?is)<!--.*?-->"), " ")
-            .replace(Regex("(?i)<(br|/p|/div|/li|/tr|/h[1-6]|/section|/article)\\b[^>]*>"), "\n")
-            .replace(Regex("(?i)<li\\b[^>]*>"), "\n• ")
-            .replace(Regex("<[^>]+>"), " ")
-        s = decodeHtmlEntities(s)
-        val lines = s.split('\n').map { it.replace(Regex("[ \\t\\u00A0]+"), " ").trim() }
-        return lines.joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trim()
+    private fun normalizeLineEndings(text: String): String {
+        val out = StringBuilder(text.length)
+        var i = 0
+        val n = text.length
+        var nlRun = 0
+        while (i < n) {
+            val c = text[i]
+            if (c == '\r' || c == '\n') {
+                if (c == '\r' && i + 1 < n && text[i + 1] == '\n') i++
+                if (nlRun < 2) out.append('\n')
+                nlRun++
+            } else {
+                nlRun = 0
+                out.append(c)
+            }
+            i++
+        }
+        return out.toString()
     }
 
-    private fun decodeHtmlEntities(input: String): String {
-        var s = input
-            .replace("&nbsp;", " ")
-            .replace("&amp;", "&")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&#39;", "'")
-            .replace("&apos;", "'")
-        s = Regex("&#x([0-9a-fA-F]+);").replace(s) { m ->
-            val cp = m.groupValues[1].toIntOrNull(16)
-            if (cp != null && Character.isValidCodePoint(cp)) String(Character.toChars(cp)) else m.value
+    /** Zero-allocation single-pass HTML stripper & entity decoder (CharArray output, zero per-tag String allocs). */
+    internal fun stripHtml(html: String): String {
+        val n = html.length
+        if (n == 0) return ""
+        val out = CharArray(n + 16)
+        var outLen = 0
+        var i = 0
+        var pendingSpace = false
+        var nlCount = 0
+
+        fun emitNewline() {
+            pendingSpace = false
+            if (outLen > 0 && out[outLen - 1] == ' ') outLen--
+            if (outLen == 0) return
+            if (nlCount < 2) {
+                out[outLen++] = '\n'
+                nlCount++
+            }
         }
-        s = Regex("&#(\\d+);").replace(s) { m ->
-            val cp = m.groupValues[1].toIntOrNull()
-            if (cp != null && Character.isValidCodePoint(cp)) String(Character.toChars(cp)) else m.value
+
+        fun emitChar(c: Char) {
+            if (c == ' ' || c == '\t' || c == '\u00A0') {
+                if (outLen > 0 && out[outLen - 1] != '\n') pendingSpace = true
+                return
+            }
+            if (c == '\n' || c == '\r') {
+                emitNewline()
+                return
+            }
+            if (pendingSpace) {
+                out[outLen++] = ' '
+                pendingSpace = false
+            }
+            out[outLen++] = c
+            nlCount = 0
         }
-        return s
+
+        while (i < n) {
+            val c = html[i]
+            if (c == '<') {
+                if (i + 3 < n && html[i + 1] == '!' && html[i + 2] == '-' && html[i + 3] == '-') {
+                    val end = html.indexOf("-->", i + 4)
+                    i = if (end >= 0) end + 3 else n
+                    pendingSpace = true
+                    continue
+                }
+                val gt = html.indexOf('>', i + 1)
+                if (gt < 0) break
+                var tStart = i + 1
+                while (tStart < gt && html[tStart] <= ' ') tStart++
+                var tEnd = tStart
+                if (tEnd < gt && html[tEnd] == '/') tEnd++
+                while (tEnd < gt && html[tEnd] > ' ' && html[tEnd] != '/' && html[tEnd] != '>') tEnd++
+                val tLen = tEnd - tStart
+                if (tLen == 6 && html.regionMatches(tStart, "script", 0, 6, ignoreCase = true)) {
+                    val closeIdx = html.indexOf("</script", gt + 1, ignoreCase = true)
+                    i = if (closeIdx >= 0) {
+                        val closeGt = html.indexOf('>', closeIdx + 8)
+                        if (closeGt >= 0) closeGt + 1 else n
+                    } else n
+                    pendingSpace = true
+                    continue
+                }
+                if (tLen == 5 && html.regionMatches(tStart, "style", 0, 5, ignoreCase = true)) {
+                    val closeIdx = html.indexOf("</style", gt + 1, ignoreCase = true)
+                    i = if (closeIdx >= 0) {
+                        val closeGt = html.indexOf('>', closeIdx + 7)
+                        if (closeGt >= 0) closeGt + 1 else n
+                    } else n
+                    pendingSpace = true
+                    continue
+                }
+                if (tLen == 2 && html.regionMatches(tStart, "li", 0, 2, ignoreCase = true)) {
+                    emitNewline()
+                    out[outLen++] = '•'
+                    out[outLen++] = ' '
+                    nlCount = 0
+                } else if (isBlockBreakTag(html, tStart, tLen)) {
+                    emitNewline()
+                } else if (outLen > 0 && out[outLen - 1] != '\n') {
+                    pendingSpace = true
+                }
+                i = gt + 1
+            } else if (c == '&') {
+                val semi = findSemiBounded(html, i + 1, minOf(n, i + 12))
+                if (semi > i + 1) {
+                    val cp = decodeEntityCodePoint(html, i + 1, semi)
+                    if (cp >= 0) {
+                        if (cp <= 0xFFFF) {
+                            emitChar(cp.toChar())
+                        } else {
+                            val hi = Character.highSurrogate(cp)
+                            val lo = Character.lowSurrogate(cp)
+                            if (pendingSpace) { out[outLen++] = ' '; pendingSpace = false }
+                            out[outLen++] = hi; out[outLen++] = lo; nlCount = 0
+                        }
+                        i = semi + 1
+                        continue
+                    }
+                }
+                emitChar('&')
+                i++
+            } else {
+                emitChar(c)
+                i++
+            }
+        }
+        while (outLen > 0 && (out[outLen - 1] == ' ' || out[outLen - 1] == '\n')) outLen--
+        return String(out, 0, outLen)
+    }
+
+    private fun isBlockBreakTag(s: String, off: Int, len: Int): Boolean = when (len) {
+        2 -> (s[off] == 'b' || s[off] == 'B') && (s[off + 1] == 'r' || s[off + 1] == 'R') ||
+            s[off] == '/' && (s[off + 1] == 'p' || s[off + 1] == 'P')
+        3 -> s[off] == '/' && (
+            s.regionMatches(off + 1, "li", 0, 2, true) ||
+                s.regionMatches(off + 1, "tr", 0, 2, true) ||
+                ((s[off + 1] == 'h' || s[off + 1] == 'H') && s[off + 2] in '1'..'6')
+            )
+        4 -> s[off] == '/' && s.regionMatches(off + 1, "div", 0, 3, true)
+        8 -> s[off] == '/' && (
+            s.regionMatches(off + 1, "section", 0, 7, true) ||
+                s.regionMatches(off + 1, "article", 0, 7, true)
+            )
+        else -> false
+    }
+
+    private fun findSemiBounded(s: String, start: Int, end: Int): Int {
+        for (k in start until end) {
+            val ch = s[k]
+            if (ch == ';') return k
+            if (ch == '&' || ch == '<' || ch <= ' ') return -1
+        }
+        return -1
+    }
+
+    private fun decodeEntityCodePoint(s: String, start: Int, end: Int): Int {
+        val len = end - start
+        if (len <= 0) return -1
+        if (s[start] == '#') {
+            if (len < 2) return -1
+            var cp = 0
+            if (s[start + 1] == 'x' || s[start + 1] == 'X') {
+                if (len < 3) return -1
+                for (k in start + 2 until end) {
+                    val d = when (val ch = s[k]) {
+                        in '0'..'9' -> ch - '0'
+                        in 'a'..'f' -> ch - 'a' + 10
+                        in 'A'..'F' -> ch - 'A' + 10
+                        else -> return -1
+                    }
+                    cp = (cp shl 4) or d
+                    if (cp > 0x10FFFF) return -1
+                }
+            } else {
+                for (k in start + 1 until end) {
+                    val ch = s[k]
+                    if (ch !in '0'..'9') return -1
+                    cp = cp * 10 + (ch - '0')
+                    if (cp > 0x10FFFF) return -1
+                }
+            }
+            return if (Character.isValidCodePoint(cp)) cp else -1
+        }
+        return when (len) {
+            2 -> when {
+                s.regionMatches(start, "lt", 0, 2) -> '<'.code
+                s.regionMatches(start, "gt", 0, 2) -> '>'.code
+                else -> -1
+            }
+            3 -> if (s.regionMatches(start, "amp", 0, 3)) '&'.code else -1
+            4 -> when {
+                s.regionMatches(start, "nbsp", 0, 4) -> ' '.code
+                s.regionMatches(start, "quot", 0, 4) -> '"'.code
+                s.regionMatches(start, "apos", 0, 4) -> '\''.code
+                else -> -1
+            }
+            else -> -1
+        }
     }
 
     private fun extractDocx(fileName: String, bytes: ByteArray): ExtractedDocument {
@@ -254,7 +430,7 @@ object DocumentTextExtractor {
             while (true) {
                 val entry = zis.nextEntry ?: break
                 if (entry.name == "word/document.xml") {
-                    documentXml = zis.readBytes()
+                    documentXml = readBounded(zis, MAX_DOCX_XML_BYTES)
                     break
                 }
             }
@@ -374,7 +550,7 @@ object DocumentTextExtractor {
 
     private fun extractPdf(fileName: String, bytes: ByteArray): ExtractedDocument {
         val rawLatin = String(bytes, Charsets.ISO_8859_1)
-        val pageCount = Regex("/Type\\s*/Page\\b").findAll(rawLatin).count().coerceAtLeast(1)
+        val pageCount = PDF_PAGE_REGEX.findAll(rawLatin).count().coerceAtLeast(1)
         val streams = extractPdfStreams(bytes, rawLatin)
 
         // First pass: collect ToUnicode CMaps across streams
@@ -494,27 +670,25 @@ object DocumentTextExtractor {
         val ranges = ArrayList<Triple<Int, Int, Int>>()
         var codeBytes = 2
 
-        val csRange = Regex("begincodespacerange(.*?)endcodespacerange", RegexOption.DOT_MATCHES_ALL)
-            .find(cmapText)?.groupValues?.get(1)
+        val csRange = CMAP_CS_REGEX.find(cmapText)?.groupValues?.get(1)
         if (csRange != null) {
-            val firstHex = Regex("<([0-9A-Fa-f]+)>").find(csRange)?.groupValues?.get(1)
+            val firstHex = CMAP_HEX1_REGEX.find(csRange)?.groupValues?.get(1)
             if (firstHex != null && firstHex.length >= 2) {
                 codeBytes = (firstHex.length / 2).coerceIn(1, 2)
             }
         }
 
-        Regex("beginbfchar(.*?)endbfchar", RegexOption.DOT_MATCHES_ALL).findAll(cmapText).forEach { block ->
-            Regex("<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>").findAll(block.groupValues[1]).forEach { m ->
+        CMAP_BFCHAR_REGEX.findAll(cmapText).forEach { block ->
+            CMAP_HEX2_REGEX.findAll(block.groupValues[1]).forEach { m ->
                 val src = m.groupValues[1].toIntOrNull(16) ?: return@forEach
                 val dst = decodeUtf16Hex(m.groupValues[2])
                 if (dst.isNotEmpty()) single[src] = dst
             }
         }
 
-        Regex("beginbfrange(.*?)endbfrange", RegexOption.DOT_MATCHES_ALL).findAll(cmapText).forEach { block ->
+        CMAP_BFRANGE_REGEX.findAll(cmapText).forEach { block ->
             val body = block.groupValues[1]
-            // <src1> <src2> <dst>
-            Regex("<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>").findAll(body).forEach { m ->
+            CMAP_HEX3_REGEX.findAll(body).forEach { m ->
                 val s1 = m.groupValues[1].toIntOrNull(16) ?: return@forEach
                 val s2 = m.groupValues[2].toIntOrNull(16) ?: return@forEach
                 val dst = m.groupValues[3].toIntOrNull(16) ?: return@forEach
@@ -522,11 +696,10 @@ object DocumentTextExtractor {
                     ranges.add(Triple(s1, s2, dst))
                 }
             }
-            // <src1> <src2> [ <dst1> <dst2> ... ]
-            Regex("<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>\\s*\\[(.*?)]", RegexOption.DOT_MATCHES_ALL).findAll(body).forEach { m ->
+            CMAP_RANGE_ARR_REGEX.findAll(body).forEach { m ->
                 val s1 = m.groupValues[1].toIntOrNull(16) ?: return@forEach
                 var code = s1
-                Regex("<([0-9A-Fa-f]+)>").findAll(m.groupValues[3]).forEach { item ->
+                CMAP_HEX1_REGEX.findAll(m.groupValues[3]).forEach { item ->
                     val dst = decodeUtf16Hex(item.groupValues[1])
                     if (dst.isNotEmpty()) single[code] = dst
                     code++
@@ -546,12 +719,23 @@ object DocumentTextExtractor {
         }
     }
 
+    private fun hexNibble(c: Char): Int = when (c) {
+        in '0'..'9' -> c - '0'
+        in 'a'..'f' -> c - 'a' + 10
+        in 'A'..'F' -> c - 'A' + 10
+        else -> 0
+    }
+
     private fun hexToBytes(hex: String): ByteArray {
-        val padded = if (hex.length % 2 == 1) "${hex}0" else hex
-        val out = ByteArray(padded.length / 2)
-        for (i in out.indices) {
-            val b = padded.substring(i * 2, i * 2 + 2).toIntOrNull(16) ?: 0
-            out[i] = b.toByte()
+        val len = hex.length
+        val out = ByteArray((len + 1) ushr 1)
+        var i = 0
+        var o = 0
+        while (i < len) {
+            val hi = hexNibble(hex[i])
+            val lo = if (i + 1 < len) hexNibble(hex[i + 1]) else 0
+            out[o++] = ((hi shl 4) or lo).toByte()
+            i += 2
         }
         return out
     }
@@ -622,9 +806,13 @@ object DocumentTextExtractor {
                 else -> i++
             }
         }
-        return sb.toString()
-            .replace(Regex("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]"), "")
-            .trim()
+        val cleaned = StringBuilder(sb.length)
+        for (k in 0 until sb.length) {
+            val ch = sb[k]
+            val code = ch.code
+            if (code >= 0x20 || ch == '\n' || ch == '\r' || ch == '\t') cleaned.append(ch)
+        }
+        return cleaned.toString().trim()
     }
 
     private fun readPdfTjArray(block: String, start: Int, cmap: PdfCMap): Pair<String, Int> {

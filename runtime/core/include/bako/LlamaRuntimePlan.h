@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <sstream>
 #include <string>
@@ -171,7 +172,10 @@ struct HexagonOffloadPlan {
 inline HexagonOffloadPlan PlanHexagonOffload(const HexagonPlanInput& in) {
     HexagonOffloadPlan plan;
     const size_t avail = std::min(in.availSessions, kMaxHexagonSessions);
-    if (avail == 0) return plan;
+    if (avail == 0) {
+        plan.nGpuLayers = 0;
+        return plan;
+    }
 
     const uint64_t hexBytes = (in.hexagonSupportedBytes > 0) ? in.hexagonSupportedBytes : in.activeTrunkBytes;
     const bool isLargeModel = in.activeTrunkBytes > 3ULL * kGiB;
@@ -226,9 +230,21 @@ inline HexagonOffloadPlan PlanHexagonOffload(const HexagonPlanInput& in) {
             // 128-bit safe division via double ratio bounded to [0, 1].
             const double ratio = static_cast<double>(totalSafeWeightBytes) / static_cast<double>(hexBytes);
             const int32_t fitted = static_cast<int32_t>(std::floor(static_cast<double>(in.blockCount) * ratio));
-            plan.nGpuLayers = std::clamp<int32_t>(fitted, 1, in.blockCount);
+            if (fitted < 1) {
+                // Even 1 layer exceeds HTP safe IOVA ceiling; refuse unsafe HTP offload (INV-1).
+                plan.valid = false;
+                plan.neededSessions = 0;
+                plan.nGpuLayers = 0;
+                return plan;
+            }
+            plan.nGpuLayers = std::min<int32_t>(fitted, in.blockCount);
             return plan;
         }
+        // Unknown blockCount with weights exceeding safe HTP IOVA cannot safely offload all layers.
+        plan.valid = false;
+        plan.neededSessions = 0;
+        plan.nGpuLayers = 0;
+        return plan;
     }
     plan.nGpuLayers = -1;
     return plan;
@@ -251,50 +267,69 @@ struct MtpDraftDecision {
     float prob = 0.0f;
 };
 
+inline uint32_t FloatBits(float f) {
+    uint32_t u = 0;
+    std::memcpy(&u, &f, sizeof(u));
+    return u;
+}
+
 // Single-pass NaN/Inf-safe top-2 algebraic gate + early-exit softmax check.
-// Proof: top1 - top2 < ln(p / (1 - p)) ==> 1 / (1 + exp(top2 - top1)) < p ==> exact softmax(top1) < p.
+// Bitwise IEEE-754 exponent mask detects NaN/±Inf with zero overflow risk and full SIMD auto-vectorization.
 inline MtpDraftDecision SelectMtpDraftCandidate(const float* logits, int32_t nVocab, float minProb) {
     MtpDraftDecision out;
     if (logits == nullptr || nVocab <= 0 || !(minProb > 0.0f && minProb < 1.0f)) return out;
 
-    int32_t bestId = -1;
-    float top1 = -std::numeric_limits<float>::infinity();
-    float top2 = -std::numeric_limits<float>::infinity();
-    for (int32_t v = 0; v < nVocab; ++v) {
-        const float x = logits[v];
-        if (!std::isfinite(x)) return out; // Reject corrupted NaN/Inf logits strictly
-        if (x > top1) {
-            top2 = top1;
-            top1 = x;
-            bestId = v;
-        } else if (x > top2) {
-            top2 = x;
-        }
+    // 4-way unrolled top-1 + bitwise IEEE-754 non-finite detection (auto-vectorizes to NEON/SSE).
+    float max0 = -std::numeric_limits<float>::infinity();
+    float max1 = max0, max2 = max0, max3 = max0;
+    uint32_t badMask = 0u;
+    int32_t v = 0;
+    for (; v + 3 < nVocab; v += 4) {
+        const float a = logits[v], b = logits[v + 1], c = logits[v + 2], d = logits[v + 3];
+        badMask |= static_cast<uint32_t>((FloatBits(a) & 0x7F800000u) == 0x7F800000u);
+        badMask |= static_cast<uint32_t>((FloatBits(b) & 0x7F800000u) == 0x7F800000u);
+        badMask |= static_cast<uint32_t>((FloatBits(c) & 0x7F800000u) == 0x7F800000u);
+        badMask |= static_cast<uint32_t>((FloatBits(d) & 0x7F800000u) == 0x7F800000u);
+        if (a > max0) max0 = a;
+        if (b > max1) max1 = b;
+        if (c > max2) max2 = c;
+        if (d > max3) max3 = d;
     }
-    if (bestId < 0) return out;
+    float top1 = std::max(std::max(max0, max1), std::max(max2, max3));
+    for (; v < nVocab; ++v) {
+        const float x = logits[v];
+        badMask |= static_cast<uint32_t>((FloatBits(x) & 0x7F800000u) == 0x7F800000u);
+        if (x > top1) top1 = x;
+    }
+    if (badMask != 0u) return out;
+
     if (nVocab == 1) {
         out.accepted = true;
-        out.tokenId = bestId;
+        out.tokenId = 0;
         out.prob = 1.0f;
         return out;
     }
 
+    int32_t bestId = -1;
     const float minMargin = std::log(minProb / (1.0f - minProb));
-    if (top1 - top2 < minMargin) {
-        return out; // Guaranteed softmax(top1) < minProb with zero exp() calls
-    }
-
+    const float top2Limit = top1 - minMargin;
+    const float cutoff = top1 - 16.0f;
     const double maxSumExp = 1.0 / static_cast<double>(minProb);
     double sumExp = 0.0;
-    for (int32_t v = 0; v < nVocab; ++v) {
-        const float diff = logits[v] - top1;
-        if (diff > -16.0f) {
-            sumExp += std::exp(static_cast<double>(diff));
-            if (sumExp > maxSumExp) {
-                return out; // Early exit: exact probability strictly below minProb
-            }
+
+    // Fused pass 2 with immediate algebraic early-exit on top2 > top1 - minMargin OR sumExp > 1/minProb.
+    for (int32_t i = 0; i < nVocab; ++i) {
+        const float x = logits[i];
+        if (x == top1 && bestId < 0) {
+            bestId = i;
+            sumExp += 1.0;
+        } else if (x > cutoff) {
+            if (x > top2Limit) return out; // Guaranteed softmax(top1) < minProb
+            sumExp += std::exp(static_cast<double>(x - top1));
+            if (sumExp > maxSumExp) return out;
         }
     }
+    if (bestId < 0) return out;
     const float prob = (sumExp > 0.0) ? static_cast<float>(1.0 / sumExp) : 0.0f;
     if (prob >= minProb) {
         out.accepted = true;
@@ -303,6 +338,104 @@ inline MtpDraftDecision SelectMtpDraftCandidate(const float* logits, int32_t nVo
     }
     return out;
 }
+
+// Zero-copy O(1) direct-mapped rolling N-gram index for Prompt-Lookup drafting.
+// Eliminates both O(N) vector copy of kvTokens (up to 4 MB/token @ 1M ctx) and O(2048) backward scan!
+class PromptNgramIndex {
+public:
+    static constexpr size_t kTableSize = 4096;
+    static constexpr size_t kMask = kTableSize - 1;
+
+    PromptNgramIndex() { Reset(); }
+
+    void Reset() {
+        std::fill(std::begin(lastPos_), std::end(lastPos_), -1);
+        indexedUpTo_ = 0;
+    }
+
+    // Incrementally indexes all n-grams starting in [indexedUpTo_, limit).
+    void Sync(const std::vector<int32_t>& history, size_t limit, int n = 3) {
+        if (n < 1) return;
+        if (indexedUpTo_ > limit) Reset();
+        for (size_t i = indexedUpTo_; i < limit; ++i) {
+            lastPos_[HashNgram(history.data() + i, n) & kMask] = static_cast<int32_t>(i);
+        }
+        indexedUpTo_ = limit;
+    }
+
+    // Looks up matches for virtual sequence `history + [nextToken]` WITHOUT copying `history`!
+    std::vector<int32_t> LookupWithNext(const std::vector<int32_t>& history, int32_t nextToken, int maxDrafts, int n = 3) {
+        std::vector<int32_t> drafts;
+        const size_t total = history.size() + 1;
+        if (maxDrafts <= 0 || n < 1 || total < static_cast<size_t>(n + 2)) return drafts;
+        const size_t suffixStart = total - static_cast<size_t>(n);
+        // Any candidate starting at cand < suffixStart needs cand + n <= history.size() to read full n-gram from history.
+        const size_t syncLimit = (history.size() >= static_cast<size_t>(n)) ? (history.size() - static_cast<size_t>(n) + 1) : 0;
+        const size_t cappedLimit = std::min(syncLimit, suffixStart);
+        Sync(history, cappedLimit, n);
+
+        // Build n-token suffix on stack (zero heap allocation).
+        int32_t suffix[8];
+        const int effN = std::min(n, 8);
+        for (int k = 0; k < effN - 1; ++k) suffix[k] = history[suffixStart + static_cast<size_t>(k)];
+        suffix[effN - 1] = nextToken;
+
+        const int32_t candSigned = lastPos_[HashNgram(suffix, effN) & kMask];
+        if (candSigned < 0) return drafts;
+        const size_t cand = static_cast<size_t>(candSigned);
+        if (cand >= suffixStart || cand + static_cast<size_t>(effN) > history.size()) return drafts;
+        if (total > 2048 && cand < total - 2048) return drafts;
+        for (int k = 0; k < effN; ++k) {
+            if (history[cand + static_cast<size_t>(k)] != suffix[k]) return drafts;
+        }
+        const size_t contStart = cand + static_cast<size_t>(effN);
+        const size_t avail = std::min<size_t>(static_cast<size_t>(maxDrafts), total - contStart);
+        drafts.reserve(avail);
+        for (size_t j = 0; j < avail; ++j) {
+            const size_t idx = contStart + j;
+            drafts.push_back(idx < history.size() ? history[idx] : nextToken);
+        }
+        return drafts;
+    }
+
+    std::vector<int32_t> Lookup(const std::vector<int32_t>& history, int maxDrafts, int n = 3) {
+        if (history.size() < static_cast<size_t>(n + 2)) return {};
+        // Delegate to LookupWithNext using a view of prefix + back() without copying.
+        std::vector<int32_t> drafts;
+        if (maxDrafts <= 0 || n < 1) return drafts;
+        const size_t total = history.size();
+        const size_t suffixStart = total - static_cast<size_t>(n);
+        Sync(history, suffixStart, n);
+        const int32_t candSigned = lastPos_[HashNgram(history.data() + suffixStart, n) & kMask];
+        if (candSigned < 0) return drafts;
+        const size_t cand = static_cast<size_t>(candSigned);
+        if (cand >= suffixStart) return drafts;
+        if (total > 2048 && cand < total - 2048) return drafts;
+        for (int k = 0; k < n; ++k) {
+            if (history[cand + static_cast<size_t>(k)] != history[suffixStart + static_cast<size_t>(k)]) {
+                return drafts;
+            }
+        }
+        const size_t contStart = cand + static_cast<size_t>(n);
+        const size_t avail = std::min<size_t>(static_cast<size_t>(maxDrafts), total - contStart);
+        drafts.reserve(avail);
+        for (size_t j = 0; j < avail; ++j) drafts.push_back(history[contStart + j]);
+        return drafts;
+    }
+
+private:
+    static inline uint32_t HashNgram(const int32_t* p, int n) {
+        uint32_t h = 2166136261u;
+        for (int k = 0; k < n; ++k) {
+            h ^= static_cast<uint32_t>(p[k]);
+            h *= 16777619u;
+        }
+        return h ^ (h >> 16);
+    }
+
+    int32_t lastPos_[kTableSize];
+    size_t indexedUpTo_ = 0;
+};
 
 // Zero-RAM Prompt-Lookup N-gram drafting: searches backwards for the latest exact n-token suffix match.
 inline std::vector<int32_t> LookupPromptNgramDraft(const std::vector<int32_t>& history, int maxDrafts, int n = 3) {
@@ -441,6 +574,7 @@ inline int Utf8LeadLength(unsigned char first) {
 }
 
 inline bool ValidUtf8Sequence(const std::string& text, size_t offset, int length, bool prefixOnly) {
+    if (offset >= text.size() || length < 1 || length > 4) return false;
     if (length == 1) return true;
     const size_t avail = text.size() - offset;
     if (!prefixOnly && avail < static_cast<size_t>(length)) return false;

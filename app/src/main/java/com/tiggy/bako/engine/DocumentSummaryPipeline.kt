@@ -42,46 +42,13 @@ object DocumentSummaryPipeline {
         text: String,
         maxChunkChars: Int,
         overlapChars: Int = DEFAULT_OVERLAP_CHARS
-    ): List<String> {
-        val normalized = text.trim()
-        if (normalized.isEmpty()) return emptyList()
-        val limit = maxChunkChars.coerceAtLeast(200)
-        if (normalized.length <= limit) return listOf(normalized)
-
-        val overlap = overlapChars.coerceIn(0, limit / 4)
-        val chunks = ArrayList<String>()
-        var start = 0
-        while (start < normalized.length && chunks.size < MAX_CHUNKS) {
-            val hardEnd = (start + limit).coerceAtMost(normalized.length)
-            val end = if (hardEnd == normalized.length) {
-                hardEnd
-            } else {
-                findCleanSplit(normalized, start, hardEnd)
-            }
-            val piece = normalized.substring(start, end).trim()
-            if (piece.isNotEmpty()) chunks.add(piece)
-            if (end >= normalized.length) break
-            val nextStart = (end - overlap).coerceAtLeast(start + 1)
-            start = nextStart
-        }
-        return chunks
-    }
-
-    private fun findCleanSplit(text: String, start: Int, hardEnd: Int): Int {
-        val minKeep = start + ((hardEnd - start) * 0.55).toInt()
-        val paraBreak = text.lastIndexOf("\n\n", hardEnd)
-        if (paraBreak >= minKeep) return paraBreak + 2
-        val lineBreak = text.lastIndexOf('\n', hardEnd)
-        if (lineBreak >= minKeep) return lineBreak + 1
-        for (i in hardEnd - 1 downTo minKeep) {
-            if (text[i] in charArrayOf('。', '！', '？', '.', '!', '?')) {
-                return i + 1
-            }
-        }
-        val spaceBreak = text.lastIndexOf(' ', hardEnd)
-        if (spaceBreak >= minKeep) return spaceBreak + 1
-        return hardEnd
-    }
+    ): List<String> = com.tiggy.bako.data.KnowledgeBaseSearch.splitTextWithBoundaries(
+        text = text,
+        limit = maxChunkChars.coerceAtLeast(200),
+        overlapChars = overlapChars,
+        overlapDivisor = 4,
+        maxChunks = MAX_CHUNKS
+    )
 
     fun buildSinglePassPrompt(
         doc: ExtractedDocument,

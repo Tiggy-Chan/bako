@@ -93,7 +93,7 @@ class NfcType4TagEmulator(
                 SelectedFile.NdefFile -> cachedNdefFile
                 else -> return SW_CONDITIONS_NOT_SATISFIED
             }
-            if (offset > fileBytes.size) return SW_WRONG_PARAMS
+            if (offset >= fileBytes.size) return SW_WRONG_PARAMS
             val end = minOf(offset + requestedLen, fileBytes.size)
             val slice = fileBytes.copyOfRange(offset, end)
             return slice + SW_OK
@@ -128,12 +128,18 @@ class NfcType4TagEmulator(
         val SW_INS_NOT_SUPPORTED = byteArrayOf(0x6D, 0x00)
         val SW_CLA_NOT_SUPPORTED = byteArrayOf(0x6E, 0x00)
 
+        const val MAX_NDEF_FILE_BYTES = 1024
+
         /**
-         * Encodes a UTF-8 URI into an NFC Type 4 NDEF file (`[2-byte big-endian NLEN][NDEF URI Record]`).
+         * Encodes a UTF-8 URI into an NFC Type 4 NDEF file (`[2-byte big-endian NLEN][NDEF URI Record]`),
+         * strictly bounded to CC's declared [MAX_NDEF_FILE_BYTES] (1024 bytes).
          */
         fun buildNdefFileBytes(uri: String): ByteArray {
             val uriBytes = uri.toByteArray(StandardCharsets.UTF_8)
             val payloadLen = 1 + uriBytes.size // 0x00 prefix code + full URI
+            require(2 + (if (payloadLen <= 255) 4 else 7) + payloadLen <= MAX_NDEF_FILE_BYTES) {
+                "NDEF URI exceeds CC max NDEF file size ($MAX_NDEF_FILE_BYTES bytes)"
+            }
             val record = if (payloadLen <= 255) {
                 ByteArray(4 + payloadLen).apply {
                     this[0] = 0xD1.toByte() // MB=1, ME=1, CF=0, SR=1, IL=0, TNF=0x01 (Well-Known)

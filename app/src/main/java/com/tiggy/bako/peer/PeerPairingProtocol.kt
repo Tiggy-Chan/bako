@@ -220,19 +220,43 @@ data class BakoConnectUri(
             return BakoConnectUri(host = host, port = port, scheme = scheme)
         }
 
+        private val HOST_LABEL_REGEX = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+        private val IPV6_CHARS_REGEX = Regex("^[0-9a-f:]+$")
+
         /**
-         * Plaintext HTTP is strictly confined to loopback, RFC1918 LAN, link-local, or `.local` mDNS hosts
+         * Plaintext HTTP is strictly confined to loopback, RFC1918 LAN, link-local, or valid `.local` mDNS hosts
          * so credentials and media payloads never leave the local network unencrypted.
+         * Strictly rejects URL delimiter injection (`#`, `?`, `@`, `/`, whitespace, control chars, ports).
          */
         fun isAllowedPeerHost(host: String, scheme: String = "http"): Boolean {
-            val h = host.trim().lowercase().removePrefix("[").removeSuffix("]")
-            if (h.isEmpty() || h.any { it.isWhitespace() || it == '/' || it == '@' }) return false
+            val trimmed = host.trim().lowercase()
+            if (trimmed.isEmpty()) return false
+            val isBracketedV6 = trimmed.startsWith("[") && trimmed.endsWith("]")
+            val h = if (isBracketedV6) trimmed.substring(1, trimmed.length - 1) else trimmed
+            if (h.isEmpty() || h.length > 253) return false
+            if (h.any { it.code < 0x21 || it.code == 0x7F || it in "/@#?\\[] \t\r\n" }) return false
+            val looksIpv6 = h.contains(':')
+            if (looksIpv6) {
+                if (!IPV6_CHARS_REGEX.matches(h)) return false
+                if (scheme.equals("https", ignoreCase = true)) return true
+                if (h == "::1") return true
+                return runCatching {
+                    val addr = InetAddress.getByName(h)
+                    addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress
+                }.getOrDefault(false)
+            }
+            if (isBracketedV6) return false
+            val labels = h.split('.')
+            if (labels.any { !HOST_LABEL_REGEX.matches(it) }) return false
             if (scheme.equals("https", ignoreCase = true)) return true
-            if (h == "localhost" || h == "127.0.0.1" || h == "::1" || h.endsWith(".local")) return true
-            val ipv4 = h.split('.')
-            if (ipv4.size == 4 && ipv4.all { part -> part.toIntOrNull()?.let { it in 0..255 } == true }) {
-                val a = ipv4[0].toInt()
-                val b = ipv4[1].toInt()
+            if (h == "localhost") return true
+            if (labels.size >= 2 && labels.last() == "local") return true
+            if (labels.size == 4 && labels.all { it.all(Char::isDigit) }) {
+                // Reject octal/leading-zero ambiguity (e.g. "0177.0.0.1")
+                if (labels.any { it.length > 1 && it[0] == '0' }) return false
+                val octets = labels.map { it.toIntOrNull() ?: return false }
+                if (octets.any { it !in 0..255 }) return false
+                val (a, b) = octets[0] to octets[1]
                 return a == 127 ||
                     a == 10 ||
                     (a == 172 && b in 16..31) ||
@@ -240,10 +264,7 @@ data class BakoConnectUri(
                     (a == 169 && b == 254) ||
                     (a == 100 && b in 64..127)
             }
-            return runCatching {
-                val addr = InetAddress.getByName(h)
-                addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress
-            }.getOrDefault(false)
+            return false
         }
     }
 }
@@ -262,6 +283,7 @@ class PeerPairingManager(
     @Volatile private var hostMetadata: PeerHostMetadata = initialMetadata
 
     private val tokensById = ConcurrentHashMap<String, PairedPeerToken>()
+    private val peerIdByToken = ConcurrentHashMap<String, String>()
     private val pendingEntries = ConcurrentHashMap<String, PendingEntry>()
     private val pairCodes = ConcurrentHashMap<String, OneTimePairCode>()
 
@@ -284,7 +306,10 @@ class PeerPairingManager(
     private enum class PendingStatus { Pending, Approved, Denied }
 
     init {
-        initialTokens.forEach { tokensById[it.peerId] = it }
+        initialTokens.forEach {
+            tokensById[it.peerId] = it
+            if (!it.revoked) peerIdByToken[it.token] = it.peerId
+        }
         publishTokens()
     }
 
@@ -373,80 +398,92 @@ class PeerPairingManager(
     fun pollPairRequest(requestId: String): PairPollOutcome {
         pruneExpired()
         val now = clockMs()
-        val entry = pendingEntries[requestId] ?: return PairPollOutcome.NotFound
-        if (now > entry.request.expiresAtMs && entry.status == PendingStatus.Pending) {
-            pendingEntries.remove(requestId)
-            publishPending()
-            return PairPollOutcome.Expired
-        }
-        return when (entry.status) {
-            PendingStatus.Pending -> PairPollOutcome.Pending(entry.request)
-            PendingStatus.Denied -> {
+        synchronized(pendingEntries) {
+            val entry = pendingEntries[requestId] ?: return PairPollOutcome.NotFound
+            if (now > entry.request.expiresAtMs && entry.status == PendingStatus.Pending) {
                 pendingEntries.remove(requestId)
-                PairPollOutcome.Denied
+                publishPending()
+                return PairPollOutcome.Expired
             }
-            PendingStatus.Approved -> {
-                val token = entry.issuedToken
-                if (token == null || entry.delivered) {
+            return when (entry.status) {
+                PendingStatus.Pending -> PairPollOutcome.Pending(entry.request)
+                PendingStatus.Denied -> {
                     pendingEntries.remove(requestId)
-                    PairPollOutcome.Expired
-                } else {
-                    pendingEntries[requestId] = entry.copy(delivered = true)
-                    PairPollOutcome.Approved(
-                        peerToken = token,
-                        deviceName = hostMetadata.deviceName,
-                        serverId = hostMetadata.serverId
-                    )
+                    PairPollOutcome.Denied
+                }
+                PendingStatus.Approved -> {
+                    val token = entry.issuedToken
+                    if (token == null || entry.delivered) {
+                        pendingEntries.remove(requestId)
+                        PairPollOutcome.Expired
+                    } else {
+                        pendingEntries[requestId] = entry.copy(delivered = true)
+                        PairPollOutcome.Approved(
+                            peerToken = token,
+                            deviceName = hostMetadata.deviceName,
+                            serverId = hostMetadata.serverId
+                        )
+                    }
                 }
             }
         }
     }
 
     fun approvePending(requestId: String): PairedPeerToken? {
-        val entry = pendingEntries[requestId] ?: return null
-        if (entry.status != PendingStatus.Pending) return entry.issuedToken
-        val token = issuePeerToken(entry.request.clientName)
-        pendingEntries[requestId] = entry.copy(status = PendingStatus.Approved, issuedToken = token)
-        publishPending()
-        return token
+        val now = clockMs()
+        synchronized(pendingEntries) {
+            val entry = pendingEntries[requestId] ?: return null
+            if (entry.status != PendingStatus.Pending) return entry.issuedToken
+            if (now > entry.request.expiresAtMs) {
+                pendingEntries.remove(requestId)
+                publishPending()
+                return null
+            }
+            val token = issuePeerToken(entry.request.clientName)
+            pendingEntries[requestId] = entry.copy(status = PendingStatus.Approved, issuedToken = token)
+            publishPending()
+            return token
+        }
     }
 
     fun denyPending(requestId: String) {
-        val entry = pendingEntries[requestId] ?: return
-        if (entry.status != PendingStatus.Pending) return
-        pendingEntries[requestId] = entry.copy(status = PendingStatus.Denied)
-        publishPending()
+        synchronized(pendingEntries) {
+            val entry = pendingEntries[requestId] ?: return
+            if (entry.status != PendingStatus.Pending) return
+            pendingEntries[requestId] = entry.copy(status = PendingStatus.Denied)
+            publishPending()
+        }
     }
 
     fun revokePeer(peerId: String): Boolean {
         val existing = tokensById[peerId] ?: return false
         tokensById[peerId] = existing.copy(revoked = true)
+        peerIdByToken.remove(existing.token)
         publishTokens()
         return true
     }
 
     fun removePeer(peerId: String): Boolean {
-        val removed = tokensById.remove(peerId) != null
-        if (removed) publishTokens()
-        return removed
+        val removed = tokensById.remove(peerId) ?: return false
+        peerIdByToken.remove(removed.token)
+        publishTokens()
+        return true
     }
 
     fun isAuthorizedPeerToken(candidate: String?): Boolean {
         if (candidate.isNullOrBlank() || !candidate.startsWith(PEER_TOKEN_PREFIX)) return false
-        val candBytes = candidate.toByteArray(StandardCharsets.UTF_8)
-        for (entry in tokensById.values) {
-            if (entry.revoked) continue
-            val expectedBytes = entry.token.toByteArray(StandardCharsets.UTF_8)
-            if (MessageDigest.isEqual(candBytes, expectedBytes)) {
-                val now = clockMs()
-                if (now - entry.lastSeenMs > 5_000L) {
-                    tokensById[entry.peerId] = entry.copy(lastSeenMs = now)
-                    publishTokens(persist = false)
-                }
-                return true
-            }
+        val peerId = peerIdByToken[candidate] ?: return false
+        val entry = tokensById[peerId] ?: return false
+        if (entry.revoked) return false
+        if (!MessageDigest.isEqual(candidate.toByteArray(StandardCharsets.UTF_8), entry.token.toByteArray(StandardCharsets.UTF_8))) {
+            return false
         }
-        return false
+        val now = clockMs()
+        if (now - entry.lastSeenMs > 5_000L) {
+            tokensById[entry.peerId] = entry.copy(lastSeenMs = now)
+            publishTokens(persist = false)
+        }
+        return true
     }
 
     /**
@@ -473,6 +510,7 @@ class PeerPairingManager(
             revoked = false
         )
         tokensById[token.peerId] = token
+        peerIdByToken[token.token] = token.peerId
         publishTokens()
         return token
     }

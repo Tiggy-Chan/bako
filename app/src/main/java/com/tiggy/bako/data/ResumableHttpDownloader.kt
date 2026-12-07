@@ -20,6 +20,7 @@ object ResumableHttpDownloader {
     private const val MAX_REDIRECTS = 10
     private const val BUFFER_SIZE = 1 shl 20
     private const val USER_AGENT = "Bako/0.1"
+    private val CONTENT_RANGE_REGEX = Regex("bytes (\\d+)-(\\d+)/(\\d+|\\*)")
 
     fun download(
         url: String,
@@ -108,8 +109,7 @@ object ResumableHttpDownloader {
             }
             var totalSize = expectedSize ?: -1L
             if (response == HttpURLConnection.HTTP_PARTIAL) {
-                val range = Regex("bytes (\\d+)-(\\d+)/(\\d+|\\*)")
-                    .matchEntire(connection.getHeaderField("Content-Range").orEmpty())
+                val range = CONTENT_RANGE_REGEX.matchEntire(connection.getHeaderField("Content-Range").orEmpty())
                 require(range != null) { "服务器缺少有效的 Content-Range" }
                 val start = range.groupValues[1].toLong()
                 val end = range.groupValues[2].toLong()
@@ -231,7 +231,12 @@ object ResumableHttpDownloader {
         var current = url
         val token = hubSettings.token.trim()
         for (hop in 0..MAX_REDIRECTS) {
-            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+            val parsedUrl = URL(current)
+            val proto = parsedUrl.protocol.lowercase()
+            if (proto != "http" && proto != "https") {
+                throw NonRetryableHttpException("不支持的重定向协议：$proto")
+            }
+            val conn = (parsedUrl.openConnection() as HttpURLConnection).apply {
                 connectTimeout = connectTimeoutMs
                 readTimeout = readTimeoutMs
                 instanceFollowRedirects = false
@@ -267,14 +272,15 @@ object ResumableHttpDownloader {
     private class NonRetryableHttpException(message: String) : IOException(message)
 
     fun readLimited(input: InputStream, maximum: Int): String {
+        val maxLong = maximum.coerceAtLeast(0).toLong()
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
-        var length = 0
+        var length = 0L
         while (true) {
             val count = input.read(buffer)
             if (count < 0) break
-            length += count
-            require(length <= maximum) { "响应内容过大" }
+            length += count.toLong()
+            require(length <= maxLong) { "响应内容过大" }
             if (count > 0) output.write(buffer, 0, count)
         }
         return String(output.toByteArray(), Charsets.UTF_8)

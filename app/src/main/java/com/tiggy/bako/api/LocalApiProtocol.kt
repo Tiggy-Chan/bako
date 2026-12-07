@@ -72,6 +72,14 @@ object LocalApiProtocol {
     const val MAX_BODY_BYTES = 48 * 1024 * 1024 // 48 MB cap for audio/image uploads
 
     private val MODEL_CTX_SUFFIX_REGEX = Regex("""\[\d+[kKmM]\]$""")
+    private val MULTIPART_BOUNDARY_REGEX = Regex("""boundary=(?:"([^"]+)"|([^;\s]+))""", RegexOption.IGNORE_CASE)
+    private val CD_NAME_REGEX = Regex("""name="([^"]+)"""")
+    private val CD_FILENAME_REGEX = Regex("""filename="([^"]*)"""")
+    private val TOOL_BLOCK_REGEX = Regex("""<tool_call>\s*([\s\S]*?)\s*</tool_call>""", RegexOption.IGNORE_CASE)
+    private val XML_FN_REGEX = Regex("""<function=([^>\s]+)>([\s\S]*?)</function>""", RegexOption.IGNORE_CASE)
+    private val XML_PARAM_REGEX = Regex("""<parameter=([^>\s]+)>([\s\S]*?)</parameter>""", RegexOption.IGNORE_CASE)
+    private val CRLF_CRLF = byteArrayOf('\r'.code.toByte(), '\n'.code.toByte(), '\r'.code.toByte(), '\n'.code.toByte())
+    private val HEX_DIGITS = "0123456789abcdef".toCharArray()
 
     /** Strips client-side context suffix tags such as `[1M]` or `[256k]` (used by Claude Code). */
     fun stripModelContextSuffix(model: String): String =
@@ -164,9 +172,14 @@ object LocalApiProtocol {
         val body = if ("chunked" in transferEncoding) {
             readChunkedBody(input, maxBodyBytes)
         } else {
-            val contentLength = headers["content-length"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-            require(contentLength <= maxBodyBytes) { "Request body exceeds ${maxBodyBytes / (1024 * 1024)} MB limit" }
-            readFixedBody(input, contentLength)
+            val rawLen = headers["content-length"]?.trim()
+            val contentLengthLong = if (rawLen.isNullOrEmpty()) 0L else {
+                rawLen.toLongOrNull() ?: throw IllegalArgumentException("Invalid Content-Length: $rawLen")
+            }
+            require(contentLengthLong in 0L..maxBodyBytes.toLong()) {
+                "Request body exceeds ${maxBodyBytes / (1024 * 1024)} MB limit"
+            }
+            readFixedBody(input, contentLengthLong.toInt())
         }
         return HttpRequest(method, rawTarget, path, query, headers, body)
     }
@@ -188,8 +201,8 @@ object LocalApiProtocol {
         while (true) {
             val sizeLine = readAsciiLine(input) ?: break
             val hex = sizeLine.substringBefore(';').trim()
-            val chunkSize = hex.toIntOrNull(16) ?: break
-            if (chunkSize <= 0) {
+            val chunkSizeLong = hex.toLongOrNull(16) ?: break
+            if (chunkSizeLong <= 0L) {
                 // Consume trailing headers until blank line
                 while (true) {
                     val trailer = readAsciiLine(input)
@@ -197,8 +210,9 @@ object LocalApiProtocol {
                 }
                 break
             }
-            require(out.size() + chunkSize <= maxBodyBytes) { "Chunked request body exceeds limit" }
-            val chunk = readFixedBody(input, chunkSize)
+            val remainingAllowed = maxBodyBytes.toLong() - out.size().toLong()
+            require(chunkSizeLong <= remainingAllowed) { "Chunked request body exceeds limit" }
+            val chunk = readFixedBody(input, chunkSizeLong.toInt())
             out.write(chunk)
             readAsciiLine(input) // consume trailing CRLF after chunk data
         }
@@ -238,8 +252,7 @@ object LocalApiProtocol {
 
     /** Parses `multipart/form-data` payloads (for `/v1/audio/transcriptions`, `/v1/ocr`, `/v1/images`). */
     fun parseMultipart(body: ByteArray, contentType: String): List<MultipartPart> {
-        val boundaryMatch = Regex("""boundary=(?:"([^"]+)"|([^;\s]+))""", RegexOption.IGNORE_CASE)
-            .find(contentType) ?: return emptyList()
+        val boundaryMatch = MULTIPART_BOUNDARY_REGEX.find(contentType) ?: return emptyList()
         val boundary = boundaryMatch.groupValues[1].ifEmpty { boundaryMatch.groupValues[2] }
         if (boundary.isEmpty()) return emptyList()
         val delimiter = "--$boundary".toByteArray(StandardCharsets.ISO_8859_1)
@@ -261,7 +274,7 @@ object LocalApiProtocol {
             }
             if (start >= end) continue
 
-            val headerEnd = indexOfBytes(body, "\r\n\r\n".toByteArray(StandardCharsets.ISO_8859_1), start, end)
+            val headerEnd = indexOfBytes(body, CRLF_CRLF, start, end)
             if (headerEnd < 0) continue
             val headerBlock = String(body, start, headerEnd - start, StandardCharsets.UTF_8)
             val dataStart = headerEnd + 4
@@ -273,8 +286,8 @@ object LocalApiProtocol {
             headerBlock.split("\r\n").forEach { line ->
                 val lower = line.lowercase(Locale.US)
                 if (lower.startsWith("content-disposition:")) {
-                    Regex("""name="([^"]+)"""").find(line)?.let { name = it.groupValues[1] }
-                    Regex("""filename="([^"]*)"""").find(line)?.let { filename = it.groupValues[1] }
+                    CD_NAME_REGEX.find(line)?.let { name = it.groupValues[1] }
+                    CD_FILENAME_REGEX.find(line)?.let { filename = it.groupValues[1] }
                 } else if (lower.startsWith("content-type:")) {
                     partContentType = line.substringAfter(':').trim()
                 }
@@ -287,25 +300,45 @@ object LocalApiProtocol {
     }
 
     private fun findAllOccurrences(haystack: ByteArray, needle: ByteArray): List<Int> {
+        val m = needle.size
+        if (m == 0 || m > haystack.size) return emptyList()
+        // Boyer-Moore-Horspool bad-character skip table (linear-sublinear on multi-MB binary uploads)
+        val skip = IntArray(256) { m }
+        for (k in 0 until m - 1) skip[needle[k].toInt() and 0xFF] = m - 1 - k
         val out = mutableListOf<Int>()
-        var pos = 0
-        while (pos <= haystack.size - needle.size) {
-            val found = indexOfBytes(haystack, needle, pos, haystack.size)
-            if (found < 0) break
-            out += found
-            pos = found + needle.size
+        var i = 0
+        val limit = haystack.size - m
+        val lastIdx = m - 1
+        val lastByte = needle[lastIdx]
+        while (i <= limit) {
+            val endByte = haystack[i + lastIdx]
+            if (endByte == lastByte) {
+                var j = lastIdx - 1
+                while (j >= 0 && haystack[i + j] == needle[j]) j--
+                if (j < 0) {
+                    out += i
+                    i += m
+                    continue
+                }
+            }
+            i += skip[endByte.toInt() and 0xFF]
         }
         return out
     }
 
     private fun indexOfBytes(haystack: ByteArray, needle: ByteArray, from: Int, to: Int): Int {
-        val limit = minOf(to, haystack.size) - needle.size
-        if (needle.isEmpty() || from > limit) return -1
-        outer@ for (i in from..limit) {
-            for (j in needle.indices) {
-                if (haystack[i + j] != needle[j]) continue@outer
+        val m = needle.size
+        val limit = minOf(to, haystack.size) - m
+        if (m == 0 || from > limit) return -1
+        val first = needle[0]
+        var i = from
+        while (i <= limit) {
+            if (haystack[i] == first) {
+                var j = 1
+                while (j < m && haystack[i + j] == needle[j]) j++
+                if (j == m) return i
             }
-            return i
+            i++
         }
         return -1
     }
@@ -591,7 +624,8 @@ object LocalApiProtocol {
                 '\b' -> sb.append("\\b")
                 '\u000C' -> sb.append("\\f")
                 else -> if (ch.code < 0x20) {
-                    sb.append(String.format(Locale.US, "\\u%04x", ch.code))
+                    val code = ch.code
+                    sb.append("\\u00").append(HEX_DIGITS[(code ushr 4) and 0xF]).append(HEX_DIGITS[code and 0xF])
                 } else {
                     sb.append(ch)
                 }
@@ -623,22 +657,43 @@ object LocalApiProtocol {
         return sb.toString().trim()
     }
 
+    private val TOOL_ID_SEQ = java.util.concurrent.atomic.AtomicLong(System.nanoTime())
+    private fun nextToolCallId(): String {
+        val v = TOOL_ID_SEQ.incrementAndGet()
+        val hex = java.lang.Long.toHexString(v)
+        return if (hex.length >= 16) "toolu_${hex.take(16)}" else "toolu_${hex.padStart(16, '0')}"
+    }
+
     /**
-     * Parses `<tool_call>{...}</tool_call>` JSON blocks, wrapped Qwen XML
+     * Zero-regex single-pass parser for `<tool_call>{...}</tool_call>` JSON blocks, wrapped Qwen XML
      * `<tool_call><function=Name><parameter=k>v</parameter></function></tool_call>` blocks,
-     * and bare `<function=Name><parameter=k>v</parameter></function>` blocks out of model text.
+     * and bare `<function=Name><parameter=k>v</parameter></function>` blocks.
      */
     fun extractToolCalls(rawOutput: String, allowedNames: Set<String> = emptySet()): Pair<String, List<ParsedToolCall>> {
-        val blockRegex = Regex("""<tool_call>\s*([\s\S]*?)\s*</tool_call>""", RegexOption.IGNORE_CASE)
-        val xmlFnRegex = Regex("""<function=([^>\s]+)>([\s\S]*?)</function>""", RegexOption.IGNORE_CASE)
-        val xmlParamRegex = Regex("""<parameter=([^>\s]+)>([\s\S]*?)</parameter>""", RegexOption.IGNORE_CASE)
-        val calls = mutableListOf<ParsedToolCall>()
-        fun parseXmlFunction(fnNameRaw: String, body: String): Pair<String, JSONObject> {
+        if (!rawOutput.contains("<tool_call", ignoreCase = true) && !rawOutput.contains("<function=", ignoreCase = true)) {
+            return rawOutput.trim() to emptyList()
+        }
+        val calls = ArrayList<ParsedToolCall>(4)
+
+        fun parseXmlParams(body: String): JSONObject {
             val args = JSONObject()
-            xmlParamRegex.findAll(body).forEach { pm ->
-                val k = pm.groupValues[1].trim()
-                val rawVal = pm.groupValues[2].removePrefix("\n").removeSuffix("\n")
-                if (k.isNotEmpty()) {
+            var p = 0
+            val bLen = body.length
+            while (p < bLen) {
+                val pOpen = body.indexOf("<parameter=", p, ignoreCase = true)
+                if (pOpen < 0) break
+                val nameStart = pOpen + 11
+                val gt = body.indexOf('>', nameStart)
+                if (gt < 0) break
+                val closeTag = body.indexOf("</parameter>", gt + 1, ignoreCase = true)
+                if (closeTag < 0) break
+                val k = body.substring(nameStart, gt).trim()
+                if (k.isNotEmpty() && !k.any(Char::isWhitespace)) {
+                    var vStart = gt + 1
+                    var vEnd = closeTag
+                    if (vStart < vEnd && body[vStart] == '\n') vStart++
+                    if (vEnd > vStart && body[vEnd - 1] == '\n') vEnd--
+                    val rawVal = body.substring(vStart, vEnd)
                     val trimmedVal = rawVal.trim()
                     val typed: Any = when {
                         trimmedVal.equals("true", ignoreCase = true) -> true
@@ -651,58 +706,91 @@ object LocalApiProtocol {
                     }
                     args.put(k, typed)
                 }
+                p = closeTag + 12
             }
-            return fnNameRaw.trim() to args
+            return args
         }
-        val afterWrapped = blockRegex.replace(rawOutput) { match ->
-            val inner = match.groupValues[1].trim()
-            var parsedName = ""
-            var parsedArgs: JSONObject? = null
-            if (inner.startsWith("{")) {
-                val obj = runCatching { JSONObject(inner) }.getOrNull()
-                if (obj != null) {
-                    parsedName = obj.optString("name").trim()
-                    parsedArgs = obj.optJSONObject("arguments")
-                        ?: obj.optJSONObject("input")
-                        ?: obj.optString("arguments").takeIf { it.startsWith("{") }?.let {
-                            runCatching { JSONObject(it) }.getOrNull()
-                        }
-                        ?: JSONObject()
-                }
-            } else {
-                val fnMatch = xmlFnRegex.find(inner)
-                if (fnMatch != null) {
-                    val (n, a) = parseXmlFunction(fnMatch.groupValues[1], fnMatch.groupValues[2])
-                    parsedName = n
-                    parsedArgs = a
-                }
+
+        fun tryParseXmlFn(text: String, from: Int): Triple<String, JSONObject, Int>? {
+            val fOpen = text.indexOf("<function=", from, ignoreCase = true)
+            if (fOpen < 0) return null
+            val nameStart = fOpen + 10
+            val gt = text.indexOf('>', nameStart)
+            if (gt < 0) return null
+            val fClose = text.indexOf("</function>", gt + 1, ignoreCase = true)
+            if (fClose < 0) return null
+            val fnName = text.substring(nameStart, gt).trim()
+            if (fnName.isEmpty() || fnName.any(Char::isWhitespace)) return null
+            return Triple(fnName, parseXmlParams(text.substring(gt + 1, fClose)), fClose + 11)
+        }
+
+        val cleanedOut = StringBuilder(rawOutput.length)
+        var pos = 0
+        val len = rawOutput.length
+        while (pos < len) {
+            val tcIdx = rawOutput.indexOf("<tool_call>", pos, ignoreCase = true)
+            val fnIdx = rawOutput.indexOf("<function=", pos, ignoreCase = true)
+            val nextIdx = when {
+                tcIdx >= 0 && fnIdx >= 0 -> minOf(tcIdx, fnIdx)
+                tcIdx >= 0 -> tcIdx
+                fnIdx >= 0 -> fnIdx
+                else -> -1
             }
-            if (parsedName.isNotEmpty() && parsedArgs != null && (allowedNames.isEmpty() || parsedName in allowedNames)) {
-                calls += ParsedToolCall(
-                    id = "toolu_${UUID.randomUUID().toString().replace("-", "").take(16)}",
-                    name = parsedName,
-                    arguments = parsedArgs
-                )
-                ""
+            if (nextIdx < 0) {
+                cleanedOut.append(rawOutput, pos, len)
+                break
+            }
+            if (nextIdx > pos) cleanedOut.append(rawOutput, pos, nextIdx)
+
+            if (nextIdx == tcIdx) {
+                val endTag = rawOutput.indexOf("</tool_call>", tcIdx + 11, ignoreCase = true)
+                if (endTag < 0) {
+                    cleanedOut.append(rawOutput, tcIdx, len)
+                    break
+                }
+                val inner = rawOutput.substring(tcIdx + 11, endTag).trim()
+                var parsedName = ""
+                var parsedArgs: JSONObject? = null
+                if (inner.startsWith("{")) {
+                    val obj = runCatching { JSONObject(inner) }.getOrNull()
+                    if (obj != null) {
+                        parsedName = obj.optString("name").trim()
+                        parsedArgs = obj.optJSONObject("arguments")
+                            ?: obj.optJSONObject("input")
+                            ?: obj.optString("arguments").takeIf { it.startsWith("{") }?.let {
+                                runCatching { JSONObject(it) }.getOrNull()
+                            }
+                            ?: JSONObject()
+                    }
+                } else {
+                    tryParseXmlFn(inner, 0)?.let { (n, a, _) ->
+                        parsedName = n
+                        parsedArgs = a
+                    }
+                }
+                if (parsedName.isNotEmpty() && parsedArgs != null && (allowedNames.isEmpty() || parsedName in allowedNames)) {
+                    calls += ParsedToolCall(nextToolCallId(), parsedName, parsedArgs)
+                } else {
+                    cleanedOut.append(rawOutput, tcIdx, endTag + 12)
+                }
+                pos = endTag + 12
             } else {
-                match.value
+                val res = tryParseXmlFn(rawOutput, fnIdx)
+                if (res == null) {
+                    cleanedOut.append(rawOutput[fnIdx])
+                    pos = fnIdx + 1
+                } else {
+                    val (parsedName, parsedArgs, afterIdx) = res
+                    if (allowedNames.isEmpty() || parsedName in allowedNames) {
+                        calls += ParsedToolCall(nextToolCallId(), parsedName, parsedArgs)
+                    } else {
+                        cleanedOut.append(rawOutput, fnIdx, afterIdx)
+                    }
+                    pos = afterIdx
+                }
             }
         }
-        // Also accept bare Qwen4 `<function=Name>...</function>` blocks emitted without `<tool_call>` wrapper.
-        val cleaned = xmlFnRegex.replace(afterWrapped) { fnMatch ->
-            val (parsedName, parsedArgs) = parseXmlFunction(fnMatch.groupValues[1], fnMatch.groupValues[2])
-            if (parsedName.isNotEmpty() && (allowedNames.isEmpty() || parsedName in allowedNames)) {
-                calls += ParsedToolCall(
-                    id = "toolu_${UUID.randomUUID().toString().replace("-", "").take(16)}",
-                    name = parsedName,
-                    arguments = parsedArgs
-                )
-                ""
-            } else {
-                fnMatch.value
-            }
-        }.trim()
-        return cleaned to calls
+        return cleanedOut.toString().trim() to calls
     }
 
     /** Builds standard OpenAI `/v1/chat/completions` JSON response. */

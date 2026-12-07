@@ -36,6 +36,12 @@ class KnowledgeBaseStore(context: Context) : SQLiteOpenHelper(
     null,
     DB_VERSION
 ) {
+    private val chunkCache = java.util.concurrent.ConcurrentHashMap<String, List<KnowledgeChunkRecord>>()
+
+    private fun invalidateCache(kbId: String? = null) {
+        if (kbId == null) chunkCache.clear() else chunkCache.remove(kbId)
+    }
+
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.setForeignKeyConstraintsEnabled(true)
@@ -136,6 +142,7 @@ class KnowledgeBaseStore(context: Context) : SQLiteOpenHelper(
 
     fun deleteBase(kbId: String) {
         writableDatabase.delete("knowledge_bases", "id = ?", arrayOf(kbId))
+        invalidateCache(kbId)
     }
 
     fun listDocuments(kbId: String): List<KnowledgeDocumentSummary> {
@@ -211,6 +218,7 @@ class KnowledgeBaseStore(context: Context) : SQLiteOpenHelper(
         } finally {
             db.endTransaction()
         }
+        invalidateCache(kbId)
         return docId
     }
 
@@ -225,9 +233,11 @@ class KnowledgeBaseStore(context: Context) : SQLiteOpenHelper(
         } finally {
             db.endTransaction()
         }
+        invalidateCache(kbId)
     }
 
     fun loadChunksForBase(kbId: String): List<KnowledgeChunkRecord> {
+        chunkCache[kbId]?.let { return it }
         val out = ArrayList<KnowledgeChunkRecord>()
         readableDatabase.rawQuery(
             "SELECT id, kb_id, doc_id, doc_name, chunk_index, content, embedding, embedding_model_id FROM kb_chunks WHERE kb_id = ? ORDER BY doc_id, chunk_index",
@@ -249,7 +259,9 @@ class KnowledgeBaseStore(context: Context) : SQLiteOpenHelper(
                 )
             }
         }
-        return out
+        val immutable = java.util.Collections.unmodifiableList(out)
+        chunkCache[kbId] = immutable
+        return immutable
     }
 
     fun updateChunkEmbedding(chunkId: String, embedding: FloatArray, modelId: String) {
@@ -258,6 +270,7 @@ class KnowledgeBaseStore(context: Context) : SQLiteOpenHelper(
             put("embedding_model_id", modelId)
         }
         writableDatabase.update("kb_chunks", cv, "id = ?", arrayOf(chunkId))
+        invalidateCache(null)
     }
 
     companion object {

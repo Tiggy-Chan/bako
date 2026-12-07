@@ -197,8 +197,14 @@ data class PetLiveStatus(
 
 object PetPackParser {
     private const val MAX_ZIP_ENTRIES = 32
+    private const val MAX_ZIP_TOTAL_ENTRIES = 64
     private const val MAX_ZIP_TOTAL_BYTES = 25L * 1024L * 1024L
     private val ALLOWED_IMAGE_EXTS = setOf("webp", "png", "jpg", "jpeg")
+    private val SANITIZE_ID_REGEX = Regex("[^a-z0-9\\-_]")
+    private val RESERVED_PET_IDS = setOf(
+        PetSettings.DEFAULT_PET_ID, "gemini-chan", "deepseek-chan", "claude-chan", "gpt-chan",
+        "kimi-chan", "glm-chan", "minimax-chan", "qwen-chan", "jev-chan"
+    )
 
     fun parseManifest(
         jsonText: String,
@@ -304,6 +310,7 @@ object PetPackParser {
             customPetsRoot.mkdirs()
             val stagingDir = File(customPetsRoot, "tmp_${UUID.randomUUID().toString().take(8)}").apply { mkdirs() }
             try {
+                var totalEntryCount = 0
                 var entryCount = 0
                 var totalBytes = 0L
                 val extractedImages = mutableListOf<String>()
@@ -313,14 +320,17 @@ object PetPackParser {
                     val buf = ByteArray(8192)
                     while (true) {
                         val entry = zis.nextEntry ?: break
+                        totalEntryCount++
+                        require(totalEntryCount <= MAX_ZIP_TOTAL_ENTRIES) { "角色包条目数量超过限制（最多 $MAX_ZIP_TOTAL_ENTRIES 项）" }
+                        val rawName = entry.name.replace('\\', '/')
+                        val segs = rawName.split('/')
+                        require(!rawName.startsWith("/") && segs.none { it == ".." || it == "." }) { "角色包包含非法路径：$rawName" }
                         if (entry.isDirectory) {
                             zis.closeEntry()
                             continue
                         }
                         entryCount++
                         require(entryCount <= MAX_ZIP_ENTRIES) { "角色包文件数量超过限制（最多 $MAX_ZIP_ENTRIES 个）" }
-                        val rawName = entry.name.replace('\\', '/')
-                        require(!rawName.startsWith("/") && !rawName.contains("..")) { "角色包包含非法路径：$rawName" }
                         val leafName = rawName.substringAfterLast('/').trim()
                         if (leafName.isEmpty() || leafName.startsWith(".") || rawName.startsWith("__MACOSX/")) {
                             zis.closeEntry()
@@ -387,7 +397,7 @@ object PetPackParser {
                     "角色包缺少立绘文件：${parsedPreview.portraitFile}"
                 }
 
-                val targetId = if (parsedPreview.id == PetSettings.DEFAULT_PET_ID) fallbackId else parsedPreview.id
+                val targetId = if (parsedPreview.id in RESERVED_PET_IDS) fallbackId else parsedPreview.id
                 val finalDir = File(customPetsRoot, targetId)
                 if (finalDir.exists()) finalDir.deleteRecursively()
                 File(stagingDir, "pet.json").writeText(finalManifestText)
@@ -407,7 +417,7 @@ object PetPackParser {
         }
 
     fun sanitizeId(raw: String): String =
-        raw.trim().lowercase().replace(Regex("[^a-z0-9\\-_]"), "-").trim('-').take(40)
+        raw.trim().lowercase().replace(SANITIZE_ID_REGEX, "-").trim('-').take(40)
 
     fun sanitizeRelativeFilename(raw: String?): String? {
         val clean = raw?.trim()?.replace('\\', '/') ?: return null

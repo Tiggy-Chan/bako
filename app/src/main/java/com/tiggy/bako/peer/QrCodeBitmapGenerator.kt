@@ -81,6 +81,7 @@ object QrCodeBitmapGenerator {
 
     private val GF_EXP = IntArray(512)
     private val GF_LOG = IntArray(256)
+    private val RS_GEN_CACHE: Map<Int, IntArray>
 
     init {
         var x = 1
@@ -91,6 +92,7 @@ object QrCodeBitmapGenerator {
             if (x and 0x100 != 0) x = x xor 0x11D
         }
         for (i in 255 until 512) GF_EXP[i] = GF_EXP[i - 255]
+        RS_GEN_CACHE = SPECS_M.map { it.ecPerBlock }.distinct().associateWith { rsGeneratorPoly(it) }
     }
 
     fun encode(text: String): QrMatrix {
@@ -109,24 +111,21 @@ object QrCodeBitmapGenerator {
 
         placeFunctionPatterns(spec.version, dim, baseModules, isFunction)
         placeDataBits(fullCodewords, dim, baseModules, isFunction)
+        if (spec.version >= 7) placeVersionInfo(spec.version, dim, baseModules)
 
-        var bestMask = 0
         var bestPenalty = Int.MAX_VALUE
-        var bestModules = baseModules
+        val bestModules = BooleanArray(dim * dim)
+        val scratch = BooleanArray(dim * dim)
         for (mask in 0..7) {
-            val candidate = baseModules.copyOf()
-            applyMask(mask, dim, candidate, isFunction)
-            placeFormatInfo(mask, dim, candidate)
-            if (spec.version >= 7) placeVersionInfo(spec.version, dim, candidate)
-            val penalty = computePenalty(dim, candidate)
+            System.arraycopy(baseModules, 0, scratch, 0, baseModules.size)
+            applyMask(mask, dim, scratch, isFunction)
+            placeFormatInfo(mask, dim, scratch)
+            val penalty = computePenalty(dim, scratch)
             if (penalty < bestPenalty) {
                 bestPenalty = penalty
-                bestMask = mask
-                bestModules = candidate
+                System.arraycopy(scratch, 0, bestModules, 0, scratch.size)
             }
         }
-        // Keep bestMask referenced for clarity
-        if (bestMask < 0) error("unreachable")
         return QrMatrix(dim, bestModules)
     }
 
@@ -137,22 +136,25 @@ object QrCodeBitmapGenerator {
         darkColor: Int = 0xFF111318.toInt(),
         lightColor: Int = 0xFFFFFFFF.toInt()
     ): Bitmap? = runCatching {
+        val qz = quietZone.coerceAtLeast(0)
         val matrix = encode(text)
-        val totalModules = matrix.size + quietZone * 2
-        val scale = (targetSizePx / totalModules).coerceAtLeast(2)
+        val totalModules = matrix.size + qz * 2
+        val scale = (targetSizePx.coerceAtLeast(totalModules) / totalModules).coerceAtLeast(2)
         val outSize = totalModules * scale
-        val pixels = IntArray(outSize * outSize) { lightColor }
-        for (y in 0 until matrix.size) {
-            for (x in 0 until matrix.size) {
-                if (!matrix.get(x, y)) continue
-                val startX = (x + quietZone) * scale
-                val startY = (y + quietZone) * scale
-                for (dy in 0 until scale) {
-                    val rowOffset = (startY + dy) * outSize + startX
-                    for (dx in 0 until scale) {
-                        pixels[rowOffset + dx] = darkColor
-                    }
-                }
+        val pixels = IntArray(outSize * outSize)
+        java.util.Arrays.fill(pixels, lightColor)
+        val mSize = matrix.size
+        val mods = matrix.modules
+        for (y in 0 until mSize) {
+            val rowBase = y * mSize
+            val firstPixelRow = (y + qz) * scale * outSize
+            for (x in 0 until mSize) {
+                if (!mods[rowBase + x]) continue
+                val startX = (x + qz) * scale
+                java.util.Arrays.fill(pixels, firstPixelRow + startX, firstPixelRow + startX + scale, darkColor)
+            }
+            for (dy in 1 until scale) {
+                System.arraycopy(pixels, firstPixelRow, pixels, firstPixelRow + dy * outSize, outSize)
             }
         }
         Bitmap.createBitmap(pixels, outSize, outSize, Bitmap.Config.ARGB_8888)
@@ -164,32 +166,26 @@ object QrCodeBitmapGenerator {
     ): ImageBitmap? = renderBitmap(text, targetSizePx)?.asImageBitmap()
 
     private fun buildDataCodewords(bytes: ByteArray, spec: VersionSpec): ByteArray {
-        val bits = mutableListOf<Boolean>()
-        fun appendBits(value: Int, count: Int) {
-            for (i in count - 1 downTo 0) bits += ((value ushr i) and 1) != 0
+        val out = ByteArray(spec.totalDataCodewords)
+        var bitPos = 0
+        fun writeBits(value: Int, count: Int) {
+            for (i in count - 1 downTo 0) {
+                if (((value ushr i) and 1) != 0) {
+                    val idx = bitPos ushr 3
+                    out[idx] = (out[idx].toInt() or (1 shl (7 - (bitPos and 7)))).toByte()
+                }
+                bitPos++
+            }
         }
         // Mode indicator: Byte = 0100
-        appendBits(0b0100, 4)
+        writeBits(0b0100, 4)
         val charCountBits = if (spec.version <= 9) 8 else 16
-        appendBits(bytes.size, charCountBits)
-        for (b in bytes) appendBits(b.toInt() and 0xFF, 8)
+        writeBits(bytes.size, charCountBits)
+        for (b in bytes) writeBits(b.toInt() and 0xFF, 8)
 
         val capacityBits = spec.totalDataCodewords * 8
-        val terminator = minOf(4, capacityBits - bits.size)
-        repeat(terminator) { bits += false }
-        while (bits.size % 8 != 0) bits += false
-
-        val out = ByteArray(spec.totalDataCodewords)
-        var byteIdx = 0
-        var i = 0
-        while (i < bits.size) {
-            var v = 0
-            for (k in 0 until 8) {
-                v = (v shl 1) or if (bits[i + k]) 1 else 0
-            }
-            out[byteIdx++] = v.toByte()
-            i += 8
-        }
+        bitPos += minOf(4, capacityBits - bitPos)
+        var byteIdx = (bitPos + 7) ushr 3
         var padToggle = true
         while (byteIdx < out.size) {
             out[byteIdx++] = (if (padToggle) 0xEC else 0x11).toByte()
@@ -199,9 +195,9 @@ object QrCodeBitmapGenerator {
     }
 
     private fun interleaveWithEcc(data: ByteArray, spec: VersionSpec): ByteArray {
-        val dataBlocks = mutableListOf<ByteArray>()
-        val eccBlocks = mutableListOf<ByteArray>()
-        val gen = rsGeneratorPoly(spec.ecPerBlock)
+        val dataBlocks = ArrayList<ByteArray>(spec.g1Blocks + spec.g2Blocks)
+        val eccBlocks = ArrayList<ByteArray>(spec.g1Blocks + spec.g2Blocks)
+        val gen = RS_GEN_CACHE[spec.ecPerBlock] ?: rsGeneratorPoly(spec.ecPerBlock)
         var offset = 0
         repeat(spec.g1Blocks) {
             val block = data.copyOfRange(offset, offset + spec.g1Data)

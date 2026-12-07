@@ -37,6 +37,7 @@ object WorkspaceFileOps {
     const val MAX_LIST_ENTRIES = 250
     const val MAX_GREP_MATCHES = 100
     private val PROJECT_NAME_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+    private val WIN_DRIVE_REGEX = Regex("^[A-Za-z]:")
 
     fun sanitizeProjectName(raw: String): String {
         val cleaned = raw.trim()
@@ -58,7 +59,7 @@ object WorkspaceFileOps {
         val raw = relativePath.trim()
         require(!raw.contains('\u0000')) { "Invalid null byte in path" }
         val normalized = raw.replace('\\', '/').trimStart('/')
-        if (raw.startsWith("/") || raw.startsWith("\\") || Regex("^[A-Za-z]:").containsMatchIn(raw)) {
+        if (raw.startsWith("/") || raw.startsWith("\\") || WIN_DRIVE_REGEX.containsMatchIn(raw)) {
             throw SecurityException("Absolute paths are forbidden outside workspace: $relativePath")
         }
         if (normalized.isEmpty()) {
@@ -151,6 +152,7 @@ object WorkspaceFileOps {
                 isError = true
             )
         }
+        if (len == 0L) return WorkspaceFileResult("$relativePath (0 lines, empty)")
         val bytes = file.readBytes()
         if (looksBinary(bytes)) {
             return WorkspaceFileResult(
@@ -158,17 +160,39 @@ object WorkspaceFileOps {
                 isError = true
             )
         }
-        val text = String(bytes, Charsets.UTF_8)
-        val lines = if (text.isEmpty()) emptyList() else text.split('\n')
-        if (lines.isEmpty()) {
-            return WorkspaceFileResult("$relativePath (0 lines, empty)")
+        // Zero-allocation byte-level newline scan: decode UTF-8 ONLY for the requested line window!
+        val reqStart = startLine.coerceAtLeast(1)
+        val reqEnd = endLine.coerceIn(reqStart, reqStart + 400)
+        var totalLines = 1
+        var lineStartByte = 0
+        var winStartByte = -1
+        var winEndByte = -1
+        var lastLineStart = 0
+        val nBytes = bytes.size
+        for (i in 0 until nBytes) {
+            if (bytes[i] == '\n'.code.toByte()) {
+                if (totalLines == reqStart) winStartByte = lineStartByte
+                if (totalLines == reqEnd) winEndByte = i
+                totalLines++
+                lineStartByte = i + 1
+                lastLineStart = lineStartByte
+            }
         }
-        val s = startLine.coerceIn(1, lines.size)
-        val e = endLine.coerceIn(s, (s + 400).coerceAtMost(lines.size))
-        val slice = buildString {
-            append("$relativePath (lines $s-$e of ${lines.size}):\n")
-            for (idx in s..e) {
-                append(idx).append(": ").append(lines[idx - 1]).append('\n')
+        if (totalLines == reqStart) winStartByte = lineStartByte
+        if (winEndByte < 0) winEndByte = nBytes
+        val s = reqStart.coerceAtMost(totalLines)
+        val e = reqEnd.coerceIn(s, totalLines)
+        if (winStartByte < 0) {
+            winStartByte = lastLineStart
+            winEndByte = nBytes
+        }
+        val sliceText = String(bytes, winStartByte, (winEndByte - winStartByte).coerceAtLeast(0), Charsets.UTF_8)
+        val sliceLines = sliceText.split('\n')
+        val slice = buildString(sliceText.length + 128) {
+            append("$relativePath (lines $s-$e of $totalLines):\n")
+            val count = minOf(sliceLines.size, e - s + 1)
+            for (idx in 0 until count) {
+                append(s + idx).append(": ").append(sliceLines[idx]).append('\n')
             }
         }.trimEnd()
         return WorkspaceFileResult(slice.take(MAX_READ_BYTES))
@@ -296,12 +320,58 @@ object WorkspaceFileOps {
         val limit = maxMatches.coerceIn(1, MAX_GREP_MATCHES)
         val hits = mutableListOf<String>()
 
+        val fastNeedleBytes: ByteArray? = if (!isRegex && caseSensitive && pattern.all { it.code < 128 }) {
+            pattern.toByteArray(Charsets.UTF_8)
+        } else null
+        val bmhSkip: IntArray? = fastNeedleBytes?.let { nd ->
+            IntArray(256) { nd.size }.also { tbl ->
+                for (k in 0 until nd.size - 1) tbl[nd[k].toInt() and 0xFF] = nd.size - 1 - k
+            }
+        }
+
         fun searchFile(file: File) {
             if (hits.size >= limit) return
-            if (!file.isFile || file.length() > MAX_READ_BYTES * 2L) return
+            val len = file.length()
+            if (!file.isFile || len == 0L || len > MAX_READ_BYTES * 2L) return
             val bytes = runCatching { file.readBytes() }.getOrNull() ?: return
             if (looksBinary(bytes)) return
             val rel = file.canonicalFile.path.removePrefix(rootPrefix).replace(File.separatorChar, '/')
+            if (fastNeedleBytes != null && bmhSkip != null) {
+                // Zero-allocation BMH byte search: skips non-matching files/lines with ZERO String allocations!
+                val m = fastNeedleBytes.size
+                val n = bytes.size
+                if (m > n) return
+                val lastIdx = m - 1
+                val lastByte = fastNeedleBytes[lastIdx]
+                var i = 0
+                val maxI = n - m
+                var lineNum = 1
+                var lastCountedPos = 0
+                while (i <= maxI && hits.size < limit) {
+                    val eb = bytes[i + lastIdx]
+                    if (eb == lastByte) {
+                        var j = lastIdx - 1
+                        while (j >= 0 && bytes[i + j] == fastNeedleBytes[j]) j--
+                        if (j < 0) {
+                            for (p in lastCountedPos until i) if (bytes[p] == '\n'.code.toByte()) lineNum++
+                            lastCountedPos = i
+                            var ls = i
+                            while (ls > 0 && bytes[ls - 1] != '\n'.code.toByte()) ls--
+                            var le = i + m
+                            while (le < n && bytes[le] != '\n'.code.toByte()) le++
+                            val lineStr = String(bytes, ls, le - ls, Charsets.UTF_8).trimEnd().take(200)
+                            hits += "$rel:$lineNum: $lineStr"
+                            // Jump to next line so a single line is reported at most once
+                            for (p in lastCountedPos until le) if (bytes[p] == '\n'.code.toByte()) lineNum++
+                            lastCountedPos = le
+                            i = le + 1
+                            continue
+                        }
+                    }
+                    i += bmhSkip[eb.toInt() and 0xFF]
+                }
+                return
+            }
             val lines = String(bytes, Charsets.UTF_8).split('\n')
             for (i in lines.indices) {
                 if (hits.size >= limit) break
@@ -311,9 +381,7 @@ object WorkspaceFileOps {
                 } else {
                     line.contains(pattern, ignoreCase = !caseSensitive)
                 }
-                if (matched) {
-                    hits += "$rel:${i + 1}: ${line.trimEnd().take(200)}"
-                }
+                if (matched) hits += "$rel:${i + 1}: ${line.trimEnd().take(200)}"
             }
         }
 
@@ -379,23 +447,22 @@ object WorkspaceFileOps {
         return buildString {
             append("--- a/").append(path).append("\n+++ b/").append(path).append('\n')
             append("@@ -${prefix + 1},${removed.size} +${prefix + 1},${added.size} @@\n")
-            var emitted = 0
+            var changedEmitted = 0
             val ctxStart = (prefix - 1).coerceAtLeast(0)
             for (i in ctxStart until prefix) {
                 append(' ').append(oldLines[i]).append('\n')
-                emitted++
             }
             for (line in removed) {
-                if (emitted >= maxLines) break
+                if (changedEmitted >= maxLines) break
                 append('-').append(line).append('\n')
-                emitted++
+                changedEmitted++
             }
             for (line in added) {
-                if (emitted >= maxLines) break
+                if (changedEmitted >= maxLines) break
                 append('+').append(line).append('\n')
-                emitted++
+                changedEmitted++
             }
-            val remaining = (removed.size + added.size) - emitted
+            val remaining = (removed.size + added.size) - changedEmitted
             if (remaining > 0) append("... ($remaining more diff lines)")
         }.trimEnd()
     }
@@ -436,8 +503,8 @@ object WorkspaceFileOps {
         return count
     }
 
-    private fun looksBinary(bytes: ByteArray): Boolean {
-        val probe = minOf(bytes.size, 4096)
+    private fun looksBinary(bytes: ByteArray, length: Int = bytes.size): Boolean {
+        val probe = minOf(length, 4096)
         for (i in 0 until probe) {
             if (bytes[i] == 0.toByte()) return true
         }

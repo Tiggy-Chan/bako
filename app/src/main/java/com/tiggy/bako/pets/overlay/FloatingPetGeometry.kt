@@ -119,10 +119,11 @@ object FloatingPetGeometry {
         } else {
             (screenWidthPx - petSizePx - edgeMarginPx).coerceAtLeast(edgeMarginPx)
         }
-        val minY = (screenHeightPx * 0.08f).roundToInt()
-        val maxY = (screenHeightPx * 0.88f - petSizePx).roundToInt().coerceAtLeast(minY + 1)
+        val hardMaxY = (screenHeightPx - petSizePx).coerceAtLeast(0)
+        val minY = (screenHeightPx * 0.08f).roundToInt().coerceIn(0, hardMaxY)
+        val maxY = (screenHeightPx * 0.88f - petSizePx).roundToInt().coerceIn(minY, hardMaxY)
         val clampedY = currentYPx.coerceIn(minY, maxY)
-        val yFraction = if (screenHeightPx > 0) (clampedY.toFloat() / screenHeightPx.toFloat()).coerceIn(0.08f, 0.88f) else 0.62f
+        val yFraction = if (screenHeightPx > 0) (clampedY.toFloat() / screenHeightPx.toFloat()).coerceIn(0f, 1f) else 0.62f
         return SnapTarget(side = side, snappedXPx = targetX, snappedYPx = clampedY, yFraction = yFraction)
     }
 
@@ -139,7 +140,10 @@ object FloatingPetGeometry {
     ): RadialMenuLayout {
         val opensRight = dockedSide == FloatingEdgeSide.Left
         val useList = screenWidthDp < 340f || screenHeightDp < 520f || itemCount > 5
-        if (useList || itemCount <= 0) {
+        if (itemCount <= 0) {
+            return RadialMenuLayout(useCompactListFallback = useList, opensTowardRight = opensRight, slots = emptyList())
+        }
+        if (useList) {
             val dir = if (opensRight) 1 else -1
             val slots = (0 until itemCount).map { idx ->
                 RadialSlotOffset(dxPx = dir * (radiusPx / 2), dyPx = (idx - itemCount / 2) * (radiusPx / 2))

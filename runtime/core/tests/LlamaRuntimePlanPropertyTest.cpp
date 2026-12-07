@@ -84,8 +84,19 @@ static void ProveHexagonIovaInvariants() {
         in.allowOpenClOverflow = (rng() % 2) == 1;
 
         const auto p = PlanHexagonOffload(in);
-        if (in.availSessions == 0) {
-            assert(!p.valid);
+        if (!p.valid) {
+            // Invalid plan is ONLY permitted when no sessions exist OR weights exceed HTP safe ceiling
+            // with either unknown blockCount==0 or even 1 layer exceeding totalSafeWeightBytes (CE-14 / INV-1).
+            assert(p.neededSessions == 0 && p.nGpuLayers == 0);
+            if (in.availSessions > 0) {
+                const bool isLarge = in.activeTrunkBytes > 3ULL * kGiB;
+                const uint64_t hexBytes = in.hexagonSupportedBytes > 0 ? in.hexagonSupportedBytes : in.activeTrunkBytes;
+                const uint64_t maxW = kHexagonSessionVmemSafeBytes - (isLarge ? kHexagonComputeUbatch64Bytes : 400ULL * kMiB) - kHexagonOverheadBytes;
+                const uint64_t totalSafe = std::min(in.availSessions, kMaxHexagonSessions) * maxW;
+                assert(hexBytes > totalSafe);
+                assert(!(in.allowOpenClOverflow && in.hasOpenCl && in.expertCount == 0));
+                assert(in.blockCount <= 0 || static_cast<int32_t>(std::floor(static_cast<double>(in.blockCount) * static_cast<double>(totalSafe) / static_cast<double>(hexBytes))) < 1);
+            }
             continue;
         }
         assert(p.valid);
@@ -108,17 +119,16 @@ static void ProveHexagonIovaInvariants() {
             : (p.nUbatch >= 128 ? kHexagonComputeUbatch128Bytes : kHexagonComputeUbatch64Bytes);
         const uint64_t hexBytes = in.hexagonSupportedBytes > 0 ? in.hexagonSupportedBytes : in.activeTrunkBytes;
 
-        if (!p.spillDenseToOpenCl && in.blockCount > 0) {
+        if (!p.spillDenseToOpenCl) {
             uint64_t offloadedBytes = hexBytes;
             if (p.nGpuLayers > 0) {
-                assert(p.nGpuLayers >= 1 && p.nGpuLayers <= in.blockCount);
+                assert(in.blockCount > 0 && p.nGpuLayers >= 1 && p.nGpuLayers <= in.blockCount);
                 offloadedBytes = static_cast<uint64_t>(
                     std::floor(static_cast<double>(hexBytes) * static_cast<double>(p.nGpuLayers) / static_cast<double>(in.blockCount)));
             }
             const uint64_t perSess = offloadedBytes / p.neededSessions;
-            if (p.nGpuLayers != 1) {
-                assert(perSess + computeBytes + kHexagonOverheadBytes <= kHexagonSessionVmemSafeBytes + kMiB);
-            }
+            // Unconditional INV-1 proof across ALL valid plans (no nGpuLayers != 1 loophole!)
+            assert(perSess + computeBytes + kHexagonOverheadBytes <= kHexagonSessionVmemSafeBytes + kMiB);
         }
     }
 
@@ -319,7 +329,52 @@ static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
     assert(ValidUtf8Sequence(rocket.substr(0, 3), 0, 4, true));
     assert(ValidUtf8Sequence(rocket, 0, 4, false));
 
-    std::printf("[PASS] Prompt N-gram soundness + Qwen4 template balance + UTF-8 proofs\n");
+    // CE-14b: ValidUtf8Sequence out-of-bounds offset and invalid length never UB/underflow
+    assert(!ValidUtf8Sequence("", 0, 1, false));
+    assert(!ValidUtf8Sequence("abc", 3, 1, false));
+    assert(!ValidUtf8Sequence("abc", 99, 2, true));
+    assert(!ValidUtf8Sequence("abc", 0, 0, false));
+    assert(!ValidUtf8Sequence("abc", 0, 5, false));
+
+    // O(1) PromptNgramIndex soundness & equivalence check (5,000 randomized histories)
+    {
+        PromptNgramIndex idx;
+        for (int iter = 0; iter < 5000; ++iter) {
+            const size_t len = 1 + (rng() % 80);
+            std::vector<int32_t> hist(len);
+            for (int32_t& t : hist) t = static_cast<int32_t>(rng() % 8);
+            const int32_t nextTok = static_cast<int32_t>(rng() % 8);
+            const int maxD = 1 + static_cast<int>(rng() % 6);
+            idx.Reset();
+            const auto dFast = idx.LookupWithNext(hist, nextTok, maxD, 3);
+            assert(static_cast<int>(dFast.size()) <= maxD);
+            if (!dFast.empty()) {
+                std::vector<int32_t> full = hist;
+                full.push_back(nextTok);
+                const size_t suf = full.size() - 3;
+                bool witnessed = false;
+                for (size_t i = 0; i < suf; ++i) {
+                    if (full[i] == full[suf] && full[i + 1] == full[suf + 1] && full[i + 2] == full[suf + 2]) {
+                        bool ok = true;
+                        for (size_t j = 0; j < dFast.size(); ++j) {
+                            if (i + 3 + j >= full.size() || full[i + 3 + j] != dFast[j]) { ok = false; break; }
+                        }
+                        if (ok) { witnessed = true; break; }
+                    }
+                }
+                assert(witnessed);
+            }
+        }
+    }
+    // Huge-finite float check for bitwise IEEE-754 SelectMtpDraftCandidate (no sum overflow)
+    {
+        std::vector<float> huge(64, 1.0e35f);
+        huge[7] = 1.0e35f + 1.0e34f;
+        const auto d = SelectMtpDraftCandidate(huge.data(), static_cast<int32_t>(huge.size()), 0.5f);
+        assert(d.accepted && d.tokenId == 7);
+    }
+
+    std::printf("[PASS] Prompt N-gram O(1) index + Qwen4 template balance + UTF-8 + huge-float proofs\n");
 }
 
 int main() {

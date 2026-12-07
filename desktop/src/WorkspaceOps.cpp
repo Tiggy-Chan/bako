@@ -129,22 +129,21 @@ std::string BuildCompactDiff(const std::string& relPath,
     out << "--- a/" << relPath << "\n+++ b/" << relPath << "\n";
     out << "@@ -" << (prefix + 1) << "," << (remEnd - remStart)
         << " +" << (prefix + 1) << "," << (addEnd - addStart) << " @@\n";
-    size_t emitted = 0;
+    size_t changedEmitted = 0;
     if (prefix > 0) {
         out << ' ' << oldLines[prefix - 1] << '\n';
-        ++emitted;
     }
-    for (size_t i = remStart; i < remEnd && emitted < maxLines; ++i) {
+    for (size_t i = remStart; i < remEnd && changedEmitted < maxLines; ++i) {
         out << '-' << oldLines[i] << '\n';
-        ++emitted;
+        ++changedEmitted;
     }
-    for (size_t i = addStart; i < addEnd && emitted < maxLines; ++i) {
+    for (size_t i = addStart; i < addEnd && changedEmitted < maxLines; ++i) {
         out << '+' << newLines[i] << '\n';
-        ++emitted;
+        ++changedEmitted;
     }
     const size_t totalChanged = (remEnd - remStart) + (addEnd - addStart);
-    if (totalChanged > emitted) {
-        out << "... (" << (totalChanged - emitted) << " more diff lines)";
+    if (totalChanged > changedEmitted) {
+        out << "... (" << (totalChanged - changedEmitted) << " more diff lines)";
     }
     std::string s = out.str();
     while (!s.empty() && s.back() == '\n') s.pop_back();

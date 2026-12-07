@@ -1521,6 +1521,7 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             bool keepGoing = emitToken(curToken);
             std::vector<llama_token> drafts, verifyTokens;
             std::vector<float> draftH(embdDim, 0.0f), verifyH, syncH;
+            PromptNgramIndex ngramIndex;
 
             while (keepGoing && !impl_->cancelled.load() && generated < request.maxNewTokens && currentPos + 1 < impl_->contextTokens) {
                 drafts.clear();
@@ -1543,9 +1544,7 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
                     llama_memory_seq_rm(mtpMem, 0, static_cast<llama_pos>(currentPos), -1);
                 }
                 if (drafts.empty() && maxStep >= 1 && !impl_->kvTokens.empty()) {
-                    std::vector<int32_t> probe = impl_->kvTokens;
-                    probe.push_back(curToken);
-                    for (int32_t t : LookupPromptNgramDraft(probe, std::min(maxStep, 3), 3)) {
+                    for (int32_t t : ngramIndex.LookupWithNext(impl_->kvTokens, curToken, std::min(maxStep, 3), 3)) {
                         std::string sp;
                         if (isStopToken(t, sp)) break;
                         drafts.push_back(t);

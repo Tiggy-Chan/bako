@@ -142,7 +142,16 @@ class McpServerHandler(
                 val requested = params.optString("protocolVersion").trim()
                 val negotiated = if (requested in SUPPORTED_PROTOCOL_VERSIONS) requested else LATEST_PROTOCOL_VERSION
                 val sessionId = "bako-mcp-${UUID.randomUUID().toString().replace("-", "").take(16)}"
-                sessions[sessionId] = System.currentTimeMillis()
+                val nowMs = System.currentTimeMillis()
+                if (sessions.size >= MAX_SESSIONS) {
+                    val cutoff = nowMs - SESSION_TTL_MS
+                    sessions.entries.removeIf { it.value < cutoff }
+                    while (sessions.size >= MAX_SESSIONS) {
+                        val oldest = sessions.entries.minByOrNull { it.value }?.key ?: break
+                        sessions.remove(oldest)
+                    }
+                }
+                sessions[sessionId] = nowMs
                 val result = JSONObject()
                     .put("protocolVersion", negotiated)
                     .put(
@@ -267,16 +276,7 @@ class McpServerHandler(
     }
 
     private fun buildToolAnnotations(name: String): JSONObject {
-        val readOnly = name in setOf(
-            "list_local_capabilities",
-            "search_knowledge_base",
-            "run_decision_analysis",
-            "scan_document_ocr",
-            "transcribe_audio",
-            "list_files",
-            "read_file",
-            "grep_search"
-        )
+        val readOnly = name in READ_ONLY_TOOLS
         val destructive = name == "delete_file"
         return JSONObject()
             .put("readOnlyHint", readOnly)
@@ -290,6 +290,12 @@ class McpServerHandler(
         val SUPPORTED_PROTOCOL_VERSIONS = setOf("2025-03-26", "2024-11-05")
         const val HEADER_SESSION_ID = "Mcp-Session-Id"
         const val HEADER_PROTOCOL_VERSION = "MCP-Protocol-Version"
+        private const val MAX_SESSIONS = 128
+        private const val SESSION_TTL_MS = 24L * 60L * 60L * 1000L
+        private val READ_ONLY_TOOLS = setOf(
+            "list_local_capabilities", "search_knowledge_base", "run_decision_analysis",
+            "scan_document_ocr", "transcribe_audio", "list_files", "read_file", "grep_search"
+        )
 
         fun jsonRpcResult(id: Any, result: JSONObject): JSONObject = JSONObject()
             .put("jsonrpc", "2.0")

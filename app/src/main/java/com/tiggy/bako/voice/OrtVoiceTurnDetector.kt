@@ -294,6 +294,22 @@ object WhisperMelExtractor {
     private val MEL_FILTER_END = IntArray(N_MELS) // exclusive
     private val MEL_FILTER_WEIGHTS: Array<DoubleArray> = buildSlaneyMelFilterbank()
 
+    // Precomputed exact mel-filterbank energies of a unit-constant (1.0) Hann-windowed 400-pt frame.
+    // Because STFT power is quadratic in amplitude, any frame of constant sample value `c` has
+    // exact mel energy `c * c * HANN_CONST_MEL_ENERGY[m]` with zero FFT work!
+    private val HANN_CONST_MEL_ENERGY: DoubleArray = run {
+        val unitPower = computeFft400PowerSpectrum(HANN_WINDOW.copyOf())
+        DoubleArray(N_MELS) { m ->
+            val start = MEL_FILTER_START[m]
+            val end = MEL_FILTER_END[m]
+            val weights = MEL_FILTER_WEIGHTS[m]
+            var e = 0.0
+            var wi = 0
+            for (b in start until end) e += weights[wi++] * unitPower[b]
+            e
+        }
+    }
+
     /**
      * Fits arbitrary-length 16 kHz mono PCM into the exact 8-second (128,000-sample) window:
      * keeps the tail if longer, or left-pads zeros if shorter so speech ends at the right edge.
@@ -313,75 +329,127 @@ object WhisperMelExtractor {
      * Extracts `[80, 800]` row-major log-mel features (`FloatArray(64_000)`) for Smart-Turn v3.2.
      */
     fun extract(pcm16k: FloatArray): FloatArray {
-        // 1. Fit to 8-second right-aligned window and normalize to zero mean / unit variance.
-        val windowed = prepareWindow(pcm16k)
+        // 1. Right-aligned 8-second window mean/variance without allocating intermediate FloatArray(128_000).
+        val rawLen = pcm16k.size
+        val copyLen = min(rawLen, WINDOW_SAMPLES)
+        val srcStart = rawLen - copyLen
+        val zeroPrefixLen = WINDOW_SAMPLES - copyLen // leading zero-padded samples
+
         var sum = 0.0
-        for (i in 0 until WINDOW_SAMPLES) {
-            val s = windowed[i].toDouble()
-            sum += if (s.isFinite()) s else 0.0
+        for (i in 0 until copyLen) {
+            val s = pcm16k[srcStart + i].toDouble()
+            if (s.isFinite()) sum += s
         }
         val mean = sum / WINDOW_SAMPLES
-        var varSum = 0.0
-        for (i in 0 until WINDOW_SAMPLES) {
-            val raw = windowed[i].toDouble()
+        var varSum = zeroPrefixLen.toDouble() * mean * mean
+        for (i in 0 until copyLen) {
+            val raw = pcm16k[srcStart + i].toDouble()
             val d = (if (raw.isFinite()) raw else 0.0) - mean
             varSum += d * d
         }
         val invStd = 1.0 / sqrt(varSum / WINDOW_SAMPLES + NORM_EPS)
+        val constNormVal = -mean * invStd
 
-        // 2. Reflect-pad 200 samples on both ends (total length = 128,400).
-        val padded = DoubleArray(WINDOW_SAMPLES + 2 * PAD_SAMPLES)
-        for (i in 0 until WINDOW_SAMPLES) {
-            val raw = windowed[i].toDouble()
-            val clean = if (raw.isFinite()) raw else 0.0
-            padded[PAD_SAMPLES + i] = (clean - mean) * invStd
-        }
-        for (i in 0 until PAD_SAMPLES) {
-            // Reflect around edge sample index 0 (matches NumPy/PyTorch reflect padding).
-            padded[i] = padded[PAD_SAMPLES + (PAD_SAMPLES - i)]
-            padded[PAD_SAMPLES + WINDOW_SAMPLES + i] =
-                padded[PAD_SAMPLES + WINDOW_SAMPLES - 2 - i]
-        }
+        // Exact analytic skip for all leading frames lying purely inside the constant zero-padded prefix.
+        val constEndPadded = if (zeroPrefixLen > PAD_SAMPLES) PAD_SAMPLES + zeroPrefixLen else 0
+        val constFrames = if (constEndPadded >= N_FFT) {
+            min(N_FRAMES, (constEndPadded - N_FFT) / HOP_LENGTH + 1)
+        } else 0
 
-        // 3. Per-frame exact 400-point STFT power spectrum + sparse Slaney mel projection.
-        val frameBuf = DoubleArray(N_FFT)
-        val stageRe = DoubleArray(N1 * N2)
-        val stageIm = DoubleArray(N1 * N2)
-        val fft16Re = DoubleArray(N1)
-        val fft16Im = DoubleArray(N1)
-        val powerBins = DoubleArray(N_FREQ_BINS)
-
-        val logMel = DoubleArray(OUTPUT_SIZE)
-        var maxLog = Double.NEGATIVE_INFINITY
-
-        for (frame in 0 until N_FRAMES) {
-            val offset = frame * HOP_LENGTH
-            for (n in 0 until N_FFT) {
-                frameBuf[n] = padded[offset + n] * HANN_WINDOW[n]
-            }
-            computeFft400PowerSpectrum(frameBuf, stageRe, stageIm, fft16Re, fft16Im, powerBins)
-
-            for (m in 0 until N_MELS) {
-                val start = MEL_FILTER_START[m]
-                val end = MEL_FILTER_END[m]
-                val weights = MEL_FILTER_WEIGHTS[m]
-                var energy = 0.0
-                var wi = 0
-                for (b in start until end) {
-                    energy += weights[wi++] * powerBins[b]
+        // Allocate padded buffer ONLY for the active tail starting at `constFrames * HOP_LENGTH`!
+        val activeStartPadded = constFrames * HOP_LENGTH
+        val totalPaddedLen = WINDOW_SAMPLES + 2 * PAD_SAMPLES
+        val activePaddedLen = totalPaddedLen - activeStartPadded
+        val activePadded = if (constFrames < N_FRAMES) DoubleArray(activePaddedLen) else DoubleArray(0)
+        if (constFrames < N_FRAMES) {
+            val nonConstStartPadded = PAD_SAMPLES + zeroPrefixLen
+            val fillEnd = min(activePaddedLen, max(0, nonConstStartPadded - activeStartPadded))
+            if (fillEnd > 0) java.util.Arrays.fill(activePadded, 0, fillEnd, constNormVal)
+            // Left reflect pad (only needed when activeStartPadded < PAD_SAMPLES, i.e. constFrames == 0)
+            val mainStart = max(PAD_SAMPLES, activeStartPadded)
+            val mainEnd = PAD_SAMPLES + WINDOW_SAMPLES
+            for (p in mainStart until mainEnd) {
+                val wIdx = p - PAD_SAMPLES
+                if (wIdx >= zeroPrefixLen) {
+                    val raw = pcm16k[srcStart + (wIdx - zeroPrefixLen)].toDouble()
+                    activePadded[p - activeStartPadded] = ((if (raw.isFinite()) raw else 0.0) - mean) * invStd
                 }
-                val lv = log10(max(energy, LOG_FLOOR))
-                logMel[m * N_FRAMES + frame] = lv
-                if (lv > maxLog) maxLog = lv
+            }
+            if (activeStartPadded < PAD_SAMPLES) {
+                for (i in activeStartPadded until PAD_SAMPLES) {
+                    activePadded[i - activeStartPadded] = activePadded[PAD_SAMPLES + (PAD_SAMPLES - i) - activeStartPadded]
+                }
+            }
+            // Right reflect pad
+            for (i in 0 until PAD_SAMPLES) {
+                val dstIdx = PAD_SAMPLES + WINDOW_SAMPLES + i - activeStartPadded
+                val srcIdx = PAD_SAMPLES + WINDOW_SAMPLES - 2 - i - activeStartPadded
+                activePadded[dstIdx] = activePadded[srcIdx]
             }
         }
 
-        // 4. Dynamic range clamp & Whisper normalization: (clamp(logSpec, max - 8) + 4) / 4.
-        val floor = maxLog - DYNAMIC_RANGE_DB
+        // Write log10 directly into FloatArray(64_000) — eliminates 512 KB DoubleArray(64_000) allocation!
         val features = FloatArray(OUTPUT_SIZE)
-        for (i in 0 until OUTPUT_SIZE) {
-            val clamped = max(logMel[i], floor)
-            features[i] = ((clamped + 4.0) / 4.0).toFloat()
+        var maxLog = Float.NEGATIVE_INFINITY
+
+        if (constFrames > 0) {
+            val c2 = constNormVal * constNormVal
+            for (m in 0 until N_MELS) {
+                val lv = log10(max(c2 * HANN_CONST_MEL_ENERGY[m], LOG_FLOOR)).toFloat()
+                if (lv > maxLog) maxLog = lv
+                val rowBase = m * N_FRAMES
+                java.util.Arrays.fill(features, rowBase, rowBase + constFrames, lv)
+            }
+        }
+
+        if (constFrames < N_FRAMES) {
+            val frameBuf = DoubleArray(N_FFT)
+            val stageRe = DoubleArray(N1 * N2)
+            val stageIm = DoubleArray(N1 * N2)
+            val fft16Re = DoubleArray(N1)
+            val fft16Im = DoubleArray(N1)
+            val powerBins = DoubleArray(N_FREQ_BINS)
+            val tRe = DoubleArray(25)
+            val tIm = DoubleArray(25)
+
+            for (frame in constFrames until N_FRAMES) {
+                val offset = frame * HOP_LENGTH - activeStartPadded
+                for (n in 0 until N_FFT) {
+                    frameBuf[n] = activePadded[offset + n] * HANN_WINDOW[n]
+                }
+                computeFft400PowerSpectrum(frameBuf, stageRe, stageIm, fft16Re, fft16Im, powerBins, tRe, tIm)
+
+                for (m in 0 until N_MELS) {
+                    val start = MEL_FILTER_START[m]
+                    val end = MEL_FILTER_END[m]
+                    val weights = MEL_FILTER_WEIGHTS[m]
+                    var energy = 0.0
+                    var wi = 0
+                    for (b in start until end) energy += weights[wi++] * powerBins[b]
+                    val lv = log10(max(energy, LOG_FLOOR)).toFloat()
+                    features[m * N_FRAMES + frame] = lv
+                    if (lv > maxLog) maxLog = lv
+                }
+            }
+        }
+
+        // 4. In-place dynamic range clamp & Whisper normalization: (clamp(logSpec, max - 8) + 4) * 0.25.
+        val floor = (maxLog - DYNAMIC_RANGE_DB).toFloat()
+        if (constFrames > 0) {
+            for (m in 0 until N_MELS) {
+                val rowBase = m * N_FRAMES
+                val constClamped = max(features[rowBase], floor)
+                java.util.Arrays.fill(features, rowBase, rowBase + constFrames, (constClamped + 4.0f) * 0.25f)
+                for (f in constFrames until N_FRAMES) {
+                    val v = features[rowBase + f]
+                    features[rowBase + f] = ((if (v > floor) v else floor) + 4.0f) * 0.25f
+                }
+            }
+        } else {
+            for (i in 0 until OUTPUT_SIZE) {
+                val v = features[i]
+                features[i] = ((if (v > floor) v else floor) + 4.0f) * 0.25f
+            }
         }
         return features
     }
@@ -396,10 +464,12 @@ object WhisperMelExtractor {
         stageIm: DoubleArray = DoubleArray(N1 * N2),
         fft16Re: DoubleArray = DoubleArray(N1),
         fft16Im: DoubleArray = DoubleArray(N1),
-        powerOut: DoubleArray = DoubleArray(N_FREQ_BINS)
+        powerOut: DoubleArray = DoubleArray(N_FREQ_BINS),
+        tRe: DoubleArray = DoubleArray(0),
+        tIm: DoubleArray = DoubleArray(0)
     ): DoubleArray {
-        // Stage 1: 16 independent 25-point real DFTs along n2 (stride 16).
-        // G[n1, k2] = sum_{n2=0..24} x[16*n2 + n1] * exp(-i * 2*pi * n2 * k2 / 25)
+        // Stage 1: 16 independent 25-point real DFTs along n2 (stride 16) with conjugate symmetry.
+        // Tight loop keeps all accumulators in CPU FP registers (zero stack spill on JVM/ART).
         for (n1 in 0 until N1) {
             var dc = 0.0
             var idx = n1
@@ -407,8 +477,9 @@ object WhisperMelExtractor {
                 dc += input400[idx]
                 idx += N1
             }
-            stageRe[n1 * N2] = dc
-            stageIm[n1 * N2] = 0.0
+            val outBase = n1 * N2
+            stageRe[outBase] = dc
+            stageIm[outBase] = 0.0
 
             for (k2 in 1 until N2_HALF) {
                 val rowBase = k2 * N2
@@ -421,12 +492,11 @@ object WhisperMelExtractor {
                     im -= sample * SIN25[rowBase + n2]
                     xIdx += N1
                 }
-                stageRe[n1 * N2 + k2] = re
-                stageIm[n1 * N2 + k2] = im
-                // Conjugate symmetry for real input: G[n1, 25 - k2] = conj(G[n1, k2])
+                stageRe[outBase + k2] = re
+                stageIm[outBase + k2] = im
                 val mirror = N2 - k2
-                stageRe[n1 * N2 + mirror] = re
-                stageIm[n1 * N2 + mirror] = -im
+                stageRe[outBase + mirror] = re
+                stageIm[outBase + mirror] = -im
             }
         }
 
@@ -806,7 +876,7 @@ class VoiceTurnCoordinator(
 
         val vadProb = evaluateVad(pcmChunk)
         lastVadProb = vadProb
-        val dt = config.chunkDurationMs
+        val dt = max(1L, config.chunkDurationMs)
 
         return when (currentState) {
             VoiceTurnState.Listening -> handleListeningLocked(pcmChunk, vadProb, dt)

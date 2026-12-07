@@ -89,6 +89,13 @@ object GgufHeaderParser {
     private val IMAGE_ARCHS = setOf("flux", "flux2", "flux3", "sd", "sdxl", "sd3", "z_image", "ernie_image", "chroma", "qwen_image")
 
     private val WANTED_KEYS = setOf("general.architecture", "general.name", "general.file_type")
+    private val EFFORT_LOW_REGEX = Regex("""['"]low['"]""")
+    private val EFFORT_MED_REGEX = Regex("""['"]medium['"]""")
+    private val EFFORT_HIGH_REGEX = Regex("""['"]high['"]""")
+    private val EFFORT_XHIGH_REGEX = Regex("""['"]xhigh['"]""")
+    private val EFFORT_MAX_REGEX = Regex("""['"]max['"]""")
+    private const val MAX_SKIP_DEPTH = 8
+    private const val MAX_SKIP_OPS = 4_000_000L
 
     private const val MAX_CHAT_TEMPLATE_BYTES = 128 * 1024
     private val capabilityCache = ConcurrentHashMap<String, ModelCapabilityProfile>()
@@ -112,7 +119,10 @@ object GgufHeaderParser {
             var fileType: Int? = null
             var contextLength: Int? = null
             var chatTemplate: String? = null
-            var remainingCore = WANTED_KEYS.size
+            var sawArch = false
+            var sawName = false
+            var sawFileType = false
+            val skipBudget = longArrayOf(MAX_SKIP_OPS)
 
             for (i in 0L until kvCount) {
                 val key = readKeyOrSkip(dis)
@@ -122,19 +132,19 @@ object GgufHeaderParser {
                 if (key != null && (key in WANTED_KEYS || isContextKey || isTemplateKey)) {
                     when {
                         key == "general.architecture" -> {
-                            if (valueType == TYPE_STRING) arch = readStringLE(dis) else skipValue(dis, valueType)
-                            remainingCore--
+                            if (valueType == TYPE_STRING) arch = readStringLE(dis) else skipValue(dis, valueType, 0, skipBudget)
+                            sawArch = true
                         }
                         key == "general.name" -> {
-                            if (valueType == TYPE_STRING) name = readStringLE(dis) else skipValue(dis, valueType)
-                            remainingCore--
+                            if (valueType == TYPE_STRING) name = readStringLE(dis) else skipValue(dis, valueType, 0, skipBudget)
+                            sawName = true
                         }
                         key == "general.file_type" -> {
-                            fileType = readIntLike(dis, valueType)
-                            remainingCore--
+                            fileType = readIntLike(dis, valueType, skipBudget)
+                            sawFileType = true
                         }
                         isContextKey -> {
-                            val parsedCtx = readIntLike(dis, valueType)
+                            val parsedCtx = readIntLike(dis, valueType, skipBudget)
                             if (parsedCtx != null && parsedCtx > 0) {
                                 if (contextLength == null || (arch != null && key == "$arch.context_length")) {
                                     contextLength = parsedCtx
@@ -145,14 +155,15 @@ object GgufHeaderParser {
                             if (valueType == TYPE_STRING) {
                                 chatTemplate = readStringLE(dis, maxBytes = MAX_CHAT_TEMPLATE_BYTES)
                             } else {
-                                skipValue(dis, valueType)
+                                skipValue(dis, valueType, 0, skipBudget)
                             }
                         }
                     }
-                    if (!readCapabilities && remainingCore <= 0) break
-                    if (readCapabilities && remainingCore <= 0 && contextLength != null && chatTemplate != null) break
+                    val coreDone = sawArch && sawName && sawFileType
+                    if (!readCapabilities && coreDone) break
+                    if (readCapabilities && coreDone && contextLength != null && chatTemplate != null) break
                 } else {
-                    skipValue(dis, valueType)
+                    skipValue(dis, valueType, 0, skipBudget)
                 }
             }
 
@@ -172,13 +183,13 @@ object GgufHeaderParser {
         }
     }
 
-    private fun readIntLike(dis: DataInputStream, valueType: Int): Int? = when (valueType) {
+    private fun readIntLike(dis: DataInputStream, valueType: Int, skipBudget: LongArray): Int? = when (valueType) {
         TYPE_UINT32, TYPE_INT32 -> readIntLE(dis)
         TYPE_UINT64, TYPE_INT64 -> readLongLE(dis).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
         TYPE_UINT16, TYPE_INT16 -> readShortLE(dis)
         TYPE_UINT8, TYPE_INT8 -> dis.readUnsignedByte()
         else -> {
-            skipValue(dis, valueType)
+            skipValue(dis, valueType, 0, skipBudget)
             null
         }
     }
@@ -249,16 +260,11 @@ object GgufHeaderParser {
                 tplLower.contains("thinking_effort")
             if (hasEffortParam) {
                 val list = mutableListOf(ModelEffortOption(ReasoningEffort.Off, "off"))
-                val hasLow = Regex("""['"]low['"]""").containsMatchIn(tplLower)
-                val hasMed = Regex("""['"]medium['"]""").containsMatchIn(tplLower)
-                val hasHigh = Regex("""['"]high['"]""").containsMatchIn(tplLower)
-                val hasXHigh = Regex("""['"]xhigh['"]""").containsMatchIn(tplLower)
-                val hasMax = Regex("""['"]max['"]""").containsMatchIn(tplLower)
-                if (hasLow) list += ModelEffortOption(ReasoningEffort.Low, "low")
-                if (hasMed) list += ModelEffortOption(ReasoningEffort.Medium, "medium")
-                if (hasHigh) list += ModelEffortOption(ReasoningEffort.High, "high")
-                if (hasXHigh) list += ModelEffortOption(ReasoningEffort.XHigh, "xhigh")
-                else if (hasMax) list += ModelEffortOption(ReasoningEffort.XHigh, "max")
+                if (EFFORT_LOW_REGEX.containsMatchIn(tplLower)) list += ModelEffortOption(ReasoningEffort.Low, "low")
+                if (EFFORT_MED_REGEX.containsMatchIn(tplLower)) list += ModelEffortOption(ReasoningEffort.Medium, "medium")
+                if (EFFORT_HIGH_REGEX.containsMatchIn(tplLower)) list += ModelEffortOption(ReasoningEffort.High, "high")
+                if (EFFORT_XHIGH_REGEX.containsMatchIn(tplLower)) list += ModelEffortOption(ReasoningEffort.XHigh, "xhigh")
+                else if (EFFORT_MAX_REGEX.containsMatchIn(tplLower)) list += ModelEffortOption(ReasoningEffort.XHigh, "max")
                 if (list.size > 1) list else listOf(
                     ModelEffortOption(ReasoningEffort.Off, "off"),
                     ModelEffortOption(ReasoningEffort.Low, "low"),
@@ -755,7 +761,9 @@ object GgufHeaderParser {
         return String(bytes, Charsets.UTF_8)
     }
 
-    private fun skipValue(dis: DataInputStream, valueType: Int) {
+    private fun skipValue(dis: DataInputStream, valueType: Int, depth: Int, skipBudget: LongArray) {
+        if (depth > MAX_SKIP_DEPTH) throw EOFException("GGUF array nesting exceeds $MAX_SKIP_DEPTH")
+        if (--skipBudget[0] < 0L) throw EOFException("GGUF metadata skip budget exceeded")
         when (valueType) {
             TYPE_UINT8, TYPE_INT8, TYPE_BOOL -> skipExactly(dis, 1)
             TYPE_UINT16, TYPE_INT16 -> skipExactly(dis, 2)
@@ -774,7 +782,7 @@ object GgufHeaderParser {
                 if (fixed > 0) {
                     skipExactly(dis, count * fixed)
                 } else {
-                    for (j in 0L until count) skipValue(dis, elemType)
+                    for (j in 0L until count) skipValue(dis, elemType, depth + 1, skipBudget)
                 }
             }
             else -> throw EOFException("Unknown GGUF value type: $valueType")

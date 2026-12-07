@@ -91,7 +91,7 @@ class CompanionInteractionEngine(
     private val shakeCooldownMs: Long = 2_200L
 ) {
     private val recentTapTimes = ArrayDeque<Long>()
-    private var lastShakeAtMs: Long = 0L
+    private var lastShakeAtMs: Long = Long.MIN_VALUE / 4
 
     fun classifyTouchZone(normalizedY: Float): CompanionTouchZone {
         val y = normalizedY.coerceIn(0f, 1f)
@@ -172,7 +172,8 @@ object CompanionRoomStore {
         if (delta <= 0) return
         ensureInitialized(context)
         mutateProfile(context, petId) { cur ->
-            cur.copy(affinityPoints = (cur.affinityPoints + delta).coerceAtMost(9_999))
+            val nextPoints = (cur.affinityPoints.toLong() + delta.toLong()).coerceIn(0L, 9_999L).toInt()
+            cur.copy(affinityPoints = nextPoints)
         }
     }
 
