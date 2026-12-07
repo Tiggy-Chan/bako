@@ -9,45 +9,32 @@
 #include "jni_utf8.h"
 
 namespace {
-
-omni::LocalLlmSession* Session(jlong handle) {
-    return reinterpret_cast<omni::LocalLlmSession*>(handle);
-}
-
-std::string StringValue(JNIEnv* env, jstring value) {
-    return omni::jni::JStringToUtf8(env, value);
-}
-
+omni::LocalLlmSession* Session(jlong handle) { return reinterpret_cast<omni::LocalLlmSession*>(handle); }
+std::string StringValue(JNIEnv* env, jstring value) { return omni::jni::JStringToUtf8(env, value); }
 bool Throw(JNIEnv* env, const std::string& message) {
     omni::jni::ThrowIllegalState(env, message);
     return false;
 }
-
 } // namespace
 
 extern "C" {
-
 JNIEXPORT jlong JNICALL Java_com_tiggy_bako_engine_LocalLlmEngine_nativeCreate(JNIEnv* env, jclass) {
     try {
         auto* session = new (std::nothrow) omni::LocalLlmSession();
         if (session == nullptr) Throw(env, "无法分配 LLM 会话");
         return reinterpret_cast<jlong>(session);
     } catch (const std::exception& e) {
-        Throw(env, std::string("LLM 初始化异常：") + e.what());
-        return 0;
+        Throw(env, std::string("LLM 初始化异常：") + e.what()); return 0;
     } catch (...) {
-        Throw(env, "LLM 初始化发生未知异常");
-        return 0;
+        Throw(env, "LLM 初始化发生未知异常"); return 0;
     }
 }
-
 JNIEXPORT jstring JNICALL Java_com_tiggy_bako_engine_LocalLlmEngine_nativeLoad(
     JNIEnv* env, jclass, jlong handle, jstring config, jstring cache, jint threads, jint contextTokens, jboolean useOpenCl) {
     try {
         if (handle == 0) return omni::jni::Utf8ToJString(env, "LLM 会话已释放");
         std::string error;
-        const bool loaded = Session(handle)->Load(StringValue(env, config), StringValue(env, cache),
-                                                  threads, contextTokens, error, useOpenCl == JNI_TRUE);
+        const bool loaded = Session(handle)->Load(StringValue(env, config), StringValue(env, cache), threads, contextTokens, error, useOpenCl == JNI_TRUE);
         if (env->ExceptionCheck()) return nullptr;
         return loaded ? nullptr : omni::jni::Utf8ToJString(env, error);
     } catch (const std::exception& e) {
@@ -56,19 +43,14 @@ JNIEXPORT jstring JNICALL Java_com_tiggy_bako_engine_LocalLlmEngine_nativeLoad(
         return omni::jni::Utf8ToJString(env, "LLM 加载发生未知异常");
     }
 }
-
 JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalLlmEngine_nativeGenerate(
     JNIEnv* env, jclass, jlong handle, jstring conversationId, jobjectArray roles, jobjectArray contents,
     jint maxNewTokens, jboolean thinking, jfloat temperature, jfloat topP, jfloat repeatPenalty, jobject callback) {
     try {
-        if (handle == 0) {
-            Throw(env, "模型尚未加载");
-            return nullptr;
-        }
+        if (handle == 0) { Throw(env, "模型尚未加载"); return nullptr; }
         if (roles == nullptr || contents == nullptr || callback == nullptr ||
             env->GetArrayLength(roles) != env->GetArrayLength(contents)) {
-            Throw(env, "LLM 对话参数无效");
-            return nullptr;
+            Throw(env, "LLM 对话参数无效"); return nullptr;
         }
         omni::ChatMessages messages;
         const jsize count = env->GetArrayLength(roles);
@@ -78,8 +60,7 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalLlmEngine_nativeGenera
             if (role == nullptr || content == nullptr) {
                 if (role != nullptr) env->DeleteLocalRef(role);
                 if (content != nullptr) env->DeleteLocalRef(content);
-                Throw(env, "对话消息不能为空");
-                return nullptr;
+                Throw(env, "对话消息不能为空"); return nullptr;
             }
             messages.emplace_back(StringValue(env, role), StringValue(env, content));
             env->DeleteLocalRef(role);
@@ -112,8 +93,7 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalLlmEngine_nativeGenera
         if (env->ExceptionCheck()) return nullptr;
         const jclass resultClass = env->FindClass("com/tiggy/bako/engine/NativeLlmResult");
         if (resultClass == nullptr) return nullptr;
-        const jmethodID constructor = env->GetMethodID(resultClass, "<init>",
-            "(ILjava/lang/String;Ljava/lang/String;IIIJJ)V");
+        const jmethodID constructor = env->GetMethodID(resultClass, "<init>", "(ILjava/lang/String;Ljava/lang/String;IIIJJ)V");
         if (constructor == nullptr) {
             env->DeleteLocalRef(resultClass);
             return nullptr;
@@ -121,8 +101,7 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalLlmEngine_nativeGenera
         const jstring text = omni::jni::Utf8ToJString(env, result.text);
         const jstring error = omni::jni::Utf8ToJString(env, result.error);
         jobject value = (text != nullptr && error != nullptr)
-            ? env->NewObject(resultClass, constructor, static_cast<jint>(result.finish), text, error,
-                result.promptTokens, result.generatedTokens, result.droppedMessages,
+            ? env->NewObject(resultClass, constructor, static_cast<jint>(result.finish), text, error, result.promptTokens, result.generatedTokens, result.droppedMessages,
                 static_cast<jlong>(result.prefillUs), static_cast<jlong>(result.decodeUs))
             : nullptr;
         if (text != nullptr) env->DeleteLocalRef(text);
@@ -130,22 +109,17 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalLlmEngine_nativeGenera
         env->DeleteLocalRef(resultClass);
         return value;
     } catch (const std::exception& e) {
-        Throw(env, std::string("LLM 生成异常：") + e.what());
-        return nullptr;
+        Throw(env, std::string("LLM 生成异常：") + e.what()); return nullptr;
     } catch (...) {
-        Throw(env, "LLM 生成发生未知异常");
-        return nullptr;
+        Throw(env, "LLM 生成发生未知异常"); return nullptr;
     }
 }
-
 JNIEXPORT void JNICALL Java_com_tiggy_bako_engine_LocalLlmEngine_nativeCancel(
     JNIEnv*, jclass, jlong handle) {
     if (handle != 0) Session(handle)->Cancel();
 }
-
 JNIEXPORT void JNICALL Java_com_tiggy_bako_engine_LocalLlmEngine_nativeDestroy(
     JNIEnv*, jclass, jlong handle) {
     delete Session(handle);
 }
-
 } // extern "C"

@@ -24,7 +24,6 @@ json.dump({
     "use_template": False,
 }, open(os.path.join(d, "te_config.json"), "w"), indent=2)
 print("wrote", d)
-
 # Vision variant for image editing: the stock visual.mnn reads the condition image (Omni path, mRoPE from the model).
 vl = json.load(open(os.path.join(d, "llm_config.json")))
 vl.update({"hidden_states": True, "hidden_states_output": src["hidden_states_output"]})

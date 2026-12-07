@@ -1,11 +1,6 @@
 package com.tiggy.bako.data
 
-enum class ImageEnhanceAction(val wire: String) {
-    Upscale4x("upscale_4x"),
-    RemoveBackground("remove_bg"),
-    InpaintMask("inpaint"),
-    ControlNetCanny("controlnet_canny")
-}
+enum class ImageEnhanceAction(val wire: String) { Upscale4x("upscale_4x"), RemoveBackground("remove_bg"), InpaintMask("inpaint"), ControlNetCanny("controlnet_canny") }
 
 data class MaskStroke(
     /** Normalized [0f..1f] coordinates relative to image bounds. */

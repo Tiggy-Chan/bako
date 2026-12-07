@@ -20,26 +20,19 @@
 
 namespace bako::desktop {
 namespace {
-
 using json = nlohmann::json;
-
 constexpr size_t kMaxHttpRequestBytes = 8 * 1024 * 1024;
 constexpr size_t kMaxHttpHeaderBytes = 64 * 1024;
-
 struct RawHttpRequest {
     std::string method;
     std::string path;
     std::map<std::string, std::string> headers; // lowercased keys
     std::string body;
 };
-
 std::string ToLower(std::string s) {
-    for (char& c : s) {
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    }
+    for (char& c : s) { if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a'); }
     return s;
 }
-
 std::string TrimAscii(const std::string& s) {
     size_t a = 0;
     while (a < s.size() && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) ++a;
@@ -47,7 +40,6 @@ std::string TrimAscii(const std::string& s) {
     while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) --b;
     return s.substr(a, b - a);
 }
-
 const char* StatusReason(int code) {
     switch (code) {
         case 200: return "OK";
@@ -61,7 +53,6 @@ const char* StatusReason(int code) {
         default:  return "OK";
     }
 }
-
 bool SendAll(int fd, const std::string& data) {
     size_t sent = 0;
     while (sent < data.size()) {
@@ -75,7 +66,6 @@ bool SendAll(int fd, const std::string& data) {
     }
     return true;
 }
-
 void WriteHttpResponse(int fd,
                        int statusCode,
                        const std::string& body,
@@ -86,18 +76,13 @@ void WriteHttpResponse(int fd,
     oss << "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n";
     oss << "Access-Control-Allow-Headers: Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version\r\n";
     oss << "Access-Control-Expose-Headers: Mcp-Session-Id, MCP-Protocol-Version\r\n";
-    for (const auto& [k, v] : extraHeaders) {
-        oss << k << ": " << v << "\r\n";
-    }
-    if (!body.empty()) {
-        oss << "Content-Type: application/json; charset=utf-8\r\n";
-    }
+    for (const auto& [k, v] : extraHeaders) { oss << k << ": " << v << "\r\n"; }
+    if (!body.empty()) { oss << "Content-Type: application/json; charset=utf-8\r\n"; }
     oss << "Content-Length: " << body.size() << "\r\n";
     oss << "Connection: close\r\n\r\n";
     oss << body;
     SendAll(fd, oss.str());
 }
-
 bool DecodeChunked(const std::string& raw, std::string& decoded) {
     decoded.clear();
     size_t pos = 0;
@@ -116,34 +101,25 @@ bool DecodeChunked(const std::string& raw, std::string& decoded) {
         pos = crlf + 2;
         if (chunkLen == 0) return true;
         if (pos + chunkLen + 2 > raw.size()) return false;
-        decoded.append(raw, pos, chunkLen);
-        pos += chunkLen + 2;
+        decoded.append(raw, pos, chunkLen); pos += chunkLen + 2;
     }
     return false;
 }
-
 bool ReadHttpRequest(int fd, RawHttpRequest& outReq, int& outErrStatus) {
     outErrStatus = 400;
     std::string buf;
     char tmp[4096];
     size_t headerEnd = std::string::npos;
-
     while (headerEnd == std::string::npos) {
         struct pollfd pfd{};
-        pfd.fd = fd;
-        pfd.events = POLLIN;
+        pfd.fd = fd; pfd.events = POLLIN;
         const int pr = ::poll(&pfd, 1, 5000);
         if (pr <= 0) return false;
         const ssize_t n = ::recv(fd, tmp, sizeof(tmp), 0);
         if (n <= 0) return false;
-        buf.append(tmp, static_cast<size_t>(n));
-        headerEnd = buf.find("\r\n\r\n");
-        if (headerEnd == std::string::npos && buf.size() > kMaxHttpHeaderBytes) {
-            outErrStatus = 413;
-            return false;
-        }
+        buf.append(tmp, static_cast<size_t>(n)); headerEnd = buf.find("\r\n\r\n");
+        if (headerEnd == std::string::npos && buf.size() > kMaxHttpHeaderBytes) { outErrStatus = 413; return false; }
     }
-
     const std::string headerBlock = buf.substr(0, headerEnd);
     std::istringstream hs(headerBlock);
     std::string requestLine;
@@ -156,7 +132,6 @@ bool ReadHttpRequest(int fd, RawHttpRequest& outReq, int& outErrStatus) {
         const size_t q = outReq.path.find('?');
         if (q != std::string::npos) outReq.path.resize(q);
     }
-
     std::string line;
     while (std::getline(hs, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -164,31 +139,23 @@ bool ReadHttpRequest(int fd, RawHttpRequest& outReq, int& outErrStatus) {
         if (colon == std::string::npos) continue;
         outReq.headers[ToLower(TrimAscii(line.substr(0, colon)))] = TrimAscii(line.substr(colon + 1));
     }
-
     std::string bodyBuf = buf.substr(headerEnd + 4);
     const auto teIt = outReq.headers.find("transfer-encoding");
     const bool isChunked = (teIt != outReq.headers.end() && ToLower(teIt->second).find("chunked") != std::string::npos);
-
     if (isChunked) {
         std::string decoded;
         while (!DecodeChunked(bodyBuf, decoded)) {
-            if (bodyBuf.size() > kMaxHttpRequestBytes) {
-                outErrStatus = 413;
-                return false;
-            }
+            if (bodyBuf.size() > kMaxHttpRequestBytes) { outErrStatus = 413; return false; }
             struct pollfd pfd{};
-            pfd.fd = fd;
-            pfd.events = POLLIN;
+            pfd.fd = fd; pfd.events = POLLIN;
             const int pr = ::poll(&pfd, 1, 5000);
             if (pr <= 0) return false;
             const ssize_t n = ::recv(fd, tmp, sizeof(tmp), 0);
             if (n <= 0) return false;
             bodyBuf.append(tmp, static_cast<size_t>(n));
         }
-        outReq.body = std::move(decoded);
-        return true;
+        outReq.body = std::move(decoded); return true;
     }
-
     size_t contentLength = 0;
     const auto clIt = outReq.headers.find("content-length");
     if (clIt != outReq.headers.end()) {
@@ -197,16 +164,11 @@ bool ReadHttpRequest(int fd, RawHttpRequest& outReq, int& outErrStatus) {
         } catch (...) {
             return false;
         }
-        if (contentLength > kMaxHttpRequestBytes) {
-            outErrStatus = 413;
-            return false;
-        }
+        if (contentLength > kMaxHttpRequestBytes) { outErrStatus = 413; return false; }
     }
-
     while (bodyBuf.size() < contentLength) {
         struct pollfd pfd{};
-        pfd.fd = fd;
-        pfd.events = POLLIN;
+        pfd.fd = fd; pfd.events = POLLIN;
         const int pr = ::poll(&pfd, 1, 5000);
         if (pr <= 0) return false;
         const ssize_t n = ::recv(fd, tmp, sizeof(tmp), 0);
@@ -214,10 +176,8 @@ bool ReadHttpRequest(int fd, RawHttpRequest& outReq, int& outErrStatus) {
         bodyBuf.append(tmp, static_cast<size_t>(n));
     }
     if (bodyBuf.size() > contentLength) bodyBuf.resize(contentLength);
-    outReq.body = std::move(bodyBuf);
-    return true;
+    outReq.body = std::move(bodyBuf); return true;
 }
-
 int ParseReasoningEffort(const std::string& raw) {
     const std::string lower = ToLower(raw);
     if (lower == "low") return 1;
@@ -226,19 +186,13 @@ int ParseReasoningEffort(const std::string& raw) {
     if (lower == "xhigh" || lower == "max") return 4;
     return 0;
 }
-
 } // namespace
-
-HttpServer::HttpServer(std::string host,
-                       uint16_t port,
-                       ServerRuntimeInfo runtimeInfo,
-                       omni::LlamaChatSession* chatSession)
+HttpServer::HttpServer(std::string host, uint16_t port, ServerRuntimeInfo runtimeInfo, omni::LlamaChatSession* chatSession)
     : host_(std::move(host)),
       port_(port),
       runtimeInfo_(runtimeInfo),
       chatSession_(chatSession),
       mcp_(std::move(runtimeInfo)) {}
-
 HttpServer::~HttpServer() {
     Stop();
     if (listenFd_ >= 0) {
@@ -246,66 +200,42 @@ HttpServer::~HttpServer() {
         listenFd_ = -1;
     }
 }
-
-void HttpServer::Stop() {
-    stopRequested_.store(true);
-}
-
+void HttpServer::Stop() { stopRequested_.store(true); }
 bool HttpServer::Run(std::string& outError) {
     listenFd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (listenFd_ < 0) {
-        outError = std::string("socket() failed: ") + std::strerror(errno);
-        return false;
-    }
+    if (listenFd_ < 0) { outError = std::string("socket() failed: ") + std::strerror(errno); return false; }
     int opt = 1;
     ::setsockopt(listenFd_, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
-
     sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(port_);
+    addr.sin_family = AF_INET; addr.sin_port = htons(port_);
     if (::inet_pton(AF_INET, host_.c_str(), &addr.sin_addr) != 1) {
         outError = "Invalid bind IPv4 host address: " + host_;
         ::close(listenFd_);
-        listenFd_ = -1;
-        return false;
+        listenFd_ = -1; return false;
     }
-
     if (::bind(listenFd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
         outError = "bind(" + host_ + ":" + std::to_string(port_) + ") failed: " + std::strerror(errno);
         ::close(listenFd_);
-        listenFd_ = -1;
-        return false;
+        listenFd_ = -1; return false;
     }
-
     if (::listen(listenFd_, 32) != 0) {
         outError = std::string("listen() failed: ") + std::strerror(errno);
         ::close(listenFd_);
-        listenFd_ = -1;
-        return false;
+        listenFd_ = -1; return false;
     }
-
-    std::fprintf(stderr,
-                 "[bako-desktop] listening on http://%s:%u (backend=%s%s%s, workspace=%s, model=%s)\n",
-                 host_.c_str(),
-                 static_cast<unsigned>(port_),
-                 runtimeInfo_.backend.c_str(),
-                 runtimeInfo_.gpuDevice.empty() ? "" : ":",
-                 runtimeInfo_.gpuDevice.c_str(),
-                 runtimeInfo_.workspaceRoot.c_str(),
-                 runtimeInfo_.modelLoaded ? runtimeInfo_.modelName.c_str() : "none");
+    std::fprintf(stderr, "[bako-desktop] listening on http://%s:%u (backend=%s%s%s, workspace=%s, model=%s)\n", host_.c_str(), static_cast<unsigned>(port_),
+        runtimeInfo_.backend.c_str(), runtimeInfo_.gpuDevice.empty() ? "" : ":", runtimeInfo_.gpuDevice.c_str(), runtimeInfo_.workspaceRoot.c_str(),
+        runtimeInfo_.modelLoaded ? runtimeInfo_.modelName.c_str() : "none");
     std::fflush(stderr);
-
     while (!stopRequested_.load()) {
         struct pollfd pfd{};
-        pfd.fd = listenFd_;
-        pfd.events = POLLIN;
+        pfd.fd = listenFd_; pfd.events = POLLIN;
         const int pr = ::poll(&pfd, 1, 200);
         if (pr < 0) {
             if (errno == EINTR) continue;
             break;
         }
         if (pr == 0) continue;
-
         sockaddr_in clientAddr{};
         socklen_t clientLen = sizeof(clientAddr);
         const int clientFd = ::accept(listenFd_, reinterpret_cast<sockaddr*>(&clientAddr), &clientLen);
@@ -316,12 +246,9 @@ bool HttpServer::Run(std::string& outError) {
         HandleClient(clientFd);
         ::close(clientFd);
     }
-
     ::close(listenFd_);
-    listenFd_ = -1;
-    return true;
+    listenFd_ = -1; return true;
 }
-
 void HttpServer::HandleClient(int clientFd) {
     RawHttpRequest req;
     int errStatus = 400;
@@ -329,12 +256,10 @@ void HttpServer::HandleClient(int clientFd) {
         WriteHttpResponse(clientFd, errStatus, json{{"error", "Invalid HTTP request"}}.dump());
         return;
     }
-
     if (req.method == "OPTIONS") {
         WriteHttpResponse(clientFd, 204, "");
         return;
     }
-
     if (req.method == "GET" && req.path == "/health") {
         json body = {
             {"status", "ok"},
@@ -351,7 +276,6 @@ void HttpServer::HandleClient(int clientFd) {
         WriteHttpResponse(clientFd, 200, body.dump());
         return;
     }
-
     if (req.method == "GET" && req.path == "/v1/models") {
         json data = json::array();
         if (runtimeInfo_.modelLoaded) {
@@ -366,7 +290,6 @@ void HttpServer::HandleClient(int clientFd) {
         WriteHttpResponse(clientFd, 200, json{{"object", "list"}, {"data", data}}.dump());
         return;
     }
-
     if (req.method == "POST" && req.path == "/v1/chat/completions") {
         if (!runtimeInfo_.modelLoaded || chatSession_ == nullptr) {
             WriteHttpResponse(
@@ -382,68 +305,46 @@ void HttpServer::HandleClient(int clientFd) {
         try {
             payload = json::parse(req.body);
         } catch (const std::exception& e) {
-            WriteHttpResponse(
-                clientFd,
-                400,
-                json{{"error", {{"message", std::string("Invalid JSON: ") + e.what()}, {"type", "invalid_request_error"}}}}.dump());
+            WriteHttpResponse(clientFd, 400, json{{"error", {{"message", std::string("Invalid JSON: ") + e.what()}, {"type", "invalid_request_error"}}}}.dump());
             return;
         }
         if (!payload.is_object() || !payload.contains("messages") || !payload["messages"].is_array()) {
-            WriteHttpResponse(
-                clientFd,
-                400,
-                json{{"error", {{"message", "Missing required 'messages' array"}, {"type", "invalid_request_error"}}}}.dump());
+            WriteHttpResponse(clientFd, 400, json{{"error", {{"message", "Missing required 'messages' array"}, {"type", "invalid_request_error"}}}}.dump());
             return;
         }
-
         omni::LlamaChatRequest chatReq;
         chatReq.conversationId = payload.value("conversation_id", std::string("http-default"));
         chatReq.maxNewTokens = std::clamp(payload.value("max_tokens", 512), 1, std::max(1, runtimeInfo_.effectiveContext - 64));
-        chatReq.temperature = payload.value("temperature", 0.7f);
-        chatReq.topP = payload.value("top_p", 0.9f);
-        chatReq.topK = payload.value("top_k", 40);
+        chatReq.temperature = payload.value("temperature", 0.7f); chatReq.topP = payload.value("top_p", 0.9f); chatReq.topK = payload.value("top_k", 40);
         chatReq.repeatPenalty = payload.value("repeat_penalty", 1.1f);
         if (payload.contains("reasoning_effort") && payload["reasoning_effort"].is_string()) {
             chatReq.reasoningEffort = ParseReasoningEffort(payload["reasoning_effort"].get<std::string>());
         }
-
         for (const auto& m : payload["messages"]) {
             if (!m.is_object()) continue;
             const std::string role = m.value("role", std::string("user"));
             std::string content;
-            if (m.contains("content") && m["content"].is_string()) {
-                content = m["content"].get<std::string>();
-            }
+            if (m.contains("content") && m["content"].is_string()) { content = m["content"].get<std::string>(); }
             chatReq.messages.emplace_back(role, content);
         }
         if (chatReq.messages.empty() || chatReq.messages.front().first != "system") {
             chatReq.messages.insert(chatReq.messages.begin(), {"system", "You are Bako, a helpful local AI assistant."});
         }
         if (chatReq.messages.back().first != "user") {
-            WriteHttpResponse(
-                clientFd,
-                400,
-                json{{"error", {{"message", "The last message must have role 'user'"}, {"type", "invalid_request_error"}}}}.dump());
+            WriteHttpResponse(clientFd, 400, json{{"error", {{"message", "The last message must have role 'user'"}, {"type", "invalid_request_error"}}}}.dump());
             return;
         }
-
         omni::LlamaChatResult gen;
         {
             std::lock_guard<std::mutex> lock(chatMutex_);
             gen = chatSession_->Generate(chatReq, nullptr);
         }
         if (gen.finish == omni::LlamaChatFinish::Error) {
-            WriteHttpResponse(
-                clientFd,
-                500,
-                json{{"error", {{"message", gen.error}, {"type", "server_error"}}}}.dump());
+            WriteHttpResponse(clientFd, 500, json{{"error", {{"message", gen.error}, {"type", "server_error"}}}}.dump());
             return;
         }
-
-        const auto created = std::chrono::duration_cast<std::chrono::seconds>(
-                                 std::chrono::system_clock::now().time_since_epoch()).count();
-        const std::string finishReason =
-            (gen.finish == omni::LlamaChatFinish::MaxTokens) ? "length" : "stop";
+        const auto created = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        const std::string finishReason = (gen.finish == omni::LlamaChatFinish::MaxTokens) ? "length" : "stop";
         json resp = {
             {"id", "chatcmpl-bako-" + std::to_string(created)},
             {"object", "chat.completion"},
@@ -465,7 +366,6 @@ void HttpServer::HandleClient(int clientFd) {
         WriteHttpResponse(clientFd, 200, resp.dump());
         return;
     }
-
     if (req.path == "/mcp") {
         if (req.method == "POST") {
             const auto out = mcp_.HandlePost(req.body);
@@ -481,8 +381,6 @@ void HttpServer::HandleClient(int clientFd) {
         WriteHttpResponse(clientFd, 405, json{{"error", "Method not allowed on /mcp"}}.dump());
         return;
     }
-
     WriteHttpResponse(clientFd, 404, json{{"error", "Not found: " + req.path}}.dump());
 }
-
 } // namespace bako::desktop

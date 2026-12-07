@@ -10,16 +10,13 @@
 #include <vector>
 
 namespace omni {
-
 using LlamaChatMessages = std::vector<std::pair<std::string, std::string>>;
-
 enum class LlamaChatFinish {
     Finished = 0,
     Cancelled = 1,
     MaxTokens = 2,
     Error = 3,
 };
-
 struct LlamaChatRequest {
     std::string conversationId;
     LlamaChatMessages messages;
@@ -34,7 +31,6 @@ struct LlamaChatRequest {
     float repeatPenalty = 1.1f;
     std::vector<std::string> imagePaths;
 };
-
 struct LlamaChatResult {
     LlamaChatFinish finish = LlamaChatFinish::Error;
     std::string text;
@@ -45,7 +41,6 @@ struct LlamaChatResult {
     int64_t prefillUs = 0;
     int64_t decodeUs = 0;
 };
-
 enum class GgufBackendPref : int {
     Auto = 0,
     Cpu = 1,
@@ -55,7 +50,6 @@ enum class GgufBackendPref : int {
     HeteroNpuGpuCpu = 5,
     Metal = 6,
 };
-
 struct BackendCapabilities {
     bool hasKleidiAi = false;
     bool hasVulkan = false;
@@ -69,14 +63,12 @@ struct BackendCapabilities {
     bool hasMetal = false;
     std::string metalName;
 };
-
 class LlamaChatSession {
 public:
     LlamaChatSession();
     ~LlamaChatSession();
     LlamaChatSession(const LlamaChatSession&) = delete;
     LlamaChatSession& operator=(const LlamaChatSession&) = delete;
-
     // Configure writable kernel cache directory (used by ggml-opencl) before backend init.
     static void SetKernelCacheDir(const std::string& cacheDir);
     // Configure writable directory for bounded LRU KV session cache snapshots.
@@ -86,22 +78,17 @@ public:
     static BackendCapabilities ProbeBackends();
     static bool HasRuntimeGpuDevice();
     static std::string RuntimeGpuDeviceName();
-
     // kvQuantMode: 0 = F16, 1 = Q8_0, 2 = Q4_0; backendPref: GgufBackendPref integer value.
-    bool Load(const std::string& modelPath, int threadCount, int contextTokens, std::string& error,
-              int kvQuantMode = 0, int backendPref = 0, const std::string& mmprojPath = "");
+    bool Load(const std::string& modelPath, int threadCount, int contextTokens, std::string& error, int kvQuantMode = 0, int backendPref = 0, const std::string& mmprojPath = "");
     int EffectiveContextTokens() const;
     int ModelTrainContextTokens() const;
     bool HasVisionLoaded() const;
     std::string ActiveBackendLabel() const;
-    LlamaChatResult Generate(const LlamaChatRequest& request,
-                             const std::function<bool(const std::string&)>& onToken);
+    LlamaChatResult Generate(const LlamaChatRequest& request, const std::function<bool(const std::string&)>& onToken);
     void Cancel();
     void Reset();
-
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
-
 } // namespace omni

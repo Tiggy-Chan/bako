@@ -2,47 +2,15 @@ package com.tiggy.bako.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.rememberDrawerState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,14 +32,8 @@ import com.tiggy.bako.R
 import com.tiggy.bako.SpeechViewModel
 import com.tiggy.bako.TranscribeViewModel
 import com.tiggy.bako.api.LocalApiServerController
-import com.tiggy.bako.data.AppDomain
+import com.tiggy.bako.data.*
 import com.tiggy.bako.peer.ComputeTargetManager
-import com.tiggy.bako.data.AppUpdateManager
-import com.tiggy.bako.data.AppUpdateUiState
-import com.tiggy.bako.data.HubModelType
-import com.tiggy.bako.data.OnboardingPreferences
-import com.tiggy.bako.data.TaskDomain
-import com.tiggy.bako.data.formatBytesCompact
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -81,8 +43,7 @@ import java.io.File
  * five workspaces and the work directory, models and settings pages. Each destination draws its
  * own [WorkspaceScaffold]; [onMenu] is null when the sidebar is permanently visible.
  */
-@Composable
-fun QwenApp(
+@Composable fun QwenApp(
     viewModel: QwenViewModel,
     llmViewModel: LlmViewModel,
     decisionViewModel: DecisionViewModel,
@@ -93,35 +54,19 @@ fun QwenApp(
     ocrViewModel: OcrViewModel,
     imageEnhanceViewModel: ImageEnhanceViewModel
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val llmState by llmViewModel.state.collectAsStateWithLifecycle()
-    val decisionState by decisionViewModel.state.collectAsStateWithLifecycle()
-    val speechState by speechViewModel.state.collectAsStateWithLifecycle()
-    val transcribeState by transcribeViewModel.state.collectAsStateWithLifecycle()
-    val ocrState by ocrViewModel.state.collectAsStateWithLifecycle()
-    val enhanceState by imageEnhanceViewModel.state.collectAsStateWithLifecycle()
-    val updateState by AppUpdateManager.state.collectAsStateWithLifecycle()
-    val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle()
-    val pendingPairRequests by LocalApiServerController.pendingPairRequests.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val appVersion = remember(context) { AppUpdateManager.currentAppVersion(context) }
-    var page by rememberSaveable { mutableStateOf(AppPage.Workspace) }
-    var previewImagePath by remember { mutableStateOf<String?>(null) }
-    var showModeSheet by remember { mutableStateOf(false) }
-    var showComputeSheet by remember { mutableStateOf(false) }
-    val spotlight = remember { SpotlightController() }
+    val state by viewModel.state.collectAsStateWithLifecycle(); val llmState by llmViewModel.state.collectAsStateWithLifecycle()
+    val decisionState by decisionViewModel.state.collectAsStateWithLifecycle(); val speechState by speechViewModel.state.collectAsStateWithLifecycle()
+    val transcribeState by transcribeViewModel.state.collectAsStateWithLifecycle(); val ocrState by ocrViewModel.state.collectAsStateWithLifecycle()
+    val enhanceState by imageEnhanceViewModel.state.collectAsStateWithLifecycle(); val updateState by AppUpdateManager.state.collectAsStateWithLifecycle()
+    val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle(); val pendingPairRequests by LocalApiServerController.pendingPairRequests.collectAsStateWithLifecycle()
+    val context = LocalContext.current; val appVersion = remember(context) { AppUpdateManager.currentAppVersion(context) }
+    var page by rememberSaveable { mutableStateOf(AppPage.Workspace) }; var previewImagePath by remember { mutableStateOf<String?>(null) }
+    var showModeSheet by remember { mutableStateOf(false) }; var showComputeSheet by remember { mutableStateOf(false) }; val spotlight = remember { SpotlightController() }
     val scope = rememberCoroutineScope()
-
     LaunchedEffect(Unit) {
-        if (com.tiggy.bako.BuildConfig.ENABLE_SELF_UPDATER) {
-            AppUpdateManager.autoCheckOnce(context)
-        }
-        if (!OnboardingPreferences.hasCompleted(context)) {
-            delay(350L)
-            spotlight.start(fromSettings = false)
-        }
+        if (com.tiggy.bako.BuildConfig.ENABLE_SELF_UPDATER) { AppUpdateManager.autoCheckOnce(context) }
+        if (!OnboardingPreferences.hasCompleted(context)) { delay(350L); spotlight.start(fromSettings = false) }
     }
-
     val activity = WorkspaceActivity(buildSet {
         if (llmState.phase == LlmPhase.Generating || llmState.phase == LlmPhase.Loading) add(AppDomain.Conversation)
         if (decisionState.busy) add(AppDomain.Decision)
@@ -130,30 +75,21 @@ fun QwenApp(
         if (ocrState.activeJob != null) add(AppDomain.OcrStudio)
         if (enhanceState.processing) add(AppDomain.ImageStudio)
         when (state.activeTask?.domain) {
-            TaskDomain.Image -> add(AppDomain.ImageStudio)
-            TaskDomain.Music -> add(AppDomain.MusicStudio)
-            TaskDomain.Video -> add(AppDomain.VideoStudio)
-            else -> Unit
+            TaskDomain.Image -> add(AppDomain.ImageStudio); TaskDomain.Music -> add(AppDomain.MusicStudio); TaskDomain.Video -> add(AppDomain.VideoStudio); else -> Unit
         }
     })
-
     CompositionLocalProvider(
         LocalSpotlightController provides spotlight,
         LocalOpenComputeTargetSheet provides { showComputeSheet = true }
     ) {
     BoxWithConstraints(Modifier.fillMaxSize().background(OmniColors.Background)) {
-        val wide = maxWidth >= 840.dp
-        val drawer = rememberDrawerState(DrawerValue.Closed)
-        val openMenu: (() -> Unit)? = if (wide) null else ({ scope.launch { drawer.open() } })
+        val wide = maxWidth >= 840.dp; val drawer = rememberDrawerState(DrawerValue.Closed); val openMenu: (() -> Unit)? = if (wide) null else ({ scope.launch { drawer.open() } })
         LaunchedEffect(spotlight, wide) {
             spotlight.onFinished = { fromSettings ->
                 OnboardingPreferences.markCompleted(context)
                 scope.launch {
                     if (!wide && drawer.isOpen) drawer.close()
-                    if (!fromSettings) {
-                        viewModel.setDomain(AppDomain.Conversation)
-                        page = AppPage.Workspace
-                    }
+                    if (!fromSettings) { viewModel.setDomain(AppDomain.Conversation); page = AppPage.Workspace }
                 }
             }
         }
@@ -176,48 +112,23 @@ fun QwenApp(
             )
         }
         val destination = @Composable {
-            Destination(
-                page = page,
-                state = state,
-                viewModel = viewModel,
-                llmViewModel = llmViewModel,
-                decisionViewModel = decisionViewModel,
-                hubViewModel = hubViewModel,
-                kbViewModel = kbViewModel,
-                speechViewModel = speechViewModel,
-                transcribeViewModel = transcribeViewModel,
-                ocrViewModel = ocrViewModel,
-                imageEnhanceViewModel = imageEnhanceViewModel,
-                onMenu = openMenu,
-                onPreview = { previewImagePath = it },
-                onPage = { page = it },
-                onSwitchMode = { showModeSheet = true },
-                onOpenGuide = {
-                    showModeSheet = false
-                    spotlight.start(fromSettings = true)
-                }
-            )
+            Destination(page = page, state = state, viewModel = viewModel, llmViewModel = llmViewModel, decisionViewModel = decisionViewModel, hubViewModel = hubViewModel,
+                kbViewModel = kbViewModel, speechViewModel = speechViewModel, transcribeViewModel = transcribeViewModel, ocrViewModel = ocrViewModel,
+                imageEnhanceViewModel = imageEnhanceViewModel, onMenu = openMenu, onPreview = { previewImagePath = it }, onPage = { page = it }, onSwitchMode = { showModeSheet = true },
+                onOpenGuide = { showModeSheet = false; spotlight.start(fromSettings = true) })
         }
         BackHandler(enabled = !wide && drawer.isOpen && !spotlight.active) { scope.launch { drawer.close() } }
         BackHandler(enabled = page != AppPage.Workspace && !drawer.isOpen && !spotlight.active) { page = AppPage.Workspace }
         if (wide) {
-            Row(Modifier.fillMaxSize()) {
-                sidebar()
-                VerticalDivider(thickness = 0.5.dp, color = OmniColors.Line)
-                Box(Modifier.weight(1f)) { destination() }
-            }
+            Row(Modifier.fillMaxSize()) { sidebar(); VerticalDivider(thickness = 0.5.dp, color = OmniColors.Line); Box(Modifier.weight(1f)) { destination() } }
         } else {
             ModalNavigationDrawer(
                 drawerState = drawer,
                 gesturesEnabled = !spotlight.active,
                 scrimColor = LocalOmniPalette.current.scrim,
                 drawerContent = {
-                    ModalDrawerSheet(
-                        modifier = Modifier.width(SidebarWidth),
-                        drawerContainerColor = OmniColors.Sidebar,
-                        drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
-                        windowInsets = androidx.compose.foundation.layout.WindowInsets(0)
-                    ) { sidebar() }
+                    ModalDrawerSheet(modifier = Modifier.width(SidebarWidth), drawerContainerColor = OmniColors.Sidebar,
+                        drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp), windowInsets = androidx.compose.foundation.layout.WindowInsets(0)) { sidebar() }
                 }
             ) { destination() }
         }
@@ -227,24 +138,20 @@ fun QwenApp(
                 onPrepareDestination = { dest ->
                     when (dest) {
                         SpotlightDestination.Chat -> {
-                            viewModel.setDomain(AppDomain.Conversation)
-                            page = AppPage.Workspace
+                            viewModel.setDomain(AppDomain.Conversation); page = AppPage.Workspace
                             if (!wide && drawer.isOpen) drawer.close()
                         }
                         SpotlightDestination.Sidebar, SpotlightDestination.SidebarModesExpanded -> {
-                            viewModel.setDomain(AppDomain.Conversation)
-                            page = AppPage.Workspace
+                            viewModel.setDomain(AppDomain.Conversation); page = AppPage.Workspace
                             if (!wide && !drawer.isOpen) drawer.open()
                         }
                         SpotlightDestination.Image -> {
                             if (!wide && drawer.isOpen) drawer.close()
-                            viewModel.setDomain(AppDomain.ImageStudio)
-                            page = AppPage.Workspace
+                            viewModel.setDomain(AppDomain.ImageStudio); page = AppPage.Workspace
                         }
                         SpotlightDestination.Ocr -> {
                             if (!wide && drawer.isOpen) drawer.close()
-                            viewModel.setDomain(AppDomain.OcrStudio)
-                            page = AppPage.Workspace
+                            viewModel.setDomain(AppDomain.OcrStudio); page = AppPage.Workspace
                         }
                         SpotlightDestination.KnowledgeBase -> {
                             if (!wide && drawer.isOpen) drawer.close()
@@ -264,101 +171,60 @@ fun QwenApp(
         }
     }
     }
-
     state.alert?.let { message ->
-        AlertDialog(
-            onDismissRequest = viewModel::clearError,
-            title = { Text(tr(R.string.common_action_needed)) },
-            text = { Text(message) },
-            confirmButton = { TextButton(onClick = viewModel::clearError) { Text(tr(R.string.common_got_it)) } },
-            containerColor = OmniColors.Raised
-        )
+        AlertDialog(onDismissRequest = viewModel::clearError, title = { Text(tr(R.string.common_action_needed)) }, text = { Text(message) },
+            confirmButton = { TextButton(onClick = viewModel::clearError) { Text(tr(R.string.common_got_it)) } }, containerColor = OmniColors.Raised)
     }
-
     previewImagePath?.let { path ->
         ImagePreviewDialog(path, viewModel, onDismiss = { previewImagePath = null })
     }
-
     if (showModeSheet) {
         WorkspaceModeSheet(
             currentDomain = state.domain,
             activity = activity,
             onSelect = { picked ->
-                showModeSheet = false
-                viewModel.setDomain(picked)
-                page = AppPage.Workspace
+                showModeSheet = false; viewModel.setDomain(picked); page = AppPage.Workspace
             },
             onDismiss = { showModeSheet = false }
         )
     }
-
-    if (showComputeSheet) {
-        ComputeTargetSheet(onDismiss = { showComputeSheet = false })
-    }
-
+    if (showComputeSheet) { ComputeTargetSheet(onDismiss = { showComputeSheet = false }) }
     // Host Phone A owner-approval dialog for incoming LAN pairing requests
     pendingPairRequests.firstOrNull()?.let { req ->
         AlertDialog(
             onDismissRequest = { LocalApiServerController.denyPendingPeer(req.requestId) },
             containerColor = OmniColors.Raised,
             title = { Text(tr(R.string.peer_approve_dialog_title), color = OmniColors.Ink) },
-            text = {
-                Text(
-                    tr(R.string.peer_approve_dialog_body, req.clientName, req.remoteIp),
-                    color = OmniColors.Muted
-                )
-            },
+            text = { Text(tr(R.string.peer_approve_dialog_body, req.clientName, req.remoteIp), color = OmniColors.Muted) },
             confirmButton = {
-                TextButton(onClick = { LocalApiServerController.approvePendingPeer(req.requestId) }) {
-                    Text(tr(R.string.peer_approve_allow), color = OmniColors.Accent)
-                }
+                TextButton(onClick = { LocalApiServerController.approvePendingPeer(req.requestId) }) { Text(tr(R.string.peer_approve_allow), color = OmniColors.Accent) }
             },
-            dismissButton = {
-                TextButton(onClick = { LocalApiServerController.denyPendingPeer(req.requestId) }) {
-                    Text(tr(R.string.peer_approve_deny), color = OmniColors.Danger)
-                }
-            }
+            dismissButton = { TextButton(onClick = { LocalApiServerController.denyPendingPeer(req.requestId) }) { Text(tr(R.string.peer_approve_deny), color = OmniColors.Danger) } }
         )
     }
-
     // Client Phone B confirmation dialog when opened via NFC tap or QR `bako://connect?...`
     computeState.pendingConnectUri?.let { uri ->
         AlertDialog(
             onDismissRequest = ComputeTargetManager::dismissPendingConnectUri,
             containerColor = OmniColors.Raised,
             title = { Text(tr(R.string.peer_incoming_uri_title), color = OmniColors.Ink) },
-            text = {
-                Text(
-                    tr(R.string.peer_incoming_uri_body, uri.deviceName ?: uri.host, uri.host, uri.port),
-                    color = OmniColors.Muted
-                )
-            },
+            text = { Text(tr(R.string.peer_incoming_uri_body, uri.deviceName ?: uri.host, uri.host, uri.port), color = OmniColors.Muted) },
             confirmButton = {
                 TextButton(onClick = {
-                    ComputeTargetManager.connectAndPair(context, uri)
-                    showComputeSheet = true
+                    ComputeTargetManager.connectAndPair(context, uri); showComputeSheet = true
                 }) {
                     Text(tr(R.string.peer_connect_action), color = OmniColors.Accent)
                 }
             },
-            dismissButton = {
-                TextButton(onClick = ComputeTargetManager::dismissPendingConnectUri) {
-                    Text(tr(R.string.common_cancel), color = OmniColors.Muted)
-                }
-            }
+            dismissButton = { TextButton(onClick = ComputeTargetManager::dismissPendingConnectUri) { Text(tr(R.string.common_cancel), color = OmniColors.Muted) } }
         )
     }
-
     if (com.tiggy.bako.BuildConfig.ENABLE_SELF_UPDATER && updateState.showDialog && updateState.latest != null) {
         AppUpdateDialog(
             state = updateState,
             onDownloadOrInstall = {
                 val ready = updateState.readyApkPath?.let(::File)?.takeIf { it.isFile }
-                if (ready != null) {
-                    AppUpdateManager.launchApkInstaller(context, ready)
-                } else {
-                    AppUpdateManager.startUpdateDownload(context)
-                }
+                if (ready != null) { AppUpdateManager.launchApkInstaller(context, ready) } else { AppUpdateManager.startUpdateDownload(context) }
             },
             onCancelDownload = AppUpdateManager::cancelDownload,
             onIgnore = { AppUpdateManager.ignoreCurrentUpdate(context) },
@@ -367,29 +233,22 @@ fun QwenApp(
     }
 }
 
-@Composable
-private fun AppUpdateDialog(
+@Composable private fun AppUpdateDialog(
     state: AppUpdateUiState,
     onDownloadOrInstall: () -> Unit,
     onCancelDownload: () -> Unit,
     onIgnore: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val latest = state.latest ?: return
-    val localizedCtx = LocalLocalizedContext.current
-    val preferZh = remember(localizedCtx) {
-        localizedCtx.resources.configuration.locales[0]?.language?.startsWith("zh") == true
-    }
-    val notes = remember(latest, preferZh) { latest.localizedNotes(preferZh) }
-    val readyFile = state.readyApkPath?.let(::File)?.takeIf { it.isFile }
-
+    val latest = state.latest ?: return; val localizedCtx = LocalLocalizedContext.current
+    val preferZh = remember(localizedCtx) { localizedCtx.resources.configuration.locales[0]?.language?.startsWith("zh") == true }
+    val notes = remember(latest, preferZh) { latest.localizedNotes(preferZh) }; val readyFile = state.readyApkPath?.let(::File)?.takeIf { it.isFile }
     AlertDialog(
         onDismissRequest = { if (!state.downloading) onDismiss() },
         containerColor = OmniColors.Raised,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(tr(R.string.update_dialog_title, latest.versionName), color = OmniColors.Ink)
-                UpdateNewBadge()
+                Text(tr(R.string.update_dialog_title, latest.versionName), color = OmniColors.Ink); UpdateNewBadge()
             }
         },
         text = {
@@ -401,40 +260,18 @@ private fun AppUpdateDialog(
                     if (state.currentVersion.isNotBlank()) add("v${state.currentVersion} → v${latest.versionName}")
                     if (latest.apkSizeBytes > 0L) add(formatBytesCompact(latest.apkSizeBytes))
                 }.joinToString(" · ")
-                if (meta.isNotBlank()) {
-                    Text(meta, color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium)
-                }
-                if (notes.isNotBlank()) {
-                    Text(notes, color = OmniColors.Ink, style = MaterialTheme.typography.bodySmall)
-                }
+                if (meta.isNotBlank()) { Text(meta, color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium) }
+                if (notes.isNotBlank()) { Text(notes, color = OmniColors.Ink, style = MaterialTheme.typography.bodySmall) }
                 if (state.downloading) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val pct = (state.progress * 100f).toInt().coerceIn(0, 100)
                         val progressText = if (state.totalBytes > 0L) {
-                            tr(
-                                R.string.update_downloading_fmt,
-                                pct,
-                                formatBytesCompact(state.downloadedBytes),
-                                formatBytesCompact(state.totalBytes)
-                            )
-                        } else {
-                            tr(R.string.update_downloading_preparing)
-                        }
+                            tr(R.string.update_downloading_fmt, pct, formatBytesCompact(state.downloadedBytes), formatBytesCompact(state.totalBytes))
+                        } else { tr(R.string.update_downloading_preparing) }
                         Text(progressText, color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall)
                         if (state.totalBytes > 0L) {
-                            LinearProgressIndicator(
-                                progress = { state.progress },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = OmniColors.Accent,
-                                trackColor = OmniColors.Field
-                            )
-                        } else {
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = OmniColors.Accent,
-                                trackColor = OmniColors.Field
-                            )
-                        }
+                            LinearProgressIndicator(progress = { state.progress }, modifier = Modifier.fillMaxWidth(), color = OmniColors.Accent, trackColor = OmniColors.Field)
+                        } else { LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = OmniColors.Accent, trackColor = OmniColors.Field) }
                     }
                 }
                 state.error?.let { err ->
@@ -444,35 +281,25 @@ private fun AppUpdateDialog(
         },
         confirmButton = {
             if (state.downloading) {
-                TextButton(onClick = onCancelDownload) {
-                    Text(tr(R.string.common_cancel), color = OmniColors.Danger)
-                }
+                TextButton(onClick = onCancelDownload) { Text(tr(R.string.common_cancel), color = OmniColors.Danger) }
             } else {
                 TextButton(onClick = onDownloadOrInstall) {
-                    Text(
-                        if (readyFile != null) tr(R.string.update_install_now) else tr(R.string.update_download_now),
-                        color = OmniColors.Accent
-                    )
+                    Text(if (readyFile != null) tr(R.string.update_install_now) else tr(R.string.update_download_now), color = OmniColors.Accent)
                 }
             }
         },
         dismissButton = {
             if (!state.downloading) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onIgnore) {
-                        Text(tr(R.string.update_ignore_version), color = OmniColors.Dim)
-                    }
-                    TextButton(onClick = onDismiss) {
-                        Text(tr(R.string.update_later), color = OmniColors.Muted)
-                    }
+                    TextButton(onClick = onIgnore) { Text(tr(R.string.update_ignore_version), color = OmniColors.Dim) }
+                    TextButton(onClick = onDismiss) { Text(tr(R.string.update_later), color = OmniColors.Muted) }
                 }
             }
         }
     )
 }
 
-@Composable
-private fun Destination(
+@Composable private fun Destination(
     page: AppPage,
     state: QwenUiState,
     viewModel: QwenViewModel,
@@ -492,62 +319,22 @@ private fun Destination(
 ) {
     when (page) {
         AppPage.Workspace -> when (state.domain) {
-            AppDomain.Conversation -> LlmChatScreen(
-                viewModel = llmViewModel,
-                kbViewModel = kbViewModel,
-                speechViewModel = speechViewModel,
-                transcribeViewModel = transcribeViewModel,
-                onMenu = onMenu,
-                onModels = { onPage(AppPage.Models) },
-                onManageKnowledgeBases = { onPage(AppPage.KnowledgeBase) },
-                onPreviewImage = onPreview,
-                onOpenSettings = { onPage(AppPage.Settings) }
-            )
-            AppDomain.Decision -> DecisionScreen(
-                viewModel = decisionViewModel,
-                onMenu = onMenu,
-                onModels = { onPage(AppPage.Models) },
-                onSwitchMode = onSwitchMode
-            )
-            AppDomain.ImageStudio -> ImageWorkspace(
-                state = state,
-                viewModel = viewModel,
-                enhanceViewModel = imageEnhanceViewModel,
-                onMenu = onMenu,
-                onPreview = onPreview,
-                onModels = { onPage(AppPage.Models) },
-                onSwitchMode = onSwitchMode
-            )
-            AppDomain.MusicStudio -> MusicWorkspace(
-                state = state,
-                viewModel = viewModel,
-                onMenu = onMenu,
-                onModels = { onPage(AppPage.Models) },
-                onSwitchMode = onSwitchMode
-            )
-            AppDomain.VideoStudio -> VideoWorkspace(
-                state = state,
-                viewModel = viewModel,
-                onMenu = onMenu,
-                onModels = { onPage(AppPage.Models) },
-                onSwitchMode = onSwitchMode
-            )
-            AppDomain.VoiceStudio -> SpeechWorkspace(
-                viewModel = speechViewModel,
-                transcribeViewModel = transcribeViewModel,
-                onMenu = onMenu,
-                onModels = { onPage(AppPage.Models) },
-                onSwitchMode = onSwitchMode
-            )
+            AppDomain.Conversation -> LlmChatScreen(viewModel = llmViewModel, kbViewModel = kbViewModel, speechViewModel = speechViewModel, transcribeViewModel = transcribeViewModel,
+                onMenu = onMenu, onModels = { onPage(AppPage.Models) }, onManageKnowledgeBases = { onPage(AppPage.KnowledgeBase) }, onPreviewImage = onPreview,
+                onOpenSettings = { onPage(AppPage.Settings) })
+            AppDomain.Decision -> DecisionScreen(viewModel = decisionViewModel, onMenu = onMenu, onModels = { onPage(AppPage.Models) }, onSwitchMode = onSwitchMode)
+            AppDomain.ImageStudio -> ImageWorkspace(state = state, viewModel = viewModel, enhanceViewModel = imageEnhanceViewModel, onMenu = onMenu, onPreview = onPreview,
+                onModels = { onPage(AppPage.Models) }, onSwitchMode = onSwitchMode)
+            AppDomain.MusicStudio -> MusicWorkspace(state = state, viewModel = viewModel, onMenu = onMenu, onModels = { onPage(AppPage.Models) }, onSwitchMode = onSwitchMode)
+            AppDomain.VideoStudio -> VideoWorkspace(state = state, viewModel = viewModel, onMenu = onMenu, onModels = { onPage(AppPage.Models) }, onSwitchMode = onSwitchMode)
+            AppDomain.VoiceStudio -> SpeechWorkspace(viewModel = speechViewModel, transcribeViewModel = transcribeViewModel, onMenu = onMenu, onModels = { onPage(AppPage.Models) },
+                onSwitchMode = onSwitchMode)
             AppDomain.TranscribeStudio -> TranscribeWorkspace(
                 viewModel = transcribeViewModel,
                 onMenu = onMenu,
                 onModels = { onPage(AppPage.Models) },
                 onSummarizeInChat = { prompt ->
-                    llmViewModel.createConversation()
-                    llmViewModel.updateDraft(prompt)
-                    viewModel.setDomain(AppDomain.Conversation)
-                    onPage(AppPage.Workspace)
+                    llmViewModel.createConversation(); llmViewModel.updateDraft(prompt); viewModel.setDomain(AppDomain.Conversation); onPage(AppPage.Workspace)
                 },
                 onSwitchMode = onSwitchMode
             )
@@ -556,37 +343,25 @@ private fun Destination(
                 onMenu = onMenu,
                 onModels = { onPage(AppPage.Models) },
                 onAskInChat = { prompt ->
-                    llmViewModel.createConversation()
-                    llmViewModel.updateDraft(prompt)
-                    viewModel.setDomain(AppDomain.Conversation)
-                    onPage(AppPage.Workspace)
+                    llmViewModel.createConversation(); llmViewModel.updateDraft(prompt); viewModel.setDomain(AppDomain.Conversation); onPage(AppPage.Workspace)
                 },
                 onImportToKnowledgeBase = { uri ->
                     kbViewModel.importDocument(uri)
                 },
                 onSwitchMode = onSwitchMode
             )
-            AppDomain.CompanionRoom -> CompanionRoomScreen(
-                llmViewModel = llmViewModel,
-                speechViewModel = speechViewModel,
-                transcribeViewModel = transcribeViewModel,
-                onMenu = onMenu,
-                onSwitchMode = onSwitchMode,
-                onModels = { onPage(AppPage.Models) }
-            )
+            AppDomain.CompanionRoom -> CompanionRoomScreen(llmViewModel = llmViewModel, speechViewModel = speechViewModel, transcribeViewModel = transcribeViewModel, onMenu = onMenu,
+                onSwitchMode = onSwitchMode, onModels = { onPage(AppPage.Models) })
         }
         AppPage.KnowledgeBase -> KnowledgeBasePage(
             kbViewModel = kbViewModel,
             onMenu = onMenu,
             onUseInChat = { base ->
-                llmViewModel.selectKnowledgeBase(base.id, base.name)
-                viewModel.setDomain(AppDomain.Conversation)
-                onPage(AppPage.Workspace)
+                llmViewModel.selectKnowledgeBase(base.id, base.name); viewModel.setDomain(AppDomain.Conversation); onPage(AppPage.Workspace)
             },
             onOpenModels = { onPage(AppPage.Models) }
         )
-        AppPage.Library -> LibraryScreen(state, viewModel, speechViewModel, onMenu, onPreview,
-            onOpenWorkspace = { domain -> viewModel.setDomain(domain); onPage(AppPage.Workspace) })
+        AppPage.Library -> LibraryScreen(state, viewModel, speechViewModel, onMenu, onPreview, onOpenWorkspace = { domain -> viewModel.setDomain(domain); onPage(AppPage.Workspace) })
         AppPage.Models -> ModelsPage(
             state = state,
             viewModel = viewModel,
@@ -600,58 +375,17 @@ private fun Destination(
             onMenu = onMenu,
             onUseHubModel = { model ->
                 when (model.type) {
-                    HubModelType.GgufChat, HubModelType.MnnChat -> {
-                        llmViewModel.selectModel(model.id)
-                        viewModel.setDomain(AppDomain.Conversation)
-                        onPage(AppPage.Workspace)
-                    }
-                    HubModelType.DecisionGguf -> {
-                        decisionViewModel.selectModel(model.id)
-                        viewModel.setDomain(AppDomain.Decision)
-                        onPage(AppPage.Workspace)
-                    }
-                    HubModelType.SdImage -> {
-                        viewModel.selectCustomImageModel(model.id)
-                        viewModel.setDomain(AppDomain.ImageStudio)
-                        onPage(AppPage.Workspace)
-                    }
-                    HubModelType.VideoWan -> {
-                        viewModel.selectVideoModel(model.id)
-                        viewModel.setDomain(AppDomain.VideoStudio)
-                        onPage(AppPage.Workspace)
-                    }
-                    HubModelType.MusicAudio -> {
-                        viewModel.selectMusicModel(model.id)
-                        viewModel.setDomain(AppDomain.MusicStudio)
-                        onPage(AppPage.Workspace)
-                    }
-                    HubModelType.SpeechTts -> {
-                        speechViewModel.selectModel(model.id)
-                        viewModel.setDomain(AppDomain.VoiceStudio)
-                        onPage(AppPage.Workspace)
-                    }
-                    HubModelType.SpeechAsr -> {
-                        transcribeViewModel.selectModel(model.id)
-                        viewModel.setDomain(AppDomain.TranscribeStudio)
-                        onPage(AppPage.Workspace)
-                    }
-                    HubModelType.SpeechS2S -> {
-                        viewModel.setDomain(AppDomain.Conversation)
-                        onPage(AppPage.Workspace)
-                    }
-                    HubModelType.DocumentOcr -> {
-                        ocrViewModel.selectModel(model.id)
-                        viewModel.setDomain(AppDomain.OcrStudio)
-                        onPage(AppPage.Workspace)
-                    }
-                    HubModelType.ImageUpscaler, HubModelType.ImageMatting -> {
-                        viewModel.setDomain(AppDomain.ImageStudio)
-                        onPage(AppPage.Workspace)
-                    }
-                    HubModelType.Embedding -> {
-                        kbViewModel.selectEmbeddingModel(model.id)
-                        onPage(AppPage.KnowledgeBase)
-                    }
+                    HubModelType.GgufChat, HubModelType.MnnChat -> { llmViewModel.selectModel(model.id); viewModel.setDomain(AppDomain.Conversation); onPage(AppPage.Workspace) }
+                    HubModelType.DecisionGguf -> { decisionViewModel.selectModel(model.id); viewModel.setDomain(AppDomain.Decision); onPage(AppPage.Workspace) }
+                    HubModelType.SdImage -> { viewModel.selectCustomImageModel(model.id); viewModel.setDomain(AppDomain.ImageStudio); onPage(AppPage.Workspace) }
+                    HubModelType.VideoWan -> { viewModel.selectVideoModel(model.id); viewModel.setDomain(AppDomain.VideoStudio); onPage(AppPage.Workspace) }
+                    HubModelType.MusicAudio -> { viewModel.selectMusicModel(model.id); viewModel.setDomain(AppDomain.MusicStudio); onPage(AppPage.Workspace) }
+                    HubModelType.SpeechTts -> { speechViewModel.selectModel(model.id); viewModel.setDomain(AppDomain.VoiceStudio); onPage(AppPage.Workspace) }
+                    HubModelType.SpeechAsr -> { transcribeViewModel.selectModel(model.id); viewModel.setDomain(AppDomain.TranscribeStudio); onPage(AppPage.Workspace) }
+                    HubModelType.SpeechS2S -> { viewModel.setDomain(AppDomain.Conversation); onPage(AppPage.Workspace) }
+                    HubModelType.DocumentOcr -> { ocrViewModel.selectModel(model.id); viewModel.setDomain(AppDomain.OcrStudio); onPage(AppPage.Workspace) }
+                    HubModelType.ImageUpscaler, HubModelType.ImageMatting -> { viewModel.setDomain(AppDomain.ImageStudio); onPage(AppPage.Workspace) }
+                    HubModelType.Embedding -> { kbViewModel.selectEmbeddingModel(model.id); onPage(AppPage.KnowledgeBase) }
                 }
             }
         )
@@ -661,20 +395,14 @@ private fun Destination(
 }
 
 /** Full-screen image viewer with the follow-up actions a finished image supports. */
-@Composable
-private fun ImagePreviewDialog(path: String, viewModel: QwenViewModel, onDismiss: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val shareTitle = tr(R.string.image_share_title)
+@Composable private fun ImagePreviewDialog(path: String, viewModel: QwenViewModel, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current; val shareTitle = tr(R.string.image_share_title)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Column(
-            Modifier
-                .fillMaxSize()
-                .background(androidx.compose.ui.graphics.Color.Black)
-                .statusBarsPadding()
-                .navigationBarsPadding()
+            Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).statusBarsPadding().navigationBarsPadding()
         ) {
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {

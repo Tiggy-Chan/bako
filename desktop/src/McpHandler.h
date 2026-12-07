@@ -10,7 +10,6 @@
 #include <vector>
 
 namespace bako::desktop {
-
 struct ServerRuntimeInfo {
     std::string version = "0.1.0";
     std::string platform = "macos";
@@ -21,27 +20,21 @@ struct ServerRuntimeInfo {
     int effectiveContext = 0;
     std::filesystem::path workspaceRoot;
 };
-
 struct McpHttpResponse {
     int statusCode = 200;
     std::string body;
     std::vector<std::pair<std::string, std::string>> headers;
 };
-
 class McpHandler {
 public:
     explicit McpHandler(ServerRuntimeInfo runtimeInfo);
-
     McpHttpResponse HandlePost(const std::string& rawBody);
     void CloseSession(const std::string& sessionId);
-
 private:
     ServerRuntimeInfo runtimeInfo_;
     std::mutex sessionMutex_;
     std::unordered_set<std::string> sessions_;
     uint64_t sessionCounter_ = 0;
-
     std::string CreateSessionId();
 };
-
 } // namespace bako::desktop

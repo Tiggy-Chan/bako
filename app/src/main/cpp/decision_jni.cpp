@@ -12,19 +12,9 @@
 #include "jni_utf8.h"
 
 namespace {
-
-omni::DecisionSession* Session(jlong handle) {
-    return reinterpret_cast<omni::DecisionSession*>(handle);
-}
-
-std::string StringValue(JNIEnv* env, jstring value) {
-    return omni::jni::JStringToUtf8(env, value);
-}
-
-void Throw(JNIEnv* env, const std::string& message) {
-    omni::jni::ThrowIllegalState(env, message);
-}
-
+omni::DecisionSession* Session(jlong handle) { return reinterpret_cast<omni::DecisionSession*>(handle); }
+std::string StringValue(JNIEnv* env, jstring value) { return omni::jni::JStringToUtf8(env, value); }
+void Throw(JNIEnv* env, const std::string& message) { omni::jni::ThrowIllegalState(env, message); }
 std::string ResultJson(const MNN::Transformer::DecisionResult& result) {
     std::ostringstream json;
     json.imbue(std::locale::classic());
@@ -49,25 +39,20 @@ std::string ResultJson(const MNN::Transformer::DecisionResult& result) {
     json << "]}";
     return json.str();
 }
-
 } // namespace
 
 extern "C" {
-
 JNIEXPORT jlong JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeCreate(JNIEnv* env, jclass) {
     try {
         auto* session = new (std::nothrow) omni::DecisionSession();
         if (session == nullptr) Throw(env, "无法分配决策会话");
         return reinterpret_cast<jlong>(session);
     } catch (const std::exception& e) {
-        Throw(env, std::string("决策会话初始化异常：") + e.what());
-        return 0;
+        Throw(env, std::string("决策会话初始化异常：") + e.what()); return 0;
     } catch (...) {
-        Throw(env, "决策会话初始化发生未知异常");
-        return 0;
+        Throw(env, "决策会话初始化发生未知异常"); return 0;
     }
 }
-
 JNIEXPORT jstring JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeLoad(
     JNIEnv* env, jclass, jlong handle, jstring config, jstring cache, jint threads) {
     try {
@@ -82,14 +67,12 @@ JNIEXPORT jstring JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeL
         return omni::jni::Utf8ToJString(env, "Decision load unknown error");
     }
 }
-
 JNIEXPORT jstring JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeLoadGguf(
     JNIEnv* env, jclass, jlong handle, jstring ggufPath, jstring cache, jint threads, jboolean causalAttention) {
     try {
         if (handle == 0) return omni::jni::Utf8ToJString(env, "Decision session released");
         std::string error;
-        const bool loaded = Session(handle)->LoadGguf(
-            StringValue(env, ggufPath), StringValue(env, cache), threads, causalAttention == JNI_TRUE, error);
+        const bool loaded = Session(handle)->LoadGguf(StringValue(env, ggufPath), StringValue(env, cache), threads, causalAttention == JNI_TRUE, error);
         if (env->ExceptionCheck()) return nullptr;
         return loaded ? nullptr : omni::jni::Utf8ToJString(env, error);
     } catch (const std::exception& e) {
@@ -98,14 +81,10 @@ JNIEXPORT jstring JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeL
         return omni::jni::Utf8ToJString(env, "Decision GGUF load unknown error");
     }
 }
-
 JNIEXPORT jobjectArray JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeSlotLabels(
     JNIEnv* env, jclass, jlong handle) {
     try {
-        if (handle == 0) {
-            Throw(env, "决策模型尚未加载");
-            return nullptr;
-        }
+        if (handle == 0) { Throw(env, "决策模型尚未加载"); return nullptr; }
         const auto labels = Session(handle)->SlotLabels();
         const jclass stringClass = env->FindClass("java/lang/String");
         if (stringClass == nullptr) return nullptr;
@@ -121,21 +100,17 @@ JNIEXPORT jobjectArray JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_na
         }
         return result;
     } catch (const std::exception& e) {
-        Throw(env, std::string("读取决策标签异常：") + e.what());
-        return nullptr;
+        Throw(env, std::string("读取决策标签异常：") + e.what()); return nullptr;
     } catch (...) {
-        Throw(env, "读取决策标签发生未知异常");
-        return nullptr;
+        Throw(env, "读取决策标签发生未知异常"); return nullptr;
     }
 }
-
 JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeDecide(
     JNIEnv* env, jclass, jlong handle, jstring state, jobjectArray suffixes, jintArray counts, jobject callback) {
     try {
         if (handle == 0 || suffixes == nullptr || counts == nullptr ||
             env->GetArrayLength(suffixes) != env->GetArrayLength(counts)) {
-            Throw(env, "决策请求参数无效");
-            return nullptr;
+            Throw(env, "决策请求参数无效"); return nullptr;
         }
         std::vector<MNN::Transformer::DecisionQuestion> questions;
         const jsize count = env->GetArrayLength(suffixes);
@@ -145,8 +120,7 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeD
             auto suffix = static_cast<jstring>(env->GetObjectArrayElement(suffixes, index));
             if (suffix == nullptr) {
                 env->ReleaseIntArrayElements(counts, optionCounts, JNI_ABORT);
-                Throw(env, "决策问题不能为空");
-                return nullptr;
+                Throw(env, "决策问题不能为空"); return nullptr;
             }
             questions.push_back({StringValue(env, suffix), optionCounts[index]});
             env->DeleteLocalRef(suffix);
@@ -166,16 +140,14 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeD
             if (onProgress == nullptr) return nullptr;
             progress = [&](int completed, int total) {
                 if (env->ExceptionCheck()) return false;
-                return env->CallBooleanMethod(callback, onProgress, completed, total) == JNI_TRUE &&
-                    !env->ExceptionCheck();
+                return env->CallBooleanMethod(callback, onProgress, completed, total) == JNI_TRUE && !env->ExceptionCheck();
             };
         }
         const auto result = Session(handle)->Decide(StringValue(env, state), questions, progress);
         if (env->ExceptionCheck()) return nullptr;
         const jclass resultClass = env->FindClass("com/tiggy/bako/engine/NativeDecisionResult");
         if (resultClass == nullptr) return nullptr;
-        const jmethodID constructor = env->GetMethodID(resultClass, "<init>",
-            "(ZLjava/lang/String;Ljava/lang/String;)V");
+        const jmethodID constructor = env->GetMethodID(resultClass, "<init>", "(ZLjava/lang/String;Ljava/lang/String;)V");
         if (constructor == nullptr) {
             env->DeleteLocalRef(resultClass);
             return nullptr;
@@ -190,22 +162,17 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeD
         env->DeleteLocalRef(resultClass);
         return value;
     } catch (const std::exception& e) {
-        Throw(env, std::string("决策推理异常：") + e.what());
-        return nullptr;
+        Throw(env, std::string("决策推理异常：") + e.what()); return nullptr;
     } catch (...) {
-        Throw(env, "决策推理发生未知异常");
-        return nullptr;
+        Throw(env, "决策推理发生未知异常"); return nullptr;
     }
 }
-
 JNIEXPORT void JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeCancel(
     JNIEnv*, jclass, jlong handle) {
     if (handle != 0) Session(handle)->Cancel();
 }
-
 JNIEXPORT void JNICALL Java_com_tiggy_bako_engine_LocalDecisionEngine_nativeDestroy(
     JNIEnv*, jclass, jlong handle) {
     delete Session(handle);
 }
-
 } // extern "C"

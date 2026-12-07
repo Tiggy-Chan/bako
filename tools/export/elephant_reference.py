@@ -6,7 +6,6 @@ import os
 import re
 import subprocess
 from pathlib import Path
-
 SYSTEM = (
     "Apply the question to the state. Choose exactly one of the listed options. "
     "Respond with only its uppercase letter, with no explanation or reasoning."
@@ -24,17 +23,14 @@ QUESTIONS = [
      "C. level 2: Blocking the customer now\n\nAnswer with one letter: A, B, C."),
 ]
 
-
 def choice_confidence(probabilities):
     if len(probabilities) == 1:
         return 1.0
     uniform = 1.0 / len(probabilities)
     return (max(probabilities) - uniform) / (1.0 - uniform)
 
-
 def expected_score(probabilities):
     return sum(index * probability for index, probability in enumerate(probabilities))
-
 
 def score_confidence(probabilities):
     if len(probabilities) == 1:
@@ -45,14 +41,12 @@ def score_confidence(probabilities):
     uniform_deviation = sum(abs(index - center) for index in range(len(probabilities))) / len(probabilities)
     return max(0.0, 1.0 - distance / uniform_deviation)
 
-
 def sha256_file(path):
     digest = hashlib.sha256()
     with open(path, "rb") as source:
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
-
 
 def capture(args):
     work = Path(args.work)
@@ -101,7 +95,6 @@ def capture(args):
     output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"reference written: {output}")
 
-
 def verify(args):
     reference = json.loads(Path(args.reference).read_text(encoding="utf-8"))
     log = Path(args.log).read_text(encoding="utf-8")
@@ -144,7 +137,6 @@ def verify(args):
         raise RuntimeError("; ".join(errors))
     print(f"PASS: llama.cpp normalized probabilities within {tolerance:.3f}; confidence semantics verified")
 
-
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
@@ -161,7 +153,5 @@ def main():
     verify_parser.set_defaults(function=verify)
     args = parser.parse_args()
     args.function(args)
-
-
 if __name__ == "__main__":
     main()

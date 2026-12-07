@@ -4,25 +4,12 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.tiggy.bako.data.HubModelType
-import com.tiggy.bako.data.InstalledHubModelsRepository
-import com.tiggy.bako.data.MaskStroke
-import com.tiggy.bako.data.PackagedModelRepository
-import com.tiggy.bako.data.PackagedModelStatus
+import com.tiggy.bako.data.*
 import android.graphics.BitmapFactory
-import com.tiggy.bako.engine.ImageEnhanceEngine
-import com.tiggy.bako.engine.ImageEnhanceResult
-import com.tiggy.bako.engine.InferenceKeepAliveManager
-import com.tiggy.bako.engine.LocalInferenceCoordinator
+import com.tiggy.bako.engine.*
 import com.tiggy.bako.peer.ComputeTargetManager
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import java.io.File
 
 data class ImageEnhanceUiState(
@@ -42,78 +29,51 @@ data class ImageEnhanceUiState(
     val remoteMattingReady: Boolean = false,
     val error: String? = null
 ) {
-    val upscalerReady: Boolean get() = upscalerStatus?.ready == true || remoteUpscalerReady
-    val mattingReady: Boolean get() = mattingStatus?.ready == true || remoteMattingReady
+    val upscalerReady: Boolean get() = upscalerStatus?.ready == true || remoteUpscalerReady; val mattingReady: Boolean get() = mattingStatus?.ready == true || remoteMattingReady
 }
 
 class ImageEnhanceViewModel(application: Application) : AndroidViewModel(application) {
     private val coordinator = LocalInferenceCoordinator.shared
     private val hubRepo = InstalledHubModelsRepository.get(application)
-    private val upscalerRepo = PackagedModelRepository(
-        context = application,
-        assetName = "realesrgan_x4.json",
-        dirRelativePath = "models/realesrgan_x4",
-        displayName = "Real-ESRGAN 4×"
-    )
-    private val mattingRepo = PackagedModelRepository(
-        context = application,
-        assetName = "birefnet_lite.json",
-        dirRelativePath = "models/birefnet_lite",
-        displayName = "BiRefNet-lite 抠图"
-    )
+    private val upscalerRepo = PackagedModelRepository(context = application, assetName = "realesrgan_x4.json", dirRelativePath = "models/realesrgan_x4", displayName = "Real-ESRGAN 4×")
+    private val mattingRepo = PackagedModelRepository(context = application, assetName = "birefnet_lite.json", dirRelativePath = "models/birefnet_lite", displayName = "BiRefNet-lite 抠图"
+        )
     private val engine = ImageEnhanceEngine(application)
-
     private val _state = MutableStateFlow(ImageEnhanceUiState())
     val state: StateFlow<ImageEnhanceUiState> = _state.asStateFlow()
-
     private var activeJob: Job? = null
     private var upscalerDlJob: Job? = null
     private var mattingDlJob: Job? = null
-
     init {
-        refreshModels()
-        viewModelScope.launch { hubRepo.models.collect { refreshModels() } }
+        refreshModels(); viewModelScope.launch { hubRepo.models.collect { refreshModels() } }
         viewModelScope.launch {
             ComputeTargetManager.state.collect { ct ->
-                _state.update {
-                    it.copy(
-                        remoteUpscalerReady = ct.remoteHasModality("upscaler"),
-                        remoteMattingReady = ct.remoteHasModality("matting")
-                    )
-                }
+                _state.update { it.copy(remoteUpscalerReady = ct.remoteHasModality("upscaler"), remoteMattingReady = ct.remoteHasModality("matting")) }
             }
         }
     }
-
     fun refreshModels() {
-        val up = runCatching { upscalerRepo.status() }.getOrNull()
-        val mat = runCatching { mattingRepo.status() }.getOrNull()
+        val up = runCatching { upscalerRepo.status() }.getOrNull(); val mat = runCatching { mattingRepo.status() }.getOrNull()
         _state.update { it.copy(upscalerStatus = up, mattingStatus = mat) }
     }
-
     fun clearError() = _state.update { it.copy(error = null) }
     fun clearLastResult() = _state.update { it.copy(lastResult = null) }
-
     private fun resolveUpscalerFile(): File? {
         val builtIn = File(upscalerRepo.modelDir, "RealESRGAN_x4plus_6B.safetensors")
         if (builtIn.isFile && builtIn.length() > 1_000_000L) return builtIn
         val legacy = File(upscalerRepo.modelDir, "RealESRGAN_x4plus.safetensors")
         if (legacy.isFile && legacy.length() > 1_000_000L) return legacy
-        return hubRepo.models.value
-            .firstOrNull { it.type == HubModelType.ImageUpscaler }
+        return hubRepo.models.value.firstOrNull { it.type == HubModelType.ImageUpscaler }
             ?.let { hubRepo.entryFile(it) }
             ?.takeIf { it.isFile }
     }
-
     private fun resolveMattingFile(): File? {
         val builtIn = File(mattingRepo.modelDir, "birefnet_lite_fp16.onnx")
         if (builtIn.isFile && builtIn.length() > 1_000_000L) return builtIn
-        return hubRepo.models.value
-            .firstOrNull { it.type == HubModelType.ImageMatting }
+        return hubRepo.models.value.firstOrNull { it.type == HubModelType.ImageMatting }
             ?.let { hubRepo.entryFile(it) }
             ?.takeIf { it.isFile }
     }
-
     fun downloadUpscaler() {
         if (_state.value.downloadingUpscaler) return
         upscalerDlJob?.cancel()
@@ -124,8 +84,7 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
                     val frac = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
                     _state.update { it.copy(upscalerDownloadProgress = frac, upscalerDownloadMessage = "$file · ${(frac * 100).toInt()}%") }
                 }
-                upscalerRepo.verify { msg -> _state.update { it.copy(upscalerDownloadMessage = msg) } }
-                refreshModels()
+                upscalerRepo.verify { msg -> _state.update { it.copy(upscalerDownloadMessage = msg) } }; refreshModels()
                 _state.update { it.copy(downloadingUpscaler = false, upscalerDownloadProgress = 1f, upscalerDownloadMessage = "下载完成") }
             } catch (_: CancellationException) {
                 _state.update { it.copy(downloadingUpscaler = false, upscalerDownloadMessage = "已取消") }
@@ -134,14 +93,7 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
             }
         }
     }
-
-    fun deleteUpscaler() {
-        viewModelScope.launch(Dispatchers.IO) {
-            upscalerRepo.delete()
-            refreshModels()
-        }
-    }
-
+    fun deleteUpscaler() { viewModelScope.launch(Dispatchers.IO) { upscalerRepo.delete(); refreshModels() } }
     fun downloadMatting() {
         if (_state.value.downloadingMatting) return
         mattingDlJob?.cancel()
@@ -152,8 +104,7 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
                     val frac = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
                     _state.update { it.copy(mattingDownloadProgress = frac, mattingDownloadMessage = "$file · ${(frac * 100).toInt()}%") }
                 }
-                mattingRepo.verify { msg -> _state.update { it.copy(mattingDownloadMessage = msg) } }
-                refreshModels()
+                mattingRepo.verify { msg -> _state.update { it.copy(mattingDownloadMessage = msg) } }; refreshModels()
                 _state.update { it.copy(downloadingMatting = false, mattingDownloadProgress = 1f, mattingDownloadMessage = "下载完成") }
             } catch (_: CancellationException) {
                 _state.update { it.copy(downloadingMatting = false, mattingDownloadMessage = "已取消") }
@@ -162,14 +113,7 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
             }
         }
     }
-
-    fun deleteMatting() {
-        viewModelScope.launch(Dispatchers.IO) {
-            mattingRepo.delete()
-            refreshModels()
-        }
-    }
-
+    fun deleteMatting() { viewModelScope.launch(Dispatchers.IO) { mattingRepo.delete(); refreshModels() } }
     fun upscaleImageUri(uri: Uri, onResult: ((ImageEnhanceResult) -> Unit)? = null) {
         if (maybeRunRemoteEnhance(isCutout = false, uri = uri, file = null, onResult = onResult)) return
         runEnhance(
@@ -187,7 +131,6 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
             onResult = onResult
         )
     }
-
     fun upscaleImageFile(file: File, onResult: ((ImageEnhanceResult) -> Unit)? = null) {
         if (maybeRunRemoteEnhance(isCutout = false, uri = null, file = file, onResult = onResult)) return
         runEnhance(
@@ -205,7 +148,6 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
             onResult = onResult
         )
     }
-
     fun removeBackgroundUri(uri: Uri, onResult: ((ImageEnhanceResult) -> Unit)? = null) {
         if (maybeRunRemoteEnhance(isCutout = true, uri = uri, file = null, onResult = onResult)) return
         runEnhance(
@@ -223,7 +165,6 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
             onResult = onResult
         )
     }
-
     fun removeBackgroundFile(file: File, onResult: ((ImageEnhanceResult) -> Unit)? = null) {
         if (maybeRunRemoteEnhance(isCutout = true, uri = null, file = file, onResult = onResult)) return
         runEnhance(
@@ -236,51 +177,32 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
             onResult = onResult
         )
     }
-
     private fun maybeRunRemoteEnhance(
         isCutout: Boolean,
         uri: Uri?,
         file: File?,
         onResult: ((ImageEnhanceResult) -> Unit)?
     ): Boolean {
-        val modality = if (isCutout) "matting" else "upscaler"
-        val ct = ComputeTargetManager.state.value
+        val modality = if (isCutout) "matting" else "upscaler"; val ct = ComputeTargetManager.state.value
         if (!ct.remoteHasModality(modality)) return false
-        val client = ComputeTargetManager.activeClient(getApplication()) ?: return false
-        val peerName = ct.activeRemotePeer?.deviceName ?: "远端设备"
+        val client = ComputeTargetManager.activeClient(getApplication()) ?: return false; val peerName = ct.activeRemotePeer?.deviceName ?: "远端设备"
         val title = if (isCutout) "远端智能抠图 ($peerName)" else "远端 4× 超分 ($peerName)"
         activeJob?.cancel()
         _state.update { it.copy(processing = true, progress = 0.1f, stage = "正在发送至 $peerName…", error = null) }
         activeJob = viewModelScope.launch {
-            val app = getApplication<Application>()
-            InferenceKeepAliveManager.begin(app, title, "准备中…", onCancel = ::cancelActive)
-            val started = System.currentTimeMillis()
+            val app = getApplication<Application>(); InferenceKeepAliveManager.begin(app, title, "准备中…", onCancel = ::cancelActive); val started = System.currentTimeMillis()
             var staged: File? = null
             try {
-                val inputFile = if (file != null) {
-                    file
-                } else {
-                    engine.stageInputPng(requireNotNull(uri), maxInputSide = if (isCutout) 1024 else 768).also { staged = it }
-                }
+                val inputFile = if (file != null) { file } else { engine.stageInputPng(requireNotNull(uri), maxInputSide = if (isCutout) 1024 else 768).also { staged = it } }
                 val artifact = if (isCutout) {
                     client.cutoutImage(inputFile) { st -> _state.update { it.copy(progress = 0.55f, stage = st) } }
-                } else {
-                    client.upscaleImage(inputFile) { st -> _state.update { it.copy(progress = 0.55f, stage = st) } }
-                }
-                val outputsDir = File(app.getExternalFilesDir(null) ?: app.filesDir, "outputs").apply { mkdirs() }
-                val prefix = if (isCutout) "cutout" else "upscale4x"
-                val dest = File(outputsDir, "${prefix}_${System.currentTimeMillis()}.png")
-                artifact.file.copyTo(dest, overwrite = true)
-                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(dest.absolutePath, opts)
+                } else { client.upscaleImage(inputFile) { st -> _state.update { it.copy(progress = 0.55f, stage = st) } } }
+                val outputsDir = File(app.getExternalFilesDir(null) ?: app.filesDir, "outputs").apply { mkdirs() }; val prefix = if (isCutout) "cutout" else "upscale4x"
+                val dest = File(outputsDir, "${prefix}_${System.currentTimeMillis()}.png"); artifact.file.copyTo(dest, overwrite = true)
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(dest.absolutePath, opts)
                 val elapsed = ((System.currentTimeMillis() - started) / 1000f).coerceAtLeast(0.1f)
-                val res = ImageEnhanceResult(
-                    outputFile = dest,
-                    width = opts.outWidth.coerceAtLeast(0),
-                    height = opts.outHeight.coerceAtLeast(0),
-                    elapsedSec = elapsed,
-                    summary = "${if (isCutout) "远端抠图完成" else "远端 4× 超分完成"} · $peerName"
-                )
+                val res = ImageEnhanceResult(outputFile = dest, width = opts.outWidth.coerceAtLeast(0), height = opts.outHeight.coerceAtLeast(0), elapsedSec = elapsed,
+                    summary = "${if (isCutout) "远端抠图完成" else "远端 4× 超分完成"} · $peerName")
                 _state.update { it.copy(processing = false, progress = 1f, stage = res.summary, lastResult = res, error = null) }
                 onResult?.invoke(res)
             } catch (_: CancellationException) {
@@ -294,18 +216,11 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
         }
         return true
     }
-
     fun renderInpaintMask(width: Int, height: Int, strokes: List<MaskStroke>, invert: Boolean): File {
         val dir = File(getApplication<Application>().cacheDir, "omni_inpaint_masks").apply { mkdirs() }
-        return ImageEnhanceEngine.renderInpaintMaskPng(
-            width = width,
-            height = height,
-            strokes = strokes,
-            invert = invert,
-            destFile = File(dir, "mask_${System.currentTimeMillis()}.png")
-        )
+        return ImageEnhanceEngine.renderInpaintMaskPng(width = width, height = height, strokes = strokes, invert = invert, destFile = File(dir, "mask_${System.currentTimeMillis()}.png")
+            )
     }
-
     private fun runEnhance(
         title: String,
         modelMissingMsg: String,
@@ -321,16 +236,12 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
         activeJob?.cancel()
         _state.update { it.copy(processing = true, progress = 0.05f, stage = "等待推理队列…", error = null) }
         activeJob = viewModelScope.launch {
-            val app = getApplication<Application>()
-            InferenceKeepAliveManager.begin(app, title, "准备中…", onCancel = ::cancelActive)
+            val app = getApplication<Application>(); InferenceKeepAliveManager.begin(app, title, "准备中…", onCancel = ::cancelActive)
             try {
                 val res = coordinator.withInference("enhance:$title") {
                     runner(modelFile) { upd ->
                         _state.update { s ->
-                            s.copy(
-                                progress = upd.progress ?: s.progress,
-                                stage = upd.stage ?: s.stage
-                            )
+                            s.copy(progress = upd.progress ?: s.progress, stage = upd.stage ?: s.stage)
                         }
                         InferenceKeepAliveManager.update(upd.stage ?: title, upd.progress)
                     }
@@ -350,10 +261,8 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
             }
         }
     }
-
     fun cancelActive() {
-        engine.cancelActive()
-        ComputeTargetManager.activeClient(getApplication())?.cancelCurrent()
+        engine.cancelActive(); ComputeTargetManager.activeClient(getApplication())?.cancelCurrent()
         activeJob?.cancel()
         _state.update { it.copy(processing = false, stage = "") }
     }

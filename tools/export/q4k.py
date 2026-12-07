@@ -6,12 +6,10 @@ MNN asymmetric int4: stored u in [0, 15], alpha = (zero, scale), w = zero + scal
 So u = q, scale = d*sc_j, zero = 8*d*sc_j - dmin*m_j.
 """
 import numpy as np
-
 QK_K = 256
 BITS = 4
 BLOCK = 32
 BLOCK_BYTES = 144
-
 
 def q4k_decode(raw, oc, ic):
     """raw: uint8 [oc, ic/256*144] -> q uint8 [oc, ic], scale/zero float32 [oc, ic/32]"""
@@ -39,11 +37,9 @@ def q4k_decode(raw, oc, ic):
     zero = 8.0 * scale - minv
     return q.reshape(oc, ic), scale.reshape(oc, ic // 32), zero.reshape(oc, ic // 32)
 
-
 def dequant(q, scale, zero):
     oc, ic = q.shape
     return (zero[..., None] + scale[..., None] * (q.reshape(oc, ic // 32, 32).astype(np.float32) - 8)).reshape(oc, ic)
-
 
 def mnn_pack(q, scale, zero):
     """-> packed uint8 weights (high nibble first) and alpha [(zero, scale) per block] as MNN expects."""

@@ -5,12 +5,10 @@ The manifest is generated after conversion so downloads are resumable and every
 large file is checked before it becomes visible to the runtime.
 """
 from __future__ import annotations
-
 import argparse
 import hashlib
 import json
 from pathlib import Path
-
 
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -18,7 +16,6 @@ def sha256(path: Path) -> str:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
-
 
 def main() -> None:
     parser = argparse.ArgumentParser()
@@ -32,7 +29,6 @@ def main() -> None:
     parser.add_argument("--official-turbo-schedule")
     parser.add_argument("--official-turbo-validated", action="store_true")
     args = parser.parse_args()
-
     files = []
     for path in sorted(args.root.rglob("*")):
         if not path.is_file() or path.name == "manifest.json" or path.name.endswith(".part"):
@@ -60,7 +56,5 @@ def main() -> None:
         manifest["officialTurboValidated"] = True
     (args.root / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {args.root / 'manifest.json'} ({len(files)} files)")
-
-
 if __name__ == "__main__":
     main()

@@ -8,7 +8,6 @@
 import argparse, copy, json, os, subprocess, sys, time
 import numpy as np
 import torch
-
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 for _export_root in (
@@ -20,15 +19,11 @@ for _export_root in (
         break
 import qwen_image21_mnn as Q
 from utils.torch_utils import quant as torch_quant
-
 MNNCONVERT = os.environ.get("MNNCONVERT", "mnnconvert")
-
-
 # ---------------------------------------------------------------- weights
 
 class GGUFWeights:
     """Lazy dequantizing reader. Keys follow diffusers names; `img_mlp.gate_up` is split into gate/proj."""
-
     def __init__(self, path, gate_first=True):
         import gguf
         from gguf import quants
@@ -36,16 +31,13 @@ class GGUFWeights:
         self.reader = gguf.GGUFReader(path)
         self.tensors = {t.name: t for t in self.reader.tensors}
         self.gate_first = gate_first
-
     def _load(self, name):
         t = self.tensors[name]
         data = self._quants.dequantize(t.data, t.tensor_type)
         shape = [int(x) for x in reversed(t.shape.tolist())]
         return torch.from_numpy(np.ascontiguousarray(data, dtype=np.float32).reshape(shape))
-
     # GGML tensor_type -> (decode module, enum value)
     _KQUANT_MODULES = None
-
     def _kquant(self, key):
         """Q4_K/Q2_K linears -> (q, scale, zero, bits, block), copied losslessly into MNN int4/int2; else None."""
         if self._KQUANT_MODULES is None:
@@ -59,7 +51,6 @@ class GGUFWeights:
         q, scale, zero = mod.q4k_decode(np.asarray(t.data).reshape(oc, -1), oc, ic) if mod.BITS == 4 else \
             mod.q2k_decode(np.asarray(t.data).reshape(oc, -1), oc, ic)
         return q, scale, zero, mod.BITS, mod.BLOCK
-
     def tensor_type(self, name):
         """Return the source GGUF type for a Linear name without loading its payload."""
         if name + ".weight" in self.tensors:
@@ -69,7 +60,6 @@ class GGUFWeights:
         else:
             name = name + ".weight"
         return int(self.tensors[name].tensor_type)
-
     def prequant(self, name):
         """Q4_K/Q2_K linears -> (q, scale, zero, bits, block), copied losslessly into MNN int4/int2; else None."""
         if name + ".weight" in self.tensors:
@@ -85,7 +75,6 @@ class GGUFWeights:
             return (np.ascontiguousarray(q[sl]), np.ascontiguousarray(scale[sl]),
                     np.ascontiguousarray(zero[sl]), bits, block)
         return self._kquant(name + ".weight")
-
     def __call__(self, name):
         # Linear weight provider: name without ".weight"
         if name + ".weight" in self.tensors:
@@ -97,10 +86,8 @@ class GGUFWeights:
             is_gate = name.endswith("gate_layer")
             return (a if is_gate == self.gate_first else b).contiguous()
         return self._load(name + ".weight")
-
     def param(self, name):
         return self._load(name)
-
 
 class SafeTensorsWeights:
     """Lazy reader for an official Qwen-Image transformer checkpoint.
@@ -110,10 +97,8 @@ class SafeTensorsWeights:
     tensor at a time lets the existing MNN rebuilder quantize the checkpoint
     without materialising the 14 GB transformer in RAM.
     """
-
     def __init__(self, directory):
         from safetensors import safe_open
-
         directory = os.path.abspath(directory)
         index_path = os.path.join(directory, "diffusion_pytorch_model.safetensors.index.json")
         with open(index_path, encoding="utf-8") as stream:
@@ -125,7 +110,6 @@ class SafeTensorsWeights:
             if not os.path.isfile(path):
                 raise FileNotFoundError(path)
             self._handles[shard] = safe_open(path, framework="pt", device="cpu")
-
     def _load(self, name):
         try:
             shard = self._key_to_shard[name]
@@ -134,20 +118,16 @@ class SafeTensorsWeights:
         # MNN's rebuilder expects float32 tensors and consumes them one layer
         # at a time.  The source is BF16, so the conversion is explicit here.
         return self._handles[shard].get_tensor(name).float().contiguous()
-
     def __call__(self, name):
         return self._load(name + ".weight")
-
     def param(self, name):
         return self._load(name)
-
 
 class LoRAWeights:
     """Weight provider for an unmerged LoRA branch's two small matrices per targeted Linear (see
     Q.LoRALinear). Loads the whole adapter (diffusers key format, e.g. Viggle's turbo LoRA) once; a name is
     "<base>.lora_A" or "<base>.lora_B" where <base> is a Q.Linear name (e.g. "transformer_blocks.5.attn.to_q").
     """
-
     def __init__(self, path):
         from safetensors import safe_open
         self.t = {}
@@ -162,19 +142,14 @@ class LoRAWeights:
                         for k in self.t if k.endswith(".lora_A.weight")}
         print(f"LoRA adapter {path}: {len(self.targets)} linears, r={r} alpha={alpha} scale={self.scale}",
               flush=True)
-
     def has(self, name):
         return name in self.targets
-
     def rank(self, name):
         return self.t[f"transformer.{name}.lora_A.weight"].shape[0]
-
     def __call__(self, name):
         base, which = name.rsplit(".", 1)  # ".../to_q.lora_A" -> ".../to_q", "lora_A"
         w = self.t[f"transformer.{base}.{which}.weight"]
         return w * self.scale if which == "lora_B" else w
-
-
 # ---------------------------------------------------------------- MNN conversion helpers
 
 def run(args):
@@ -185,7 +160,6 @@ def run(args):
         raise RuntimeError("mnnconvert failed")
     return r.stdout
 
-
 class Rebuilder:
     def __init__(self, weight_ops, bits_for, block, sym=False, hqq=False, scale16=True):
         self.scale16 = scale16
@@ -194,14 +168,12 @@ class Rebuilder:
         self.block = block
         self.sym = sym
         self.hqq = hqq
-
     def write(self, data):
         if isinstance(data, torch.Tensor):
             data = data.numpy()
         if isinstance(data, list):
             data = np.array(data).astype(np.float32)
         return self.f.write(data.tobytes())
-
     def write_header(self, ic, oc, bits):
         n = self.f.write(b"\x02")
         dt = np.int32 if (oc > 65535 or ic > 65535) else np.int16
@@ -214,7 +186,6 @@ class Rebuilder:
             wm.insert(0, len(wm))
         n3 = self.write(np.array(wm, dtype=np.int8))
         return n + n2 + n3, dt == np.int32
-
     def build_weight(self, lin, bits):
         ic, oc = lin.in_features, lin.out_features
         pre = getattr(lin._provider, "prequant", None)
@@ -244,11 +215,9 @@ class Rebuilder:
         ext = [self.offset, wl, al, 0, 0]
         self.offset += wl + al
         return ext, int32, bits, block
-
     def tensor(self, graph, name):
         graph["tensorName"].append(name)
         return [len(graph["tensorName"]) - 1]
-
     def rebuild_linear(self, op, graph):
         attrs = {a["key"]: a for a in op["main"]["attr"]}
         name = attrs["name"]["s"]
@@ -290,7 +259,6 @@ class Rebuilder:
              "outputIndexes": op["outputIndexes"], "main_type": "Reshape",
              "main": {"dims": [1, -1, oc], "dimType": "NCHW"}, "defaultDimentionFormat": "NHWC"},
         ]
-
     def rebuild_layernorm(self, op):
         m = op["main"]
         if "gamma" not in m:
@@ -300,7 +268,6 @@ class Rebuilder:
         m["external"] = [self.offset, gl, bl]
         self.offset += gl + bl
         return [op]
-
     def rebuild_const(self, op):
         m = op["main"]
         if "float32s" not in m or len(m["float32s"]) < 64:
@@ -309,7 +276,6 @@ class Rebuilder:
         m["external"] = [self.offset, n]
         self.offset += n
         return [op]
-
     def __call__(self, json_path, weight_path):
         g = json.load(open(json_path))
         # pull small external data (norm weights, constants) back into the graph before rewriting the file
@@ -347,11 +313,8 @@ class Rebuilder:
                     new_ops.append(op)
         g["oplists"] = new_ops
         json.dump(g, open(json_path, "w"))
-
-
 SCALE16 = True
 FUSE = True
-
 
 def to_mnn(onnx_path, mnn_path, weight_ops, bits_for, block, hqq=False, sym=False, fuse=None):
     fuse = FUSE if fuse is None else fuse
@@ -368,7 +331,6 @@ def to_mnn(onnx_path, mnn_path, weight_ops, bits_for, block, hqq=False, sym=Fals
     os.remove(json_path)
     print("wrote", mnn_path, os.path.getsize(weight_path) / 1e9, "GB weights", flush=True)
 
-
 def export_onnx(model, inputs, path, input_names, output_names, dynamic_axes):
     Q.Linear.export_mode = True
     try:
@@ -377,10 +339,8 @@ def export_onnx(model, inputs, path, input_names, output_names, dynamic_axes):
     finally:
         Q.Linear.export_mode = False
 
-
 def linears(module):
     return {m.name: m for m in module.modules() if isinstance(m, Q.Linear)}
-
 
 def main():
     ap = argparse.ArgumentParser()
@@ -407,7 +367,6 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     onnx_dir = os.path.join(a.out, "onnx")
     os.makedirs(onnx_dir, exist_ok=True)
-
     layers = Q.LAYERS
     W = None
     if a.random_layers:
@@ -432,9 +391,7 @@ def main():
         W = GGUFWeights(a.gguf, gate_first=bool(a.gate_first))
         wp, params = W, W.param
         layers = a.layers
-
     lora = LoRAWeights(a.lora) if a.lora else None
-
     def bits_for(name):
         if name.endswith(".lora_A") or name.endswith(".lora_B"):
             return 16  # small correction matrices; never quantized, same treatment as img_in.mnn
@@ -445,7 +402,6 @@ def main():
             if W.tensor_type(name) == 14:  # GGML_TYPE_Q6_K
                 return 8
         return a.bits if name.startswith("transformer_blocks.") else a.aux_bits
-
     global SCALE16, FUSE
     SCALE16 = bool(a.scale16)
     FUSE = bool(a.fuse)
@@ -480,7 +436,5 @@ def main():
                     ["out"] + present_names, dynamic)
         dit_name = a.dit_name or ("dit_turbo.mnn" if a.lora else "dit.mnn")
         to_mnn(p, os.path.join(a.out, dit_name), linears(m), bits_for, a.block, a.hqq)
-
-
 if __name__ == "__main__":
     main()

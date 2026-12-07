@@ -15,18 +15,14 @@ from conversion_utils import run_mnnconvert
 import torch
 import torch.nn as nn
 import safetensors.torch as stt
-
 MNNCONVERT = os.environ.get("MNNCONVERT", "mnnconvert")
-
 
 def conv(n_in, n_out, **kwargs):
     return nn.Conv2d(n_in, n_out, 3, padding=1, **kwargs)
 
-
 class Clamp(nn.Module):
     def forward(self, x):
         return torch.tanh(x / 3) * 3
-
 
 class Block(nn.Module):
     def __init__(self, n_in, n_out):
@@ -34,10 +30,8 @@ class Block(nn.Module):
         self.conv = nn.Sequential(conv(n_in, n_out), nn.ReLU(), conv(n_out, n_out), nn.ReLU(), conv(n_out, n_out))
         self.skip = nn.Conv2d(n_in, n_out, 1, bias=False) if n_in != n_out else nn.Identity()
         self.fuse = nn.ReLU()
-
     def forward(self, x):
         return self.fuse(self.conv(x) + self.skip(x))
-
 
 def f16_encoder(latent_channels=64, image_channels=4):
     return nn.Sequential(
@@ -48,7 +42,6 @@ def f16_encoder(latent_channels=64, image_channels=4):
         conv(256, latent_channels),
     )
 
-
 def f16_decoder(latent_channels=64, image_channels=4):
     return nn.Sequential(
         Clamp(), conv(latent_channels, 256), nn.ReLU(),
@@ -57,7 +50,6 @@ def f16_decoder(latent_channels=64, image_channels=4):
         Block(64, 64), Block(64, 64), Block(64, 64), nn.Upsample(scale_factor=2), conv(64, 64, bias=False),
         Block(64, 64), conv(64, image_channels * 4), nn.PixelShuffle(2),
     )
-
 
 def convert_diffusers_sd_to_taesd(sd):
     """Same remap as the HF model card's wrapper: '{enc|dec}.layers.N.suffix' -> '{enc|dec}.N[+1 for dec].suffix'
@@ -69,35 +61,27 @@ def convert_diffusers_sd_to_taesd(sd):
         out[".".join([encdec, str(int(index) + offset), *suffix])] = v
     return out
 
-
 class TinyVaeDecoder(nn.Module):
     """latent [1, 64, h, w] -> image [1, 4, 16h, 16w] RGBA in [-1, 1] -- same contract as export_vae.py:VaeDecoder."""
-
     def __init__(self, decoder):
         super().__init__()
         self.decoder = decoder
-
     def forward(self, latent):
         return (self.decoder(latent) * 2 - 1).clamp(-1, 1)
 
-
 class TinyVaeEncoder(nn.Module):
     """image [1, 4, H, W] RGBA in [-1, 1] -> latent [1, 64, H/16, W/16] -- same contract as export_vae.py:VaeEncoder."""
-
     def __init__(self, encoder):
         super().__init__()
         self.encoder = encoder
-
     def forward(self, image):
         return self.encoder(image * 0.5 + 0.5)
-
 
 def convert(onnx_path, mnn_path, fp16):
     args = [MNNCONVERT, "-f", "ONNX", "--modelFile", onnx_path, "--MNNModel", mnn_path, "--bizCode", "qwen_image21"]
     args.append("--fp16" if fp16 else "--saveExternalData")
     print(" ".join(args))
     run_mnnconvert(args, mnn_path, onnx_path)
-
 
 def main():
     ap = argparse.ArgumentParser()
@@ -110,7 +94,6 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     os.makedirs(os.path.join(a.out, "onnx"), exist_ok=True)
-
     sd = convert_diffusers_sd_to_taesd(stt.load_file(a.weights))
     enc_sd = {k[len("encoder."):]: v.float() for k, v in sd.items() if k.startswith("encoder.")}
     dec_sd = {k[len("decoder."):]: v.float() for k, v in sd.items() if k.startswith("decoder.")}
@@ -119,7 +102,6 @@ def main():
     decoder.load_state_dict(dec_sd)
     encoder.eval()
     decoder.eval()
-
     lh = a.size // 16
     lat = torch.randn(1, 64, lh, lh)
     img = torch.rand(1, 4, a.size, a.size) * 2 - 1
@@ -142,7 +124,5 @@ def main():
                               dynamic_axes={"image": {2: "H", 3: "W"}, "latent": {2: "h", 3: "w"}},
                               opset_version=17, dynamo=False, do_constant_folding=True)
             convert(p, os.path.join(a.out, "vae_encoder_tiny.mnn"), a.fp16)
-
-
 if __name__ == "__main__":
     main()

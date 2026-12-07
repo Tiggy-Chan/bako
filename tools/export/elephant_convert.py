@@ -8,12 +8,10 @@ import subprocess
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-
 import numpy as np
 from gguf import constants, gguf_reader
 from gguf2mnn import write_external_weight
 from utils.mnn_utils import write_quant_parameters
-
 
 def write_embedding_weight(tensor, output, offset):
     if tensor.tensor_type == constants.GGMLQuantizationType.Q4_0:
@@ -34,8 +32,6 @@ def write_embedding_weight(tensor, output, offset):
     }:
         raise ValueError(f"unsupported embedding quantization: {tensor.tensor_type}")
     return write_external_weight(tensor, output, offset, scale_bit=32)
-
-
 MODEL_REPO = "baselabs/elephant-1"
 MODEL_REVISION = "b3f8a93462fb1051a9de031e94a7ff380e254072"
 GRAPH_REPO = "taobao-mnn/Qwen3.5-9B-MNN"
@@ -47,7 +43,6 @@ EXCLUDED_TWO_LETTER_LABELS = [
     "BQ", "BZ", "CJ", "CQ", "CZ", "DQ", "DZ", "EJ", "EY", "FJ", "FQ", "FV", "FZ",
     "GJ", "GK", "GQ", "GZ", "HJ", "IY", "JF", "JG", "JH", "JL", "JN", "JQ",
 ]
-
 PROJECTIONS = {
     "in_proj_qkv": "attn_qkv.weight",
     "in_proj_a": "ssm_alpha.weight",
@@ -70,18 +65,15 @@ NORMS = {
     "k_norm": "attn_k_norm.weight",
 }
 
-
 @dataclass(frozen=True)
 class Replacement:
     op_index: int | None
     tensor_name: str
     transform: str
 
-
 def read_json(path):
     with open(path, encoding="utf-8") as source:
         return json.load(source)
-
 
 def write_json(path, value):
     path = Path(path)
@@ -91,7 +83,6 @@ def write_json(path, value):
         output.write("\n")
     os.replace(temporary, path)
 
-
 def sha256(path):
     digest = hashlib.sha256()
     with open(path, "rb") as source:
@@ -99,14 +90,12 @@ def sha256(path):
             digest.update(chunk)
     return digest.hexdigest()
 
-
 def consumers_by_tensor(graph):
     consumers = defaultdict(list)
     for op in graph["oplists"]:
         for tensor_index in op.get("inputIndexes", []):
             consumers[tensor_index].append(op)
     return consumers
-
 
 def fold_softplus(graph):
     producers = {output: op for op in graph["oplists"] for output in op.get("outputIndexes", [])}
@@ -135,7 +124,6 @@ def fold_softplus(graph):
         folded += 1
     return folded
 
-
 def set_tiled_head_order(graph):
     converted = 0
     for op in graph["oplists"]:
@@ -147,13 +135,11 @@ def set_tiled_head_order(graph):
         converted += 1
     return converted
 
-
 def map_layer_number(name, prefix):
     match = re.fullmatch(re.escape(prefix) + r"(\d+)/.*", name)
     if not match:
         raise ValueError(f"unexpected layer operation: {name}")
     return int(match.group(1))
-
 
 def map_const(graph, index, consumers):
     op = graph["oplists"][index]
@@ -189,7 +175,6 @@ def map_const(graph, index, consumers):
         raise ValueError(f"unmapped learned constant: {name} ({len(values)} values)")
     return None
 
-
 def map_operation(graph, index, consumers):
     op = graph["oplists"][index]
     name = op["name"]
@@ -212,7 +197,6 @@ def map_operation(graph, index, consumers):
         return map_const(graph, index, consumers)
     return None
 
-
 def build_parameter_plan(graph, available=None):
     consumers = consumers_by_tensor(graph)
     plan = []
@@ -232,7 +216,6 @@ def build_parameter_plan(graph, available=None):
                 f"unmapped={sorted(set(names) - expected)}"
             )
     return plan
-
 
 def validate_structure(graph, source_config, readout):
     counts = defaultdict(int)
@@ -255,7 +238,6 @@ def validate_structure(graph, source_config, readout):
     if readout.get("n_slots") != 256 or "attention" in readout:
         raise ValueError("unexpected decision readout metadata")
 
-
 def tensor_values(tensor, transform, dims=None):
     if tensor.tensor_type != constants.GGMLQuantizationType.F32:
         raise ValueError("learned constants and norms must be FP32")
@@ -263,7 +245,6 @@ def tensor_values(tensor, transform, dims=None):
     if dims is not None:
         values = values.reshape(dims)
     return values.reshape(-1).tolist()
-
 
 def apply_replacement(replacement, graph, tensors, output, offset, llm_config):
     tensor = tensors[replacement.tensor_name]
@@ -286,7 +267,6 @@ def apply_replacement(replacement, graph, tensors, output, offset, llm_config):
             "alpha_dtype": "fp32",
         }
         return offset
-
     op = graph["oplists"][replacement.op_index]
     main = op["main"]
     if replacement.transform == "norm":
@@ -318,7 +298,6 @@ def apply_replacement(replacement, graph, tensors, output, offset, llm_config):
         return offset
     raise ValueError(f"unsupported transform: {replacement.transform}")
 
-
 def activate(staging, output):
     staging, output = Path(staging), Path(output)
     backup = output.with_name("." + output.name + ".backup")
@@ -336,7 +315,6 @@ def activate(staging, output):
         raise
     if backup.exists():
         shutil.rmtree(backup)
-
 
 def convert(source, output, mnnconvert):
     source, output = Path(source), Path(output)
@@ -363,7 +341,6 @@ def convert(source, output, mnnconvert):
         raise FileNotFoundError(f"MNNConvert not found: {mnnconvert}")
     if shutil.disk_usage(output.parent).free < 10_000_000_000:
         raise RuntimeError("insufficient disk for converted Elephant model")
-
     staging = output.with_name("." + output.name + ".converting")
     if staging.exists():
         shutil.rmtree(staging)
@@ -394,7 +371,6 @@ def convert(source, output, mnnconvert):
     ], check=True)
     if not (staging / "llm.mnn").is_file() or (staging / "llm.mnn").stat().st_size < 1_000_000:
         raise RuntimeError("MNNConvert did not produce a plausible model graph")
-
     runtime_config = read_json(source / "config.json")
     runtime_config.update({
         "backend_type": "cpu",
@@ -463,7 +439,6 @@ def convert(source, output, mnnconvert):
     print(f"Converted weight: {weight_size} bytes; learned tensors replaced: {len(plan)}")
     return manifest
 
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", required=True)
@@ -471,7 +446,5 @@ def main():
     parser.add_argument("--mnnconvert", required=True)
     args = parser.parse_args()
     convert(args.source, args.output, args.mnnconvert)
-
-
 if __name__ == "__main__":
     main()

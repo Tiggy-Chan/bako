@@ -17,7 +17,6 @@ import math
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-
 DIM = 4096
 HEADS = 32
 HEAD_DIM = 128
@@ -26,12 +25,9 @@ MLP = DIM * 3
 IN_CH = 64
 EPS = 1e-6
 
-
 class Linear(nn.Module):
     """Linear that is either real (reference run) or a FakeLinear placeholder (MNN export)."""
-
     export_mode = False
-
     def __init__(self, name, ic, oc, weight_provider):
         super().__init__()
         self.name = name
@@ -39,36 +35,30 @@ class Linear(nn.Module):
         self.out_features = oc
         self.bias = None
         self._provider = weight_provider
-
     @property
     def weight(self):
         # MNNConverter.build_weight reads `linear.weight.data`; load lazily so only one layer lives in RAM.
         w = self._provider(self.name)
         assert tuple(w.shape) == (self.out_features, self.in_features), (self.name, w.shape)
         return nn.Parameter(w, requires_grad=False)
-
     def forward(self, x):
         if Linear.export_mode:
             from utils.custom_op import FakeLinearOp
             return FakeLinearOp.apply(x, self.in_features, self.out_features, False, self.name)
         return F.linear(x, self._provider(self.name).to(x.dtype))
 
-
 class LoRALinear(nn.Module):
     """A base Linear (FakeLinear-exported, quantized as usual) plus an additive LoRA branch: two small real
     Linears (never quantized -> fp16 in build_weight's bits==16 path) that are exported like any other
     Q.Linear, so no new ONNX/MNN machinery is needed. forward = base(x) + B(A(x))."""
-
     def __init__(self, name, ic, oc, wp, lora):
         super().__init__()
         self.base = Linear(name, ic, oc, wp)
         r = lora.rank(name)
         self.lora_a = Linear(f"{name}.lora_A", ic, r, lora)
         self.lora_b = Linear(f"{name}.lora_B", r, oc, lora)
-
     def forward(self, x):
         return self.base(x) + self.lora_b(self.lora_a(x))
-
 
 def linear(name, ic, oc, wp, lora=None):
     """Linear, or LoRALinear if `lora` targets this layer name."""
@@ -76,15 +66,12 @@ def linear(name, ic, oc, wp, lora=None):
         return LoRALinear(name, ic, oc, wp, lora)
     return Linear(name, ic, oc, wp)
 
-
 def rms_norm(x, w, eps=EPS):
     x32 = x.float()
     return (x32 * torch.rsqrt(x32.pow(2).mean(-1, keepdim=True) + eps) * w).to(x.dtype)
 
-
 def layer_norm(x, eps=EPS):
     return F.layer_norm(x, (DIM,), eps=eps)
-
 
 def apply_rope(x, cos, sin):
     # x: [1, N, H, D]; interleaved complex pairs (x[2i], x[2i+1]); cos/sin: [N, D/2]
@@ -95,7 +82,6 @@ def apply_rope(x, cos, sin):
     s = sin.reshape(1, -1, 1, d // 2)
     out = torch.stack([xr * c - xi * s, xr * s + xi * c], dim=-1)
     return out.reshape(1, -1, h, d)
-
 
 class Block(nn.Module):
     def __init__(self, i, wp, params, lora=None):
@@ -110,7 +96,6 @@ class Block(nn.Module):
         self.out = linear(f"{p}.img_mlp.out", MLP, DIM, wp, lora)
         self.norm_q = nn.Parameter(params(f"{p}.attn.norm_q.weight"), requires_grad=False)
         self.norm_k = nn.Parameter(params(f"{p}.attn.norm_k.weight"), requires_grad=False)
-
     def forward(self, h, scale1, gate1, scale2, gate2, cos, sin, past_k, past_v, mask):
         x = layer_norm(h) * (1 + scale1)
         q = self.to_q(x).reshape(1, -1, HEADS, HEAD_DIM)
@@ -130,7 +115,6 @@ class Block(nn.Module):
         h = h + torch.tanh(gate2) * self.out(F.silu(self.gate(x)) * self.proj(x))
         return h, present_k, present_v
 
-
 class DiT(nn.Module):
     def __init__(self, wp, params, layers=LAYERS, lora=None):
         super().__init__()
@@ -142,12 +126,10 @@ class DiT(nn.Module):
         self.blocks = nn.ModuleList([Block(i, wp, params, lora) for i in range(layers)])
         half = 128
         self.register_buffer("freqs", torch.exp(-math.log(10000) * torch.arange(half, dtype=torch.float32) / half))
-
     def temb(self, timestep):
         args = (1000.0 * timestep).reshape(1, 1) * self.freqs.reshape(1, -1)
         emb = torch.cat([torch.cos(args), torch.sin(args)], dim=-1)
         return self.t_lin2(F.silu(self.t_lin1(emb.reshape(1, 1, 256))))  # [1,1,DIM]
-
     def forward(self, hidden, timestep, rope_cos, rope_sin, attn_mask, *past_kv):
         # One [2,P,HEADS,HEAD_DIM] cache per layer rather than one [LAYERS,2,P,...] tensor: a single buffer would be
         # P MiB, and OpenCL refuses one larger than CL_DEVICE_MAX_MEM_ALLOC_SIZE (1 GiB on Adreno 740).
@@ -164,28 +146,22 @@ class DiT(nn.Module):
         out = self.proj_out(layer_norm(h) * (1 + scale))
         return (out, *presents)
 
-
 class TxtIn(nn.Module):
     def __init__(self, wp, params):
         super().__init__()
         self.norm_w = nn.Parameter(params("txt_in.text_norm.weight") + 1.0, requires_grad=False)
         self.in_layer = Linear("txt_in.in_layer", DIM, DIM, wp)
         self.out_layer = Linear("txt_in.out_layer", DIM, DIM, wp)
-
     def forward(self, txt):
         x = rms_norm(txt, self.norm_w)
         return self.out_layer(F.gelu(self.in_layer(x), approximate="tanh"))
-
 
 class ImgIn(nn.Module):
     def __init__(self, wp):
         super().__init__()
         self.img_in = Linear("img_in", IN_CH, DIM, wp)
-
     def forward(self, lat):
         return self.img_in(lat)
-
-
 # ---------------------------------------------------------------- host-side helpers (mirrored in C++)
 
 def rope_tables(text_len, h_tokens=32, w_tokens=32, axes=(16, 56, 56), theta=10000.0):
@@ -193,7 +169,6 @@ def rope_tables(text_len, h_tokens=32, w_tokens=32, axes=(16, 56, 56), theta=100
     def freqs(pos, dim):
         inv = 1.0 / torch.pow(theta, torch.arange(0, dim, 2, dtype=torch.float32) / dim)
         return torch.outer(pos.float(), inv)
-
     ti = torch.arange(text_len)
     hh = torch.arange(-(h_tokens - h_tokens // 2), h_tokens // 2).repeat_interleave(w_tokens)
     ww = torch.arange(-(w_tokens - w_tokens // 2), w_tokens // 2).repeat(h_tokens)
@@ -204,12 +179,10 @@ def rope_tables(text_len, h_tokens=32, w_tokens=32, axes=(16, 56, 56), theta=100
     ang = torch.cat([freqs(frame, axes[0]), freqs(hpos, axes[1]), freqs(wpos, axes[2])], dim=-1)
     return torch.cos(ang), torch.sin(ang)
 
-
 def prefix_mask(n):
     m = torch.full((n, n + 1), -30000.0)
     m[:, 1:] = torch.triu(torch.full((n, n), -30000.0), diagonal=1)
     return m.reshape(1, 1, n, n + 1)
-
 
 def sigmas_schedule(steps, image_seq_len=1024, base_seq=256, max_seq=8192, base_shift=0.5, max_shift=0.9,
                     shift_terminal=0.02):
@@ -222,7 +195,6 @@ def sigmas_schedule(steps, image_seq_len=1024, base_seq=256, max_seq=8192, base_
     scale = one_minus[-1] / (1.0 - shift_terminal)
     s = 1.0 - one_minus / scale
     return list(s) + [0.0]
-
 
 def edit_layout(is_pad, hc, wc, H, W, axes=(16, 56, 56), theta=10000.0):
     """Image-conditioned (edit) layout, mirroring QwenImage21Rope / block-causal mask for one condition image.
@@ -239,12 +211,10 @@ def edit_layout(is_pad, hc, wc, H, W, axes=(16, 56, 56), theta=10000.0):
     t2 = len(is_pad) - first - nslots
     nc = hc * wc
     P = t1 + nc + t2
-
     def grid(h, w):
         hh = torch.arange(-(h - h // 2), h // 2).repeat_interleave(w)
         ww = torch.arange(-(w - w // 2), w // 2).repeat(h)
         return hh, ww
-
     ch, cw = grid(hc, wc)
     th, tw = grid(H, W)
     f_t1 = torch.arange(t1)
@@ -255,11 +225,9 @@ def edit_layout(is_pad, hc, wc, H, W, axes=(16, 56, 56), theta=10000.0):
     frame = torch.cat([f_t1, f_c, f_t2, f_tg])
     hpos = torch.cat([f_t1, ch, f_t2, th])
     wpos = torch.cat([f_t1, cw, f_t2, tw])
-
     def freqs(pos, dim):
         inv = 1.0 / torch.pow(theta, torch.arange(0, dim, 2, dtype=torch.float32) / dim)
         return torch.outer(pos.float(), inv)
-
     ang = torch.cat([freqs(frame, axes[0]), freqs(hpos, axes[1]), freqs(wpos, axes[2])], dim=-1)
     block = torch.cat([torch.full((t1,), -1), torch.zeros(nc, dtype=torch.long), torch.full((t2,), -1)])
     q = torch.arange(P)[:, None]
@@ -268,7 +236,6 @@ def edit_layout(is_pad, hc, wc, H, W, axes=(16, 56, 56), theta=10000.0):
     m = torch.full((P, P + 1), -30000.0)
     m[:, 1:][allowed] = 0.0
     return t1, t2, torch.cos(ang), torch.sin(ang), m.reshape(1, 1, P, P + 1)
-
 
 def edit_layout_n(is_pad, images, H, W, axes=(16, 56, 56), theta=10000.0):
     """Generalizes edit_layout to N (1 or 2 in practice) condition images, matching
@@ -285,11 +252,9 @@ def edit_layout_n(is_pad, images, H, W, axes=(16, 56, 56), theta=10000.0):
         hh = torch.arange(-(h - h // 2), h // 2).repeat_interleave(w)
         ww = torch.arange(-(w - w // 2), w // 2).repeat(h)
         return hh, ww
-
     L = len(is_pad)
     pad_positions = [i for i, p in enumerate(is_pad) if p]
     assert len(pad_positions) == sum(hc * wc // 4 for hc, wc in images)
-
     frame_parts, hpos_parts, wpos_parts, block_parts = [], [], [], []
     cursor, slot_cursor, position = 0, 0, 0
     for bi, (hc, wc) in enumerate(images):
@@ -312,7 +277,6 @@ def edit_layout_n(is_pad, images, H, W, axes=(16, 56, 56), theta=10000.0):
         block_parts.append(torch.full((nc,), bi))
         position += max(hc, wc)
         cursor, slot_cursor = first_pad + nslots, slot_cursor + nslots
-
     if cursor < L:
         text_len = L - cursor
         frame_parts.append(torch.arange(position, position + text_len))
@@ -320,20 +284,16 @@ def edit_layout_n(is_pad, images, H, W, axes=(16, 56, 56), theta=10000.0):
         wpos_parts.append(torch.arange(position, position + text_len))
         block_parts.append(torch.full((text_len,), -1))
         position += text_len
-
     P = sum(t.numel() for t in frame_parts)
     th, tw = grid(H, W)
     frame_parts.append(torch.full((H * W,), position))
     hpos_parts.append(th)
     wpos_parts.append(tw)
-
     frame, hpos, wpos = torch.cat(frame_parts), torch.cat(hpos_parts), torch.cat(wpos_parts)
     block = torch.cat(block_parts)
-
     def freqs(pos, dim):
         inv = 1.0 / torch.pow(theta, torch.arange(0, dim, 2, dtype=torch.float32) / dim)
         return torch.outer(pos.float(), inv)
-
     ang = torch.cat([freqs(frame, axes[0]), freqs(hpos, axes[1]), freqs(wpos, axes[2])], dim=-1)
     q = torch.arange(P)[:, None]
     k = torch.arange(P)[None, :]

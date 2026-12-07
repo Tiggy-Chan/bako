@@ -4,30 +4,19 @@ import PackageDescription
 let package = Package(
     name: "BakoIOS",
     defaultLocalization: "zh-Hans",
-    platforms: [
-        .iOS(.v17),
-        .macOS(.v14),
+    platforms: [.iOS(.v17),.macOS(.v14),
     ],
-    products: [
-        .library(name: "CBakoCore", targets: ["CBakoCore"]),
-        .library(name: "BakoIOSApp", targets: ["BakoApp"]),
+    products: [.library(name: "CBakoCore", targets: ["CBakoCore"]),.library(name: "BakoIOSApp", targets: ["BakoApp"]),
     ],
-    targets: [
-        .target(
+    targets: [.target(
             name: "CBakoCore",
             path: "Sources/CBakoCore",
             publicHeadersPath: "include",
-            cxxSettings: [
-                .headerSearchPath("../../../runtime/core/include"),
+            cxxSettings: [.headerSearchPath("../../../runtime/core/include"),
             ],
-            linkerSettings: [
-                .linkedFramework("Foundation"),
-                .linkedFramework("Metal"),
-                .linkedFramework("MetalKit"),
-                .linkedFramework("Accelerate"),
+            linkerSettings: [.linkedFramework("Foundation"),.linkedFramework("Metal"),.linkedFramework("MetalKit"),.linkedFramework("Accelerate"),
             ]
-        ),
-        .target(
+        ),.target(
             name: "BakoApp",
             dependencies: ["CBakoCore"],
             path: "Sources/BakoApp"

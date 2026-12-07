@@ -8,9 +8,7 @@ import torch
 import torch.nn as nn
 from diffusers.models.autoencoders.autoencoder_kl_qwenimage21 import (
     AutoencoderKLQwenImage21, QwenImage21AttentionBlock, QwenImage21Resample, QwenImage21ResidualBlock)
-
 MNNCONVERT = os.environ.get("MNNCONVERT", "mnnconvert")
-
 
 @torch.no_grad()
 def rescale_residual_stream(decoder, s):
@@ -36,13 +34,11 @@ def rescale_residual_stream(decoder, s):
         elif isinstance(m, QwenImage21Resample) and m.mode.startswith("upsample"):
             scale(m.resample[1], weight=False)
 
-
 def _fp16_safe_rms_norm(self, x):
     # normalize(x) == normalize(x / max|x|); the pre-division keeps the sum of squares <= C in fp16
     amax = x.abs().amax(dim=1, keepdim=True) + 1e-6
     n = torch.nn.functional.normalize(x / amax, dim=1)
     return n * self.scale * self.gamma + self.bias
-
 
 class VaeDecoder(nn.Module):
     def __init__(self, vae):
@@ -51,7 +47,6 @@ class VaeDecoder(nn.Module):
         cfg = vae.config
         self.register_buffer("mean", torch.tensor(cfg.latents_mean).view(1, -1, 1, 1))
         self.register_buffer("std", torch.tensor(cfg.latents_std).view(1, -1, 1, 1))
-
     def forward(self, latent):
         z = (latent * self.std + self.mean).unsqueeze(2)
         self.vae.clear_cache()
@@ -60,17 +55,14 @@ class VaeDecoder(nn.Module):
         self.vae.clear_cache()
         return torch.clamp(out[:, :, 0], -1.0, 1.0)
 
-
 class VaeEncoder(nn.Module):
     """RGBA image [1, 4, H, W] in [-1, 1] -> normalized latent mean [1, 64, H/16, W/16] (what the DiT consumes)."""
-
     def __init__(self, vae):
         super().__init__()
         self.vae = vae
         cfg = vae.config
         self.register_buffer("mean", torch.tensor(cfg.latents_mean).view(1, -1, 1, 1))
         self.register_buffer("std", torch.tensor(cfg.latents_std).view(1, -1, 1, 1))
-
     def forward(self, image):
         self.vae.clear_cache()
         h = self.vae.encoder(image.unsqueeze(2), feat_cache=self.vae._enc_feat_map, feat_idx=[0])
@@ -78,14 +70,12 @@ class VaeEncoder(nn.Module):
         self.vae.clear_cache()
         return (h - self.mean) / self.std
 
-
 def convert(onnx_path, mnn_path, fp16):
     args = [MNNCONVERT, "-f", "ONNX", "--modelFile", onnx_path, "--MNNModel", mnn_path, "--bizCode", "qwen_image21"]
     # fp16 weights are kept inside the .mnn: the fp16 + --saveExternalData combination fails to load.
     args.append("--fp16" if fp16 else "--saveExternalData")
     print(" ".join(args))
     run_mnnconvert(args, mnn_path, onnx_path)
-
 
 def main():
     ap = argparse.ArgumentParser()
@@ -138,7 +128,5 @@ def main():
                               dynamic_axes={"image": {2: "H", 3: "W"}, "latent": {2: "h", 3: "w"}},
                               opset_version=17, dynamo=False, do_constant_folding=True)
             convert(p, os.path.join(a.out, "vae_encoder.mnn"), a.fp16)
-
-
 if __name__ == "__main__":
     main()

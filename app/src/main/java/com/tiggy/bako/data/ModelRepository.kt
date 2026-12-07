@@ -3,9 +3,7 @@ package com.tiggy.bako.data
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.io.File
 import kotlin.coroutines.coroutineContext
@@ -24,82 +22,58 @@ class ModelRepository(
     var revision: String
         get() = preferences.getString("revision", "main").orEmpty()
         set(value) { preferences.edit().putString("revision", value.trim().ifEmpty { "main" }).apply() }
-
     private fun backupDir() = File(modelDir.parentFile, "${modelDir.name}.backup")
-
-    fun readManifest(): ModelManifest? = runCatching {
-        ModelManifest.fromJson(JSONObject(File(modelDir, "manifest.json").readText()))
-    }.getOrNull()
-
+    fun readManifest(): ModelManifest? = runCatching { ModelManifest.fromJson(JSONObject(File(modelDir, "manifest.json").readText())) }.getOrNull()
     fun status(): ModelStatus {
-        ModelRepoUtils.recoverBackup(modelDir, backupDir())
-        val manifest = readManifest()
-            ?: return ModelStatus(modelDir, ModelManifest.empty(), 0, 0, false, "请下载或导入经过校验的 MNN 转换包")
+        ModelRepoUtils.recoverBackup(modelDir, backupDir()); val manifest = readManifest() ?: return ModelStatus(modelDir, ModelManifest.empty(), 0, 0, false, "请下载或导入经过校验的 MNN 转换包")
         val count = manifest.artifacts.count { File(modelDir, it.path).let { f -> f.isFile && f.length() == it.size } }
         val manifestHash = runCatching { ResumableHttpDownloader.sha256(File(modelDir, "manifest.json")) }.getOrNull().orEmpty()
         val verified = ModelRepoUtils.isVerificationValid(modelDir, "manifestHash", manifestHash, manifest.artifacts.map { Triple(it.path, it.size, it.sha256) })
         val ready = count == manifest.artifacts.size && verified
         return ModelStatus(modelDir, manifest, count, manifest.artifacts.size, ready, if (ready) "模型已校验，可以生成" else "$count/${manifest.artifacts.size} 个文件；需要完整校验")
     }
-
     suspend fun download(onProgress: (String, Long, Long) -> Unit) = withContext(Dispatchers.IO) {
-        val repo = sourceRepo.trim(); val rev = revision; val hub = hubPreferences.current()
-        require(REPO_REGEX.matches(repo)) { "仓库格式为 owner/repo，必须是包含 manifest.json 的 MNN 仓库" }
+        val repo = sourceRepo.trim(); val rev = revision; val hub = hubPreferences.current(); require(REPO_REGEX.matches(repo)) { "仓库格式为 owner/repo，必须是包含 manifest.json 的 MNN 仓库" }
         val json = JSONObject(ResumableHttpDownloader.fetchText(HubUrlRewriter.resolveFileUrl(repo, rev, "manifest.json", hub), hub, maxBytes = ModelRepoUtils.MAX_MANIFEST_BYTES))
-        val manifest = ModelManifest.fromJson(json)
-        val staging = File(modelDir.parentFile, "${modelDir.name}.downloading").apply { mkdirs() }
+        val manifest = ModelManifest.fromJson(json); val staging = File(modelDir.parentFile, "${modelDir.name}.downloading").apply { mkdirs() }
         val total = manifest.artifacts.sumOf { it.size }
         val remaining = manifest.artifacts.sumOf { a ->
             val t = File(staging, a.path)
             if (ModelRepoUtils.matchesSha(t, a.size, a.sha256, coroutineContext)) 0L else ModelRepoUtils.remainingResumeBytes(t, a.size, a.sha256)
         }
-        ModelRepoUtils.ensureSpace(staging, remaining)
-        var completed = 0L
+        ModelRepoUtils.ensureSpace(staging, remaining); var completed = 0L
         for (a in manifest.artifacts) {
-            coroutineContext.ensureActive()
-            val target = ModelRepoUtils.safeChild(staging, a.path)
+            coroutineContext.ensureActive(); val target = ModelRepoUtils.safeChild(staging, a.path)
             if (!ModelRepoUtils.matchesSha(target, a.size, a.sha256, coroutineContext)) {
                 ModelRepoUtils.downloadVerifiedArtifact(HubUrlRewriter.resolveFileUrl(repo, rev, a.path, hub), target, a.size, a.sha256, a.path, hub, coroutineContext) { done ->
                     onProgress(a.path, completed + done, total)
                 }
             }
-            completed += a.size
-            onProgress(a.path, completed, total)
+            completed += a.size; onProgress(a.path, completed, total)
         }
-        File(staging, "manifest.json").writeText(json.toString(2))
-        verifyDirectory(staging, manifest) { onProgress("校验 $it", completed, total) }
+        File(staging, "manifest.json").writeText(json.toString(2)); verifyDirectory(staging, manifest) { onProgress("校验 $it", completed, total) }
         ModelRepoUtils.activateDirectory(staging, modelDir, backupDir(), "无法激活模型，已恢复之前的模型")
     }
-
     suspend fun importTree(uri: Uri, onProgress: (String) -> Unit) = withContext(Dispatchers.IO) {
-        val root = DocumentFile.fromTreeUri(context, uri) ?: error("无法打开所选目录")
-        val manifestDoc = root.findFile("manifest.json") ?: error("目录缺少 manifest.json；请先在电脑完成转换")
+        val root = DocumentFile.fromTreeUri(context, uri) ?: error("无法打开所选目录"); val manifestDoc = root.findFile("manifest.json") ?: error("目录缺少 manifest.json；请先在电脑完成转换")
         val manifestText = context.contentResolver.openInputStream(manifestDoc.uri)!!.use { ResumableHttpDownloader.readLimited(it, ModelRepoUtils.MAX_MANIFEST_BYTES) }
-        val manifest = ModelManifest.fromJson(JSONObject(manifestText))
-        val staging = File(modelDir.parentFile, "${modelDir.name}.importing").apply { deleteRecursively(); mkdirs() }
+        val manifest = ModelManifest.fromJson(JSONObject(manifestText)); val staging = File(modelDir.parentFile, "${modelDir.name}.importing").apply { deleteRecursively(); mkdirs() }
         ModelRepoUtils.ensureSpace(staging, manifest.artifacts.sumOf { it.size })
         manifest.artifacts.forEachIndexed { idx, a ->
-            coroutineContext.ensureActive()
-            val src = ModelRepoUtils.findDocument(root, a.path) ?: error("本地目录缺少 ${a.path}")
+            coroutineContext.ensureActive(); val src = ModelRepoUtils.findDocument(root, a.path) ?: error("本地目录缺少 ${a.path}")
             val target = ModelRepoUtils.safeChild(staging, a.path).apply { parentFile!!.mkdirs() }
             context.contentResolver.openInputStream(src.uri)!!.use { inp -> target.outputStream().use { out -> ModelRepoUtils.copyBounded(inp, out, a.size, coroutineContext) } }
             onProgress("导入 ${idx + 1}/${manifest.artifacts.size}：${a.path}")
             check(ModelRepoUtils.matchesSha(target, a.size, a.sha256, coroutineContext)) { "${a.path} 大小或 SHA-256 不匹配" }
         }
-        File(staging, "manifest.json").writeText(manifestText)
-        recordVerification(staging, manifest)
+        File(staging, "manifest.json").writeText(manifestText); recordVerification(staging, manifest)
         ModelRepoUtils.activateDirectory(staging, modelDir, backupDir(), "无法激活模型，已恢复之前的模型")
     }
-
-    suspend fun verify(onProgress: (String) -> Unit) = withContext(Dispatchers.IO) {
-        verifyDirectory(modelDir, readManifest() ?: error("没有有效的模型清单"), onProgress)
-    }
-
+    suspend fun verify(onProgress: (String) -> Unit) = withContext(Dispatchers.IO) { verifyDirectory(modelDir, readManifest() ?: error("没有有效的模型清单"), onProgress) }
     fun delete() {
         if (modelDir.exists()) check(modelDir.deleteRecursively()) { "无法删除 Qwen 模型" }
         listOf(".downloading", ".importing", ".backup").forEach { File(modelDir.parentFile, "${modelDir.name}$it").deleteRecursively() }
     }
-
     private suspend fun verifyDirectory(root: File, manifest: ModelManifest, onProgress: (String) -> Unit) {
         for (a in manifest.artifacts) {
             coroutineContext.ensureActive(); onProgress(a.path)
@@ -107,9 +81,7 @@ class ModelRepository(
         }
         recordVerification(root, manifest)
     }
-
     private fun recordVerification(root: File, manifest: ModelManifest) =
         ModelRepoUtils.writeVerificationStamp(root, "manifestHash", ResumableHttpDownloader.sha256(File(root, "manifest.json")), manifest.artifacts.map { Triple(it.path, it.size, it.sha256) })
-
     private companion object { val REPO_REGEX = Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+") }
 }

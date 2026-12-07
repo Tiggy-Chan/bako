@@ -9,13 +9,11 @@
 #endif
 
 namespace bako::log {
-
 enum class Level {
     Info,
     Warn,
     Error,
 };
-
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 3, 4)))
 #endif
@@ -28,13 +26,9 @@ inline void Print(Level level, const char* tag, const char* fmt, ...) noexcept {
     const int written = std::vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
     if (written < 0) return;
-
     size_t len = (written >= static_cast<int>(sizeof(buf))) ? (sizeof(buf) - 1) : static_cast<size_t>(written);
-    while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r')) {
-        buf[--len] = '\0';
-    }
+    while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r')) { buf[--len] = '\0'; }
     if (len == 0) return;
-
 #if defined(__ANDROID__)
     const int prio = (level == Level::Error) ? ANDROID_LOG_ERROR
                    : (level == Level::Warn)  ? ANDROID_LOG_WARN
@@ -47,7 +41,6 @@ inline void Print(Level level, const char* tag, const char* fmt, ...) noexcept {
     std::fprintf(stderr, "[%c/%s] %s\n", prefix, safeTag, buf);
 #endif
 }
-
 } // namespace bako::log
 
 #define BAKO_LOGI(tag, ...) ::bako::log::Print(::bako::log::Level::Info, (tag), __VA_ARGS__)

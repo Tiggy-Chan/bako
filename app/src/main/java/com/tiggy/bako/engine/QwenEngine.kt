@@ -6,34 +6,16 @@ import java.io.File
 
 class QwenEngine(private val modelDir: File, private val settings: EngineSettings) : AutoCloseable {
     private val model: QwenImage21
-
     init {
         val options = QwenImage21.Options().apply {
-            useGpu = true
-            textEncoderOnCpu = true
-            vaeOnCpu = !settings.tinyVae
-            keepModelsLoaded = settings.keepModelsLoaded
-            threads = settings.cpuThreads
-            turbo = settings.turbo
-            officialTurbo = settings.officialTurbo
-            dit2Bit = false
-            tinyVae = settings.tinyVae
-            refSize = if (settings.halfReference) QwenImage21.RefSize.HALF else QwenImage21.RefSize.FULL
-            crashMarkerFile = settings.crashMarker
+            useGpu = true; textEncoderOnCpu = true; vaeOnCpu = !settings.tinyVae; keepModelsLoaded = settings.keepModelsLoaded; threads = settings.cpuThreads; turbo = settings.turbo
+            officialTurbo = settings.officialTurbo; dit2Bit = false; tinyVae = settings.tinyVae
+            refSize = if (settings.halfReference) QwenImage21.RefSize.HALF else QwenImage21.RefSize.FULL; crashMarkerFile = settings.crashMarker
         }
         model = QwenImage21(modelDir, options)
     }
-
-    fun generate(
-        prompt: String,
-        width: Int,
-        height: Int,
-        steps: Int,
-        seed: Int,
-        output: File,
-        onProgress: (Int) -> Unit
-    ): Bitmap = model.generate(prompt, width, height, steps, seed, output, onProgress)
-
+    fun generate(prompt: String, width: Int, height: Int, steps: Int, seed: Int, output: File, onProgress: (Int) -> Unit
+        ): Bitmap = model.generate(prompt, width, height, steps, seed, output, onProgress)
     fun edit(
         prompt: String,
         input: File,
@@ -49,14 +31,9 @@ class QwenEngine(private val modelDir: File, private val settings: EngineSetting
         else QwenImage21.Size.Tier.STANDARD
         return model.edit(prompt, input, input2, tier, steps, seed, output, onProgress)
     }
-
     fun cancel() = model.cancel()
-
     override fun close() = model.close()
-
-    companion object {
-        fun availableMemoryMb(): Int = QwenImage21.availableMemoryMB()
-    }
+    companion object { fun availableMemoryMb(): Int = QwenImage21.availableMemoryMB() }
 }
 
 data class EngineSettings(

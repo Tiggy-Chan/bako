@@ -17,22 +17,16 @@
 #include <vector>
 
 namespace {
-
 std::atomic<omni::LlamaChatSession*> gActiveChat{nullptr};
 std::atomic<bako::desktop::HttpServer*> gActiveServer{nullptr};
-
 void HandleSignal(int) {
     if (auto* chat = gActiveChat.load()) chat->Cancel();
     if (auto* srv = gActiveServer.load()) srv->Stop();
 }
-
 std::string ToLower(std::string s) {
-    for (char& c : s) {
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    }
+    for (char& c : s) { if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a'); }
     return s;
 }
-
 int ParseEffortArg(const std::string& raw, bool& ok) {
     const std::string v = ToLower(raw);
     ok = true;
@@ -41,20 +35,16 @@ int ParseEffortArg(const std::string& raw, bool& ok) {
     if (v == "medium" || v == "2") return 2;
     if (v == "high" || v == "3") return 3;
     if (v == "xhigh" || v == "max" || v == "4") return 4;
-    ok = false;
-    return 0;
+    ok = false; return 0;
 }
-
 int ParseBackendPref(const std::string& raw, bool& ok) {
     const std::string v = ToLower(raw);
     ok = true;
     if (v == "auto") return static_cast<int>(omni::GgufBackendPref::Auto);
     if (v == "cpu") return static_cast<int>(omni::GgufBackendPref::Cpu);
     if (v == "metal") return static_cast<int>(omni::GgufBackendPref::Metal);
-    ok = false;
-    return static_cast<int>(omni::GgufBackendPref::Auto);
+    ok = false; return static_cast<int>(omni::GgufBackendPref::Auto);
 }
-
 std::string HostPlatformTag() {
 #if defined(__APPLE__)
     return "macos";
@@ -64,51 +54,27 @@ std::string HostPlatformTag() {
     return "desktop";
 #endif
 }
-
 void PrintUsage() {
-    std::fprintf(stderr,
-        "bako-desktop 0.1.0 - Native local AI CLI & Streamable HTTP MCP Server\n"
-        "\n"
-        "Usage:\n"
-        "  bako-desktop --self-test\n"
-        "  bako-desktop chat --model <path.gguf> --prompt <text> [options]\n"
-        "  bako-desktop serve --workspace <dir> [options]\n"
-        "\n"
-        "Chat options:\n"
-        "  --model <path.gguf>        Local GGUF model file (required)\n"
-        "  --prompt <text>            User prompt (required)\n"
-        "  --system <text>            System prompt (default: helpful assistant)\n"
-        "  --effort <level>           off | low | medium | high | xhigh (default: off)\n"
-        "  --ctx <tokens>             Context window tokens (default: 8192)\n"
-        "  --max-tokens <n>           Max generated tokens (default: 1024)\n"
-        "  --threads <n>              CPU thread count (default: auto)\n"
-        "  --backend <mode>           auto | metal | cpu (default: auto)\n"
-        "  --temperature <float>      Sampling temperature (default: 0.7)\n"
-        "\n"
-        "Serve options:\n"
-        "  --workspace <dir>          Sandboxed code workspace root (default: current dir)\n"
-        "  --host <ipv4>              Bind IPv4 address (default: 127.0.0.1)\n"
-        "  --port <port>              TCP listen port (default: 11435)\n"
-        "  --model <path.gguf>        Optional GGUF model to preload for /v1/chat/completions\n"
-        "  --ctx <tokens>             Context window tokens when --model is set (default: 8192)\n"
-        "  --threads <n>              CPU thread count (default: auto)\n"
+    std::fprintf(stderr, "bako-desktop 0.1.0 - Native local AI CLI & Streamable HTTP MCP Server\n" "\n" "Usage:\n" "  bako-desktop --self-test\n"
+        "  bako-desktop chat --model <path.gguf> --prompt <text> [options]\n" "  bako-desktop serve --workspace <dir> [options]\n" "\n" "Chat options:\n"
+        "  --model <path.gguf>        Local GGUF model file (required)\n" "  --prompt <text>            User prompt (required)\n"
+        "  --system <text>            System prompt (default: helpful assistant)\n" "  --effort <level>           off | low | medium | high | xhigh (default: off)\n"
+        "  --ctx <tokens>             Context window tokens (default: 8192)\n" "  --max-tokens <n>           Max generated tokens (default: 1024)\n"
+        "  --threads <n>              CPU thread count (default: auto)\n" "  --backend <mode>           auto | metal | cpu (default: auto)\n"
+        "  --temperature <float>      Sampling temperature (default: 0.7)\n" "\n" "Serve options:\n"
+        "  --workspace <dir>          Sandboxed code workspace root (default: current dir)\n" "  --host <ipv4>              Bind IPv4 address (default: 127.0.0.1)\n"
+        "  --port <port>              TCP listen port (default: 11435)\n" "  --model <path.gguf>        Optional GGUF model to preload for /v1/chat/completions\n"
+        "  --ctx <tokens>             Context window tokens when --model is set (default: 8192)\n" "  --threads <n>              CPU thread count (default: auto)\n"
         "  --backend <mode>           auto | metal | cpu (default: auto)\n");
 }
-
 int RunSelfTest() {
     std::printf("=== bako-desktop self-test ===\n");
-
     // 1. Backend probe
     const auto caps = omni::LlamaChatSession::ProbeBackends();
     const bool hasGpu = omni::LlamaChatSession::HasRuntimeGpuDevice();
     const std::string gpuName = omni::LlamaChatSession::RuntimeGpuDeviceName();
-    std::printf("[PASS] Backend probe: platform=%s metal=%d gpu=%d device=\"%s\" recommendedThreads=%d\n",
-                HostPlatformTag().c_str(),
-                caps.hasMetal ? 1 : 0,
-                hasGpu ? 1 : 0,
-                gpuName.c_str(),
-                caps.recommendedThreads);
-
+    std::printf("[PASS] Backend probe: platform=%s metal=%d gpu=%d device=\"%s\" recommendedThreads=%d\n", HostPlatformTag().c_str(), caps.hasMetal ? 1 : 0, hasGpu ? 1 : 0,
+        gpuName.c_str(), caps.recommendedThreads);
     // 2. LlamaRuntimePlan invariants check
     using namespace omni::plan;
     const auto splitOk = ParseSplitGgufPath("Qwen4-35B-A3B-00001-of-00002.gguf");
@@ -139,7 +105,6 @@ int RunSelfTest() {
         return 1;
     }
     std::printf("[PASS] LlamaRuntimePlan core invariants verified\n");
-
     // 3. Sandboxed workspace operations & traversal guards
     std::string wsReport;
     if (!bako::desktop::WorkspaceOps::RunSelfTests(wsReport)) {
@@ -150,7 +115,6 @@ int RunSelfTest() {
     std::printf("ALL bako-desktop SELF-TESTS PASSED!\n");
     return 0;
 }
-
 int RunChat(int argc, char** argv) {
     std::string modelPath;
     std::string prompt;
@@ -161,7 +125,6 @@ int RunChat(int argc, char** argv) {
     int threads = 0;
     int backendPref = static_cast<int>(omni::GgufBackendPref::Auto);
     float temperature = 0.7f;
-
     for (int i = 2; i < argc; ++i) {
         const std::string arg = argv[i];
         auto needVal = [&](std::string& out) -> bool {
@@ -169,8 +132,7 @@ int RunChat(int argc, char** argv) {
                 std::fprintf(stderr, "Missing value for %s\n", arg.c_str());
                 return false;
             }
-            out = argv[++i];
-            return true;
+            out = argv[++i]; return true;
         };
         std::string val;
         if (arg == "--model") {
@@ -212,15 +174,12 @@ int RunChat(int argc, char** argv) {
             return 2;
         }
     }
-
     if (modelPath.empty() || prompt.empty()) {
         std::fprintf(stderr, "chat mode requires --model <path.gguf> and --prompt <text>\n");
         return 2;
     }
-
     const auto caps = omni::LlamaChatSession::ProbeBackends();
     if (threads <= 0) threads = caps.recommendedThreads;
-
     omni::LlamaChatSession session;
     gActiveChat.store(&session);
     std::string error;
@@ -229,29 +188,19 @@ int RunChat(int argc, char** argv) {
         std::fprintf(stderr, "[bako-desktop] Failed to load model: %s\n", error.c_str());
         return 1;
     }
-
-    std::fprintf(stderr, "[bako-desktop] Loaded %s on [%s] (ctx=%d)\n",
-                 std::filesystem::path(modelPath).filename().c_str(),
-                 session.ActiveBackendLabel().c_str(),
-                 session.EffectiveContextTokens());
-
+    std::fprintf(stderr, "[bako-desktop] Loaded %s on [%s] (ctx=%d)\n", std::filesystem::path(modelPath).filename().c_str(), session.ActiveBackendLabel().c_str(),
+        session.EffectiveContextTokens());
     omni::LlamaChatRequest req;
-    req.conversationId = "cli-session";
-    req.messages = {{"system", systemPrompt}, {"user", prompt}};
-    req.maxNewTokens = std::clamp(maxNewTokens, 1, std::max(1, session.EffectiveContextTokens() - 64));
-    req.reasoningEffort = effort;
-    req.temperature = temperature;
-
+    req.conversationId = "cli-session"; req.messages = {{"system", systemPrompt}, {"user", prompt}};
+    req.maxNewTokens = std::clamp(maxNewTokens, 1, std::max(1, session.EffectiveContextTokens() - 64)); req.reasoningEffort = effort; req.temperature = temperature;
     const auto res = session.Generate(req, [](const std::string& piece) -> bool {
         std::fwrite(piece.data(), 1, piece.size(), stdout);
         std::fflush(stdout);
         return true;
     });
     gActiveChat.store(nullptr);
-
     std::fputc('\n', stdout);
     std::fflush(stdout);
-
     if (res.finish == omni::LlamaChatFinish::Error) {
         std::fprintf(stderr, "[bako-desktop] Generation error: %s\n", res.error.c_str());
         return 1;
@@ -259,11 +208,9 @@ int RunChat(int argc, char** argv) {
     const double tokSec = (res.decodeUs > 0)
         ? (static_cast<double>(res.generatedTokens) * 1e6 / static_cast<double>(res.decodeUs))
         : 0.0;
-    std::fprintf(stderr, "[bako-desktop] prompt=%d tok, generated=%d tok, decode=%.1f tok/s\n",
-                 res.promptTokens, res.generatedTokens, tokSec);
+    std::fprintf(stderr, "[bako-desktop] prompt=%d tok, generated=%d tok, decode=%.1f tok/s\n", res.promptTokens, res.generatedTokens, tokSec);
     return 0;
 }
-
 int RunServe(int argc, char** argv) {
     std::string host = "127.0.0.1";
     int port = 11435;
@@ -272,7 +219,6 @@ int RunServe(int argc, char** argv) {
     int ctxTokens = 8192;
     int threads = 0;
     int backendPref = static_cast<int>(omni::GgufBackendPref::Auto);
-
     for (int i = 2; i < argc; ++i) {
         const std::string arg = argv[i];
         auto needVal = [&](std::string& out) -> bool {
@@ -280,8 +226,7 @@ int RunServe(int argc, char** argv) {
                 std::fprintf(stderr, "Missing value for %s\n", arg.c_str());
                 return false;
             }
-            out = argv[++i];
-            return true;
+            out = argv[++i]; return true;
         };
         std::string val;
         if (arg == "--host") {
@@ -313,12 +258,10 @@ int RunServe(int argc, char** argv) {
             return 2;
         }
     }
-
     if (port < 1 || port > 65535) {
         std::fprintf(stderr, "Invalid --port: %d\n", port);
         return 2;
     }
-
     std::error_code ec;
     std::filesystem::create_directories(workspace, ec);
     const std::filesystem::path canonicalWs = std::filesystem::weakly_canonical(workspace, ec);
@@ -326,17 +269,11 @@ int RunServe(int argc, char** argv) {
         std::fprintf(stderr, "Failed to resolve workspace directory: %s\n", workspace.c_str());
         return 1;
     }
-
     const auto caps = omni::LlamaChatSession::ProbeBackends();
     if (threads <= 0) threads = caps.recommendedThreads;
-
     bako::desktop::ServerRuntimeInfo info;
-    info.version = "0.1.0";
-    info.platform = HostPlatformTag();
-    info.backend = caps.hasMetal ? "metal" : "cpu";
-    info.gpuDevice = caps.hasMetal ? caps.metalName : std::string();
+    info.version = "0.1.0"; info.platform = HostPlatformTag(); info.backend = caps.hasMetal ? "metal" : "cpu"; info.gpuDevice = caps.hasMetal ? caps.metalName : std::string();
     info.workspaceRoot = canonicalWs;
-
     omni::LlamaChatSession session;
     omni::LlamaChatSession* sessionPtr = nullptr;
     if (!modelPath.empty()) {
@@ -345,9 +282,7 @@ int RunServe(int argc, char** argv) {
             std::fprintf(stderr, "[bako-desktop] Failed to preload model: %s\n", err.c_str());
             return 1;
         }
-        info.modelLoaded = true;
-        info.modelName = std::filesystem::path(modelPath).filename().string();
-        info.effectiveContext = session.EffectiveContextTokens();
+        info.modelLoaded = true; info.modelName = std::filesystem::path(modelPath).filename().string(); info.effectiveContext = session.EffectiveContextTokens();
         const std::string active = session.ActiveBackendLabel();
         if (active.find("Metal") != std::string::npos) {
             info.backend = "metal";
@@ -356,7 +291,6 @@ int RunServe(int argc, char** argv) {
         }
         sessionPtr = &session;
     }
-
     bako::desktop::HttpServer server(host, static_cast<uint16_t>(port), info, sessionPtr);
     gActiveServer.store(&server);
     std::string err;
@@ -368,39 +302,22 @@ int RunServe(int argc, char** argv) {
     }
     return 0;
 }
-
 } // namespace
 
 int main(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);
     std::signal(SIGINT, HandleSignal);
     std::signal(SIGTERM, HandleSignal);
-
-    if (argc < 2) {
-        PrintUsage();
-        return 0;
-    }
-
+    if (argc < 2) { PrintUsage(); return 0; }
     const std::string cmd = argv[1];
-    if (cmd == "--help" || cmd == "-h" || cmd == "help") {
-        PrintUsage();
-        return 0;
-    }
+    if (cmd == "--help" || cmd == "-h" || cmd == "help") { PrintUsage(); return 0; }
     if (cmd == "--version" || cmd == "-v") {
         std::printf("bako-desktop 0.1.0\n");
         return 0;
     }
-    if (cmd == "--self-test") {
-        return RunSelfTest();
-    }
-    if (cmd == "chat") {
-        return RunChat(argc, argv);
-    }
-    if (cmd == "serve") {
-        return RunServe(argc, argv);
-    }
-
+    if (cmd == "--self-test") { return RunSelfTest(); }
+    if (cmd == "chat") { return RunChat(argc, argv); }
+    if (cmd == "serve") { return RunServe(argc, argv); }
     std::fprintf(stderr, "Unknown command: %s\n\n", cmd.c_str());
-    PrintUsage();
-    return 2;
+    PrintUsage(); return 2;
 }

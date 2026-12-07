@@ -10,13 +10,11 @@ Run:
     python3 tools/verify/verify_invariants.py
 """
 from __future__ import annotations
-
 import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
 from typing import List
-
 
 @dataclass
 class ProofTask:
@@ -24,7 +22,6 @@ class ProofTask:
     title: str
     expect_status: str  # "unsat" for theorem proof, "sat" for counterexample witness
     smt2: str
-
 
 def run_z3(smt2: str) -> tuple[str, str]:
     z3_bin = shutil.which("z3") or "/opt/homebrew/bin/z3"
@@ -39,8 +36,6 @@ def run_z3(smt2: str) -> tuple[str, str]:
     out = proc.stdout.strip()
     first = out.splitlines()[0].strip() if out else "error"
     return first, out + ("\n" + proc.stderr.strip() if proc.stderr.strip() else "")
-
-
 PROOFS: List[ProofTask] = [
     # ------------------------------------------------------------------
     # INV-1 (C++ runtime/core): Hexagon HTP IOVA safety + zero-layer / overflow CE
@@ -683,7 +678,6 @@ PROOFS: List[ProofTask] = [
     ),
 ]
 
-
 def main() -> int:
     passed = 0
     failed = 0
@@ -704,7 +698,5 @@ def main() -> int:
                 print(f"      Z3 witness: {witness[:180]}")
     print(f"\nSummary: {passed}/{len(PROOFS)} formal checks passed, {failed} failed.")
     return 0 if failed == 0 else 1
-
-
 if __name__ == "__main__":
     sys.exit(main())

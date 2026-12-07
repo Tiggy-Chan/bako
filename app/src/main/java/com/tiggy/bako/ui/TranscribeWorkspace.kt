@@ -12,58 +12,18 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AudioFile
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,76 +35,50 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiggy.bako.R
 import com.tiggy.bako.TranscribeViewModel
-import com.tiggy.bako.data.AsrLanguage
-import com.tiggy.bako.data.AsrRecord
-import com.tiggy.bako.data.SpeechComputeBackend
+import com.tiggy.bako.data.*
 import java.io.File
 import java.util.Locale
 
 private enum class TranscribeSheet { Model, Params }
 
-@Composable
-fun TranscribeWorkspace(
+@Composable fun TranscribeWorkspace(
     viewModel: TranscribeViewModel,
     onMenu: (() -> Unit)?,
     onModels: () -> Unit,
     onSummarizeInChat: (String) -> Unit,
     onSwitchMode: (() -> Unit)? = null
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    var sheet by remember { mutableStateOf<TranscribeSheet?>(null) }
-
-    val activeModel = state.activeModel
-    val ready = activeModel?.ready == true
-    val modelLabel = activeModel?.name ?: "SenseVoice-Small"
-
+    val state by viewModel.state.collectAsStateWithLifecycle(); val context = LocalContext.current; var sheet by remember { mutableStateOf<TranscribeSheet?>(null) }
+    val activeModel = state.activeModel; val ready = activeModel?.ready == true; val modelLabel = activeModel?.name ?: "SenseVoice-Small"
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.importAndTranscribe(uri)
     }
-
-    val micDeniedMsg = tr(R.string.asr_mic_permission_denied)
-    val copiedMsg = tr(R.string.common_copied)
+    val micDeniedMsg = tr(R.string.asr_mic_permission_denied); val copiedMsg = tr(R.string.common_copied)
     val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            viewModel.startRecording()
-        } else {
-            Toast.makeText(context, micDeniedMsg, Toast.LENGTH_SHORT).show()
-        }
+        if (granted) { viewModel.startRecording() } else { Toast.makeText(context, micDeniedMsg, Toast.LENGTH_SHORT).show() }
     }
-
     fun requestOrStartRecording() {
         val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (hasPerm) viewModel.startRecording()
         else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
-
     WorkspaceScaffold(
         title = tr(R.string.nav_transcribe),
         subtitle = if (ready) tr(R.string.common_on_device_tag, modelLabel) else tr(R.string.common_model_not_ready_tag, modelLabel),
         onMenu = onMenu,
         onTitleClick = onSwitchMode,
         titleDropdownCue = onSwitchMode != null,
-        actions = {
-            IconButton(onClick = { sheet = TranscribeSheet.Params }) {
-                Icon(Icons.Outlined.Tune, tr(R.string.common_params), tint = OmniColors.Muted)
-            }
-        },
+        actions = { IconButton(onClick = { sheet = TranscribeSheet.Params }) { Icon(Icons.Outlined.Tune, tr(R.string.common_params), tint = OmniColors.Muted) } },
         composer = { haze ->
             OverlayGlass(haze, Modifier.fillMaxWidth(), radius = 22.dp) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                 state.error?.let { err ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(OmniColors.Danger.copy(alpha = 0.12f))
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(OmniColors.Danger.copy(alpha = 0.12f))
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -154,53 +88,29 @@ fun TranscribeWorkspace(
                         }
                     }
                 }
-
                 if (state.isRecording) {
                     // Real-time live microphone RMS meter & timer (zero fake wave).
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(OmniColors.Field)
-                            .border(0.5.dp, OmniColors.Danger.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(OmniColors.Field)
+                            .border(0.5.dp, OmniColors.Danger.copy(alpha = 0.45f), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(
-                            Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(OmniColors.Danger)
-                        )
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(OmniColors.Danger))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             val sec = state.recordingSec
-                            Text(
-                                String.format(Locale.US, "%s · %02d:%02d", tr(R.string.asr_recording_now), sec / 60, sec % 60),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = OmniColors.Ink
-                            )
-                            LinearProgressIndicator(
-                                progress = { state.micAmplitude.coerceIn(0.03f, 1f) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(2.dp)),
-                                color = OmniColors.Danger,
-                                trackColor = OmniColors.Line
-                            )
+                            Text(String.format(Locale.US, "%s · %02d:%02d", tr(R.string.asr_recording_now), sec / 60, sec % 60), style = MaterialTheme.typography.labelMedium,
+                                color = OmniColors.Ink)
+                            LinearProgressIndicator(progress = { state.micAmplitude.coerceIn(0.03f, 1f) }, modifier = Modifier .fillMaxWidth() .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp)), color = OmniColors.Danger, trackColor = OmniColors.Line)
                         }
-                        TextButton(onClick = viewModel::cancelRecording) {
-                            Text(tr(R.string.common_cancel), color = OmniColors.Muted)
-                        }
+                        TextButton(onClick = viewModel::cancelRecording) { Text(tr(R.string.common_cancel), color = OmniColors.Muted) }
                         Button(
                             onClick = viewModel::stopRecordingAndTranscribe,
                             colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Danger, contentColor = OmniColors.OnAccent),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                         ) {
-                            Icon(Icons.Outlined.Stop, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.asr_stop_and_transcribe))
+                            Icon(Icons.Outlined.Stop, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr(R.string.asr_stop_and_transcribe))
                         }
                     }
                 } else {
@@ -216,8 +126,7 @@ fun TranscribeWorkspace(
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent)
                         ) {
-                            Icon(Icons.Outlined.Mic, null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Outlined.Mic, null, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(6.dp))
                             Text(tr(R.string.asr_start_recording), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
@@ -227,8 +136,7 @@ fun TranscribeWorkspace(
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(0.8.dp, OmniColors.Line)
                         ) {
-                            Icon(Icons.Outlined.AudioFile, null, tint = OmniColors.Ink, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Outlined.AudioFile, null, tint = OmniColors.Ink, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                             Text(tr(R.string.asr_import_audio), color = OmniColors.Ink)
                         }
                     }
@@ -237,26 +145,10 @@ fun TranscribeWorkspace(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            modelLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = OmniColors.Muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { sheet = TranscribeSheet.Model }
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        )
-                        Text(
-                            state.settings.language.labelZh,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = OmniColors.Muted,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { sheet = TranscribeSheet.Params }
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        )
+                        Text(modelLabel, style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp)) .clickable { sheet = TranscribeSheet.Model } .padding(horizontal = 6.dp, vertical = 4.dp))
+                        Text(state.settings.language.labelZh, style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted, modifier = Modifier .clip(RoundedCornerShape(8.dp))
+                            .clickable { sheet = TranscribeSheet.Params } .padding(horizontal = 6.dp, vertical = 4.dp))
                     }
                 }
                 }
@@ -265,12 +157,7 @@ fun TranscribeWorkspace(
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = padding.calculateTopPadding() + 12.dp,
-                bottom = padding.calculateBottomPadding() + 16.dp
-            ),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (!ready) {
@@ -286,10 +173,7 @@ fun TranscribeWorkspace(
                             Text(tr(R.string.asr_model_missing_body), style = MaterialTheme.typography.bodySmall, color = OmniColors.Muted)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (state.downloadingAsr) {
-                                    LinearProgressIndicator(
-                                        progress = { state.asrDownloadProgress.coerceIn(0f, 1f) },
-                                        modifier = Modifier.weight(1f).align(Alignment.CenterVertically)
-                                    )
+                                    LinearProgressIndicator(progress = { state.asrDownloadProgress.coerceIn(0f, 1f) }, modifier = Modifier.weight(1f).align(Alignment.CenterVertically))
                                     Text(state.asrDownloadMessage, style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted)
                                 } else {
                                     Button(
@@ -298,16 +182,13 @@ fun TranscribeWorkspace(
                                     ) {
                                         Text(tr(R.string.asr_download_sensevoice))
                                     }
-                                    TextButton(onClick = onModels) {
-                                        Text(tr(R.string.common_open_models))
-                                    }
+                                    TextButton(onClick = onModels) { Text(tr(R.string.common_open_models)) }
                                 }
                             }
                         }
                     }
                 }
             }
-
             state.activeJob?.let { job ->
                 item("asr-job-${job.id}") {
                     Surface(
@@ -319,22 +200,15 @@ fun TranscribeWorkspace(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(job.label, style = MaterialTheme.typography.titleSmall, color = OmniColors.Ink, modifier = Modifier.weight(1f))
-                                TextButton(onClick = viewModel::cancelActive) {
-                                    Text(tr(R.string.common_cancel), color = OmniColors.Danger)
-                                }
+                                TextButton(onClick = viewModel::cancelActive) { Text(tr(R.string.common_cancel), color = OmniColors.Danger) }
                             }
-                            LinearProgressIndicator(
-                                progress = { job.progress.coerceIn(0.05f, 1f) },
-                                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                                color = OmniColors.Accent,
-                                trackColor = OmniColors.Line
-                            )
+                            LinearProgressIndicator(progress = { job.progress.coerceIn(0.05f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                                color = OmniColors.Accent, trackColor = OmniColors.Line)
                             Text(job.stage, style = MaterialTheme.typography.bodySmall, color = OmniColors.Muted)
                         }
                     }
                 }
             }
-
             if (state.records.isEmpty() && state.activeJob == null) {
                 item("asr-empty") {
                     Column(
@@ -347,27 +221,18 @@ fun TranscribeWorkspace(
                     }
                 }
             }
-
             items(state.records, key = { it.id }) { record ->
                 AsrRecordCard(
                     record = record,
                     onCopy = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("Transcript", record.text))
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager; cm.setPrimaryClip(ClipData.newPlainText("Transcript", record.text))
                         Toast.makeText(context, copiedMsg, Toast.LENGTH_SHORT).show()
                     },
                     onExport = { ext ->
                         runCatching {
-                            val dir = File(context.cacheDir, "omni_asr_export").apply { mkdirs() }
-                            val file = File(dir, "transcript_${record.id.take(8)}.$ext")
-                            val content = when (ext) {
-                                "srt" -> record.toSrt()
-                                "md" -> record.toMarkdown()
-                                else -> record.text
-                            }
-                            file.writeText(content)
-                            val mime = if (ext == "md") "text/markdown" else "text/plain"
-                            shareMediaFile(context, file, mime, record.title)
+                            val dir = File(context.cacheDir, "omni_asr_export").apply { mkdirs() }; val file = File(dir, "transcript_${record.id.take(8)}.$ext")
+                            val content = when (ext) { "srt" -> record.toSrt(); "md" -> record.toMarkdown(); else -> record.text }
+                            file.writeText(content); val mime = if (ext == "md") "text/markdown" else "text/plain"; shareMediaFile(context, file, mime, record.title)
                         }.onFailure { err ->
                             Toast.makeText(context, err.message ?: "导出失败", Toast.LENGTH_SHORT).show()
                         }
@@ -384,7 +249,6 @@ fun TranscribeWorkspace(
             }
         }
     }
-
     when (sheet) {
         TranscribeSheet.Model -> {
             OmniSheet(tr(R.string.asr_select_model), onDismiss = { sheet = null }) {
@@ -394,13 +258,7 @@ fun TranscribeWorkspace(
                 ) {
                     state.availableModels.forEach { opt ->
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable(enabled = opt.ready) {
-                                    viewModel.selectModel(opt.id)
-                                    sheet = null
-                                }
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = opt.ready) { viewModel.selectModel(opt.id); sheet = null }
                                 .padding(horizontal = 12.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -416,17 +274,12 @@ fun TranscribeWorkspace(
                                     color = OmniColors.Muted
                                 )
                             }
-                            if (opt.id == activeModel?.id) {
-                                Icon(Icons.Outlined.Check, null, tint = OmniColors.Accent, modifier = Modifier.size(18.dp))
-                            }
+                            if (opt.id == activeModel?.id) { Icon(Icons.Outlined.Check, null, tint = OmniColors.Accent, modifier = Modifier.size(18.dp)) }
                         }
                     }
                     HorizontalDivider(color = OmniColors.Line, modifier = Modifier.padding(vertical = 8.dp))
                     TextButton(
-                        onClick = {
-                            sheet = null
-                            onModels()
-                        },
+                        onClick = { sheet = null; onModels() },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(tr(R.string.common_manage_models))
@@ -454,16 +307,11 @@ fun TranscribeWorkspace(
                                 border = BorderStroke(0.6.dp, if (selected) OmniColors.Accent else OmniColors.Line),
                                 modifier = Modifier.clickable { viewModel.setLanguage(lang) }
                             ) {
-                                Text(
-                                    lang.labelZh,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) OmniColors.Accent else OmniColors.Ink,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
+                                Text(lang.labelZh, style = MaterialTheme.typography.labelSmall, color = if (selected) OmniColors.Accent else OmniColors.Ink,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                             }
                         }
                     }
-
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(tr(R.string.asr_itn_label), style = MaterialTheme.typography.bodyMedium, color = OmniColors.Ink)
@@ -471,15 +319,8 @@ fun TranscribeWorkspace(
                         }
                         Switch(checked = s.enableItn, onCheckedChange = viewModel::setEnableItn)
                     }
-
                     Text("${tr(R.string.common_threads)}: ${s.threads}", style = MaterialTheme.typography.labelMedium, color = OmniColors.Muted)
-                    Slider(
-                        value = s.threads.toFloat(),
-                        onValueChange = { viewModel.setThreads(it.toInt()) },
-                        valueRange = 2f..8f,
-                        steps = 5
-                    )
-
+                    Slider(value = s.threads.toFloat(), onValueChange = { viewModel.setThreads(it.toInt()) }, valueRange = 2f..8f, steps = 5)
                     Text(tr(R.string.asr_backend_label), style = MaterialTheme.typography.labelMedium, color = OmniColors.Muted)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SpeechComputeBackend.entries.forEach { b ->
@@ -490,16 +331,9 @@ fun TranscribeWorkspace(
                                 border = BorderStroke(0.6.dp, if (selected) OmniColors.Accent else OmniColors.Line),
                                 modifier = Modifier.clickable { viewModel.setBackend(b) }
                             ) {
-                                Text(
-                                    when (b) {
-                                        SpeechComputeBackend.Auto -> "自动"
-                                        SpeechComputeBackend.Vulkan -> "Vulkan GPU"
-                                        SpeechComputeBackend.Cpu -> "CPU"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) OmniColors.Accent else OmniColors.Ink,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
+                                Text(when (b) { SpeechComputeBackend.Auto -> "自动"; SpeechComputeBackend.Vulkan -> "Vulkan GPU"; SpeechComputeBackend.Cpu -> "CPU" },
+                                    style = MaterialTheme.typography.labelSmall, color = if (selected) OmniColors.Accent else OmniColors.Ink,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                             }
                         }
                     }
@@ -510,8 +344,7 @@ fun TranscribeWorkspace(
     }
 }
 
-@Composable
-private fun AsrRecordCard(
+@Composable private fun AsrRecordCard(
     record: AsrRecord,
     onCopy: () -> Unit,
     onExport: (String) -> Unit,
@@ -535,7 +368,6 @@ private fun AsrRecordCard(
                 }.joinToString(" · ")
                 Text(meta, style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted)
             }
-
             SelectionContainer {
                 if (record.segments.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -551,19 +383,15 @@ private fun AsrRecordCard(
                             }
                         }
                     }
-                } else {
-                    Text(record.text, style = MaterialTheme.typography.bodyMedium, color = OmniColors.Ink)
-                }
+                } else { Text(record.text, style = MaterialTheme.typography.bodyMedium, color = OmniColors.Ink) }
             }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onSummarize, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                    Icon(Icons.Outlined.Description, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Outlined.Description, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
                     Text(tr(R.string.asr_summarize_notes), style = MaterialTheme.typography.labelMedium)
                 }
                 IconButton(onClick = onCopy, modifier = Modifier.size(36.dp)) {

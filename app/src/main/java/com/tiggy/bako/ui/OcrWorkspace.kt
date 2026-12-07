@@ -14,52 +14,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.PictureAsPdf
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,8 +42,7 @@ import com.tiggy.bako.data.OcrTaskMode
 import java.io.File
 import java.util.Locale
 
-@Composable
-fun OcrWorkspace(
+@Composable fun OcrWorkspace(
     viewModel: OcrViewModel,
     onMenu: (() -> Unit)?,
     onModels: () -> Unit,
@@ -86,17 +50,9 @@ fun OcrWorkspace(
     onImportToKnowledgeBase: (Uri) -> Unit,
     onSwitchMode: (() -> Unit)? = null
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val copiedMsg = tr(R.string.common_copied)
-    val savedToKbMsg = tr(R.string.ocr_saved_to_kb)
-    var showModelSheet by remember { mutableStateOf(false) }
-    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
-
-    val activeModel = state.activeModel
-    val ready = activeModel?.ready == true
-    val modelLabel = activeModel?.name ?: "PaddleOCR-VL 1.5"
-
+    val state by viewModel.state.collectAsStateWithLifecycle(); val context = LocalContext.current; val copiedMsg = tr(R.string.common_copied)
+    val savedToKbMsg = tr(R.string.ocr_saved_to_kb); var showModelSheet by remember { mutableStateOf(false) }; var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    val activeModel = state.activeModel; val ready = activeModel?.ready == true; val modelLabel = activeModel?.name ?: "PaddleOCR-VL 1.5"
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.scanImageUri(uri)
     }
@@ -104,24 +60,17 @@ fun OcrWorkspace(
         if (uri != null) viewModel.scanPdfUri(uri, pageIndex = 0)
     }
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val file = pendingCameraFile
-        pendingCameraFile = null
-        if (ok && file != null && file.isFile && file.length() > 100L) {
-            viewModel.scanImageFile(file, title = "拍照扫描")
-        }
+        val file = pendingCameraFile; pendingCameraFile = null
+        if (ok && file != null && file.isFile && file.length() > 100L) { viewModel.scanImageFile(file, title = "拍照扫描") }
     }
-
     fun launchCameraScan() {
         runCatching {
-            val dest = viewModel.newCameraImageFile()
-            pendingCameraFile = dest
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", dest)
+            val dest = viewModel.newCameraImageFile(); pendingCameraFile = dest; val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", dest)
             cameraLauncher.launch(uri)
         }.onFailure { err ->
             Toast.makeText(context, err.message ?: "无法打开相机", Toast.LENGTH_SHORT).show()
         }
     }
-
     WorkspaceScaffold(
         title = tr(R.string.nav_ocr),
         subtitle = if (ready) tr(R.string.common_on_device_tag, modelLabel) else tr(R.string.common_model_not_ready_tag, modelLabel),
@@ -135,17 +84,12 @@ fun OcrWorkspace(
                 radius = 22.dp
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                 state.error?.let { err ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(OmniColors.Danger.copy(alpha = 0.12f))
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(OmniColors.Danger.copy(alpha = 0.12f))
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -155,7 +99,6 @@ fun OcrWorkspace(
                         }
                     }
                 }
-
                 // Task mode strip
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -169,16 +112,11 @@ fun OcrWorkspace(
                             border = BorderStroke(0.6.dp, if (selected) OmniColors.Accent else OmniColors.Line),
                             modifier = Modifier.clickable { viewModel.setMode(mode) }
                         ) {
-                            Text(
-                                ocrModeLabel(mode),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) OmniColors.Accent else OmniColors.Ink,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
+                            Text(ocrModeLabel(mode), style = MaterialTheme.typography.labelSmall, color = if (selected) OmniColors.Accent else OmniColors.Ink,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                         }
                     }
                 }
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -191,9 +129,7 @@ fun OcrWorkspace(
                         colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent),
                         contentPadding = PaddingValues(horizontal = 10.dp)
                     ) {
-                        Icon(Icons.Outlined.PhotoCamera, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text(tr(R.string.ocr_camera_scan), maxLines = 1)
+                        Icon(Icons.Outlined.PhotoCamera, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(5.dp)); Text(tr(R.string.ocr_camera_scan), maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = { imagePicker.launch(arrayOf("image/*")) },
@@ -203,8 +139,7 @@ fun OcrWorkspace(
                         border = BorderStroke(0.8.dp, OmniColors.Line),
                         contentPadding = PaddingValues(horizontal = 12.dp)
                     ) {
-                        Icon(Icons.Outlined.PhotoLibrary, null, tint = OmniColors.Ink, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(5.dp))
+                        Icon(Icons.Outlined.PhotoLibrary, null, tint = OmniColors.Ink, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(5.dp))
                         Text(tr(R.string.ocr_pick_image), color = OmniColors.Ink)
                     }
                     OutlinedButton(
@@ -215,35 +150,19 @@ fun OcrWorkspace(
                         border = BorderStroke(0.8.dp, OmniColors.Line),
                         contentPadding = PaddingValues(horizontal = 12.dp)
                     ) {
-                        Icon(Icons.Outlined.PictureAsPdf, null, tint = OmniColors.Ink, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Outlined.PictureAsPdf, null, tint = OmniColors.Ink, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp))
                         Text("PDF", color = OmniColors.Ink)
                     }
                 }
-
-                Text(
-                    modelLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = OmniColors.Muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { showModelSheet = true }
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                )
+                Text(modelLabel, style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp)) .clickable { showModelSheet = true } .padding(horizontal = 6.dp, vertical = 2.dp))
                 }
             }
         }
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = padding.calculateTopPadding() + 12.dp,
-                bottom = padding.calculateBottomPadding() + 16.dp
-            ),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (!ready) {
@@ -268,16 +187,13 @@ fun OcrWorkspace(
                                     ) {
                                         Text(tr(R.string.ocr_download_paddle))
                                     }
-                                    TextButton(onClick = onModels) {
-                                        Text(tr(R.string.common_open_models))
-                                    }
+                                    TextButton(onClick = onModels) { Text(tr(R.string.common_open_models)) }
                                 }
                             }
                         }
                     }
                 }
             }
-
             state.activeJob?.let { job ->
                 item("ocr-job-${job.id}") {
                     Surface(
@@ -289,34 +205,19 @@ fun OcrWorkspace(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(job.label, style = MaterialTheme.typography.titleSmall, color = OmniColors.Ink, modifier = Modifier.weight(1f))
-                                TextButton(onClick = viewModel::cancelActive) {
-                                    Text(tr(R.string.common_cancel), color = OmniColors.Danger)
-                                }
+                                TextButton(onClick = viewModel::cancelActive) { Text(tr(R.string.common_cancel), color = OmniColors.Danger) }
                             }
-                            LinearProgressIndicator(
-                                progress = { job.progress.coerceIn(0.05f, 1f) },
-                                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                                color = OmniColors.Accent,
-                                trackColor = OmniColors.Line
-                            )
+                            LinearProgressIndicator(progress = { job.progress.coerceIn(0.05f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                                color = OmniColors.Accent, trackColor = OmniColors.Line)
                             Text(job.stage, style = MaterialTheme.typography.bodySmall, color = OmniColors.Muted)
                             if (state.streamingPreview.isNotBlank()) {
-                                Text(
-                                    state.streamingPreview.takeLast(800),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = OmniColors.Ink,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(OmniColors.Field)
-                                        .padding(10.dp)
-                                )
+                                Text(state.streamingPreview.takeLast(800), style = MaterialTheme.typography.bodySmall, color = OmniColors.Ink, modifier = Modifier .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp)) .background(OmniColors.Field) .padding(10.dp))
                             }
                         }
                     }
                 }
             }
-
             if (state.records.isEmpty() && state.activeJob == null) {
                 item("ocr-empty") {
                     Column(
@@ -329,32 +230,25 @@ fun OcrWorkspace(
                     }
                 }
             }
-
             items(state.records, key = { it.id }) { record ->
                 OcrRecordCard(
                     record = record,
                     onCopy = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("OCR", record.content))
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager; cm.setPrimaryClip(ClipData.newPlainText("OCR", record.content))
                         Toast.makeText(context, copiedMsg, Toast.LENGTH_SHORT).show()
                     },
                     onShareMd = {
                         runCatching {
-                            val mdFile = viewModel.exportMarkdownFile(record)
-                            shareMediaFile(context, mdFile, "text/markdown", record.title)
+                            val mdFile = viewModel.exportMarkdownFile(record); shareMediaFile(context, mdFile, "text/markdown", record.title)
                         }.onFailure { err ->
                             Toast.makeText(context, err.message ?: "导出失败", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    onAskInChat = {
-                        onAskInChat("以下是刚离线扫描解析的文档内容，请帮我总结要点并回答后续问题：\n\n${record.content}")
-                    },
+                    onAskInChat = { onAskInChat("以下是刚离线扫描解析的文档内容，请帮我总结要点并回答后续问题：\n\n${record.content}") },
                     onSaveToKb = {
                         runCatching {
-                            val mdFile = viewModel.exportMarkdownFile(record)
-                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", mdFile)
-                            onImportToKnowledgeBase(uri)
-                            Toast.makeText(context, savedToKbMsg, Toast.LENGTH_SHORT).show()
+                            val mdFile = viewModel.exportMarkdownFile(record); val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", mdFile)
+                            onImportToKnowledgeBase(uri); Toast.makeText(context, savedToKbMsg, Toast.LENGTH_SHORT).show()
                         }.onFailure { err ->
                             Toast.makeText(context, err.message ?: "写入知识库失败", Toast.LENGTH_SHORT).show()
                         }
@@ -364,7 +258,6 @@ fun OcrWorkspace(
             }
         }
     }
-
     if (showModelSheet) {
         OmniSheet(tr(R.string.ocr_select_model), onDismiss = { showModelSheet = false }) {
             Column(
@@ -373,35 +266,20 @@ fun OcrWorkspace(
             ) {
                 state.availableModels.forEach { opt ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(enabled = opt.ready) {
-                                viewModel.selectModel(opt.id)
-                                showModelSheet = false
-                            }
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = opt.ready) { viewModel.selectModel(opt.id); showModelSheet = false }
                             .padding(horizontal = 12.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(opt.name, style = MaterialTheme.typography.bodyMedium, color = if (opt.ready) OmniColors.Ink else OmniColors.Muted)
-                            Text(
-                                if (opt.ready) "本机就绪" else "未下载",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = OmniColors.Muted
-                            )
+                            Text(if (opt.ready) "本机就绪" else "未下载", style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted)
                         }
-                        if (opt.id == activeModel?.id) {
-                            Icon(Icons.Outlined.Check, null, tint = OmniColors.Accent, modifier = Modifier.size(18.dp))
-                        }
+                        if (opt.id == activeModel?.id) { Icon(Icons.Outlined.Check, null, tint = OmniColors.Accent, modifier = Modifier.size(18.dp)) }
                     }
                 }
                 HorizontalDivider(color = OmniColors.Line, modifier = Modifier.padding(vertical = 8.dp))
                 TextButton(
-                    onClick = {
-                        showModelSheet = false
-                        onModels()
-                    },
+                    onClick = { showModelSheet = false; onModels() },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(tr(R.string.common_manage_models))
@@ -411,8 +289,7 @@ fun OcrWorkspace(
     }
 }
 
-@Composable
-private fun OcrRecordCard(
+@Composable private fun OcrRecordCard(
     record: OcrRecord,
     onCopy: () -> Unit,
     onShareMd: () -> Unit,
@@ -424,12 +301,10 @@ private fun OcrRecordCard(
         runCatching {
             val f = File(record.sourceImagePath)
             if (f.isFile) {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                BitmapFactory.decodeFile(f.absolutePath, opts)?.asImageBitmap()
+                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }; BitmapFactory.decodeFile(f.absolutePath, opts)?.asImageBitmap()
             } else null
         }.getOrNull()
     }
-
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -439,53 +314,33 @@ private fun OcrRecordCard(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 thumb?.let { bmp ->
-                    Image(
-                        bitmap = bmp,
-                        contentDescription = record.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(54.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(0.5.dp, OmniColors.Line, RoundedCornerShape(10.dp))
-                    )
+                    Image(bitmap = bmp, contentDescription = record.title, contentScale = ContentScale.Crop, modifier = Modifier .size(54.dp) .clip(RoundedCornerShape(10.dp))
+                        .border(0.5.dp, OmniColors.Line, RoundedCornerShape(10.dp)))
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(record.title, style = MaterialTheme.typography.titleSmall, color = OmniColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val meta = buildList {
-                        add(record.modelName)
-                        add(ocrModeLabel(record.mode))
+                        add(record.modelName); add(ocrModeLabel(record.mode))
                         if (record.elapsedSec > 0f) add(String.format(Locale.US, "%.1fs", record.elapsedSec))
                     }.joinToString(" · ")
                     Text(meta, style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted)
                 }
             }
-
             SelectionContainer {
-                Text(
-                    record.content,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = OmniColors.Ink,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(OmniColors.Field)
-                        .padding(12.dp)
-                )
+                Text(record.content, style = MaterialTheme.typography.bodyMedium, color = OmniColors.Ink, modifier = Modifier .fillMaxWidth() .clip(RoundedCornerShape(12.dp))
+                    .background(OmniColors.Field) .padding(12.dp))
             }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onSaveToKb, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Icon(Icons.Outlined.BookmarkAdd, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Outlined.BookmarkAdd, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
                     Text(tr(R.string.ocr_save_to_kb), style = MaterialTheme.typography.labelMedium)
                 }
                 TextButton(onClick = onAskInChat, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Icon(Icons.Outlined.ChatBubbleOutline, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Outlined.ChatBubbleOutline, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
                     Text(tr(R.string.ocr_ask_chat), style = MaterialTheme.typography.labelMedium)
                 }
                 IconButton(onClick = onCopy, modifier = Modifier.size(34.dp)) {
@@ -502,11 +357,7 @@ private fun OcrRecordCard(
     }
 }
 
-@Composable
-private fun ocrModeLabel(mode: OcrTaskMode): String = when (mode) {
-    OcrTaskMode.DocumentMarkdown -> tr(R.string.ocr_mode_markdown)
-    OcrTaskMode.TableExtract -> tr(R.string.ocr_mode_table)
-    OcrTaskMode.FormulaLatex -> tr(R.string.ocr_mode_formula)
-    OcrTaskMode.ChartParse -> tr(R.string.ocr_mode_chart)
-    OcrTaskMode.PlainText -> tr(R.string.ocr_mode_plain)
+@Composable private fun ocrModeLabel(mode: OcrTaskMode): String = when (mode) {
+    OcrTaskMode.DocumentMarkdown -> tr(R.string.ocr_mode_markdown); OcrTaskMode.TableExtract -> tr(R.string.ocr_mode_table); OcrTaskMode.FormulaLatex -> tr(R.string.ocr_mode_formula)
+    OcrTaskMode.ChartParse -> tr(R.string.ocr_mode_chart); OcrTaskMode.PlainText -> tr(R.string.ocr_mode_plain)
 }

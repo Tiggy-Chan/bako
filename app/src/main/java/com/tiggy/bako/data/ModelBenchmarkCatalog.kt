@@ -15,9 +15,7 @@ data class DeviceHardwareSnapshot(
     val hasOpenCl: Boolean,
     val socLabel: String
 ) {
-    val totalRamGb: Double get() = totalRamBytes / 1_073_741_824.0
-    val availableRamGb: Double get() = availableRamBytes / 1_073_741_824.0
-
+    val totalRamGb: Double get() = totalRamBytes / 1_073_741_824.0; val availableRamGb: Double get() = availableRamBytes / 1_073_741_824.0
     fun summaryLine(): String {
         val ram = String.format(Locale.getDefault(), "%.0f GB 内存", totalRamGb)
         val accel = buildList {
@@ -30,60 +28,25 @@ data class DeviceHardwareSnapshot(
 
 object DeviceHardwareProbe {
     fun read(context: Context): DeviceHardwareSnapshot {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val memInfo = ActivityManager.MemoryInfo()
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager; val memInfo = ActivityManager.MemoryInfo()
         am?.getMemoryInfo(memInfo)
-        val hasVulkan = context.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL)
-        val hasOpenCl = OPENCL_CANDIDATES.any { File(it).isFile }
-        val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Build.SOC_MODEL.takeIf { it.isNotBlank() && it != Build.UNKNOWN } ?: Build.HARDWARE
-        } else {
-            Build.HARDWARE
-        }
-        return DeviceHardwareSnapshot(
-            totalRamBytes = memInfo.totalMem.coerceAtLeast(1L),
-            availableRamBytes = memInfo.availMem.coerceAtLeast(0L),
-            cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
-            hasVulkan = hasVulkan,
-            hasOpenCl = hasOpenCl,
-            socLabel = soc.orEmpty()
-        )
+        val hasVulkan = context.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL); val hasOpenCl = OPENCL_CANDIDATES.any { File(it).isFile }
+        val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { Build.SOC_MODEL.takeIf { it.isNotBlank() && it != Build.UNKNOWN } ?: Build.HARDWARE } else { Build.HARDWARE }
+        return DeviceHardwareSnapshot(totalRamBytes = memInfo.totalMem.coerceAtLeast(1L), availableRamBytes = memInfo.availMem.coerceAtLeast(0L),
+            cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1), hasVulkan = hasVulkan, hasOpenCl = hasOpenCl, socLabel = soc.orEmpty())
     }
-
-    private val OPENCL_CANDIDATES = listOf(
-        "/vendor/lib64/libOpenCL.so",
-        "/system/vendor/lib64/libOpenCL.so",
-        "/vendor/lib64/egl/libGLES_mali.so",
-        "/system/lib64/libOpenCL.so"
-    )
+    private val OPENCL_CANDIDATES = listOf("/vendor/lib64/libOpenCL.so", "/system/vendor/lib64/libOpenCL.so", "/vendor/lib64/egl/libGLES_mali.so", "/system/lib64/libOpenCL.so")
 }
 
-enum class BenchmarkModality(val label: String) {
-    Chat("对话"),
-    Decision("决策"),
-    Image("图像"),
-    Music("音乐"),
-    Video("视频"),
-    Speech("语音"),
-    Transcribe("转写")
-}
+enum class BenchmarkModality(val label: String) { Chat("对话"), Decision("决策"), Image("图像"), Music("音乐"), Video("视频"), Speech("语音"), Transcribe("转写") }
 
 /**
  * Transparent evidence grading so edge/quantized models without public leaderboard coverage
  * never get fabricated scores.
  */
-enum class EvidenceTier(val label: String) {
-    PublicLeaderboard("公开独立榜单"),
-    OfficialReport("官方技术报告"),
-    EdgeReference("端侧专项参考")
-}
+enum class EvidenceTier(val label: String) { PublicLeaderboard("公开独立榜单"), OfficialReport("官方技术报告"), EdgeReference("端侧专项参考") }
 
-enum class DeviceFitLevel(val label: String) {
-    Smooth("本机流畅"),
-    Usable("本机可用"),
-    Tight("内存吃紧"),
-    LikelyOom("可能内存不足")
-}
+enum class DeviceFitLevel(val label: String) { Smooth("本机流畅"), Usable("本机可用"), Tight("内存吃紧"), LikelyOom("可能内存不足") }
 
 data class StarterModelPick(
     val modality: BenchmarkModality,
@@ -114,26 +77,9 @@ data class ModelBenchmarkEntry(
     val aliases: List<String> = emptyList()
 )
 
-enum class QuantHintKey {
-    Lossless,
-    Q8,
-    Q6,
-    Q5High,
-    Q5,
-    Q4SweetSpot,
-    Q4Compact,
-    Q4Fast,
-    Q3Balanced,
-    Q3Compact,
-    Q2Fallback
-}
+enum class QuantHintKey { Lossless, Q8, Q6, Q5High, Q5, Q4SweetSpot, Q4Compact, Q4Fast, Q3Balanced, Q3Compact, Q2Fallback }
 
-data class QuantQualityHint(
-    val tag: String,
-    val retentionPercent: Int,
-    val note: String,
-    val key: QuantHintKey = QuantHintKey.Q4SweetSpot
-)
+data class QuantQualityHint(val tag: String, val retentionPercent: Int, val note: String, val key: QuantHintKey = QuantHintKey.Q4SweetSpot)
 
 /**
  * High-credibility, source-attributed capability reference for on-device models across all 5 modalities.
@@ -145,16 +91,9 @@ data class QuantQualityHint(
  *    honestly marked "未收录于公开榜单" and paired with HF community signals & device RAM fit instead.
  */
 object ModelBenchmarkCatalog {
-
-    val TRUSTED_PACKAGERS = setOf(
-        "qwen", "taobao-mnn", "google", "meta-llama", "microsoft", "deepseek-ai",
-        "unsloth", "bartowski", "ggml-org", "city96", "quantstack", "leejet",
-        "stabilityai", "black-forest-labs", "comfy-org", "tongyi-mai",
-        "audio-cpp", "heartmula", "openmoss-team", "baselabs", "hum-ma", "lightx2v",
-        "mradermacher", "omnijev", "fastino", "waseigo", "lakonik",
-        "inclusionai", "gradium", "breezeblue", "openbmb"
-    )
-
+    val TRUSTED_PACKAGERS = setOf("qwen", "taobao-mnn", "google", "meta-llama", "microsoft", "deepseek-ai", "unsloth", "bartowski", "ggml-org", "city96", "quantstack", "leejet",
+        "stabilityai", "black-forest-labs", "comfy-org", "tongyi-mai", "audio-cpp", "heartmula", "openmoss-team", "baselabs", "hum-ma", "lightx2v",
+        "mradermacher", "omnijev", "fastino", "waseigo", "lakonik", "inclusionai", "gradium", "breezeblue", "openbmb")
     val entries: List<ModelBenchmarkEntry> = listOf(
         ModelBenchmarkEntry(id = "qwen3.5-9b", familyName = "Qwen3.5-9B", modality = BenchmarkModality.Chat, paramScale = "9B", evidenceTier = EvidenceTier.OfficialReport, source = "Qwen3.5 Technical Report (2026)", primaryScoreLabel = "MMLU-Pro 82.5", secondaryScoreLabel = "GPQA Diamond 81.7", strengths = "混合线性注意力架构，旗舰大内存手机长文与深度思考最强档", recommendedQuant = "Q4_K_M (~5.7 GB)", minRamGb = 12, recommendedRepo = "unsloth/Qwen3.5-9B-GGUF", searchCategory = HubSearchCategory.GgufChat, aliases = listOf("qwen3.5-9b", "qwen3.5 9b", "qwen3_5-9b", "qwen3-5-9b", "qwen35-9b")),
         ModelBenchmarkEntry(id = "qwen4-35b-a3b", familyName = "Qwen4-35B-A3B", modality = BenchmarkModality.Chat, paramScale = "35B Total / ~3B Active (Hybrid MoE + PLE + MTP)", evidenceTier = EvidenceTier.OfficialReport, source = "Qwen4 Technical Report / llama.cpp qwen4exp (2026)", primaryScoreLabel = "1M Native Context · Vision", secondaryScoreLabel = "Lazy Flash PLE · In-file MTP · Q8_0 KV", strengths = "30 层 Gated DeltaNet + 10 层稀疏注意力 + 闪存按需 PLE 表（省 11.5 GB 内存）+ 内置 MTP 投机解码 + 大核绑核加速，16–24 GB 手机可跑 35B 旗舰多模态", recommendedQuant = "UD-IQ2_XXS (主干 11.9 GB + 懒加载 PLE 11.5 GB) / UD-IQ1_S (主干 9.8 GB)", minRamGb = 16, recommendedRepo = "unsloth/Qwen4-35B-A3B-GGUF", searchCategory = HubSearchCategory.GgufChat, aliases = listOf("qwen4-35b-a3b", "qwen4 35b a3b", "qwen4-35b", "qwen4exp")),
@@ -204,61 +143,36 @@ object ModelBenchmarkCatalog {
         ModelBenchmarkEntry(id = "parakeet-tdt-v3", familyName = "NVIDIA Parakeet-TDT 0.6B v3", modality = BenchmarkModality.Transcribe, paramScale = "0.6B FastConformer TDT", evidenceTier = EvidenceTier.PublicLeaderboard, source = "NVIDIA / Open ASR Leaderboard", primaryScoreLabel = "25 European Langs · Top Throughput", secondaryScoreLabel = "CC-BY-4.0 · Streaming TDT", strengths = "英文与欧洲语种准确率与吞吐常居 Open ASR 榜单前列，适合英文播客与讲座转写", recommendedQuant = "Q8_0 (~873 MB)", minRamGb = 6, recommendedRepo = "audio-cpp/audio.cpp-gguf", searchCategory = HubSearchCategory.SpeechAsr, aliases = listOf("parakeet", "parakeet-tdt", "parakeet tdt")),
         ModelBenchmarkEntry(id = "lfm3-audio-2b", familyName = "LFM3-Audio 2B (S2S)", modality = BenchmarkModality.Speech, paramScale = "2B Native Speech-to-Speech", evidenceTier = EvidenceTier.OfficialReport, source = "Liquid AI", primaryScoreLabel = "19 Langs · Native Audio In/Out", secondaryScoreLabel = "Q4_K_M + mmproj ~1.31 GB · 24 kHz", strengths = "单模型端到端听懂语音并直接流式回复语音与文字，专为端侧实时语音通话设计", recommendedQuant = "Q4_K_M + mmproj Q8_0 (~1.31 GB)", minRamGb = 6, recommendedRepo = "LiquidAI/LFM3-Audio-2B-GGUF", searchCategory = HubSearchCategory.SpeechS2S, aliases = listOf("lfm3-audio", "lfm3 audio", "lfm3_audio"))
     )
-
-    fun byModality(modality: BenchmarkModality): List<ModelBenchmarkEntry> =
-        entries.filter { it.modality == modality }
-
-    private val sortedAliases: List<Pair<String, ModelBenchmarkEntry>> by lazy {
-        entries.flatMap { e -> e.aliases.map { it to e } }.sortedByDescending { it.first.length }
-    }
-
+    fun byModality(modality: BenchmarkModality): List<ModelBenchmarkEntry> = entries.filter { it.modality == modality }
+    private val sortedAliases: List<Pair<String, ModelBenchmarkEntry>> by lazy { entries.flatMap { e -> e.aliases.map { it to e } }.sortedByDescending { it.first.length } }
     /** Maps a community HF repo slug or model name back to its canonical upstream base model benchmark entry. */
     fun matchRepoOrName(repoOrName: String): ModelBenchmarkEntry? {
-        val norm = repoOrName.lowercase(Locale.ROOT)
-        return sortedAliases.firstOrNull { (alias, _) -> norm.contains(alias) }?.second
+        val norm = repoOrName.lowercase(Locale.ROOT); return sortedAliases.firstOrNull { (alias, _) -> norm.contains(alias) }?.second
     }
-
-    fun isTrustedPackager(author: String): Boolean =
-        author.lowercase(Locale.ROOT) in TRUSTED_PACKAGERS
-
+    fun isTrustedPackager(author: String): Boolean = author.lowercase(Locale.ROOT) in TRUSTED_PACKAGERS
     /** Empirical perplexity/quality retention reference for GGUF quant levels. */
     fun quantQualityHint(quantTag: String?): QuantQualityHint? {
-        val raw = quantTag?.uppercase(Locale.ROOT) ?: return null
-        val tag = raw.removePrefix("UD-")
+        val raw = quantTag?.uppercase(Locale.ROOT) ?: return null; val tag = raw.removePrefix("UD-")
         return when {
-            tag == "F16" || tag == "BF16" || tag == "FP16" || tag == "FP32" ->
-                QuantQualityHint(tag, 100, "无损原精度，体积最大", QuantHintKey.Lossless)
-            tag.startsWith("Q8") ->
-                QuantQualityHint(tag, 99, "几乎无损，大内存首选", QuantHintKey.Q8)
-            tag.startsWith("Q6") ->
-                QuantQualityHint(tag, 98, "极低折损，画质/推理极佳", QuantHintKey.Q6)
-            tag.startsWith("Q5_K_M") || tag.startsWith("Q5_K_L") || tag.startsWith("Q5_K_XL") || tag == "Q5_1" ->
-                QuantQualityHint(tag, 97, "高质量均衡档", QuantHintKey.Q5High)
-            tag.startsWith("Q5") ->
-                QuantQualityHint(tag, 96, "高质量偏轻档", QuantHintKey.Q5)
-            tag == "Q4_K_M" || tag == "Q4_K_L" || tag == "Q4_K_XL" || tag == "Q4_K" ->
-                QuantQualityHint(tag, 94, "端侧黄金甜点，速度与精度最均衡", QuantHintKey.Q4SweetSpot)
-            tag == "IQ4_XS" || tag == "IQ4_NL" || tag == "Q4_K_S" ->
-                QuantQualityHint(tag, 92, "紧凑 4-bit，省内存推荐", QuantHintKey.Q4Compact)
-            tag == "Q4_0" || tag == "Q4_1" ->
-                QuantQualityHint(tag, 91, "ARM dotprod 原生最快，略有折损", QuantHintKey.Q4Fast)
-            tag.startsWith("Q3_K_M") || tag.startsWith("Q3_K_L") || tag.startsWith("Q3_K_XL") || tag == "Q3_K" ->
-                QuantQualityHint(tag, 87, "3-bit 压缩，复杂推理略有下降", QuantHintKey.Q3Balanced)
-            tag.startsWith("Q3") || tag.startsWith("IQ3") ->
-                QuantQualityHint(tag, 84, "高压缩 3-bit，适合小内存尝鲜", QuantHintKey.Q3Compact)
-            tag == "Q2_K_XL" ->
-                QuantQualityHint(tag, 80, "动态 2-bit 强化，兼顾极限体积与可用性", QuantHintKey.Q2Fallback)
-            tag.startsWith("Q2") || tag.startsWith("IQ2") ->
-                QuantQualityHint(tag, 75, "极限 2-bit，精度折损明显，仅建议兜底", QuantHintKey.Q2Fallback)
+            tag == "F16" || tag == "BF16" || tag == "FP16" || tag == "FP32" -> QuantQualityHint(tag, 100, "无损原精度，体积最大", QuantHintKey.Lossless)
+            tag.startsWith("Q8") -> QuantQualityHint(tag, 99, "几乎无损，大内存首选", QuantHintKey.Q8)
+            tag.startsWith("Q6") -> QuantQualityHint(tag, 98, "极低折损，画质/推理极佳", QuantHintKey.Q6)
+            tag.startsWith("Q5_K_M") || tag.startsWith("Q5_K_L") || tag.startsWith("Q5_K_XL") || tag == "Q5_1" -> QuantQualityHint(tag, 97, "高质量均衡档", QuantHintKey.Q5High)
+            tag.startsWith("Q5") -> QuantQualityHint(tag, 96, "高质量偏轻档", QuantHintKey.Q5)
+            tag == "Q4_K_M" || tag == "Q4_K_L" || tag == "Q4_K_XL" || tag == "Q4_K" -> QuantQualityHint(tag, 94, "端侧黄金甜点，速度与精度最均衡", QuantHintKey.Q4SweetSpot)
+            tag == "IQ4_XS" || tag == "IQ4_NL" || tag == "Q4_K_S" -> QuantQualityHint(tag, 92, "紧凑 4-bit，省内存推荐", QuantHintKey.Q4Compact)
+            tag == "Q4_0" || tag == "Q4_1" -> QuantQualityHint(tag, 91, "ARM dotprod 原生最快，略有折损", QuantHintKey.Q4Fast)
+            tag.startsWith("Q3_K_M") || tag.startsWith("Q3_K_L") || tag.startsWith("Q3_K_XL") || tag == "Q3_K" -> QuantQualityHint(tag, 87, "3-bit 压缩，复杂推理略有下降", QuantHintKey.Q3Balanced)
+            tag.startsWith("Q3") || tag.startsWith("IQ3") -> QuantQualityHint(tag, 84, "高压缩 3-bit，适合小内存尝鲜", QuantHintKey.Q3Compact)
+            tag == "Q2_K_XL" -> QuantQualityHint(tag, 80, "动态 2-bit 强化，兼顾极限体积与可用性", QuantHintKey.Q2Fallback)
+            tag.startsWith("Q2") || tag.startsWith("IQ2") -> QuantQualityHint(tag, 75, "极限 2-bit，精度折损明显，仅建议兜底", QuantHintKey.Q2Fallback)
             else -> null
         }
     }
-
     /** Evaluates how comfortably a model of [modelBytes] will fit in this device's RAM. */
     fun evaluateDeviceFit(modelBytes: Long, device: DeviceHardwareSnapshot?): DeviceFitLevel {
         if (device == null || device.totalRamBytes <= 0L) return DeviceFitLevel.Usable
-        val estimatedRuntimeBytes = (modelBytes * 1.35 + 1_200_000_000L).toLong()
-        val ratio = estimatedRuntimeBytes.toDouble() / device.totalRamBytes.toDouble()
+        val estimatedRuntimeBytes = (modelBytes * 1.35 + 1_200_000_000L).toLong(); val ratio = estimatedRuntimeBytes.toDouble() / device.totalRamBytes.toDouble()
         return when {
             ratio <= 0.45 -> DeviceFitLevel.Smooth
             ratio <= 0.68 -> DeviceFitLevel.Usable
@@ -266,37 +180,30 @@ object ModelBenchmarkCatalog {
             else -> DeviceFitLevel.LikelyOom
         }
     }
-
     /**
      * Curated 1-tap starter recommendations tailored to the user's physical phone RAM so beginners
      * immediately know which compact models fit 8 GB / 12 GB / 16 GB+ devices without OOM guesswork.
      */
     fun starterRecommendationsForRam(totalRamGb: Double): List<StarterModelPick> = when {
-        totalRamGb < 10.0 -> listOf(
-            StarterModelPick(BenchmarkModality.Chat, "Qwen3.5 0.8B", "0.5 GB", builtInFilter = BenchmarkModality.Chat),
+        totalRamGb < 10.0 -> listOf(StarterModelPick(BenchmarkModality.Chat, "Qwen3.5 0.8B", "0.5 GB", builtInFilter = BenchmarkModality.Chat),
             StarterModelPick(BenchmarkModality.Chat, "MiniCPM5 1B", "0.7 GB", repo = "openbmb/MiniCPM5-1B-GGUF", category = HubSearchCategory.GgufChat),
             StarterModelPick(BenchmarkModality.Speech, "Ming-3.0-tts", "1.6 GB", builtInFilter = BenchmarkModality.Speech),
             StarterModelPick(BenchmarkModality.Transcribe, "SenseVoice-Small", "0.24 GB", builtInFilter = BenchmarkModality.Transcribe),
             StarterModelPick(BenchmarkModality.Speech, "MOSS-TTS-Nano", "0.2 GB", repo = "audio-cpp/audio.cpp-gguf", category = HubSearchCategory.SpeechTts),
             StarterModelPick(BenchmarkModality.Decision, "OneJev 1.6 0.8B", "0.6 GB", repo = "OmniJev/OneJev-1.6-0.8B-GGUF", category = HubSearchCategory.DecisionGguf),
-            StarterModelPick(BenchmarkModality.Image, "SD-Turbo", "2.5 GB", repo = "stabilityai/sd-turbo", category = HubSearchCategory.SdImage)
-        )
-        totalRamGb < 15.5 -> listOf(
-            StarterModelPick(BenchmarkModality.Chat, "Qwen3.5 4B", "2.8 GB", repo = "unsloth/Qwen3.5-4B-GGUF", category = HubSearchCategory.GgufChat),
+            StarterModelPick(BenchmarkModality.Image, "SD-Turbo", "2.5 GB", repo = "stabilityai/sd-turbo", category = HubSearchCategory.SdImage))
+        totalRamGb < 15.5 -> listOf(StarterModelPick(BenchmarkModality.Chat, "Qwen3.5 4B", "2.8 GB", repo = "unsloth/Qwen3.5-4B-GGUF", category = HubSearchCategory.GgufChat),
             StarterModelPick(BenchmarkModality.Chat, "Gemma 4 E2B", "2.2 GB", repo = "unsloth/gemma-4-E2B-it-GGUF", category = HubSearchCategory.GgufChat),
             StarterModelPick(BenchmarkModality.Speech, "Ming-3.0-tts", "1.6 GB", builtInFilter = BenchmarkModality.Speech),
             StarterModelPick(BenchmarkModality.Transcribe, "SenseVoice-Small", "0.24 GB", builtInFilter = BenchmarkModality.Transcribe),
             StarterModelPick(BenchmarkModality.Image, "Z-Image-Turbo", "3.5 GB", repo = "jayn7/Z-Image-Turbo-GGUF", category = HubSearchCategory.SdImage),
             StarterModelPick(BenchmarkModality.Music, "YuE2-3B", "2.9 GB", builtInFilter = BenchmarkModality.Music),
-            StarterModelPick(BenchmarkModality.Video, "Wan2.1 1.3B", "2.5 GB", repo = "samuelchristlie/Wan2.1-T2V-1.3B-GGUF", category = HubSearchCategory.VideoWan)
-        )
-        else -> listOf(
-            StarterModelPick(BenchmarkModality.Chat, "Qwen3.5 9B", "5.7 GB", repo = "unsloth/Qwen3.5-9B-GGUF", category = HubSearchCategory.GgufChat),
+            StarterModelPick(BenchmarkModality.Video, "Wan2.1 1.3B", "2.5 GB", repo = "samuelchristlie/Wan2.1-T2V-1.3B-GGUF", category = HubSearchCategory.VideoWan))
+        else -> listOf(StarterModelPick(BenchmarkModality.Chat, "Qwen3.5 9B", "5.7 GB", repo = "unsloth/Qwen3.5-9B-GGUF", category = HubSearchCategory.GgufChat),
             StarterModelPick(BenchmarkModality.Speech, "Ming-3.0-tts", "1.6 GB", builtInFilter = BenchmarkModality.Speech),
             StarterModelPick(BenchmarkModality.Decision, "Elephant-1 9B", "5.6 GB", builtInFilter = BenchmarkModality.Decision),
             StarterModelPick(BenchmarkModality.Image, "Z-Image-Turbo", "3.5 GB", repo = "jayn7/Z-Image-Turbo-GGUF", category = HubSearchCategory.SdImage),
             StarterModelPick(BenchmarkModality.Music, "YuE2-3B", "2.9 GB", builtInFilter = BenchmarkModality.Music),
-            StarterModelPick(BenchmarkModality.Video, "Wan2.2 5B Turbo", "4.7 GB", builtInFilter = BenchmarkModality.Video)
-        )
+            StarterModelPick(BenchmarkModality.Video, "Wan2.2 5B Turbo", "4.7 GB", builtInFilter = BenchmarkModality.Video))
     }
 }
