@@ -677,9 +677,6 @@ fun OmniPrimaryButton(
 }
 
 @Composable
-fun OmniTaskStatus(task: TaskUiState, onCancel: (() -> Unit)? = null) = TaskLine(task, onCancel)
-
-@Composable
 fun OmniLogDisclosure(logs: List<String>) {
     if (logs.isEmpty()) return
     var expanded by remember { mutableStateOf(false) }

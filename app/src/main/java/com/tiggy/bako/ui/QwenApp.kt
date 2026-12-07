@@ -694,8 +694,3 @@ private fun ImagePreviewDialog(path: String, viewModel: QwenViewModel, onDismiss
         }
     }
 }
-
-@Composable
-internal fun PageTitle(text: String) {
-    Text(text, color = OmniColors.Ink, style = MaterialTheme.typography.titleLarge)
-}

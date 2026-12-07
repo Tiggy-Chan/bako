@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Bako</string>
-    <string name="nav_workspaces">Werkruimten</string>
     <string name="nav_chat">Chat</string>
     <string name="nav_decision">Beslissing</string>
     <string name="nav_image">Afbeelding</string>
@@ -12,7 +11,6 @@
     <string name="nav_settings">Instellingen</string>
     <string name="nav_about">Over</string>
     <string name="sidebar_new_chat">Nieuwe chat</string>
-    <string name="sidebar_recent_chats">Recente chats</string>
     <string name="sidebar_chat_actions">Acties</string>
     <string name="sidebar_rename_title">Hernoemen</string>
     <string name="sidebar_delete_chat_title">Dit gesprek verwijderen?</string>
@@ -591,7 +589,6 @@
     <string name="chat_doc_reading">Document lezen…</string>
     <string name="chat_doc_summarize">Samenvatten</string>
     <string name="chat_doc_keypoints">Hoofdpunten</string>
-    <string name="chat_doc_ask_placeholder">Stel een vraag over dit document</string>
     <string name="chat_doc_remove">Document verwijderen</string>
     <string name="chat_doc_chars_fmt">%1$d tekens geëxtraheerd</string>
     <string name="chat_doc_scanned_pdf_warn">Geen leesbare tekst gevonden (mogelijk gescande PDF)</string>

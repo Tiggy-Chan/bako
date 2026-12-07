@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Bako</string>
-    <string name="nav_workspaces">ワークスペース</string>
     <string name="nav_chat">チャット</string>
     <string name="nav_decision">意思決定</string>
     <string name="nav_image">画像</string>
@@ -12,7 +11,6 @@
     <string name="nav_settings">設定</string>
     <string name="nav_about">このアプリについて</string>
     <string name="sidebar_new_chat">新しいチャット</string>
-    <string name="sidebar_recent_chats">最近のチャット</string>
     <string name="sidebar_chat_actions">チャット操作</string>
     <string name="sidebar_rename_title">名前を変更</string>
     <string name="sidebar_delete_chat_title">このチャットを削除しますか？</string>
@@ -591,7 +589,6 @@
     <string name="chat_doc_reading">ドキュメントを解析中…</string>
     <string name="chat_doc_summarize">要約を作成</string>
     <string name="chat_doc_keypoints">要点を抽出</string>
-    <string name="chat_doc_ask_placeholder">このドキュメントについて質問</string>
     <string name="chat_doc_remove">ドキュメントを削除</string>
     <string name="chat_doc_chars_fmt">%1$d 文字を抽出済み</string>
     <string name="chat_doc_scanned_pdf_warn">テキストが見つかりません（スキャン PDF の可能性があります）</string>

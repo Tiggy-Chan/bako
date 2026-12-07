@@ -565,21 +565,7 @@ object ExternalLlmClient {
         return payload
     }
 
-    internal fun parseAnthropicSse(
-        reader: BufferedReader,
-        onTextDelta: (String) -> Unit = {},
-        onReasoningDelta: (String) -> Unit = {}
-    ): AgentBrainTurnResult {
-        val textBuf = StringBuilder()
-        val reasonBuf = StringBuilder()
-        val sigBuf = StringBuilder()
-        var inputTokens = 0
-        var outputTokens = 0
-
-        data class ActiveTool(val id: String, val name: String, val argsJson: StringBuilder = StringBuilder())
-        val activeTools = linkedMapOf<Int, ActiveTool>()
-        val finishedTools = mutableListOf<ParsedToolCall>()
-
+    private inline fun forEachSseEvent(reader: BufferedReader, onEvent: (JSONObject, String) -> Unit) {
         var line: String?
         while (reader.readLine().also { line = it } != null) {
             val trimmed = line!!.trim()
@@ -587,86 +573,53 @@ object ExternalLlmClient {
             val data = trimmed.removePrefix("data:").trim()
             if (data.isEmpty() || data == "[DONE]") continue
             val evt = runCatching { JSONObject(data) }.getOrNull() ?: continue
+            onEvent(evt, data)
+        }
+    }
+
+    internal fun parseAnthropicSse(
+        reader: BufferedReader,
+        onTextDelta: (String) -> Unit = {},
+        onReasoningDelta: (String) -> Unit = {}
+    ): AgentBrainTurnResult {
+        val textBuf = StringBuilder(); val reasonBuf = StringBuilder(); val sigBuf = StringBuilder()
+        var inputTokens = 0; var outputTokens = 0
+        data class ActiveTool(val id: String, val name: String, val argsJson: StringBuilder = StringBuilder())
+        val activeTools = linkedMapOf<Int, ActiveTool>(); val finishedTools = mutableListOf<ParsedToolCall>()
+        forEachSseEvent(reader) { evt, data ->
             when (evt.optString("type")) {
-                "message_start" -> {
-                    val usage = evt.optJSONObject("message")?.optJSONObject("usage")
-                    if (usage != null) inputTokens = usage.optInt("input_tokens", inputTokens)
-                }
+                "message_start" -> evt.optJSONObject("message")?.optJSONObject("usage")?.let { inputTokens = it.optInt("input_tokens", inputTokens) }
                 "content_block_start" -> {
-                    val index = evt.optInt("index", -1)
-                    val block = evt.optJSONObject("content_block") ?: continue
+                    val index = evt.optInt("index", -1); val block = evt.optJSONObject("content_block") ?: return@forEachSseEvent
                     if (block.optString("type") == "tool_use" && index >= 0) {
                         val name = block.optString("name").trim()
                         if (name.isNotEmpty()) {
-                            val id = block.optString("id").ifBlank { "toolu_${UUID.randomUUID().toString().take(10)}" }
-                            val initialInput = block.optJSONObject("input")
-                            val holder = ActiveTool(id, name)
-                            if (initialInput != null && initialInput.length() > 0) {
-                                holder.argsJson.append(initialInput.toString())
-                            }
+                            val holder = ActiveTool(block.optString("id").ifBlank { "toolu_${UUID.randomUUID().toString().take(10)}" }, name)
+                            block.optJSONObject("input")?.takeIf { it.length() > 0 }?.let { holder.argsJson.append(it.toString()) }
                             activeTools[index] = holder
                         }
                     }
                 }
                 "content_block_delta" -> {
-                    val index = evt.optInt("index", -1)
-                    val delta = evt.optJSONObject("delta") ?: continue
+                    val index = evt.optInt("index", -1); val delta = evt.optJSONObject("delta") ?: return@forEachSseEvent
                     when (delta.optString("type")) {
-                        "text_delta" -> {
-                            val chunk = delta.optString("text")
-                            if (chunk.isNotEmpty()) {
-                                textBuf.append(chunk)
-                                onTextDelta(chunk)
-                            }
-                        }
-                        "thinking_delta" -> {
-                            val chunk = delta.optString("thinking")
-                            if (chunk.isNotEmpty()) {
-                                reasonBuf.append(chunk)
-                                onReasoningDelta(chunk)
-                            }
-                        }
-                        "signature_delta" -> {
-                            val sig = delta.optString("signature")
-                            if (sig.isNotEmpty()) sigBuf.append(sig)
-                        }
-                        "input_json_delta" -> {
-                            val partial = delta.optString("partial_json")
-                            activeTools[index]?.argsJson?.append(partial)
-                        }
+                        "text_delta" -> delta.optString("text").takeIf(String::isNotEmpty)?.let { textBuf.append(it); onTextDelta(it) }
+                        "thinking_delta" -> delta.optString("thinking").takeIf(String::isNotEmpty)?.let { reasonBuf.append(it); onReasoningDelta(it) }
+                        "signature_delta" -> delta.optString("signature").takeIf(String::isNotEmpty)?.let { sigBuf.append(it) }
+                        "input_json_delta" -> activeTools[index]?.argsJson?.append(delta.optString("partial_json"))
                     }
                 }
-                "content_block_stop" -> {
-                    val index = evt.optInt("index", -1)
-                    val holder = activeTools.remove(index)
-                    if (holder != null) {
-                        val rawArgs = holder.argsJson.toString().trim().ifEmpty { "{}" }
-                        val parsedArgs = runCatching { JSONObject(rawArgs) }.getOrDefault(JSONObject())
-                        finishedTools += ParsedToolCall(holder.id, holder.name, parsedArgs)
-                    }
+                "content_block_stop" -> activeTools.remove(evt.optInt("index", -1))?.let { h ->
+                    finishedTools += ParsedToolCall(h.id, h.name, runCatching { JSONObject(h.argsJson.toString().trim().ifEmpty { "{}" }) }.getOrDefault(JSONObject()))
                 }
-                "message_delta" -> {
-                    val usage = evt.optJSONObject("usage")
-                    if (usage != null) outputTokens = usage.optInt("output_tokens", outputTokens)
-                }
-                "error" -> {
-                    val errMsg = evt.optJSONObject("error")?.optString("message").orEmpty().ifBlank { data.take(200) }
-                    throw IOException("Anthropic stream error: $errMsg")
-                }
+                "message_delta" -> evt.optJSONObject("usage")?.let { outputTokens = it.optInt("output_tokens", outputTokens) }
+                "error" -> throw IOException("Anthropic stream error: ${evt.optJSONObject("error")?.optString("message").orEmpty().ifBlank { data.take(200) }}")
             }
         }
-        activeTools.values.forEach { holder ->
-            val rawArgs = holder.argsJson.toString().trim().ifEmpty { "{}" }
-            finishedTools += ParsedToolCall(holder.id, holder.name, runCatching { JSONObject(rawArgs) }.getOrDefault(JSONObject()))
+        activeTools.values.forEach { h ->
+            finishedTools += ParsedToolCall(h.id, h.name, runCatching { JSONObject(h.argsJson.toString().trim().ifEmpty { "{}" }) }.getOrDefault(JSONObject()))
         }
-        return AgentBrainTurnResult(
-            text = textBuf.toString().trim(),
-            toolCalls = finishedTools,
-            inputTokens = inputTokens,
-            outputTokens = outputTokens,
-            reasoning = reasonBuf.toString().trim(),
-            thinkingSignature = sigBuf.toString()
-        )
+        return AgentBrainTurnResult(textBuf.toString().trim(), finishedTools, inputTokens, outputTokens, reasonBuf.toString().trim(), sigBuf.toString())
     }
 
     internal fun parseOpenAiSse(
@@ -674,80 +627,33 @@ object ExternalLlmClient {
         onTextDelta: (String) -> Unit = {},
         onReasoningDelta: (String) -> Unit = {}
     ): AgentBrainTurnResult {
-        val textBuf = StringBuilder()
-        val reasonBuf = StringBuilder()
-        var inputTokens = 0
-        var outputTokens = 0
-
+        val textBuf = StringBuilder(); val reasonBuf = StringBuilder(); var inputTokens = 0; var outputTokens = 0
         data class AccTool(var id: String = "", var name: String = "", val args: StringBuilder = StringBuilder())
         val toolsByIndex = linkedMapOf<Int, AccTool>()
-
-        var line: String?
-        while (reader.readLine().also { line = it } != null) {
-            val trimmed = line!!.trim()
-            if (!trimmed.startsWith("data:")) continue
-            val data = trimmed.removePrefix("data:").trim()
-            if (data.isEmpty() || data == "[DONE]") continue
-            val evt = runCatching { JSONObject(data) }.getOrNull() ?: continue
-            evt.optJSONObject("error")?.let { err ->
-                throw IOException("OpenAI stream error: ${err.optString("message", data.take(200))}")
-            }
-            evt.optJSONObject("usage")?.let { usage ->
-                inputTokens = usage.optInt("prompt_tokens", inputTokens)
-                outputTokens = usage.optInt("completion_tokens", outputTokens)
-            }
-            val choice = evt.optJSONArray("choices")?.optJSONObject(0) ?: continue
-            val delta = choice.optJSONObject("delta") ?: continue
-
-            val reasonChunk = when {
-                !delta.isNull("reasoning_content") -> delta.optString("reasoning_content")
-                !delta.isNull("reasoning") -> delta.optString("reasoning")
-                else -> ""
-            }
-            if (reasonChunk.isNotEmpty()) {
-                reasonBuf.append(reasonChunk)
-                onReasoningDelta(reasonChunk)
-            }
-            val contentChunk = if (delta.isNull("content")) "" else delta.optString("content")
-            if (contentChunk.isNotEmpty()) {
-                textBuf.append(contentChunk)
-                onTextDelta(contentChunk)
-            }
-            val tcArr = delta.optJSONArray("tool_calls")
-            if (tcArr != null) {
+        forEachSseEvent(reader) { evt, data ->
+            evt.optJSONObject("error")?.let { throw IOException("OpenAI stream error: ${it.optString("message", data.take(200))}") }
+            evt.optJSONObject("usage")?.let { inputTokens = it.optInt("prompt_tokens", inputTokens); outputTokens = it.optInt("completion_tokens", outputTokens) }
+            val delta = evt.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: return@forEachSseEvent
+            val reason = when { !delta.isNull("reasoning_content") -> delta.optString("reasoning_content"); !delta.isNull("reasoning") -> delta.optString("reasoning"); else -> "" }
+            if (reason.isNotEmpty()) { reasonBuf.append(reason); onReasoningDelta(reason) }
+            if (!delta.isNull("content")) delta.optString("content").takeIf(String::isNotEmpty)?.let { textBuf.append(it); onTextDelta(it) }
+            delta.optJSONArray("tool_calls")?.let { tcArr ->
                 for (i in 0 until tcArr.length()) {
                     val tc = tcArr.optJSONObject(i) ?: continue
-                    val idx = tc.optInt("index", i)
-                    val acc = toolsByIndex.getOrPut(idx) { AccTool() }
-                    val id = tc.optString("id")
-                    if (id.isNotBlank()) acc.id = id
-                    val fn = tc.optJSONObject("function")
-                    if (fn != null) {
-                        val name = fn.optString("name")
-                        if (name.isNotBlank()) acc.name += name
-                        val argPiece = fn.optString("arguments")
-                        if (argPiece.isNotEmpty()) acc.args.append(argPiece)
+                    val acc = toolsByIndex.getOrPut(tc.optInt("index", i)) { AccTool() }
+                    tc.optString("id").takeIf(String::isNotBlank)?.let { acc.id = it }
+                    tc.optJSONObject("function")?.let { fn ->
+                        fn.optString("name").takeIf(String::isNotBlank)?.let { acc.name += it }
+                        fn.optString("arguments").takeIf(String::isNotEmpty)?.let { acc.args.append(it) }
                     }
                 }
             }
         }
         val calls = toolsByIndex.entries.sortedBy { it.key }.mapNotNull { (_, acc) ->
-            val name = acc.name.trim()
-            if (name.isEmpty()) return@mapNotNull null
-            val rawArgs = acc.args.toString().trim().ifEmpty { "{}" }
-            ParsedToolCall(
-                id = acc.id.ifBlank { "call_${UUID.randomUUID().toString().take(10)}" },
-                name = name,
-                arguments = runCatching { JSONObject(rawArgs) }.getOrDefault(JSONObject())
-            )
+            val name = acc.name.trim().ifEmpty { return@mapNotNull null }
+            ParsedToolCall(acc.id.ifBlank { "call_${UUID.randomUUID().toString().take(10)}" }, name, runCatching { JSONObject(acc.args.toString().trim().ifEmpty { "{}" }) }.getOrDefault(JSONObject()))
         }
-        return AgentBrainTurnResult(
-            text = textBuf.toString().trim(),
-            toolCalls = calls,
-            inputTokens = inputTokens,
-            outputTokens = outputTokens,
-            reasoning = reasonBuf.toString().trim()
-        )
+        return AgentBrainTurnResult(textBuf.toString().trim(), calls, inputTokens, outputTokens, reasonBuf.toString().trim())
     }
 
     internal fun parseGeminiSse(
@@ -755,64 +661,25 @@ object ExternalLlmClient {
         onTextDelta: (String) -> Unit = {},
         onReasoningDelta: (String) -> Unit = {}
     ): AgentBrainTurnResult {
-        val textBuf = StringBuilder()
-        val reasonBuf = StringBuilder()
-        var thoughtSig = ""
-        val calls = mutableListOf<ParsedToolCall>()
-        var inputTokens = 0
-        var outputTokens = 0
-
-        var line: String?
-        while (reader.readLine().also { line = it } != null) {
-            val trimmed = line!!.trim()
-            if (!trimmed.startsWith("data:")) continue
-            val data = trimmed.removePrefix("data:").trim()
-            if (data.isEmpty() || data == "[DONE]") continue
-            val evt = runCatching { JSONObject(data) }.getOrNull() ?: continue
-            evt.optJSONObject("usageMetadata")?.let { usage ->
-                inputTokens = usage.optInt("promptTokenCount", inputTokens)
-                outputTokens = usage.optInt("candidatesTokenCount", outputTokens)
-            }
-            val parts = evt.optJSONArray("candidates")
-                ?.optJSONObject(0)
-                ?.optJSONObject("content")
-                ?.optJSONArray("parts")
-                ?: continue
+        val textBuf = StringBuilder(); val reasonBuf = StringBuilder(); var thoughtSig = ""
+        val calls = mutableListOf<ParsedToolCall>(); var inputTokens = 0; var outputTokens = 0
+        forEachSseEvent(reader) { evt, _ ->
+            evt.optJSONObject("usageMetadata")?.let { inputTokens = it.optInt("promptTokenCount", inputTokens); outputTokens = it.optInt("candidatesTokenCount", outputTokens) }
+            val parts = evt.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: return@forEachSseEvent
             for (i in 0 until parts.length()) {
                 val p = parts.optJSONObject(i) ?: continue
-                val sig = p.optString("thoughtSignature")
-                if (sig.isNotBlank()) thoughtSig = sig
-                val isThought = p.optBoolean("thought", false)
+                p.optString("thoughtSignature").takeIf(String::isNotBlank)?.let { thoughtSig = it }
                 val txt = p.optString("text")
                 if (txt.isNotEmpty()) {
-                    if (isThought) {
-                        reasonBuf.append(txt)
-                        onReasoningDelta(txt)
-                    } else {
-                        textBuf.append(txt)
-                        onTextDelta(txt)
-                    }
+                    if (p.optBoolean("thought", false)) { reasonBuf.append(txt); onReasoningDelta(txt) } else { textBuf.append(txt); onTextDelta(txt) }
                 }
                 p.optJSONObject("functionCall")?.let { fc ->
                     val name = fc.optString("name").trim()
-                    if (name.isNotEmpty()) {
-                        calls += ParsedToolCall(
-                            id = fc.optString("id").ifBlank { "gem_${UUID.randomUUID().toString().take(10)}" },
-                            name = name,
-                            arguments = fc.optJSONObject("args") ?: JSONObject()
-                        )
-                    }
+                    if (name.isNotEmpty()) calls += ParsedToolCall(fc.optString("id").ifBlank { "gem_${UUID.randomUUID().toString().take(10)}" }, name, fc.optJSONObject("args") ?: JSONObject())
                 }
             }
         }
-        return AgentBrainTurnResult(
-            text = textBuf.toString().trim(),
-            toolCalls = calls,
-            inputTokens = inputTokens,
-            outputTokens = outputTokens,
-            reasoning = reasonBuf.toString().trim(),
-            thinkingSignature = thoughtSig
-        )
+        return AgentBrainTurnResult(textBuf.toString().trim(), calls, inputTokens, outputTokens, reasonBuf.toString().trim(), thoughtSig)
     }
 
     private suspend fun callAnthropic(

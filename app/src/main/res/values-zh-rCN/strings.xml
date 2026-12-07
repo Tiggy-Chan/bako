@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Bako</string>
-    <string name="nav_workspaces">工作区</string>
     <string name="nav_chat">对话</string>
     <string name="nav_decision">决策</string>
     <string name="nav_image">图像</string>
@@ -12,7 +11,6 @@
     <string name="nav_settings">设置</string>
     <string name="nav_about">关于</string>
     <string name="sidebar_new_chat">新对话</string>
-    <string name="sidebar_recent_chats">最近对话</string>
     <string name="sidebar_chat_actions">对话操作</string>
     <string name="sidebar_rename_title">重命名</string>
     <string name="sidebar_delete_chat_title">删除这个对话？</string>
@@ -601,7 +599,6 @@
     <string name="chat_doc_reading">正在解析文档…</string>
     <string name="chat_doc_summarize">生成摘要</string>
     <string name="chat_doc_keypoints">提炼要点</string>
-    <string name="chat_doc_ask_placeholder">围绕此文档提问</string>
     <string name="chat_doc_remove">移除文档</string>
     <string name="chat_doc_chars_fmt">已提取 %1$d 字</string>
     <string name="chat_doc_scanned_pdf_warn">未提取到文字（可能是扫描版 PDF）</string>
@@ -747,7 +744,6 @@
     <string name="voice_pick_ref">参考音</string>
     <string name="voice_ref_decoding">正在解码参考音频…</string>
     <string name="voice_ref_selected_fmt">参考音色：%1$s</string>
-    <string name="voice_ref_pick_hint">点击选择 3–15 秒清晰人声（WAV / MP3 / M4A）</string>
     <string name="voice_ref_text_optional">参考音频字幕（可选，填写可显著提升克隆还原度）</string>
     <string name="voice_ref_text_required">参考音频字幕（当前模型克隆模式必填）</string>
     <string name="voice_ref_text_hint">输入参考录音中实际说出的文字内容</string>

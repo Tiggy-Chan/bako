@@ -436,18 +436,7 @@ object AppUpdateManager {
         }
     }
 
-    private fun sha256File(file: File): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        FileInputStream(file).use { fis ->
-            val buf = ByteArray(128 * 1024)
-            while (true) {
-                val n = fis.read(buf)
-                if (n < 0) break
-                if (n > 0) md.update(buf, 0, n)
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
-    }
+    private fun sha256File(file: File): String = ResumableHttpDownloader.sha256(file)
 
     internal fun parseReleaseJson(jsonText: String): AppReleaseInfo? {
         val root = JSONObject(jsonText)

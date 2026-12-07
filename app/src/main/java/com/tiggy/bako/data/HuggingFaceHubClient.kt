@@ -103,126 +103,24 @@ data class HfRepoOption(
 
 /** Verified shared companion artifacts reused across modular diffusion/video/audio models. */
 object HubCompanionArtifacts {
-    val UMT5_XXL_Q3_K_S = HfDownloadFile(
-        path = "umt5-xxl-encoder-Q3_K_S.gguf",
-        size = 2_858_489_696L,
-        sha256 = "f64f8d6dc4d8a24276df69d0ccea789aae686f7417950a41e6568c30cb478a5c",
-        sourceRepo = "city96/umt5-xxl-encoder-gguf",
-        sourceRevision = "main",
-        sharedCompanionKey = "umt5-xxl-encoder-Q3_K_S.gguf"
-    )
-    val TAE_WAN2_2 = HfDownloadFile(
-        path = "taew2_2.safetensors",
-        size = 22_848_048L,
-        sha256 = "5243c5c9d77ecf2d74800d672bac3678c0d72462899f1b3b10aa1bbc11eae461",
-        sourceRepo = "lightx2v/Autoencoders",
-        sourceRevision = "main",
-        sharedCompanionKey = "taew2_2.safetensors"
-    )
-    val TAE_WAN2_1 = HfDownloadFile(
-        path = "taew2_1.safetensors",
-        size = 22_642_902L,
-        sha256 = "79482981ab4db9c2ec909f7aae555831e67efe3e7216752411641b90b9600cdb",
-        sourceRepo = "lightx2v/Autoencoders",
-        sourceRevision = "main",
-        sharedCompanionKey = "taew2_1.safetensors"
-    )
-    val MINIMAX_H3_TE_Q2_K = HfDownloadFile(
-        path = "qwen3vl-32B-MiniMax-H3-Q2_K.gguf",
-        size = 8_487_968_160L,
-        sha256 = "5bbc11d0b3ef197c98df2ce8f05de8fbb8eb5917cd91c33d0b59f93759b34914",
-        sourceRepo = "realrebelai/MiniMax-H3_GGUFs",
-        sourceRevision = "main",
-        sharedCompanionKey = "qwen3vl-32B-MiniMax-H3-Q2_K.gguf"
-    )
-    val MINIMAX_H3_VIDEO_VAE = HfDownloadFile(
-        path = "vae/minimax_h3_video_vae_int8_convrot.safetensors",
-        size = 2_811_065_184L,
-        sha256 = "52a2c8c73583c86e4f41cdcce3a6ad0ea562987bc0bf3d60a0cef5f5c8e60c0e",
-        sourceRepo = "Comfy-Org/MiniMax-H3",
-        sourceRevision = "main",
-        sharedCompanionKey = "minimax_h3_video_vae_int8_convrot.safetensors"
-    )
-    val MINIMAX_H3_AUDIO_VAE = HfDownloadFile(
-        path = "vae/minimax_h3_audio_vae_fp32.safetensors",
-        size = 605_254_808L,
-        sha256 = "8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48",
-        sourceRepo = "Comfy-Org/MiniMax-H3",
-        sourceRevision = "main",
-        sharedCompanionKey = "minimax_h3_audio_vae_fp32.safetensors"
-    )
-    val PI_H3_2STEP_ADAPTER = HfDownloadFile(
-        path = "pi_h3_2step_adapter/diffusion_pytorch_model.safetensors",
-        size = 503_383_808L,
-        sha256 = "2602688b12e2763fdbc1ad7e0c626b83942fbda511050f266a49dbcdc1db5f02",
-        sourceRepo = "Lakonik/pi-H3",
-        sourceRevision = "main",
-        sharedCompanionKey = "pi_h3_2step_adapter.safetensors"
-    )
-    val PI_H3_4STEP_ADAPTER = HfDownloadFile(
-        path = "pi_h3_4step_adapter/diffusion_pytorch_model.safetensors",
-        size = 503_383_808L,
-        sha256 = "2dcdbb193f08755e0efb5f3b07585a988e30eb1c38c25283d30635ccf3d6e07f",
-        sourceRepo = "Lakonik/pi-H3",
-        sourceRevision = "main",
-        sharedCompanionKey = "pi_h3_4step_adapter.safetensors"
-    )
-    val FLUX1_AE_VAE = HfDownloadFile(
-        path = "split_files/vae/ae.safetensors",
-        size = 335_304_388L,
-        sha256 = "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38",
-        sourceRepo = "Comfy-Org/z_image_turbo",
-        sourceRevision = "main",
-        sharedCompanionKey = "flux1_ae.safetensors"
-    )
-    val FLUX2_AE_VAE = HfDownloadFile(
-        path = "split_files/vae/flux2-vae.safetensors",
-        size = 336_213_556L,
-        sha256 = "d64f3a68e1cc4f9f4e29b6e0da38a0204fe9a49f2d4053f0ec1fa1ca02f9c4b5",
-        sourceRepo = "Comfy-Org/flux2-dev",
-        sourceRevision = "main",
-        sharedCompanionKey = "flux2_ae.safetensors"
-    )
-    val QWEN3_4B_INSTRUCT_2507 = HfDownloadFile(
-        path = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
-        size = 2_497_281_120L,
-        sha256 = "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
-        sourceRepo = "unsloth/Qwen3-4B-Instruct-2507-GGUF",
-        sourceRevision = "main",
-        sharedCompanionKey = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
-    )
-    val QWEN3_4B_BASE_TE = HfDownloadFile(
-        path = "Qwen3-4B-Q4_K_M.gguf",
-        size = 2_497_281_312L,
-        sha256 = "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a",
-        sourceRepo = "unsloth/Qwen3-4B-GGUF",
-        sourceRevision = "main",
-        sharedCompanionKey = "Qwen3-4B-Q4_K_M.gguf"
-    )
-    val QWEN3_8B_BASE_TE = HfDownloadFile(
-        path = "Qwen3-8B-Q4_K_M.gguf",
-        size = 5_027_784_512L,
-        sha256 = "120307ba529eb2439d6c430d94104dabd578497bc7bfe7e322b5d9933b449bd4",
-        sourceRepo = "unsloth/Qwen3-8B-GGUF",
-        sourceRevision = "main",
-        sharedCompanionKey = "Qwen3-8B-Q4_K_M.gguf"
-    )
-    val QWEN3_VL_4B_INSTRUCT = HfDownloadFile(
-        path = "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
-        size = 2_497_281_664L,
-        sha256 = "66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a",
-        sourceRepo = "Qwen/Qwen3-VL-4B-Instruct-GGUF",
-        sourceRevision = "main",
-        sharedCompanionKey = "Qwen3VL-4B-Instruct-Q4_K_M.gguf"
-    )
-    val MINISTRAL_3_3B_INSTRUCT = HfDownloadFile(
-        path = "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
-        size = 2_146_497_824L,
-        sha256 = "fd46fc371ff0509bfa8657ac956b7de8534d7d9baaa4947975c0648c3aa397f4",
-        sourceRepo = "unsloth/Ministral-3-3B-Instruct-2512-GGUF",
-        sourceRevision = "main",
-        sharedCompanionKey = "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf"
-    )
+    private fun shared(path: String, size: Long, sha: String, repo: String, key: String = path.substringAfterLast('/')) =
+        HfDownloadFile(path, size, sha, repo, "main", key)
+
+    val UMT5_XXL_Q3_K_S = shared("umt5-xxl-encoder-Q3_K_S.gguf", 2_858_489_696L, "f64f8d6dc4d8a24276df69d0ccea789aae686f7417950a41e6568c30cb478a5c", "city96/umt5-xxl-encoder-gguf")
+    val TAE_WAN2_2 = shared("taew2_2.safetensors", 22_848_048L, "5243c5c9d77ecf2d74800d672bac3678c0d72462899f1b3b10aa1bbc11eae461", "lightx2v/Autoencoders")
+    val TAE_WAN2_1 = shared("taew2_1.safetensors", 22_642_902L, "79482981ab4db9c2ec909f7aae555831e67efe3e7216752411641b90b9600cdb", "lightx2v/Autoencoders")
+    val MINIMAX_H3_TE_Q2_K = shared("qwen3vl-32B-MiniMax-H3-Q2_K.gguf", 8_487_968_160L, "5bbc11d0b3ef197c98df2ce8f05de8fbb8eb5917cd91c33d0b59f93759b34914", "realrebelai/MiniMax-H3_GGUFs")
+    val MINIMAX_H3_VIDEO_VAE = shared("vae/minimax_h3_video_vae_int8_convrot.safetensors", 2_811_065_184L, "52a2c8c73583c86e4f41cdcce3a6ad0ea562987bc0bf3d60a0cef5f5c8e60c0e", "Comfy-Org/MiniMax-H3")
+    val MINIMAX_H3_AUDIO_VAE = shared("vae/minimax_h3_audio_vae_fp32.safetensors", 605_254_808L, "8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48", "Comfy-Org/MiniMax-H3")
+    val PI_H3_2STEP_ADAPTER = shared("pi_h3_2step_adapter/diffusion_pytorch_model.safetensors", 503_383_808L, "2602688b12e2763fdbc1ad7e0c626b83942fbda511050f266a49dbcdc1db5f02", "Lakonik/pi-H3", "pi_h3_2step_adapter.safetensors")
+    val PI_H3_4STEP_ADAPTER = shared("pi_h3_4step_adapter/diffusion_pytorch_model.safetensors", 503_383_808L, "2dcdbb193f08755e0efb5f3b07585a988e30eb1c38c25283d30635ccf3d6e07f", "Lakonik/pi-H3", "pi_h3_4step_adapter.safetensors")
+    val FLUX1_AE_VAE = shared("split_files/vae/ae.safetensors", 335_304_388L, "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38", "Comfy-Org/z_image_turbo", "flux1_ae.safetensors")
+    val FLUX2_AE_VAE = shared("split_files/vae/flux2-vae.safetensors", 336_213_556L, "d64f3a68e1cc4f9f4e29b6e0da38a0204fe9a49f2d4053f0ec1fa1ca02f9c4b5", "Comfy-Org/flux2-dev", "flux2_ae.safetensors")
+    val QWEN3_4B_INSTRUCT_2507 = shared("Qwen3-4B-Instruct-2507-Q4_K_M.gguf", 2_497_281_120L, "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597", "unsloth/Qwen3-4B-Instruct-2507-GGUF")
+    val QWEN3_4B_BASE_TE = shared("Qwen3-4B-Q4_K_M.gguf", 2_497_281_312L, "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a", "unsloth/Qwen3-4B-GGUF")
+    val QWEN3_8B_BASE_TE = shared("Qwen3-8B-Q4_K_M.gguf", 5_027_784_512L, "120307ba529eb2439d6c430d94104dabd578497bc7bfe7e322b5d9933b449bd4", "unsloth/Qwen3-8B-GGUF")
+    val QWEN3_VL_4B_INSTRUCT = shared("Qwen3VL-4B-Instruct-Q4_K_M.gguf", 2_497_281_664L, "66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a", "Qwen/Qwen3-VL-4B-Instruct-GGUF")
+    val MINISTRAL_3_3B_INSTRUCT = shared("Ministral-3-3B-Instruct-2512-Q4_K_M.gguf", 2_146_497_824L, "fd46fc371ff0509bfa8657ac956b7de8534d7d9baaa4947975c0648c3aa397f4", "unsloth/Ministral-3-3B-Instruct-2512-GGUF")
 }
 
 object HuggingFaceHubClient {
@@ -1473,62 +1371,20 @@ object HuggingFaceHubClient {
 
     internal fun sanitizeModelId(prefix: String, repo: String, path: String): String {
         val raw = "$prefix-${repo.replace('/', '-')}-${path.substringAfterLast('/').substringBeforeLast('.')}"
-        val cleaned = raw.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_.-]+"), "-").trim('-')
+        val cleaned = raw.lowercase(Locale.ROOT).replace(MODEL_ID_CLEAN_REGEX, "-").trim('-')
         val hash = Integer.toHexString("$repo:$path".hashCode())
         return if (cleaned.length <= 68) cleaned else "${cleaned.take(58)}-$hash"
     }
 
-    private fun miniMaxH3QuantPriority(tag: String?): Int = when (tag?.removePrefix("UD-")) {
-        "Q2_K" -> 0
-        "Q2_K_XL" -> 1
-        "Q3_K_M", "Q3_K_XL" -> 2
-        "Q3_K_S", "Q3_K" -> 3
-        "Q4_K_M", "Q4_K_XL" -> 4
-        "Q4_K_S", "Q4_0" -> 5
-        "Q5_K_M", "Q5_K_XL" -> 6
-        "Q6_K", "Q6_K_XL" -> 7
-        "Q8_0", "Q8_K_XL" -> 8
-        else -> 9
-    }
+    private val H3_PRIORITY = mapOf("Q2_K" to 0, "Q2_K_XL" to 1, "Q3_K_M" to 2, "Q3_K_XL" to 2, "Q3_K_S" to 3, "Q3_K" to 3, "Q4_K_M" to 4, "Q4_K_XL" to 4, "Q4_K_S" to 5, "Q4_0" to 5, "Q5_K_M" to 6, "Q5_K_XL" to 6, "Q6_K" to 7, "Q6_K_XL" to 7, "Q8_0" to 8, "Q8_K_XL" to 8)
+    private val STD_PRIORITY = mapOf("Q4_K_M" to 0, "Q4_0" to 1, "Q4_K_XL" to 2, "Q4_K_S" to 3, "IQ4_XS" to 4, "Q5_K_M" to 5, "Q5_K_XL" to 6, "Q6_K" to 7, "Q6_K_XL" to 8, "Q8_0" to 9, "Q8_K_XL" to 9, "Q3_K_XL" to 10, "Q3_K_M" to 11, "Q3_K" to 12, "Q2_K_XL" to 13, "Q2_K" to 14)
+    private val QWEN4_PRIORITY = mapOf("IQ2_XXS" to 0, "IQ1_S" to 1, "IQ2_XS" to 2, "IQ1_M" to 3, "IQ2_S" to 4, "IQ2_M" to 5, "Q2_K_XL" to 6, "IQ3_XXS" to 7, "IQ3_S" to 8, "Q3_K_XL" to 9, "IQ4_XS" to 10, "IQ4_NL" to 11, "Q4_K_S" to 12, "Q4_K_M" to 13, "Q4_K_XL" to 14)
 
-    private fun quantPriority(tag: String?): Int = when (tag?.removePrefix("UD-")) {
-        "Q4_K_M" -> 0
-        "Q4_0" -> 1
-        "Q4_K_XL" -> 2
-        "Q4_K_S" -> 3
-        "IQ4_XS" -> 4
-        "Q5_K_M" -> 5
-        "Q5_K_XL" -> 6
-        "Q6_K" -> 7
-        "Q6_K_XL" -> 8
-        "Q8_0", "Q8_K_XL" -> 9
-        "Q3_K_XL" -> 10
-        "Q3_K_M" -> 11
-        "Q3_K" -> 12
-        "Q2_K_XL" -> 13
-        "Q2_K" -> 14
-        else -> 15
-    }
+    private fun miniMaxH3QuantPriority(tag: String?): Int = H3_PRIORITY[tag?.removePrefix("UD-")] ?: 9
+    private fun quantPriority(tag: String?): Int = STD_PRIORITY[tag?.removePrefix("UD-")] ?: 15
+    private fun qwen4MobileQuantPriority(tag: String?): Int = QWEN4_PRIORITY[tag?.removePrefix("UD-")] ?: 20
 
-    private fun qwen4MobileQuantPriority(tag: String?): Int = when (tag?.removePrefix("UD-")) {
-        "IQ2_XXS" -> 0
-        "IQ1_S" -> 1
-        "IQ2_XS" -> 2
-        "IQ1_M" -> 3
-        "IQ2_S" -> 4
-        "IQ2_M" -> 5
-        "Q2_K_XL" -> 6
-        "IQ3_XXS" -> 7
-        "IQ3_S" -> 8
-        "Q3_K_XL" -> 9
-        "IQ4_XS" -> 10
-        "IQ4_NL" -> 11
-        "Q4_K_S" -> 12
-        "Q4_K_M" -> 13
-        "Q4_K_XL" -> 14
-        else -> 20
-    }
-
+    private val MODEL_ID_CLEAN_REGEX = Regex("[^a-z0-9_.-]+")
     private val QUANT_REGEX = Regex("""(?i)\b((?:UD-)?(?:IQ[1-4]_[A-Z0-9]+|Q[2-8]_[01K](?:_(?:XL|[SML]))?)|F16|BF16|FP16|FP32)\b""")
     private val SPLIT_GGUF_REGEX = Regex("""-\d{5}-of-\d{5}\.gguf$""", RegexOption.IGNORE_CASE)
     private val SPLIT_GGUF_CAPTURE_REGEX = Regex("""^(.+)-(\d{5})-of-(\d{5})\.gguf$""", RegexOption.IGNORE_CASE)

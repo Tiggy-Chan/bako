@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Bako</string>
-    <string name="nav_workspaces">工作區</string>
     <string name="nav_chat">對話</string>
     <string name="nav_decision">決策</string>
     <string name="nav_image">圖像</string>
@@ -12,7 +11,6 @@
     <string name="nav_settings">設定</string>
     <string name="nav_about">關於</string>
     <string name="sidebar_new_chat">新對話</string>
-    <string name="sidebar_recent_chats">最近對話</string>
     <string name="sidebar_chat_actions">對話操作</string>
     <string name="sidebar_rename_title">重新命名</string>
     <string name="sidebar_delete_chat_title">刪除此對話？</string>
@@ -601,7 +599,6 @@
     <string name="chat_doc_reading">正在解析文件…</string>
     <string name="chat_doc_summarize">產生摘要</string>
     <string name="chat_doc_keypoints">提煉重點</string>
-    <string name="chat_doc_ask_placeholder">圍繞此文件提問</string>
     <string name="chat_doc_remove">移除文件</string>
     <string name="chat_doc_chars_fmt">已提取 %1$d 字</string>
     <string name="chat_doc_scanned_pdf_warn">未提取到文字（可能是掃描版 PDF）</string>
@@ -747,7 +744,6 @@
     <string name="voice_pick_ref">參考音</string>
     <string name="voice_ref_decoding">正在解碼參考音訊…</string>
     <string name="voice_ref_selected_fmt">參考音色：%1$s</string>
-    <string name="voice_ref_pick_hint">點擊選擇 3–15 秒清晰人聲（WAV / MP3 / M4A）</string>
     <string name="voice_ref_text_optional">參考音訊字幕（選填，填寫可明顯提升還原度）</string>
     <string name="voice_ref_text_required">參考音訊字幕（目前模型複製模式必填）</string>
     <string name="voice_ref_text_hint">輸入參考錄音中實際說出的文字內容</string>

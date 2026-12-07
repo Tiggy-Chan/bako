@@ -428,17 +428,200 @@ class LocalApiServer(
         return 200 to "count_tokens:$estimated"
     }
 
-    private suspend fun handleOpenAiChat(
-        request: HttpRequest,
-        out: OutputStream,
-        onSseCommit: () -> Unit
-    ): Pair<Int, String> {
+    /**
+     * Unified live streaming parser shared by both OpenAI `/v1/chat/completions` and Anthropic `/v1/messages` SSE:
+     * handles `<think>...</think>` plus prose + JSON `<tool_call>` + wrapped XML + bare `<function=...>`.
+     */
+    private class LiveSseTagParser(
+        thinkingEnabled: Boolean,
+        private val parseTools: Boolean,
+        private val allowedTools: Set<String>,
+        private val onThinkStart: () -> Unit = {},
+        private val onThinkDelta: (String) -> Unit,
+        private val onThinkClose: () -> Unit = {},
+        private val onProseDelta: (String) -> Unit,
+        private val onBeforeToolOpen: () -> Unit = {},
+        private val onToolOpen: (name: String, initialArgs: String) -> Unit,
+        private val onToolArgsDelta: (String) -> Unit,
+        private val onToolClose: () -> Unit,
+        private val onToolComplete: (name: String, argsJson: String) -> Unit
+    ) {
+        var thinkStarted = false; private set
+        var thinkClosed = !thinkingEnabled; private set
+        var emittedProse = false; private set
+        var emittedToolCalls = 0; private set
+
+        private val thinkPending = StringBuilder()
+        private var postState = 0 // 0=PROSE, 1=TOOL_HEADER, 2=XML_BETWEEN, 3=XML_VAL, 4=JSON_ARGS, 5=WAIT_CLOSE
+        private val postBuf = StringBuilder()
+        private var xmlParamCount = 0
+        private var xmlLeadingNlStripped = false
+        private var jsonBraceDepth = 0
+        private var jsonInString = false
+        private var jsonEscape = false
+
+        fun feed(token: String) {
+            if (!thinkClosed) {
+                thinkPending.append(token)
+                var s = thinkPending.toString()
+                if (!thinkStarted) {
+                    if (s.startsWith("<think>")) {
+                        s = s.removePrefix("<think>").removePrefix("\n")
+                        thinkPending.setLength(0); thinkPending.append(s)
+                        thinkStarted = true; onThinkStart()
+                    } else if (s.length >= 7 || (s.isNotEmpty() && !"<think>".startsWith(s))) {
+                        thinkClosed = true; thinkPending.setLength(0); feedPostThink(s)
+                    }
+                }
+                if (thinkStarted && !thinkClosed) {
+                    val cur = thinkPending.toString()
+                    val closeIdx = cur.indexOf("</think>")
+                    if (closeIdx >= 0) {
+                        onThinkDelta(cur.substring(0, closeIdx))
+                        onThinkClose(); thinkClosed = true
+                        val after = cur.substring(closeIdx + "</think>".length).trimStart('\n')
+                        thinkPending.setLength(0)
+                        if (after.isNotEmpty()) feedPostThink(after)
+                    } else if (cur.length > 8) {
+                        val safeLen = cur.length - 8
+                        onThinkDelta(cur.substring(0, safeLen)); thinkPending.delete(0, safeLen)
+                    }
+                }
+            } else {
+                feedPostThink(token)
+            }
+        }
+
+        fun finish() {
+            if (!thinkClosed) {
+                val rem = thinkPending.toString()
+                if (thinkStarted && rem.isNotEmpty()) onThinkDelta(rem)
+                onThinkClose(); thinkClosed = true
+            }
+            if (parseTools) drainPostThink(eof = true)
+        }
+
+        private fun feedPostThink(chunk: String) {
+            if (chunk.isEmpty()) return
+            if (!parseTools) { emittedProse = true; onProseDelta(chunk) } else { postBuf.append(chunk); drainPostThink(false) }
+        }
+
+        private fun drainPostThink(eof: Boolean) {
+            var progress = true
+            while (progress) {
+                progress = false
+                when (postState) {
+                    0 -> {
+                        val s = postBuf.toString()
+                        val tcIdx = s.indexOf("<tool_call>", ignoreCase = true)
+                        val fnIdx = s.indexOf("<function=", ignoreCase = true)
+                        val openIdx = when { tcIdx >= 0 && fnIdx >= 0 -> minOf(tcIdx, fnIdx); tcIdx >= 0 -> tcIdx; else -> fnIdx }
+                        if (openIdx >= 0) {
+                            val before = s.substring(0, openIdx)
+                            if (emittedProse) { if (before.isNotEmpty()) onProseDelta(before); onBeforeToolOpen() }
+                            else if (before.isNotBlank()) { emittedProse = true; onProseDelta(before.trimStart()); onBeforeToolOpen() }
+                            postBuf.delete(0, if (openIdx == tcIdx) openIdx + "<tool_call>".length else openIdx)
+                            postState = 1; progress = true
+                        } else if (eof) {
+                            val rem = if (emittedProse) s else s.trim()
+                            if (rem.isNotEmpty()) { emittedProse = true; onProseDelta(rem) }
+                            postBuf.setLength(0)
+                        } else if (s.length > 11) {
+                            val safeLen = s.length - 11; val chunk = s.substring(0, safeLen)
+                            if (emittedProse || chunk.isNotBlank()) {
+                                val outChunk = if (emittedProse) chunk else chunk.trimStart()
+                                emittedProse = true; onProseDelta(outChunk); postBuf.delete(0, safeLen)
+                            } else if (s.length > 64) postBuf.delete(0, safeLen)
+                        }
+                    }
+                    1 -> {
+                        while (postBuf.isNotEmpty() && postBuf[0].isWhitespace()) postBuf.deleteCharAt(0)
+                        val s = postBuf.toString()
+                        val xmlMatch = SSE_XML_FN_HEADER.find(s)
+                        val jsonMatch = if (xmlMatch == null) SSE_JSON_HEADER.find(s) else null
+                        val closeIdx = s.indexOf("</tool_call>", ignoreCase = true)
+                        if (xmlMatch != null) {
+                            val name = xmlMatch.groupValues[1].trim(); postBuf.delete(0, xmlMatch.range.last + 1)
+                            if (allowedTools.isEmpty() || name in allowedTools) {
+                                emittedToolCalls++; onToolOpen(name, "{"); xmlParamCount = 0; postState = 2
+                            } else postState = 5
+                            progress = true
+                        } else if (jsonMatch != null) {
+                            val name = jsonMatch.groupValues[1].trim(); postBuf.delete(0, jsonMatch.range.last + 1)
+                            if (allowedTools.isEmpty() || name in allowedTools) {
+                                emittedToolCalls++; onToolOpen(name, "{"); jsonBraceDepth = 1; jsonInString = false; jsonEscape = false; postState = 4
+                            } else postState = 5
+                            progress = true
+                        } else if (closeIdx >= 0 || eof) {
+                            val end = if (closeIdx >= 0) closeIdx else s.length
+                            val (_, parsedCalls) = LocalApiProtocol.extractToolCalls("<tool_call>${s.substring(0, end)}</tool_call>", allowedTools)
+                            parsedCalls.forEach { tc -> emittedToolCalls++; onToolComplete(tc.name, tc.arguments.toString()) }
+                            postBuf.delete(0, if (closeIdx >= 0) closeIdx + "</tool_call>".length else s.length)
+                            postState = 0
+                            if (postBuf.isNotEmpty() && !eof) progress = true
+                        }
+                    }
+                    2 -> {
+                        while (postBuf.isNotEmpty() && postBuf[0].isWhitespace()) postBuf.deleteCharAt(0)
+                        val s = postBuf.toString(); val pm = SSE_XML_PARAM_START.find(s)
+                        if (pm != null) {
+                            val key = pm.groupValues[1].trim(); postBuf.delete(0, pm.range.last + 1)
+                            onToolArgsDelta("${if (xmlParamCount > 0) "," else ""}\"${LocalApiProtocol.jsonEscapeFragment(key)}\":\"")
+                            xmlParamCount++; xmlLeadingNlStripped = false; postState = 3; progress = true
+                        } else if (s.startsWith("</function>", ignoreCase = true)) {
+                            postBuf.delete(0, "</function>".length); onToolArgsDelta("}"); onToolClose(); postState = 5; progress = true
+                        } else if (s.startsWith("</tool_call>", ignoreCase = true)) {
+                            postBuf.delete(0, "</tool_call>".length); onToolArgsDelta("}"); onToolClose(); postState = 0; progress = true
+                        } else if (eof) {
+                            onToolArgsDelta("}"); onToolClose(); postBuf.setLength(0); postState = 0
+                        }
+                    }
+                    3 -> {
+                        if (!xmlLeadingNlStripped && postBuf.isNotEmpty()) { if (postBuf[0] == '\n') postBuf.deleteCharAt(0); xmlLeadingNlStripped = true }
+                        val s = postBuf.toString(); val endIdx = s.indexOf("</parameter>", ignoreCase = true)
+                        if (endIdx >= 0) {
+                            val rawVal = s.substring(0, endIdx).removeSuffix("\n")
+                            if (rawVal.isNotEmpty()) onToolArgsDelta(LocalApiProtocol.jsonEscapeFragment(rawVal))
+                            onToolArgsDelta("\""); postBuf.delete(0, endIdx + "</parameter>".length); postState = 2; progress = true
+                        } else if (eof) {
+                            val rawVal = s.removeSuffix("\n")
+                            if (rawVal.isNotEmpty()) onToolArgsDelta(LocalApiProtocol.jsonEscapeFragment(rawVal))
+                            onToolArgsDelta("\"}"); onToolClose(); postBuf.setLength(0); postState = 0
+                        } else if (s.length > 13) {
+                            val safeLen = s.length - 13; onToolArgsDelta(LocalApiProtocol.jsonEscapeFragment(s.substring(0, safeLen))); postBuf.delete(0, safeLen)
+                        }
+                    }
+                    4 -> {
+                        val s = postBuf.toString(); var consumed = 0; var finished = false
+                        while (consumed < s.length) {
+                            val ch = s[consumed++]
+                            if (jsonInString) {
+                                if (jsonEscape) jsonEscape = false else if (ch == '\\') jsonEscape = true else if (ch == '"') jsonInString = false
+                            } else when (ch) {
+                                '"' -> jsonInString = true
+                                '{' -> jsonBraceDepth++
+                                '}' -> if (--jsonBraceDepth == 0) { finished = true; break }
+                            }
+                        }
+                        if (consumed > 0) { onToolArgsDelta(s.substring(0, consumed)); postBuf.delete(0, consumed) }
+                        if (finished) { onToolClose(); postState = 5; progress = true } else if (eof) { onToolClose(); postBuf.setLength(0); postState = 0 }
+                    }
+                    5 -> {
+                        while (postBuf.isNotEmpty() && postBuf[0].isWhitespace()) postBuf.deleteCharAt(0)
+                        val s = postBuf.toString(); val closeIdx = s.indexOf("</tool_call>", ignoreCase = true)
+                        if (closeIdx >= 0) { postBuf.delete(0, closeIdx + "</tool_call>".length); postState = 0; progress = true }
+                        else if (eof || (s.length >= 12 && !"</tool_call>".startsWith(s, ignoreCase = true))) {
+                            postState = 0; if (postBuf.isNotEmpty() && !eof) progress = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun handleOpenAiChat(request: HttpRequest, out: OutputStream, onSseCommit: () -> Unit): Pair<Int, String> {
         val json = JSONObject(request.bodyUtf8())
-        val parsed = LocalApiProtocol.parseOpenAiChatRequest(
-            json = json,
-            defaultMaxTokens = config.defaultMaxTokens,
-            defaultReasoningEffort = config.defaultReasoningEffort
-        )
+        val parsed = LocalApiProtocol.parseOpenAiChatRequest(json, config.defaultMaxTokens, config.defaultReasoningEffort)
         val effectiveModel = LocalApiProtocol.stripModelContextSuffix(parsed.model).ifBlank { config.defaultChatModelId }
         val (messages, tempImages) = materializeMessages(parsed)
         val completionId = "chatcmpl-${UUID.randomUUID().toString().replace("-", "").take(16)}"
@@ -447,458 +630,64 @@ class LocalApiServer(
         try {
             if (parsed.stream) {
                 val displayModel = effectiveModel.ifBlank { "local" }
-                val sseLock = Any()
-                var started = false
-                var clientClosed = false
-                var thinkStarted = false
-                var thinkClosed = !parsed.thinking
-                val thinkPending = StringBuilder()
-
-                // Live post-</think> parser for OpenAI SSE: streams prose as delta.content immediately
-                // even when tools are attached (e.g. Cherry Studio MCP/WebSearch), and streams JSON /
-                // wrapped XML / bare <function=...> tool calls live as delta.tool_calls.
-                var postState = 0 // 0=PROSE, 1=TOOL_HEADER, 2=XML_BETWEEN, 3=XML_VAL, 4=JSON_ARGS, 5=WAIT_CLOSE
-                val postBuf = StringBuilder()
-                var emittedProse = false
-                var emittedToolCalls = 0
-                var activeToolIdx = -1
-                var xmlParamCount = 0
-                var xmlLeadingNlStripped = false
-                var jsonBraceDepth = 0
-                var jsonInString = false
-                var jsonEscape = false
-                val xmlFnHeaderRegex = Regex("""^<function=([^>\s]+)>""", RegexOption.IGNORE_CASE)
-                val xmlParamStartRegex = Regex("""^<parameter=([^>\s]+)>""", RegexOption.IGNORE_CASE)
-                val jsonHeaderRegex = Regex("""^\{\s*"name"\s*:\s*"([^"]+)"[\s\S]*?"(?:arguments|input)"\s*:\s*\{""")
-
-                fun ensureStartedLocked() {
-                    if (!started) {
-                        started = true
-                        onSseCommit()
-                        writeSseHeaders(out)
-                    }
-                }
-
-                fun emitReasoningLocked(chunk: String) {
-                    if (chunk.isEmpty()) return
+                val sseLock = Any(); var started = false; var clientClosed = false; var activeToolIdx = -1; var nextToolIdx = 0
+                fun ensureStartedLocked() { if (!started) { started = true; onSseCommit(); writeSseHeaders(out) } }
+                fun emitToolDeltaLocked(toolIdx: Int, id: String?, name: String?, argsChunk: String) {
                     ensureStartedLocked()
-                    writeSseRaw(
-                        out,
-                        LocalApiProtocol.formatOpenAiSseDelta(completionId, displayModel, contentDelta = null, reasoningDelta = chunk)
-                    )
-                }
-
-                fun emitContentLocked(chunk: String) {
-                    if (chunk.isEmpty()) return
-                    ensureStartedLocked()
-                    emittedProse = true
-                    writeSseRaw(
-                        out,
-                        LocalApiProtocol.formatOpenAiSseDelta(completionId, displayModel, contentDelta = chunk)
-                    )
-                }
-
-                fun emitOpenAiToolDeltaLocked(toolIdx: Int, id: String?, name: String?, argsChunk: String) {
-                    ensureStartedLocked()
-                    val fnObj = JSONObject()
-                    if (name != null) fnObj.put("name", name)
-                    fnObj.put("arguments", argsChunk)
-                    val tcObj = JSONObject().put("index", toolIdx).put("function", fnObj)
-                    if (id != null) {
-                        tcObj.put("id", id)
-                        tcObj.put("type", "function")
-                    }
-                    val chunk = JSONObject()
-                        .put("id", completionId)
-                        .put("object", "chat.completion.chunk")
-                        .put("created", System.currentTimeMillis() / 1000L)
-                        .put("model", displayModel)
-                        .put(
-                            "choices",
-                            JSONArray().put(
-                                JSONObject()
-                                    .put("index", 0)
-                                    .put("delta", JSONObject().put("tool_calls", JSONArray().put(tcObj)))
-                                    .put("finish_reason", JSONObject.NULL)
-                            )
-                        )
+                    val fnObj = JSONObject().apply { if (name != null) put("name", name); put("arguments", argsChunk) }
+                    val tcObj = JSONObject().put("index", toolIdx).put("function", fnObj).apply { if (id != null) { put("id", id); put("type", "function") } }
+                    val chunk = JSONObject().put("id", completionId).put("object", "chat.completion.chunk").put("created", System.currentTimeMillis() / 1000L).put("model", displayModel)
+                        .put("choices", JSONArray().put(JSONObject().put("index", 0).put("delta", JSONObject().put("tool_calls", JSONArray().put(tcObj))).put("finish_reason", JSONObject.NULL)))
                     writeSseRaw(out, "data: $chunk\n\n")
                 }
-
-                fun openToolLocked(toolName: String, initialArgs: String = "") {
-                    activeToolIdx = emittedToolCalls++
-                    val callId = "call_${UUID.randomUUID().toString().replace("-", "").take(16)}"
-                    emitOpenAiToolDeltaLocked(activeToolIdx, callId, toolName, initialArgs)
-                }
-
-                fun emitToolArgsLocked(partial: String) {
-                    if (partial.isEmpty() || activeToolIdx < 0) return
-                    emitOpenAiToolDeltaLocked(activeToolIdx, null, null, partial)
-                }
-
-                fun drainOpenAiPostThinkLocked(eof: Boolean) {
-                    var progress = true
-                    while (progress) {
-                        progress = false
-                        when (postState) {
-                            0 -> {
-                                val s = postBuf.toString()
-                                val tcIdx = s.indexOf("<tool_call>", ignoreCase = true)
-                                val fnIdx = s.indexOf("<function=", ignoreCase = true)
-                                val openIdx = when {
-                                    tcIdx >= 0 && fnIdx >= 0 -> minOf(tcIdx, fnIdx)
-                                    tcIdx >= 0 -> tcIdx
-                                    else -> fnIdx
-                                }
-                                if (openIdx >= 0) {
-                                    val before = s.substring(0, openIdx)
-                                    if (emittedProse) {
-                                        if (before.isNotEmpty()) emitContentLocked(before)
-                                    } else if (before.isNotBlank()) {
-                                        emitContentLocked(before.trimStart())
-                                    }
-                                    val isWrapped = (openIdx == tcIdx)
-                                    postBuf.delete(0, if (isWrapped) openIdx + "<tool_call>".length else openIdx)
-                                    postState = 1
-                                    progress = true
-                                } else if (eof) {
-                                    val rem = if (emittedProse) s else s.trim()
-                                    if (rem.isNotEmpty()) emitContentLocked(rem)
-                                    postBuf.setLength(0)
-                                } else if (s.length > 11) {
-                                    val safeLen = s.length - 11
-                                    val chunk = s.substring(0, safeLen)
-                                    if (emittedProse || chunk.isNotBlank()) {
-                                        emitContentLocked(if (emittedProse) chunk else chunk.trimStart())
-                                        postBuf.delete(0, safeLen)
-                                    } else if (s.length > 64) {
-                                        postBuf.delete(0, safeLen)
-                                    }
-                                }
-                            }
-                            1 -> {
-                                while (postBuf.isNotEmpty() && postBuf[0].isWhitespace()) postBuf.deleteCharAt(0)
-                                val s = postBuf.toString()
-                                val xmlMatch = xmlFnHeaderRegex.find(s)
-                                val jsonMatch = if (xmlMatch == null) jsonHeaderRegex.find(s) else null
-                                val closeIdx = s.indexOf("</tool_call>", ignoreCase = true)
-                                if (xmlMatch != null) {
-                                    val name = xmlMatch.groupValues[1].trim()
-                                    postBuf.delete(0, xmlMatch.range.last + 1)
-                                    if (allowedTools.isEmpty() || name in allowedTools) {
-                                        openToolLocked(name, "{")
-                                        xmlParamCount = 0
-                                        postState = 2
-                                    } else {
-                                        postState = 5
-                                    }
-                                    progress = true
-                                } else if (jsonMatch != null) {
-                                    val name = jsonMatch.groupValues[1].trim()
-                                    postBuf.delete(0, jsonMatch.range.last + 1)
-                                    if (allowedTools.isEmpty() || name in allowedTools) {
-                                        openToolLocked(name, "{")
-                                        jsonBraceDepth = 1
-                                        jsonInString = false
-                                        jsonEscape = false
-                                        postState = 4
-                                    } else {
-                                        postState = 5
-                                    }
-                                    progress = true
-                                } else if (closeIdx >= 0 || eof) {
-                                    val end = if (closeIdx >= 0) closeIdx else s.length
-                                    val rawBlock = "<tool_call>${s.substring(0, end)}</tool_call>"
-                                    val (_, parsedCalls) = LocalApiProtocol.extractToolCalls(rawBlock, allowedTools)
-                                    parsedCalls.forEach { tc -> openToolLocked(tc.name, tc.arguments.toString()) }
-                                    activeToolIdx = -1
-                                    postBuf.delete(0, if (closeIdx >= 0) closeIdx + "</tool_call>".length else s.length)
-                                    postState = 0
-                                    if (postBuf.isNotEmpty() && !eof) progress = true
-                                }
-                            }
-                            2 -> {
-                                while (postBuf.isNotEmpty() && postBuf[0].isWhitespace()) postBuf.deleteCharAt(0)
-                                val s = postBuf.toString()
-                                val pm = xmlParamStartRegex.find(s)
-                                if (pm != null) {
-                                    val key = pm.groupValues[1].trim()
-                                    postBuf.delete(0, pm.range.last + 1)
-                                    val prefix = if (xmlParamCount > 0) "," else ""
-                                    emitToolArgsLocked("$prefix\"${LocalApiProtocol.jsonEscapeFragment(key)}\":\"")
-                                    xmlParamCount++
-                                    xmlLeadingNlStripped = false
-                                    postState = 3
-                                    progress = true
-                                } else if (s.startsWith("</function>", ignoreCase = true)) {
-                                    postBuf.delete(0, "</function>".length)
-                                    emitToolArgsLocked("}")
-                                    activeToolIdx = -1
-                                    postState = 5
-                                    progress = true
-                                } else if (s.startsWith("</tool_call>", ignoreCase = true)) {
-                                    postBuf.delete(0, "</tool_call>".length)
-                                    emitToolArgsLocked("}")
-                                    activeToolIdx = -1
-                                    postState = 0
-                                    progress = true
-                                } else if (eof) {
-                                    emitToolArgsLocked("}")
-                                    activeToolIdx = -1
-                                    postBuf.setLength(0)
-                                    postState = 0
-                                }
-                            }
-                            3 -> {
-                                if (!xmlLeadingNlStripped && postBuf.isNotEmpty()) {
-                                    if (postBuf[0] == '\n') postBuf.deleteCharAt(0)
-                                    xmlLeadingNlStripped = true
-                                }
-                                val s = postBuf.toString()
-                                val endIdx = s.indexOf("</parameter>", ignoreCase = true)
-                                if (endIdx >= 0) {
-                                    val rawVal = s.substring(0, endIdx).removeSuffix("\n")
-                                    if (rawVal.isNotEmpty()) emitToolArgsLocked(LocalApiProtocol.jsonEscapeFragment(rawVal))
-                                    emitToolArgsLocked("\"")
-                                    postBuf.delete(0, endIdx + "</parameter>".length)
-                                    postState = 2
-                                    progress = true
-                                } else if (eof) {
-                                    val rawVal = s.removeSuffix("\n")
-                                    if (rawVal.isNotEmpty()) emitToolArgsLocked(LocalApiProtocol.jsonEscapeFragment(rawVal))
-                                    emitToolArgsLocked("\"}")
-                                    activeToolIdx = -1
-                                    postBuf.setLength(0)
-                                    postState = 0
-                                } else if (s.length > 13) {
-                                    val safeLen = s.length - 13
-                                    emitToolArgsLocked(LocalApiProtocol.jsonEscapeFragment(s.substring(0, safeLen)))
-                                    postBuf.delete(0, safeLen)
-                                }
-                            }
-                            4 -> {
-                                val s = postBuf.toString()
-                                var consumed = 0
-                                var finishedArgs = false
-                                while (consumed < s.length) {
-                                    val ch = s[consumed]
-                                    consumed++
-                                    if (jsonInString) {
-                                        if (jsonEscape) {
-                                            jsonEscape = false
-                                        } else if (ch == '\\') {
-                                            jsonEscape = true
-                                        } else if (ch == '"') {
-                                            jsonInString = false
-                                        }
-                                    } else {
-                                        when (ch) {
-                                            '"' -> jsonInString = true
-                                            '{' -> jsonBraceDepth++
-                                            '}' -> {
-                                                jsonBraceDepth--
-                                                if (jsonBraceDepth == 0) {
-                                                    finishedArgs = true
-                                                    break
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                if (consumed > 0) {
-                                    emitToolArgsLocked(s.substring(0, consumed))
-                                    postBuf.delete(0, consumed)
-                                }
-                                if (finishedArgs) {
-                                    activeToolIdx = -1
-                                    postState = 5
-                                    progress = true
-                                } else if (eof) {
-                                    activeToolIdx = -1
-                                    postBuf.setLength(0)
-                                    postState = 0
-                                }
-                            }
-                            5 -> {
-                                while (postBuf.isNotEmpty() && postBuf[0].isWhitespace()) postBuf.deleteCharAt(0)
-                                val s = postBuf.toString()
-                                val closeIdx = s.indexOf("</tool_call>", ignoreCase = true)
-                                if (closeIdx >= 0) {
-                                    postBuf.delete(0, closeIdx + "</tool_call>".length)
-                                    postState = 0
-                                    progress = true
-                                } else if (eof || (s.length >= 12 && !"</tool_call>".startsWith(s, ignoreCase = true))) {
-                                    postState = 0
-                                    if (postBuf.isNotEmpty() && !eof) progress = true
-                                }
-                            }
-                        }
-                    }
-                }
-
-                fun feedOpenAiPostThinkLocked(chunk: String) {
-                    if (chunk.isEmpty()) return
-                    if (parsed.tools.isEmpty()) {
-                        emitContentLocked(chunk)
-                    } else {
-                        postBuf.append(chunk)
-                        drainOpenAiPostThinkLocked(eof = false)
-                    }
-                }
-
-                // Send standard SSE keepalive comment after 3s during long 1M cold load / prefill so
-                // Cherry Studio / OpenAI clients never stall on headers, and cancel immediately if client drops.
+                val router = LiveSseTagParser(
+                    thinkingEnabled = parsed.thinking, parseTools = parsed.tools.isNotEmpty(), allowedTools = allowedTools,
+                    onThinkDelta = { c -> if (c.isNotEmpty()) { ensureStartedLocked(); writeSseRaw(out, LocalApiProtocol.formatOpenAiSseDelta(completionId, displayModel, null, reasoningDelta = c)) } },
+                    onProseDelta = { c -> if (c.isNotEmpty()) { ensureStartedLocked(); writeSseRaw(out, LocalApiProtocol.formatOpenAiSseDelta(completionId, displayModel, c)) } },
+                    onToolOpen = { name, initArgs -> activeToolIdx = nextToolIdx++; emitToolDeltaLocked(activeToolIdx, "call_${UUID.randomUUID().toString().replace("-", "").take(16)}", name, initArgs) },
+                    onToolArgsDelta = { p -> if (p.isNotEmpty() && activeToolIdx >= 0) emitToolDeltaLocked(activeToolIdx, null, null, p) },
+                    onToolClose = { activeToolIdx = -1 },
+                    onToolComplete = { name, args -> val idx = nextToolIdx++; emitToolDeltaLocked(idx, "call_${UUID.randomUUID().toString().replace("-", "").take(16)}", name, args); activeToolIdx = -1 }
+                )
                 val keepaliveJob: Job? = scope?.launch {
                     delay(3_000L)
                     while (isActive && !clientClosed) {
                         synchronized(sseLock) {
-                            if (!clientClosed) {
-                                runCatching {
-                                    ensureStartedLocked()
-                                    writeSseRaw(out, ": keepalive\n\n")
-                                }.onFailure {
-                                    clientClosed = true
-                                    backend.cancelCurrent()
-                                }
-                            }
+                            if (!clientClosed) runCatching { ensureStartedLocked(); writeSseRaw(out, ": keepalive\n\n") }.onFailure { clientClosed = true; backend.cancelCurrent() }
                         }
                         delay(8_000L)
                     }
                 }
-
                 val res = try {
-                    backend.chatCompletion(
-                        requestedModelId = effectiveModel,
-                        messages = messages,
-                        imagePaths = tempImages.map { it.absolutePath },
-                        maxTokens = requestMaxTokens,
-                        contextTokens = config.maxContextTokens,
-                        temperature = parsed.temperature,
-                        topP = parsed.topP,
-                        thinking = parsed.thinking,
-                        reasoningEffort = parsed.reasoningEffort,
-                        thinkingBudgetTokens = parsed.thinkingBudgetTokens,
-                        onDelta = { token ->
-                            synchronized(sseLock) {
-                                if (clientClosed) return@synchronized false
-                                runCatching {
-                                    if (!thinkClosed) {
-                                        thinkPending.append(token)
-                                        var s = thinkPending.toString()
-                                        if (!thinkStarted) {
-                                            if (s.startsWith("<think>")) {
-                                                s = s.removePrefix("<think>").removePrefix("\n")
-                                                thinkPending.setLength(0)
-                                                thinkPending.append(s)
-                                                thinkStarted = true
-                                            } else if (s.length >= 7 || (s.isNotEmpty() && !"<think>".startsWith(s))) {
-                                                thinkClosed = true
-                                                thinkPending.setLength(0)
-                                                feedOpenAiPostThinkLocked(s)
-                                            }
-                                        }
-                                        if (thinkStarted && !thinkClosed) {
-                                            val cur = thinkPending.toString()
-                                            val closeIdx = cur.indexOf("</think>")
-                                            if (closeIdx >= 0) {
-                                                emitReasoningLocked(cur.substring(0, closeIdx))
-                                                thinkClosed = true
-                                                val after = cur.substring(closeIdx + "</think>".length).trimStart('\n')
-                                                thinkPending.setLength(0)
-                                                if (after.isNotEmpty()) feedOpenAiPostThinkLocked(after)
-                                            } else if (cur.length > 8) {
-                                                val safeLen = cur.length - 8
-                                                emitReasoningLocked(cur.substring(0, safeLen))
-                                                thinkPending.delete(0, safeLen)
-                                            }
-                                        }
-                                    } else {
-                                        feedOpenAiPostThinkLocked(token)
-                                    }
-                                    true
-                                }.getOrElse {
-                                    clientClosed = true
-                                    backend.cancelCurrent()
-                                    false
-                                }
-                            }
+                    backend.chatCompletion(effectiveModel, messages, tempImages.map { it.absolutePath }, requestMaxTokens, config.maxContextTokens, parsed.temperature, parsed.topP, thinking = parsed.thinking, reasoningEffort = parsed.reasoningEffort, thinkingBudgetTokens = parsed.thinkingBudgetTokens) { token ->
+                        synchronized(sseLock) {
+                            if (clientClosed) return@synchronized false
+                            runCatching { router.feed(token); true }.getOrElse { clientClosed = true; backend.cancelCurrent(); false }
                         }
-                    )
-                } finally {
-                    keepaliveJob?.cancel()
-                }
-
+                    }
+                } finally { keepaliveJob?.cancel() }
                 synchronized(sseLock) {
                     if (!clientClosed) {
-                        ensureStartedLocked()
-                        if (!thinkClosed) {
-                            val rem = thinkPending.toString()
-                            if (thinkStarted && rem.isNotEmpty()) emitReasoningLocked(rem)
-                            thinkClosed = true
-                        }
-                        if (parsed.tools.isNotEmpty()) {
-                            drainOpenAiPostThinkLocked(eof = true)
-                        }
-                        val reason = when {
-                            emittedToolCalls > 0 -> "tool_calls"
-                            parsed.hasExplicitMaxTokens && res.completionTokens >= parsed.maxTokens -> "length"
-                            else -> "stop"
-                        }
+                        ensureStartedLocked(); router.finish()
+                        val reason = when { router.emittedToolCalls > 0 -> "tool_calls"; parsed.hasExplicitMaxTokens && res.completionTokens >= parsed.maxTokens -> "length"; else -> "stop" }
                         writeSseRaw(out, LocalApiProtocol.formatOpenAiSseDelta(completionId, res.modelId, null, finishReason = reason))
                         writeSseRaw(out, "data: [DONE]\n\n")
                     }
                 }
                 return 200 to res.modelId
             }
-
-            val res = backend.chatCompletion(
-                requestedModelId = effectiveModel,
-                messages = messages,
-                imagePaths = tempImages.map { it.absolutePath },
-                maxTokens = requestMaxTokens,
-                contextTokens = config.maxContextTokens,
-                temperature = parsed.temperature,
-                topP = parsed.topP,
-                thinking = parsed.thinking,
-                reasoningEffort = parsed.reasoningEffort,
-                thinkingBudgetTokens = parsed.thinkingBudgetTokens
-            )
-            val (prose, toolCalls) = if (parsed.tools.isNotEmpty()) {
-                LocalApiProtocol.extractToolCalls(res.text, allowedTools)
-            } else {
-                res.text to emptyList()
-            }
-            val resp = LocalApiProtocol.buildOpenAiChatResponse(
-                id = completionId,
-                model = res.modelId,
-                text = prose,
-                reasoning = res.reasoning,
-                toolCalls = toolCalls,
-                promptTokens = res.promptTokens,
-                completionTokens = res.completionTokens
-            )
-            writeJson(out, 200, resp)
+            val res = backend.chatCompletion(effectiveModel, messages, tempImages.map { it.absolutePath }, requestMaxTokens, config.maxContextTokens, parsed.temperature, parsed.topP, thinking = parsed.thinking, reasoningEffort = parsed.reasoningEffort, thinkingBudgetTokens = parsed.thinkingBudgetTokens)
+            val (prose, toolCalls) = if (parsed.tools.isNotEmpty()) LocalApiProtocol.extractToolCalls(res.text, allowedTools) else res.text to emptyList()
+            writeJson(out, 200, LocalApiProtocol.buildOpenAiChatResponse(completionId, res.modelId, prose, res.reasoning, toolCalls, res.promptTokens, res.completionTokens))
             return 200 to res.modelId
-        } finally {
-            tempImages.forEach { it.delete() }
-        }
+        } finally { tempImages.forEach { it.delete() } }
     }
 
-    private suspend fun handleAnthropicMessages(
-        request: HttpRequest,
-        out: OutputStream,
-        onSseCommit: () -> Unit
-    ): Pair<Int, String> {
+    private suspend fun handleAnthropicMessages(request: HttpRequest, out: OutputStream, onSseCommit: () -> Unit): Pair<Int, String> {
         val json = JSONObject(request.bodyUtf8())
-        val parsed = LocalApiProtocol.parseAnthropicMessagesRequest(
-            json = json,
-            defaultMaxTokens = config.defaultMaxTokens,
-            defaultReasoningEffort = config.defaultReasoningEffort
-        )
+        val parsed = LocalApiProtocol.parseAnthropicMessagesRequest(json, config.defaultMaxTokens, config.defaultReasoningEffort)
         val cleanModel = LocalApiProtocol.stripModelContextSuffix(parsed.model)
-        val explicitLocalMatch = cleanModel.isNotBlank() && backend.listReadyModels().any {
-            it.modality == "chat" && (it.id == cleanModel || it.name.equals(cleanModel, ignoreCase = true))
-        }
+        val explicitLocalMatch = cleanModel.isNotBlank() && backend.listReadyModels().any { it.modality == "chat" && (it.id == cleanModel || it.name.equals(cleanModel, ignoreCase = true)) }
         val effectiveModel = if (explicitLocalMatch) cleanModel else config.defaultChatModelId.ifBlank { cleanModel }
         val (messages, tempImages) = materializeMessages(parsed)
         val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(20)}"
@@ -906,591 +695,116 @@ class LocalApiServer(
         try {
             if (parsed.stream) {
                 val displayModel = effectiveModel.ifBlank { cleanModel.ifBlank { "omni-local" } }
-                val sseLock = Any()
-                var sseStarted = false
-                var clientClosed = false
-                var blockIdx = 0
-                var thinkStarted = false
-                var thinkClosed = !parsed.thinking
-                var textStarted = false
-                val thinkPending = StringBuilder()
-
-                fun ensureMessageStartedLocked(inputTokens: Int = 1) {
-                    if (!sseStarted) {
-                        sseStarted = true
-                        onSseCommit()
-                        writeSseHeaders(out)
-                        writeAnthropicMessageStart(out, msgId, displayModel, inputTokens)
+                val sseLock = Any(); var sseStarted = false; var clientClosed = false; var blockIdx = 0
+                var thinkBlockOpen = false; var textStarted = false; var toolBlockOpen = false
+                fun sendEvt(ev: String, body: JSONObject) = writeSseRaw(out, LocalApiProtocol.formatAnthropicSseEvent(ev, body))
+                fun ensureStartedLocked(inputTokens: Int = 1) {
+                    if (!sseStarted) { sseStarted = true; onSseCommit(); writeSseHeaders(out); writeAnthropicMessageStart(out, msgId, displayModel, inputTokens) }
+                }
+                fun openThinkLocked() {
+                    if (!thinkBlockOpen) {
+                        ensureStartedLocked(); thinkBlockOpen = true
+                        sendEvt("content_block_start", JSONObject().put("type", "content_block_start").put("index", blockIdx).put("content_block", JSONObject().put("type", "thinking").put("thinking", "")))
                     }
                 }
-
-                fun emitThinkingDeltaLocked(chunk: String) {
-                    if (chunk.isEmpty()) return
-                    ensureMessageStartedLocked()
-                    if (!thinkStarted) {
-                        thinkStarted = true
-                        writeSseRaw(
-                            out,
-                            LocalApiProtocol.formatAnthropicSseEvent(
-                                "content_block_start",
-                                JSONObject().put("type", "content_block_start").put("index", blockIdx)
-                                    .put("content_block", JSONObject().put("type", "thinking").put("thinking", ""))
-                            )
-                        )
-                    }
-                    writeSseRaw(
-                        out,
-                        LocalApiProtocol.formatAnthropicSseEvent(
-                            "content_block_delta",
-                            JSONObject().put("type", "content_block_delta").put("index", blockIdx)
-                                .put("delta", JSONObject().put("type", "thinking_delta").put("thinking", chunk))
-                        )
-                    )
+                fun emitThinkLocked(c: String) {
+                    if (c.isEmpty()) return
+                    openThinkLocked()
+                    sendEvt("content_block_delta", JSONObject().put("type", "content_block_delta").put("index", blockIdx).put("delta", JSONObject().put("type", "thinking_delta").put("thinking", c)))
                 }
-
-                fun closeThinkingLocked() {
-                    if (thinkStarted && !thinkClosed) {
-                        writeSseRaw(
-                            out,
-                            LocalApiProtocol.formatAnthropicSseEvent(
-                                "content_block_delta",
-                                JSONObject().put("type", "content_block_delta").put("index", blockIdx)
-                                    .put("delta", JSONObject().put("type", "signature_delta").put("signature", "omni_local"))
-                            )
-                        )
-                        writeSseRaw(
-                            out,
-                            LocalApiProtocol.formatAnthropicSseEvent(
-                                "content_block_stop",
-                                JSONObject().put("type", "content_block_stop").put("index", blockIdx)
-                            )
-                        )
-                        blockIdx++
+                fun closeThinkLocked() {
+                    if (thinkBlockOpen) {
+                        sendEvt("content_block_delta", JSONObject().put("type", "content_block_delta").put("index", blockIdx).put("delta", JSONObject().put("type", "signature_delta").put("signature", "omni_local")))
+                        sendEvt("content_block_stop", JSONObject().put("type", "content_block_stop").put("index", blockIdx))
+                        thinkBlockOpen = false; blockIdx++
                     }
-                    thinkClosed = true
                 }
-
-                fun emitTextDeltaLocked(chunk: String) {
-                    if (chunk.isEmpty()) return
-                    ensureMessageStartedLocked()
+                fun emitTextLocked(c: String) {
+                    if (c.isEmpty()) return
+                    ensureStartedLocked()
                     if (!textStarted) {
                         textStarted = true
-                        writeSseRaw(
-                            out,
-                            LocalApiProtocol.formatAnthropicSseEvent(
-                                "content_block_start",
-                                JSONObject().put("type", "content_block_start").put("index", blockIdx)
-                                    .put("content_block", JSONObject().put("type", "text").put("text", ""))
-                            )
-                        )
+                        sendEvt("content_block_start", JSONObject().put("type", "content_block_start").put("index", blockIdx).put("content_block", JSONObject().put("type", "text").put("text", "")))
                     }
-                    writeSseRaw(
-                        out,
-                        LocalApiProtocol.formatAnthropicSseEvent(
-                            "content_block_delta",
-                            JSONObject().put("type", "content_block_delta").put("index", blockIdx)
-                                .put("delta", JSONObject().put("type", "text_delta").put("text", chunk))
-                        )
-                    )
+                    sendEvt("content_block_delta", JSONObject().put("type", "content_block_delta").put("index", blockIdx).put("delta", JSONObject().put("type", "text_delta").put("text", c)))
                 }
-
                 fun closeTextLocked() {
-                    if (textStarted) {
-                        writeSseRaw(
-                            out,
-                            LocalApiProtocol.formatAnthropicSseEvent(
-                                "content_block_stop",
-                                JSONObject().put("type", "content_block_stop").put("index", blockIdx)
-                            )
-                        )
-                        textStarted = false
-                        blockIdx++
-                    }
+                    if (textStarted) { sendEvt("content_block_stop", JSONObject().put("type", "content_block_stop").put("index", blockIdx)); textStarted = false; blockIdx++ }
                 }
-
-                // Live post-</think> streaming parser for prose + JSON/XML <tool_call> blocks so
-                // multi-thousand-token file writes emit live input_json_delta chunks every token
-                // and never trigger Claude Code's content-idle stream watchdog.
-                var postState = 0 // 0=PROSE, 1=TOOL_HEADER, 2=XML_BETWEEN, 3=XML_VAL, 4=JSON_ARGS, 5=WAIT_CLOSE
-                val postBuf = StringBuilder()
-                var toolBlockOpen = false
-                var emittedToolCalls = 0
-                var xmlParamCount = 0
-                var xmlLeadingNlStripped = false
-                var jsonBraceDepth = 0
-                var jsonInString = false
-                var jsonEscape = false
-                val xmlFnHeaderRegex = Regex("""^<function=([^>\s]+)>""", RegexOption.IGNORE_CASE)
-                val xmlParamStartRegex = Regex("""^<parameter=([^>\s]+)>""", RegexOption.IGNORE_CASE)
-                val jsonHeaderRegex = Regex("""^\{\s*"name"\s*:\s*"([^"]+)"[\s\S]*?"(?:arguments|input)"\s*:\s*\{""")
-
-                fun openToolBlockLocked(toolName: String) {
-                    closeTextLocked()
-                    ensureMessageStartedLocked()
+                fun openToolLocked(name: String, initArgs: String) {
+                    closeTextLocked(); ensureStartedLocked()
                     val toolId = "toolu_${UUID.randomUUID().toString().replace("-", "").take(16)}"
-                    writeSseRaw(
-                        out,
-                        LocalApiProtocol.formatAnthropicSseEvent(
-                            "content_block_start",
-                            JSONObject().put("type", "content_block_start").put("index", blockIdx)
-                                .put(
-                                    "content_block",
-                                    JSONObject().put("type", "tool_use").put("id", toolId).put("name", toolName).put("input", JSONObject())
-                                )
-                        )
-                    )
+                    sendEvt("content_block_start", JSONObject().put("type", "content_block_start").put("index", blockIdx).put("content_block", JSONObject().put("type", "tool_use").put("id", toolId).put("name", name).put("input", JSONObject())))
                     toolBlockOpen = true
-                    emittedToolCalls++
+                    if (initArgs.isNotEmpty()) sendEvt("content_block_delta", JSONObject().put("type", "content_block_delta").put("index", blockIdx).put("delta", JSONObject().put("type", "input_json_delta").put("partial_json", initArgs)))
                 }
-
-                fun emitToolJsonDeltaLocked(partial: String) {
-                    if (partial.isEmpty() || !toolBlockOpen) return
-                    writeSseRaw(
-                        out,
-                        LocalApiProtocol.formatAnthropicSseEvent(
-                            "content_block_delta",
-                            JSONObject().put("type", "content_block_delta").put("index", blockIdx)
-                                .put("delta", JSONObject().put("type", "input_json_delta").put("partial_json", partial))
-                        )
-                    )
+                fun emitToolArgsLocked(p: String) {
+                    if (p.isNotEmpty() && toolBlockOpen) sendEvt("content_block_delta", JSONObject().put("type", "content_block_delta").put("index", blockIdx).put("delta", JSONObject().put("type", "input_json_delta").put("partial_json", p)))
                 }
-
-                fun closeToolBlockLocked() {
-                    if (toolBlockOpen) {
-                        writeSseRaw(
-                            out,
-                            LocalApiProtocol.formatAnthropicSseEvent(
-                                "content_block_stop",
-                                JSONObject().put("type", "content_block_stop").put("index", blockIdx)
-                            )
-                        )
-                        toolBlockOpen = false
-                        blockIdx++
-                    }
+                fun closeToolLocked() {
+                    if (toolBlockOpen) { sendEvt("content_block_stop", JSONObject().put("type", "content_block_stop").put("index", blockIdx)); toolBlockOpen = false; blockIdx++ }
                 }
-
-                fun drainPostThinkLocked(eof: Boolean) {
-                    var progress = true
-                    while (progress) {
-                        progress = false
-                        when (postState) {
-                            0 -> { // PROSE
-                                val s = postBuf.toString()
-                                val tcIdx = s.indexOf("<tool_call>", ignoreCase = true)
-                                val fnIdx = s.indexOf("<function=", ignoreCase = true)
-                                val openIdx = when {
-                                    tcIdx >= 0 && fnIdx >= 0 -> minOf(tcIdx, fnIdx)
-                                    tcIdx >= 0 -> tcIdx
-                                    else -> fnIdx
-                                }
-                                if (openIdx >= 0) {
-                                    val before = s.substring(0, openIdx)
-                                    if (textStarted) {
-                                        if (before.isNotEmpty()) emitTextDeltaLocked(before)
-                                        closeTextLocked()
-                                    } else if (before.isNotBlank()) {
-                                        emitTextDeltaLocked(before.trimStart())
-                                        closeTextLocked()
-                                    }
-                                    val isWrapped = (openIdx == tcIdx)
-                                    postBuf.delete(0, if (isWrapped) openIdx + "<tool_call>".length else openIdx)
-                                    postState = 1
-                                    progress = true
-                                } else if (eof) {
-                                    val rem = if (textStarted) s else s.trim()
-                                    if (rem.isNotEmpty()) emitTextDeltaLocked(rem)
-                                    postBuf.setLength(0)
-                                } else if (s.length > 11) {
-                                    val safeLen = s.length - 11
-                                    val chunk = s.substring(0, safeLen)
-                                    if (textStarted || chunk.isNotBlank()) {
-                                        emitTextDeltaLocked(if (textStarted) chunk else chunk.trimStart())
-                                        postBuf.delete(0, safeLen)
-                                    } else if (s.length > 64) {
-                                        postBuf.delete(0, safeLen)
-                                    }
-                                }
-                            }
-                            1 -> { // TOOL_HEADER
-                                while (postBuf.isNotEmpty() && postBuf[0].isWhitespace()) postBuf.deleteCharAt(0)
-                                val s = postBuf.toString()
-                                val xmlMatch = xmlFnHeaderRegex.find(s)
-                                val jsonMatch = if (xmlMatch == null) jsonHeaderRegex.find(s) else null
-                                val closeIdx = s.indexOf("</tool_call>", ignoreCase = true)
-                                if (xmlMatch != null) {
-                                    val name = xmlMatch.groupValues[1].trim()
-                                    postBuf.delete(0, xmlMatch.range.last + 1)
-                                    if (allowedTools.isEmpty() || name in allowedTools) {
-                                        openToolBlockLocked(name)
-                                        emitToolJsonDeltaLocked("{")
-                                        xmlParamCount = 0
-                                        postState = 2
-                                    } else {
-                                        postState = 5
-                                    }
-                                    progress = true
-                                } else if (jsonMatch != null) {
-                                    val name = jsonMatch.groupValues[1].trim()
-                                    postBuf.delete(0, jsonMatch.range.last + 1)
-                                    if (allowedTools.isEmpty() || name in allowedTools) {
-                                        openToolBlockLocked(name)
-                                        emitToolJsonDeltaLocked("{")
-                                        jsonBraceDepth = 1
-                                        jsonInString = false
-                                        jsonEscape = false
-                                        postState = 4
-                                    } else {
-                                        postState = 5
-                                    }
-                                    progress = true
-                                } else if (closeIdx >= 0 || eof) {
-                                    val end = if (closeIdx >= 0) closeIdx else s.length
-                                    val rawBlock = "<tool_call>${s.substring(0, end)}</tool_call>"
-                                    val (_, parsedCalls) = LocalApiProtocol.extractToolCalls(rawBlock, allowedTools)
-                                    parsedCalls.forEach { tc ->
-                                        openToolBlockLocked(tc.name)
-                                        emitToolJsonDeltaLocked(tc.arguments.toString())
-                                        closeToolBlockLocked()
-                                    }
-                                    postBuf.delete(0, if (closeIdx >= 0) closeIdx + "</tool_call>".length else s.length)
-                                    postState = 0
-                                    if (postBuf.isNotEmpty() && !eof) progress = true
-                                }
-                            }
-                            2 -> { // XML_BETWEEN
-                                while (postBuf.isNotEmpty() && postBuf[0].isWhitespace()) postBuf.deleteCharAt(0)
-                                val s = postBuf.toString()
-                                val pm = xmlParamStartRegex.find(s)
-                                if (pm != null) {
-                                    val key = pm.groupValues[1].trim()
-                                    postBuf.delete(0, pm.range.last + 1)
-                                    val prefix = if (xmlParamCount > 0) "," else ""
-                                    emitToolJsonDeltaLocked("$prefix\"${LocalApiProtocol.jsonEscapeFragment(key)}\":\"")
-                                    xmlParamCount++
-                                    xmlLeadingNlStripped = false
-                                    postState = 3
-                                    progress = true
-                                } else if (s.startsWith("</function>", ignoreCase = true)) {
-                                    postBuf.delete(0, "</function>".length)
-                                    emitToolJsonDeltaLocked("}")
-                                    closeToolBlockLocked()
-                                    postState = 5
-                                    progress = true
-                                } else if (s.startsWith("</tool_call>", ignoreCase = true)) {
-                                    postBuf.delete(0, "</tool_call>".length)
-                                    emitToolJsonDeltaLocked("}")
-                                    closeToolBlockLocked()
-                                    postState = 0
-                                    progress = true
-                                } else if (eof) {
-                                    emitToolJsonDeltaLocked("}")
-                                    closeToolBlockLocked()
-                                    postBuf.setLength(0)
-                                    postState = 0
-                                }
-                            }
-                            3 -> { // XML_VAL
-                                if (!xmlLeadingNlStripped && postBuf.isNotEmpty()) {
-                                    if (postBuf[0] == '\n') postBuf.deleteCharAt(0)
-                                    xmlLeadingNlStripped = true
-                                }
-                                val s = postBuf.toString()
-                                val endIdx = s.indexOf("</parameter>", ignoreCase = true)
-                                if (endIdx >= 0) {
-                                    val rawVal = s.substring(0, endIdx).removeSuffix("\n")
-                                    if (rawVal.isNotEmpty()) emitToolJsonDeltaLocked(LocalApiProtocol.jsonEscapeFragment(rawVal))
-                                    emitToolJsonDeltaLocked("\"")
-                                    postBuf.delete(0, endIdx + "</parameter>".length)
-                                    postState = 2
-                                    progress = true
-                                } else if (eof) {
-                                    val rawVal = s.removeSuffix("\n")
-                                    if (rawVal.isNotEmpty()) emitToolJsonDeltaLocked(LocalApiProtocol.jsonEscapeFragment(rawVal))
-                                    emitToolJsonDeltaLocked("\"}")
-                                    closeToolBlockLocked()
-                                    postBuf.setLength(0)
-                                    postState = 0
-                                } else if (s.length > 13) {
-                                    val safeLen = s.length - 13
-                                    emitToolJsonDeltaLocked(LocalApiProtocol.jsonEscapeFragment(s.substring(0, safeLen)))
-                                    postBuf.delete(0, safeLen)
-                                }
-                            }
-                            4 -> { // JSON_ARGS
-                                val s = postBuf.toString()
-                                var consumed = 0
-                                var finishedArgs = false
-                                while (consumed < s.length) {
-                                    val ch = s[consumed]
-                                    consumed++
-                                    if (jsonInString) {
-                                        if (jsonEscape) {
-                                            jsonEscape = false
-                                        } else if (ch == '\\') {
-                                            jsonEscape = true
-                                        } else if (ch == '"') {
-                                            jsonInString = false
-                                        }
-                                    } else {
-                                        when (ch) {
-                                            '"' -> jsonInString = true
-                                            '{' -> jsonBraceDepth++
-                                            '}' -> {
-                                                jsonBraceDepth--
-                                                if (jsonBraceDepth == 0) {
-                                                    finishedArgs = true
-                                                    break
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                if (consumed > 0) {
-                                    emitToolJsonDeltaLocked(s.substring(0, consumed))
-                                    postBuf.delete(0, consumed)
-                                }
-                                if (finishedArgs) {
-                                    closeToolBlockLocked()
-                                    postState = 5
-                                    progress = true
-                                } else if (eof) {
-                                    closeToolBlockLocked()
-                                    postBuf.setLength(0)
-                                    postState = 0
-                                }
-                            }
-                            5 -> { // WAIT_CLOSE
-                                while (postBuf.isNotEmpty() && postBuf[0].isWhitespace()) postBuf.deleteCharAt(0)
-                                val s = postBuf.toString()
-                                val closeIdx = s.indexOf("</tool_call>", ignoreCase = true)
-                                if (closeIdx >= 0) {
-                                    postBuf.delete(0, closeIdx + "</tool_call>".length)
-                                    postState = 0
-                                    progress = true
-                                } else if (eof || (s.length >= 12 && !"</tool_call>".startsWith(s, ignoreCase = true))) {
-                                    // Bare <function=...> had no trailing </tool_call>; return immediately to PROSE.
-                                    postState = 0
-                                    if (postBuf.isNotEmpty() && !eof) progress = true
-                                }
-                            }
-                        }
-                    }
+                fun finishAnthropicSse(stopReason: String, outputTokens: Int) {
+                    sendEvt("message_delta", JSONObject().put("type", "message_delta").put("delta", JSONObject().put("stop_reason", stopReason).put("stop_sequence", JSONObject.NULL)).put("usage", JSONObject().put("output_tokens", outputTokens)))
+                    sendEvt("message_stop", JSONObject().put("type", "message_stop"))
                 }
-
-                fun feedPostThinkLocked(chunk: String) {
-                    if (chunk.isEmpty()) return
-                    if (parsed.tools.isEmpty()) {
-                        emitTextDeltaLocked(chunk)
-                    } else {
-                        postBuf.append(chunk)
-                        drainPostThinkLocked(eof = false)
-                    }
-                }
-
-                // Keep TCP/HTTP alive during multi-minute 1M prefill.
+                val router = LiveSseTagParser(
+                    thinkingEnabled = parsed.thinking, parseTools = parsed.tools.isNotEmpty(), allowedTools = allowedTools,
+                    onThinkStart = ::openThinkLocked, onThinkDelta = ::emitThinkLocked, onThinkClose = ::closeThinkLocked,
+                    onProseDelta = ::emitTextLocked, onBeforeToolOpen = ::closeTextLocked,
+                    onToolOpen = ::openToolLocked, onToolArgsDelta = ::emitToolArgsLocked, onToolClose = ::closeToolLocked,
+                    onToolComplete = { name, args -> openToolLocked(name, args); closeToolLocked() }
+                )
                 val keepaliveJob: Job? = scope?.launch {
                     delay(3_000L)
                     while (isActive && !clientClosed) {
                         synchronized(sseLock) {
-                            if (!clientClosed) {
-                                runCatching {
-                                    if (!sseStarted) {
-                                        ensureMessageStartedLocked()
-                                    } else {
-                                        writeSseRaw(
-                                            out,
-                                            LocalApiProtocol.formatAnthropicSseEvent("ping", JSONObject().put("type", "ping"))
-                                        )
-                                    }
-                                }.onFailure {
-                                    clientClosed = true
-                                    backend.cancelCurrent()
-                                }
-                            }
+                            if (!clientClosed) runCatching {
+                                if (!sseStarted) ensureStartedLocked() else sendEvt("ping", JSONObject().put("type", "ping"))
+                            }.onFailure { clientClosed = true; backend.cancelCurrent() }
                         }
                         delay(8_000L)
                     }
                 }
-
                 val res = try {
-                    backend.chatCompletion(
-                        requestedModelId = effectiveModel,
-                        messages = messages,
-                        imagePaths = tempImages.map { it.absolutePath },
-                        maxTokens = parsed.maxTokens,
-                        contextTokens = config.maxContextTokens,
-                        temperature = parsed.temperature,
-                        topP = parsed.topP,
-                        thinking = parsed.thinking,
-                        reasoningEffort = parsed.reasoningEffort,
-                        thinkingBudgetTokens = parsed.thinkingBudgetTokens,
-                        onDelta = { token ->
-                            synchronized(sseLock) {
-                                if (clientClosed) return@synchronized false
-                                runCatching {
-                                    if (!thinkClosed) {
-                                        thinkPending.append(token)
-                                        var s = thinkPending.toString()
-                                        if (!thinkStarted) {
-                                            if (s.startsWith("<think>")) {
-                                                s = s.removePrefix("<think>").removePrefix("\n")
-                                                thinkPending.setLength(0)
-                                                thinkPending.append(s)
-                                                thinkStarted = true
-                                                ensureMessageStartedLocked()
-                                                writeSseRaw(
-                                                    out,
-                                                    LocalApiProtocol.formatAnthropicSseEvent(
-                                                        "content_block_start",
-                                                        JSONObject().put("type", "content_block_start").put("index", blockIdx)
-                                                            .put("content_block", JSONObject().put("type", "thinking").put("thinking", ""))
-                                                    )
-                                                )
-                                            } else if (s.length >= 7 || (s.isNotEmpty() && !"<think>".startsWith(s))) {
-                                                // Model did not emit a <think> prefix; treat as direct answer.
-                                                thinkClosed = true
-                                                thinkPending.setLength(0)
-                                                feedPostThinkLocked(s)
-                                            }
-                                        }
-                                        if (thinkStarted && !thinkClosed) {
-                                            val cur = thinkPending.toString()
-                                            val closeIdx = cur.indexOf("</think>")
-                                            if (closeIdx >= 0) {
-                                                emitThinkingDeltaLocked(cur.substring(0, closeIdx))
-                                                closeThinkingLocked()
-                                                val after = cur.substring(closeIdx + "</think>".length).trimStart('\n')
-                                                thinkPending.setLength(0)
-                                                if (after.isNotEmpty()) {
-                                                    feedPostThinkLocked(after)
-                                                }
-                                            } else if (cur.length > 8) {
-                                                val safeLen = cur.length - 8
-                                                emitThinkingDeltaLocked(cur.substring(0, safeLen))
-                                                thinkPending.delete(0, safeLen)
-                                            }
-                                        }
-                                    } else {
-                                        feedPostThinkLocked(token)
-                                    }
-                                    true
-                                }.getOrElse {
-                                    clientClosed = true
-                                    backend.cancelCurrent()
-                                    false
-                                }
-                            }
+                    backend.chatCompletion(effectiveModel, messages, tempImages.map { it.absolutePath }, parsed.maxTokens, config.maxContextTokens, parsed.temperature, parsed.topP, thinking = parsed.thinking, reasoningEffort = parsed.reasoningEffort, thinkingBudgetTokens = parsed.thinkingBudgetTokens) { token ->
+                        synchronized(sseLock) {
+                            if (clientClosed) return@synchronized false
+                            runCatching { router.feed(token); true }.getOrElse { clientClosed = true; backend.cancelCurrent(); false }
                         }
-                    )
-                } finally {
-                    keepaliveJob?.cancel()
-                }
-
-                val (prose, toolCalls) = if (parsed.tools.isNotEmpty()) {
-                    LocalApiProtocol.extractToolCalls(res.text, allowedTools)
-                } else {
-                    res.text to emptyList()
-                }
-
+                    }
+                } finally { keepaliveJob?.cancel() }
+                val (prose, toolCalls) = if (parsed.tools.isNotEmpty()) LocalApiProtocol.extractToolCalls(res.text, allowedTools) else res.text to emptyList()
                 synchronized(sseLock) {
                     if (!clientClosed) {
-                        ensureMessageStartedLocked(res.promptTokens)
-                        if (!thinkClosed) {
-                            val rem = thinkPending.toString()
-                            if (thinkStarted && rem.isNotEmpty()) {
-                                emitThinkingDeltaLocked(rem)
-                            }
-                            closeThinkingLocked()
-                        } else if (!thinkStarted && res.reasoning.isNotBlank() && parsed.tools.isNotEmpty()) {
-                            emitThinkingDeltaLocked(res.reasoning)
-                            thinkClosed = false
-                            closeThinkingLocked()
+                        ensureStartedLocked(res.promptTokens)
+                        if (!router.thinkClosed) router.finish()
+                        else {
+                            if (!router.thinkStarted && res.reasoning.isNotBlank() && parsed.tools.isNotEmpty()) { emitThinkLocked(res.reasoning); closeThinkLocked() }
+                            if (parsed.tools.isNotEmpty()) router.finish()
                         }
-
                         if (parsed.tools.isEmpty()) {
-                            if (!textStarted && prose.isNotEmpty()) {
-                                emitTextDeltaLocked(prose)
-                            }
+                            if (!textStarted && prose.isNotEmpty()) emitTextLocked(prose)
                             closeTextLocked()
-                            val stopReason = if (res.completionTokens >= parsed.maxTokens) "max_tokens" else "end_turn"
-                            writeSseRaw(
-                                out,
-                                LocalApiProtocol.formatAnthropicSseEvent(
-                                    "message_delta",
-                                    JSONObject()
-                                        .put("type", "message_delta")
-                                        .put("delta", JSONObject().put("stop_reason", stopReason).put("stop_sequence", JSONObject.NULL))
-                                        .put("usage", JSONObject().put("output_tokens", res.completionTokens))
-                                )
-                            )
-                            writeSseRaw(
-                                out,
-                                LocalApiProtocol.formatAnthropicSseEvent("message_stop", JSONObject().put("type", "message_stop"))
-                            )
+                            finishAnthropicSse(if (res.completionTokens >= parsed.maxTokens) "max_tokens" else "end_turn", res.completionTokens)
                         } else {
-                            drainPostThinkLocked(eof = true)
-                            closeTextLocked()
-                            closeToolBlockLocked()
-                            if (emittedToolCalls == 0 && !textStarted && blockIdx == 0) {
+                            closeTextLocked(); closeToolLocked()
+                            if (router.emittedToolCalls == 0 && !textStarted && blockIdx == 0) {
                                 writeAnthropicPostThinkSseBody(out, blockIdx, prose, toolCalls, res.completionTokens, parsed.maxTokens)
                             } else {
-                                val stopReason = when {
-                                    emittedToolCalls > 0 -> "tool_use"
-                                    res.completionTokens >= parsed.maxTokens -> "max_tokens"
-                                    else -> "end_turn"
-                                }
-                                writeSseRaw(
-                                    out,
-                                    LocalApiProtocol.formatAnthropicSseEvent(
-                                        "message_delta",
-                                        JSONObject()
-                                            .put("type", "message_delta")
-                                            .put("delta", JSONObject().put("stop_reason", stopReason).put("stop_sequence", JSONObject.NULL))
-                                            .put("usage", JSONObject().put("output_tokens", res.completionTokens))
-                                    )
-                                )
-                                writeSseRaw(
-                                    out,
-                                    LocalApiProtocol.formatAnthropicSseEvent("message_stop", JSONObject().put("type", "message_stop"))
-                                )
+                                val reason = when { router.emittedToolCalls > 0 -> "tool_use"; res.completionTokens >= parsed.maxTokens -> "max_tokens"; else -> "end_turn" }
+                                finishAnthropicSse(reason, res.completionTokens)
                             }
                         }
                     }
                 }
                 return 200 to res.modelId
             }
-
-            val res = backend.chatCompletion(
-                requestedModelId = effectiveModel,
-                messages = messages,
-                imagePaths = tempImages.map { it.absolutePath },
-                maxTokens = parsed.maxTokens,
-                contextTokens = config.maxContextTokens,
-                temperature = parsed.temperature,
-                topP = parsed.topP,
-                thinking = parsed.thinking,
-                reasoningEffort = parsed.reasoningEffort,
-                thinkingBudgetTokens = parsed.thinkingBudgetTokens
-            )
-            val (prose, toolCalls) = if (parsed.tools.isNotEmpty()) {
-                LocalApiProtocol.extractToolCalls(res.text, allowedTools)
-            } else {
-                res.text to emptyList()
-            }
-            val body = LocalApiProtocol.buildAnthropicMessageResponse(
-                id = msgId,
-                model = res.modelId,
-                text = prose,
-                reasoning = res.reasoning,
-                toolCalls = toolCalls,
-                inputTokens = res.promptTokens,
-                outputTokens = res.completionTokens
-            )
-            writeJson(out, 200, body)
+            val res = backend.chatCompletion(effectiveModel, messages, tempImages.map { it.absolutePath }, parsed.maxTokens, config.maxContextTokens, parsed.temperature, parsed.topP, thinking = parsed.thinking, reasoningEffort = parsed.reasoningEffort, thinkingBudgetTokens = parsed.thinkingBudgetTokens)
+            val (prose, toolCalls) = if (parsed.tools.isNotEmpty()) LocalApiProtocol.extractToolCalls(res.text, allowedTools) else res.text to emptyList()
+            writeJson(out, 200, LocalApiProtocol.buildAnthropicMessageResponse(msgId, res.modelId, prose, res.reasoning, toolCalls, res.promptTokens, res.completionTokens))
             return 200 to res.modelId
-        } finally {
-            tempImages.forEach { it.delete() }
-        }
+        } finally { tempImages.forEach { it.delete() } }
     }
 
     private fun writeAnthropicMessageStart(
@@ -2224,14 +1538,13 @@ class LocalApiServer(
     }
 
     private fun httpReason(code: Int): String = when (code) {
-        200 -> "OK"
-        202 -> "Accepted"
-        204 -> "No Content"
-        400 -> "Bad Request"
-        401 -> "Unauthorized"
-        404 -> "Not Found"
-        405 -> "Method Not Allowed"
-        409 -> "Conflict"
-        else -> "Internal Server Error"
+        200 -> "OK"; 202 -> "Accepted"; 204 -> "No Content"; 400 -> "Bad Request"; 401 -> "Unauthorized"
+        404 -> "Not Found"; 405 -> "Method Not Allowed"; 409 -> "Conflict"; else -> "Internal Server Error"
+    }
+
+    private companion object {
+        val SSE_XML_FN_HEADER = Regex("""^<function=([^>\s]+)>""", RegexOption.IGNORE_CASE)
+        val SSE_XML_PARAM_START = Regex("""^<parameter=([^>\s]+)>""", RegexOption.IGNORE_CASE)
+        val SSE_JSON_HEADER = Regex("""^\{\s*"name"\s*:\s*"([^"]+)"[\s\S]*?"(?:arguments|input)"\s*:\s*\{""")
     }
 }

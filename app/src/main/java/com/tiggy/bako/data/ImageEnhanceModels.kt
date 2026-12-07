@@ -14,8 +14,3 @@ data class MaskStroke(
     val brushFraction: Float,
     val erase: Boolean = false
 )
-
-object ImageEnhanceModelIds {
-    const val BUILTIN_ESRGAN_X4 = "builtin:realesrgan_x4"
-    const val BUILTIN_BIREFNET_LITE = "builtin:birefnet_lite"
-}

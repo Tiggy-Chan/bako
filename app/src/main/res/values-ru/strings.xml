@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Bako</string>
-    <string name="nav_workspaces">Пространства</string>
     <string name="nav_chat">Чат</string>
     <string name="nav_decision">Решение</string>
     <string name="nav_image">Изображения</string>
@@ -12,7 +11,6 @@
     <string name="nav_settings">Настройки</string>
     <string name="nav_about">О приложении</string>
     <string name="sidebar_new_chat">Новый чат</string>
-    <string name="sidebar_recent_chats">Недавние чаты</string>
     <string name="sidebar_chat_actions">Действия</string>
     <string name="sidebar_rename_title">Переименовать</string>
     <string name="sidebar_delete_chat_title">Удалить этот чат?</string>
@@ -591,7 +589,6 @@
     <string name="chat_doc_reading">Чтение документа…</string>
     <string name="chat_doc_summarize">Сводка</string>
     <string name="chat_doc_keypoints">Ключевые тезисы</string>
-    <string name="chat_doc_ask_placeholder">Задать вопрос по документу</string>
     <string name="chat_doc_remove">Убрать документ</string>
     <string name="chat_doc_chars_fmt">Извлечено %1$d симв.</string>
     <string name="chat_doc_scanned_pdf_warn">Текст не найден (возможно, это скан PDF)</string>

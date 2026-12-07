@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Bako</string>
-    <string name="nav_workspaces">Workspaces</string>
     <string name="nav_chat">Chat</string>
     <string name="nav_decision">Decision</string>
     <string name="nav_image">Image</string>
@@ -12,7 +11,6 @@
     <string name="nav_settings">Settings</string>
     <string name="nav_about">About</string>
     <string name="sidebar_new_chat">New chat</string>
-    <string name="sidebar_recent_chats">Recent chats</string>
     <string name="sidebar_chat_actions">Conversation actions</string>
     <string name="sidebar_rename_title">Rename</string>
     <string name="sidebar_delete_chat_title">Delete this conversation?</string>
@@ -601,7 +599,6 @@
     <string name="chat_doc_reading">Reading document…</string>
     <string name="chat_doc_summarize">Summarize</string>
     <string name="chat_doc_keypoints">Key points</string>
-    <string name="chat_doc_ask_placeholder">Ask about this document</string>
     <string name="chat_doc_remove">Remove document</string>
     <string name="chat_doc_chars_fmt">%1$d chars extracted</string>
     <string name="chat_doc_scanned_pdf_warn">No extractable text found (possibly a scanned PDF)</string>
@@ -747,7 +744,6 @@
     <string name="voice_pick_ref">Reference</string>
     <string name="voice_ref_decoding">Decoding reference audio…</string>
     <string name="voice_ref_selected_fmt">Reference: %1$s</string>
-    <string name="voice_ref_pick_hint">Tap to pick a 3–15s reference audio (WAV / MP3 / M4A)</string>
     <string name="voice_ref_text_optional">Reference transcript (optional, improves cloning)</string>
     <string name="voice_ref_text_required">Reference transcript (required for this model)</string>
     <string name="voice_ref_text_hint">Type the exact words spoken in the reference clip</string>

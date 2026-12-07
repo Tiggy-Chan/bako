@@ -325,417 +325,146 @@ object GgufHeaderParser {
         val quant = extractQuantTag(fileName, header)
         val cleanStem = fileName.substringBeforeLast('.').take(64).ifBlank { fileName.take(64) }
         val baseTitle = header?.modelName?.takeIf { it.isNotBlank() }?.take(60) ?: cleanStem
+        val display = formatLocalDisplayName(baseTitle, quant)
+        fun mk(
+            type: HubModelType,
+            conf: LocalImportConfidence = LocalImportConfidence.High,
+            name: String = display,
+            hint: String? = arch,
+            meta: Map<String, String> = emptyMap(),
+            compKey: String? = null,
+            expectedComps: List<String> = emptyList(),
+            mmproj: Boolean = false
+        ) = LocalModelClassification(type, conf, name, quant, hint, meta, compKey, expectedComps, mmproj)
 
-        // 1. Recognized shared companion artifacts (VAE / TAE / TE / pi-H3 adapters)
         val companionKey = detectCompanionSharedKey(lower)
         if (companionKey != null && ext == "safetensors") {
-            return LocalModelClassification(
-                suggestedType = if (lower.contains("h3") || lower.contains("taew")) HubModelType.VideoWan else HubModelType.SdImage,
-                confidence = LocalImportConfidence.High,
-                displayName = companionKey,
-                quantTag = quant,
-                archHint = "companion",
-                companionSharedKey = companionKey
-            )
+            return mk(if ("h3" in lower || "taew" in lower) HubModelType.VideoWan else HubModelType.SdImage, name = companionKey, hint = "companion", compKey = companionKey)
         }
-
-        // 1.5 Multimodal vision projector GGUF (mmproj*.gguf / clip architecture)
-        if (ext == "gguf" && (lower.contains("mmproj") || arch == "clip" || arch == "mmproj")) {
-            return LocalModelClassification(
-                suggestedType = HubModelType.GgufChat,
-                confidence = LocalImportConfidence.High,
-                displayName = formatLocalDisplayName(baseTitle, quant),
-                quantTag = quant,
-                archHint = "mmproj",
-                metadata = mapOf("role" to "mmproj"),
-                isMmproj = true
-            )
+        if (ext == "gguf" && ("mmproj" in lower || arch == "clip" || arch == "mmproj")) {
+            return mk(HubModelType.GgufChat, hint = "mmproj", meta = mapOf("role" to "mmproj"), mmproj = true)
         }
-
-        // 2. MiniMax-H3 video diffusion GGUF
-        if (lower.contains("minimax_h3") || lower.contains("minimax-h3") || arch == "minimax_h3") {
-            // Distinguish Qwen3-VL text encoder companion vs DiT
-            if (lower.contains("qwen3vl") || lower.contains("qwen3-vl")) {
-                return LocalModelClassification(
-                    suggestedType = HubModelType.VideoWan,
-                    confidence = LocalImportConfidence.High,
-                    displayName = HubCompanionArtifacts.MINIMAX_H3_TE_Q2_K.sharedCompanionKey ?: cleanStem,
-                    quantTag = quant,
-                    archHint = "companion",
-                    companionSharedKey = HubCompanionArtifacts.MINIMAX_H3_TE_Q2_K.sharedCompanionKey
-                )
+        if ("minimax_h3" in lower || "minimax-h3" in lower || arch == "minimax_h3") {
+            if ("qwen3vl" in lower || "qwen3-vl" in lower) {
+                val ck = HubCompanionArtifacts.MINIMAX_H3_TE_Q2_K.sharedCompanionKey
+                return mk(HubModelType.VideoWan, name = ck ?: cleanStem, hint = "companion", compKey = ck)
             }
-            val isRef2Va = lower.contains("ref2va")
+            val comps = listOf(HubCompanionArtifacts.MINIMAX_H3_TE_Q2_K, HubCompanionArtifacts.MINIMAX_H3_VIDEO_VAE, HubCompanionArtifacts.MINIMAX_H3_AUDIO_VAE, HubCompanionArtifacts.PI_H3_2STEP_ADAPTER, HubCompanionArtifacts.PI_H3_4STEP_ADAPTER)
             val meta = mapOf(
-                "arch" to "minimax_h3",
-                "h3Mode" to if (isRef2Va) "ref2va" else "fl2va",
-                "llmCompanion" to HubCompanionArtifacts.MINIMAX_H3_TE_Q2_K.sharedCompanionKey.orEmpty(),
-                "vaeCompanion" to HubCompanionArtifacts.MINIMAX_H3_VIDEO_VAE.sharedCompanionKey.orEmpty(),
-                "audioVaeCompanion" to HubCompanionArtifacts.MINIMAX_H3_AUDIO_VAE.sharedCompanionKey.orEmpty(),
-                "piH3Adapter2Step" to HubCompanionArtifacts.PI_H3_2STEP_ADAPTER.sharedCompanionKey.orEmpty(),
-                "piH3Adapter4Step" to HubCompanionArtifacts.PI_H3_4STEP_ADAPTER.sharedCompanionKey.orEmpty(),
-                "defaultSteps" to "2",
-                "defaultCfg" to "1.0",
-                "defaultShift" to "12.0",
-                "defaultFps" to "24",
-                "defaultFrames" to "22",
-                "defaultWidth" to "480",
-                "defaultHeight" to "288"
+                "arch" to "minimax_h3", "h3Mode" to if ("ref2va" in lower) "ref2va" else "fl2va",
+                "llmCompanion" to comps[0].sharedCompanionKey.orEmpty(), "vaeCompanion" to comps[1].sharedCompanionKey.orEmpty(),
+                "audioVaeCompanion" to comps[2].sharedCompanionKey.orEmpty(), "piH3Adapter2Step" to comps[3].sharedCompanionKey.orEmpty(),
+                "piH3Adapter4Step" to comps[4].sharedCompanionKey.orEmpty(),
+                "defaultSteps" to "2", "defaultCfg" to "1.0", "defaultShift" to "12.0", "defaultFps" to "24", "defaultFrames" to "22", "defaultWidth" to "480", "defaultHeight" to "288"
             )
-            return LocalModelClassification(
-                suggestedType = HubModelType.VideoWan,
-                confidence = LocalImportConfidence.High,
-                displayName = formatLocalDisplayName(baseTitle, quant),
-                quantTag = quant,
-                archHint = "minimax_h3",
-                metadata = meta,
-                expectedCompanionKeys = listOfNotNull(
-                    HubCompanionArtifacts.MINIMAX_H3_TE_Q2_K.sharedCompanionKey,
-                    HubCompanionArtifacts.MINIMAX_H3_VIDEO_VAE.sharedCompanionKey,
-                    HubCompanionArtifacts.MINIMAX_H3_AUDIO_VAE.sharedCompanionKey,
-                    HubCompanionArtifacts.PI_H3_2STEP_ADAPTER.sharedCompanionKey,
-                    HubCompanionArtifacts.PI_H3_4STEP_ADAPTER.sharedCompanionKey
-                )
-            )
+            return mk(HubModelType.VideoWan, hint = "minimax_h3", meta = meta, expectedComps = comps.mapNotNull { it.sharedCompanionKey })
         }
-
-        // 3. Wan2.2 / Wan2.1 video diffusion GGUF (and UMT5 text encoder companion)
-        if (lower.contains("umt5") && lower.contains("encoder")) {
-            return LocalModelClassification(
-                suggestedType = HubModelType.VideoWan,
-                confidence = LocalImportConfidence.High,
-                displayName = HubCompanionArtifacts.UMT5_XXL_Q3_K_S.sharedCompanionKey ?: cleanStem,
-                quantTag = quant,
-                archHint = "companion",
-                companionSharedKey = HubCompanionArtifacts.UMT5_XXL_Q3_K_S.sharedCompanionKey
-            )
+        if ("umt5" in lower && "encoder" in lower) {
+            val ck = HubCompanionArtifacts.UMT5_XXL_Q3_K_S.sharedCompanionKey
+            return mk(HubModelType.VideoWan, name = ck ?: cleanStem, hint = "companion", compKey = ck)
         }
-        if (lower.contains("wan2.2") || lower.contains("wan2_2") || lower.contains("wan2.1") || lower.contains("wan2_1") || arch in VIDEO_ARCHS) {
-            val isWan22 = lower.contains("wan2.2") || lower.contains("wan2_2")
-            val isTurbo = lower.contains("turbo") || lower.contains("lightx2v") || lower.contains("fast")
+        if (listOf("wan2.2", "wan2_2", "wan2.1", "wan2_1").any { it in lower } || arch in VIDEO_ARCHS) {
+            val isWan22 = "wan2.2" in lower || "wan2_2" in lower
+            val isTurbo = "turbo" in lower || "lightx2v" in lower || "fast" in lower
             val tae = if (isWan22) HubCompanionArtifacts.TAE_WAN2_2 else HubCompanionArtifacts.TAE_WAN2_1
             val meta = mapOf(
                 "arch" to if (isWan22) "wan22_ti2v" else "wan21_t2v",
                 "t5Companion" to HubCompanionArtifacts.UMT5_XXL_Q3_K_S.sharedCompanionKey.orEmpty(),
                 "taeCompanion" to tae.sharedCompanionKey.orEmpty(),
-                "defaultSteps" to if (isTurbo) "4" else "10",
-                "defaultCfg" to if (isTurbo) "1.0" else "5.0",
-                "defaultShift" to if (isWan22) "5.0" else "3.0"
+                "defaultSteps" to if (isTurbo) "4" else "10", "defaultCfg" to if (isTurbo) "1.0" else "5.0", "defaultShift" to if (isWan22) "5.0" else "3.0"
             )
-            return LocalModelClassification(
-                suggestedType = HubModelType.VideoWan,
-                confidence = LocalImportConfidence.High,
-                displayName = formatLocalDisplayName(baseTitle, quant),
-                quantTag = quant,
-                archHint = meta["arch"],
-                metadata = meta,
-                expectedCompanionKeys = listOfNotNull(
-                    HubCompanionArtifacts.UMT5_XXL_Q3_K_S.sharedCompanionKey,
-                    tae.sharedCompanionKey
-                )
-            )
+            return mk(HubModelType.VideoWan, hint = meta["arch"], meta = meta, expectedComps = listOfNotNull(HubCompanionArtifacts.UMT5_XXL_Q3_K_S.sharedCompanionKey, tae.sharedCompanionKey))
         }
-
-        // 4.05 ESRGAN / RealESRGAN super-resolution upscalers & ONNX matting models
-        if ((ext == "safetensors" || ext == "pth") &&
-            (lower.contains("esrgan") || lower.contains("ultrasharp") || lower.contains("realesrgan") || lower.contains("upscal"))
-        ) {
-            return LocalModelClassification(
-                suggestedType = HubModelType.ImageUpscaler,
-                confidence = LocalImportConfidence.High,
-                displayName = formatLocalDisplayName(baseTitle, quant),
-                quantTag = quant,
-                archHint = "esrgan"
-            )
+        if ((ext == "safetensors" || ext == "pth") && listOf("esrgan", "ultrasharp", "realesrgan", "upscal").any { it in lower }) {
+            return mk(HubModelType.ImageUpscaler, hint = "esrgan")
         }
-        if (ext == "onnx" && (lower.contains("birefnet") || lower.contains("rmbg") || lower.contains("modnet") || lower.contains("u2net") || lower.contains("matting"))) {
-            return LocalModelClassification(
-                suggestedType = HubModelType.ImageMatting,
-                confidence = LocalImportConfidence.High,
-                displayName = formatLocalDisplayName(baseTitle, quant),
-                quantTag = quant,
-                archHint = "onnx_matting"
-            )
+        if (ext == "onnx" && listOf("birefnet", "rmbg", "modnet", "u2net", "matting").any { it in lower }) {
+            return mk(HubModelType.ImageMatting, hint = "onnx_matting")
         }
-
-        // 4. Modular & single-file image diffusion checkpoints
-        val modularImage = detectModularImageMetadata(lower)
-        if (modularImage != null) {
-            return LocalModelClassification(
-                suggestedType = HubModelType.SdImage,
-                confidence = LocalImportConfidence.High,
-                displayName = formatLocalDisplayName(baseTitle, quant),
-                quantTag = quant,
-                archHint = modularImage.first["arch"],
-                metadata = modularImage.first,
-                expectedCompanionKeys = modularImage.second
-            )
+        detectModularImageMetadata(lower)?.let { (meta, comps) ->
+            return mk(HubModelType.SdImage, hint = meta["arch"], meta = meta, expectedComps = comps)
         }
         if (ext == "safetensors" || ext == "ckpt" || arch in IMAGE_ARCHS ||
-            lower.contains("sdxl") || lower.contains("sd15") || lower.contains("sd_1.5") ||
-            lower.contains("sd3") || lower.contains("dreamshaper") || lower.contains("juggernaut") ||
-            lower.contains("realvis") || lower.contains("illustrious") || lower.contains("chroma")
+            listOf("sdxl", "sd15", "sd_1.5", "sd3", "dreamshaper", "juggernaut", "realvis", "illustrious", "chroma").any { it in lower }
         ) {
-            return LocalModelClassification(
-                suggestedType = HubModelType.SdImage,
-                confidence = if (ext == "safetensors" || ext == "ckpt" || arch in IMAGE_ARCHS) LocalImportConfidence.High else LocalImportConfidence.Medium,
-                displayName = formatLocalDisplayName(baseTitle, quant),
-                quantTag = quant,
-                archHint = arch ?: ext
-            )
+            return mk(HubModelType.SdImage, conf = if (ext == "safetensors" || ext == "ckpt" || arch in IMAGE_ARCHS) LocalImportConfidence.High else LocalImportConfidence.Medium, hint = arch ?: ext)
         }
-
-        // 5. Music / Audio GGUF
-        if (lower.contains("ace-step") || lower.contains("acestep") || lower.contains("yue") ||
-            lower.contains("heartmula") || lower.contains("stable-audio") || lower.contains("stable_audio")
-        ) {
-            return LocalModelClassification(
-                suggestedType = HubModelType.MusicAudio,
-                confidence = LocalImportConfidence.Medium,
-                displayName = formatLocalDisplayName(baseTitle, quant),
-                quantTag = quant,
-                archHint = arch
-            )
+        if (listOf("ace-step", "acestep", "yue", "heartmula", "stable-audio", "stable_audio").any { it in lower }) {
+            return mk(HubModelType.MusicAudio, conf = LocalImportConfidence.Medium)
         }
-
-        // 5.2 Speech / TTS GGUF (audio.cpp native families)
-        val speechFamily = SpeechFamily.detectFromName(lower)
-        if (ext == "gguf" && speechFamily != null) {
-            val meta = buildMap {
-                put("family", speechFamily.wire)
-                if (speechFamily == SpeechFamily.Qwen3Tts) {
-                    val qwenVariant = when {
-                        lower.contains("customvoice") || lower.contains("custom_voice") -> "customvoice"
-                        lower.contains("voicedesign") || lower.contains("voice_design") -> "voicedesign"
-                        else -> "base"
-                    }
-                    put("qwenVariant", qwenVariant)
+        if (ext == "gguf") {
+            SpeechFamily.detectFromName(lower)?.let { sf ->
+                val meta = buildMap {
+                    put("family", sf.wire)
+                    if (sf == SpeechFamily.Qwen3Tts) put("qwenVariant", when { "customvoice" in lower || "custom_voice" in lower -> "customvoice"; "voicedesign" in lower || "voice_design" in lower -> "voicedesign"; else -> "base" })
                 }
+                return mk(HubModelType.SpeechTts, hint = sf.wire, meta = meta)
             }
-            return LocalModelClassification(
-                suggestedType = HubModelType.SpeechTts,
-                confidence = LocalImportConfidence.High,
-                displayName = formatLocalDisplayName(baseTitle, quant),
-                quantTag = quant,
-                archHint = speechFamily.wire,
-                metadata = meta
-            )
+            if (listOf("lfm3-audio", "lfm3_audio", "ming-3.0-audio", "ming3_audio", "ming3-audio").any { it in lower }) {
+                val sf = if ("lfm3" in lower) AsrFamily.Lfm3Audio else AsrFamily.Ming3Audio
+                return mk(HubModelType.SpeechS2S, hint = sf.wire, meta = mapOf("family" to sf.wire))
+            }
+            AsrFamily.detectFromName(lower)?.let { af ->
+                return mk(HubModelType.SpeechAsr, hint = af.wire, meta = mapOf("family" to af.wire))
+            }
+            if (listOf("paddleocr", "deepseek-ocr", "deepseek_ocr", "dotsocr", "dots.ocr").any { it in lower }) {
+                val fl = OcrModelFlavor.detect(lower)
+                return mk(HubModelType.DocumentOcr, hint = fl.wire, meta = mapOf("ocrFlavor" to fl.wire))
+            }
         }
-
-        // 5.3 Speech-to-Speech / Omni Audio GGUF (LFM3-Audio / Ming-3.0-Audio)
-        if (ext == "gguf" && (lower.contains("lfm3-audio") || lower.contains("lfm3_audio") ||
-                lower.contains("ming-3.0-audio") || lower.contains("ming3_audio") || lower.contains("ming3-audio"))
-        ) {
-            val s2sFamily = if (lower.contains("lfm3")) AsrFamily.Lfm3Audio else AsrFamily.Ming3Audio
-            return LocalModelClassification(
-                suggestedType = HubModelType.SpeechS2S,
-                confidence = LocalImportConfidence.High,
-                displayName = formatLocalDisplayName(baseTitle, quant),
-                quantTag = quant,
-                archHint = s2sFamily.wire,
-                metadata = mapOf("family" to s2sFamily.wire)
-            )
+        val combinedName = "$lower ${header?.modelName?.lowercase(Locale.ROOT).orEmpty()}".trim()
+        if (arch in EMBEDDING_ARCHS || listOf("embedding", "bge-", "bge_", "nomic-embed", "m3e-", "gte-", "e5-", "minilm").any { it in combinedName }) {
+            return mk(HubModelType.Embedding, hint = arch ?: "embedding")
         }
-
-        // 5.4 Speech Recognition / ASR GGUF (audio.cpp native ASR families)
-        val asrFamily = AsrFamily.detectFromName(lower)
-        if (ext == "gguf" && asrFamily != null) {
-            return LocalModelClassification(
-                suggestedType = HubModelType.SpeechAsr,
-                confidence = LocalImportConfidence.High,
-                displayName = formatLocalDisplayName(baseTitle, quant),
-                quantTag = quant,
-                archHint = asrFamily.wire,
-                metadata = mapOf("family" to asrFamily.wire)
-            )
-        }
-
-        // 5.45 Document OCR VLM GGUF (PaddleOCR-VL / DeepSeek-OCR / dots.ocr)
-        if (ext == "gguf" && (lower.contains("paddleocr") || lower.contains("deepseek-ocr") ||
-                lower.contains("deepseek_ocr") || lower.contains("dotsocr") || lower.contains("dots.ocr"))
-        ) {
-            val flavor = OcrModelFlavor.detect(lower)
-            return LocalModelClassification(
-                suggestedType = HubModelType.DocumentOcr,
-                confidence = LocalImportConfidence.High,
-                displayName = formatLocalDisplayName(baseTitle, quant),
-                quantTag = quant,
-                archHint = flavor.wire,
-                metadata = mapOf("ocrFlavor" to flavor.wire)
-            )
-        }
-
-        // 5.5 Embedding GGUF models (BERT / BGE / Nomic-BERT / Qwen3-Embedding / E5 / GTE / MiniLM)
-        val combinedNameForEmb = (lower + " " + (header?.modelName?.lowercase(Locale.ROOT) ?: "")).trim()
-        if (arch in EMBEDDING_ARCHS ||
-            combinedNameForEmb.contains("embedding") ||
-            combinedNameForEmb.contains("bge-") || combinedNameForEmb.contains("bge_") ||
-            combinedNameForEmb.contains("nomic-embed") || combinedNameForEmb.contains("m3e-") ||
-            combinedNameForEmb.contains("gte-") || combinedNameForEmb.contains("e5-") ||
-            combinedNameForEmb.contains("minilm")
-        ) {
-            return LocalModelClassification(
-                suggestedType = HubModelType.Embedding,
-                confidence = LocalImportConfidence.High,
-                displayName = formatLocalDisplayName(baseTitle, quant),
-                quantTag = quant,
-                archHint = arch ?: "embedding"
-            )
-        }
-
-        // 6. Decision models (Elephant-1 / OneJev)
-        val combinedName = (lower + " " + (header?.modelName?.lowercase(Locale.ROOT) ?: "")).trim()
-        if (combinedName.contains("elephant") || combinedName.contains("onejev")) {
-            return LocalModelClassification(
-                suggestedType = HubModelType.DecisionGguf,
-                confidence = LocalImportConfidence.High,
-                displayName = formatLocalDisplayName(baseTitle, quant),
-                quantTag = quant,
-                archHint = arch
-            )
-        }
-
-        // 7. Standard GGUF Chat LLM (confirmed by header general.architecture)
-        if (arch != null && arch in LLM_ARCHS) {
-            return LocalModelClassification(
-                suggestedType = HubModelType.GgufChat,
-                confidence = LocalImportConfidence.High,
-                displayName = formatLocalDisplayName(baseTitle, quant),
-                quantTag = quant,
-                archHint = arch
-            )
-        }
-
-        // 8. Fallback for unrecognized GGUF
-        return LocalModelClassification(
-            suggestedType = HubModelType.GgufChat,
-            confidence = if (header != null) LocalImportConfidence.Medium else LocalImportConfidence.Low,
-            displayName = formatLocalDisplayName(baseTitle, quant),
-            quantTag = quant,
-            archHint = arch
-        )
+        if ("elephant" in combinedName || "onejev" in combinedName) return mk(HubModelType.DecisionGguf)
+        if (arch != null && arch in LLM_ARCHS) return mk(HubModelType.GgufChat)
+        return mk(HubModelType.GgufChat, conf = if (header != null) LocalImportConfidence.Medium else LocalImportConfidence.Low)
     }
 
     private fun detectCompanionSharedKey(lower: String): String? = when {
-        lower.contains("pi_h3_2step") || lower.contains("pi-h3-2step") -> HubCompanionArtifacts.PI_H3_2STEP_ADAPTER.sharedCompanionKey
-        lower.contains("pi_h3_4step") || lower.contains("pi-h3-4step") -> HubCompanionArtifacts.PI_H3_4STEP_ADAPTER.sharedCompanionKey
-        lower.contains("minimax_h3_video_vae") -> HubCompanionArtifacts.MINIMAX_H3_VIDEO_VAE.sharedCompanionKey
-        lower.contains("minimax_h3_audio_vae") -> HubCompanionArtifacts.MINIMAX_H3_AUDIO_VAE.sharedCompanionKey
-        lower.contains("taew2_2") -> HubCompanionArtifacts.TAE_WAN2_2.sharedCompanionKey
-        lower.contains("taew2_1") -> HubCompanionArtifacts.TAE_WAN2_1.sharedCompanionKey
-        lower.contains("flux2") && lower.contains("ae") -> HubCompanionArtifacts.FLUX2_AE_VAE.sharedCompanionKey
-        lower == "ae.safetensors" || lower.contains("flux1_ae") || lower.contains("flux_ae") -> HubCompanionArtifacts.FLUX1_AE_VAE.sharedCompanionKey
+        "pi_h3_2step" in lower || "pi-h3-2step" in lower -> HubCompanionArtifacts.PI_H3_2STEP_ADAPTER.sharedCompanionKey
+        "pi_h3_4step" in lower || "pi-h3-4step" in lower -> HubCompanionArtifacts.PI_H3_4STEP_ADAPTER.sharedCompanionKey
+        "minimax_h3_video_vae" in lower -> HubCompanionArtifacts.MINIMAX_H3_VIDEO_VAE.sharedCompanionKey
+        "minimax_h3_audio_vae" in lower -> HubCompanionArtifacts.MINIMAX_H3_AUDIO_VAE.sharedCompanionKey
+        "taew2_2" in lower -> HubCompanionArtifacts.TAE_WAN2_2.sharedCompanionKey
+        "taew2_1" in lower -> HubCompanionArtifacts.TAE_WAN2_1.sharedCompanionKey
+        "flux2" in lower && "ae" in lower -> HubCompanionArtifacts.FLUX2_AE_VAE.sharedCompanionKey
+        lower == "ae.safetensors" || "flux1_ae" in lower || "flux_ae" in lower -> HubCompanionArtifacts.FLUX1_AE_VAE.sharedCompanionKey
         else -> null
     }
 
     private fun detectModularImageMetadata(lower: String): Pair<Map<String, String>, List<String>>? {
-        val isBase = lower.contains("base")
-        val isTurbo = lower.contains("turbo")
+        val isBase = "base" in lower; val isTurbo = "turbo" in lower
+        fun pair(arch: String, llmFile: HfDownloadFile, vaeFile: HfDownloadFile, steps: String, cfg: String, edit: Boolean = false): Pair<Map<String, String>, List<String>> {
+            val llm = llmFile.sharedCompanionKey.orEmpty(); val vae = vaeFile.sharedCompanionKey.orEmpty()
+            val meta = buildMap {
+                put("arch", arch); put("llmCompanion", llm); put("vaeCompanion", vae)
+                if (edit) put("supportsEdit", "true")
+                put("defaultSteps", steps); put("defaultCfg", cfg)
+            }
+            return meta to listOf(llm, vae).filter(String::isNotEmpty)
+        }
         return when {
-            lower.contains("flux-3") || lower.contains("flux3") || lower.contains("flux_3") -> {
-                val llm = HubCompanionArtifacts.QWEN3_VL_4B_INSTRUCT.sharedCompanionKey.orEmpty()
-                val vae = HubCompanionArtifacts.FLUX2_AE_VAE.sharedCompanionKey.orEmpty()
-                mapOf(
-                    "arch" to "flux3_klein",
-                    "llmCompanion" to llm,
-                    "vaeCompanion" to vae,
-                    "supportsEdit" to "true",
-                    "defaultSteps" to if (isBase) "20" else "16",
-                    "defaultCfg" to if (isBase) "3.5" else "1.0"
-                ) to listOf(llm, vae).filter { it.isNotEmpty() }
-            }
-            lower.contains("ernie-image") || lower.contains("ernie_image") -> {
-                val llm = HubCompanionArtifacts.MINISTRAL_3_3B_INSTRUCT.sharedCompanionKey.orEmpty()
-                val vae = HubCompanionArtifacts.FLUX2_AE_VAE.sharedCompanionKey.orEmpty()
-                mapOf(
-                    "arch" to "ernie_image",
-                    "llmCompanion" to llm,
-                    "vaeCompanion" to vae,
-                    "defaultSteps" to if (isTurbo) "8" else "20",
-                    "defaultCfg" to if (isTurbo) "1.0" else "5.0"
-                ) to listOf(llm, vae).filter { it.isNotEmpty() }
-            }
-            lower.contains("z-image") || lower.contains("z_image") -> {
-                val llm = HubCompanionArtifacts.QWEN3_4B_INSTRUCT_2507.sharedCompanionKey.orEmpty()
-                val vae = HubCompanionArtifacts.FLUX1_AE_VAE.sharedCompanionKey.orEmpty()
-                mapOf(
-                    "arch" to "z_image",
-                    "llmCompanion" to llm,
-                    "vaeCompanion" to vae,
-                    "defaultSteps" to if (isTurbo) "8" else "20",
-                    "defaultCfg" to if (isTurbo) "1.0" else "4.5"
-                ) to listOf(llm, vae).filter { it.isNotEmpty() }
-            }
-            (lower.contains("flux-2") || lower.contains("flux2") || lower.contains("flux_2")) && lower.contains("9b") -> {
-                val llm = HubCompanionArtifacts.QWEN3_8B_BASE_TE.sharedCompanionKey.orEmpty()
-                val vae = HubCompanionArtifacts.FLUX2_AE_VAE.sharedCompanionKey.orEmpty()
-                mapOf(
-                    "arch" to "flux2_klein_9b",
-                    "llmCompanion" to llm,
-                    "vaeCompanion" to vae,
-                    "supportsEdit" to "true",
-                    "defaultSteps" to if (isBase) "20" else "4",
-                    "defaultCfg" to if (isBase) "4.0" else "1.0"
-                ) to listOf(llm, vae).filter { it.isNotEmpty() }
-            }
-            lower.contains("flux-2") || lower.contains("flux2") || lower.contains("flux_2") -> {
-                val llm = HubCompanionArtifacts.QWEN3_4B_BASE_TE.sharedCompanionKey.orEmpty()
-                val vae = HubCompanionArtifacts.FLUX2_AE_VAE.sharedCompanionKey.orEmpty()
-                mapOf(
-                    "arch" to "flux2_klein",
-                    "llmCompanion" to llm,
-                    "vaeCompanion" to vae,
-                    "supportsEdit" to "true",
-                    "defaultSteps" to if (isBase) "20" else "4",
-                    "defaultCfg" to if (isBase) "4.0" else "1.0"
-                ) to listOf(llm, vae).filter { it.isNotEmpty() }
-            }
+            "flux-3" in lower || "flux3" in lower || "flux_3" in lower -> pair("flux3_klein", HubCompanionArtifacts.QWEN3_VL_4B_INSTRUCT, HubCompanionArtifacts.FLUX2_AE_VAE, if (isBase) "20" else "16", if (isBase) "3.5" else "1.0", edit = true)
+            "ernie-image" in lower || "ernie_image" in lower -> pair("ernie_image", HubCompanionArtifacts.MINISTRAL_3_3B_INSTRUCT, HubCompanionArtifacts.FLUX2_AE_VAE, if (isTurbo) "8" else "20", if (isTurbo) "1.0" else "5.0")
+            "z-image" in lower || "z_image" in lower -> pair("z_image", HubCompanionArtifacts.QWEN3_4B_INSTRUCT_2507, HubCompanionArtifacts.FLUX1_AE_VAE, if (isTurbo) "8" else "20", if (isTurbo) "1.0" else "4.5")
+            ("flux-2" in lower || "flux2" in lower || "flux_2" in lower) && "9b" in lower -> pair("flux2_klein_9b", HubCompanionArtifacts.QWEN3_8B_BASE_TE, HubCompanionArtifacts.FLUX2_AE_VAE, if (isBase) "20" else "4", if (isBase) "4.0" else "1.0", edit = true)
+            "flux-2" in lower || "flux2" in lower || "flux_2" in lower -> pair("flux2_klein", HubCompanionArtifacts.QWEN3_4B_BASE_TE, HubCompanionArtifacts.FLUX2_AE_VAE, if (isBase) "20" else "4", if (isBase) "4.0" else "1.0", edit = true)
             else -> null
         }
     }
 
-    private fun formatLocalDisplayName(base: String, quant: String?): String {
-        val trimmed = base.trim().take(64)
-        return if (!quant.isNullOrBlank() && !trimmed.contains(quant, ignoreCase = true)) {
-            "$trimmed · $quant".take(80)
-        } else {
-            trimmed.take(80)
-        }
-    }
+    private fun formatLocalDisplayName(base: String, quant: String?): String =
+        base.trim().take(64).let { if (!quant.isNullOrBlank() && !it.contains(quant, true)) "$it · $quant".take(80) else it.take(80) }
 
-    private fun fileTypeToQuantTag(ft: Int): String? = when (ft) {
-        0 -> "F32"
-        1 -> "F16"
-        2 -> "Q4_0"
-        3 -> "Q4_1"
-        7 -> "Q8_0"
-        8 -> "Q5_0"
-        9 -> "Q5_1"
-        10 -> "Q2_K"
-        11 -> "Q3_K_S"
-        12 -> "Q3_K_M"
-        13 -> "Q3_K_L"
-        14 -> "Q4_K_S"
-        15 -> "Q4_K_M"
-        16 -> "Q5_K_S"
-        17 -> "Q5_K_M"
-        18 -> "Q6_K"
-        19 -> "IQ2_XXS"
-        20 -> "IQ2_XS"
-        21 -> "Q2_K_S"
-        22 -> "IQ3_XS"
-        23 -> "IQ3_XXS"
-        24 -> "IQ1_S"
-        25 -> "IQ4_NL"
-        26 -> "IQ3_S"
-        27 -> "IQ3_M"
-        28 -> "IQ2_S"
-        29 -> "IQ2_M"
-        30 -> "IQ4_XS"
-        31 -> "IQ1_M"
-        32 -> "BF16"
-        else -> null
-    }
+    private val FILE_TYPE_QUANT = mapOf(
+        0 to "F32", 1 to "F16", 2 to "Q4_0", 3 to "Q4_1", 7 to "Q8_0", 8 to "Q5_0", 9 to "Q5_1",
+        10 to "Q2_K", 11 to "Q3_K_S", 12 to "Q3_K_M", 13 to "Q3_K_L", 14 to "Q4_K_S", 15 to "Q4_K_M",
+        16 to "Q5_K_S", 17 to "Q5_K_M", 18 to "Q6_K", 19 to "IQ2_XXS", 20 to "IQ2_XS", 21 to "Q2_K_S",
+        22 to "IQ3_XS", 23 to "IQ3_XXS", 24 to "IQ1_S", 25 to "IQ4_NL", 26 to "IQ3_S", 27 to "IQ3_M",
+        28 to "IQ2_S", 29 to "IQ2_M", 30 to "IQ4_XS", 31 to "IQ1_M", 32 to "BF16"
+    )
+    private fun fileTypeToQuantTag(ft: Int): String? = FILE_TYPE_QUANT[ft]
 
     private fun readKeyOrSkip(dis: DataInputStream): String? {
         val len = readLongLE(dis)

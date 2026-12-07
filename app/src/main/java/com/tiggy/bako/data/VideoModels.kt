@@ -194,9 +194,3 @@ data class VideoJob(
     val createdAt: Long = System.currentTimeMillis(),
     val completedAt: Long? = null
 )
-
-data class VideoLogEntry(
-    val timestamp: Long = System.currentTimeMillis(),
-    val message: String,
-    val level: String = "INFO"
-)

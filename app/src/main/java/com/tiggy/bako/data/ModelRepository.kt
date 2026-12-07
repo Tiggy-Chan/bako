@@ -2,18 +2,12 @@ package com.tiggy.bako.data
 
 import android.content.Context
 import android.net.Uri
-import android.os.StatFs
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
-import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
 
 /** Only verified manifests become active. Failed imports/downloads retain the previous model. */
@@ -31,191 +25,91 @@ class ModelRepository(
         get() = preferences.getString("revision", "main").orEmpty()
         set(value) { preferences.edit().putString("revision", value.trim().ifEmpty { "main" }).apply() }
 
+    private fun backupDir() = File(modelDir.parentFile, "${modelDir.name}.backup")
+
     fun readManifest(): ModelManifest? = runCatching {
         ModelManifest.fromJson(JSONObject(File(modelDir, "manifest.json").readText()))
     }.getOrNull()
 
     fun status(): ModelStatus {
-        recoverBackup()
+        ModelRepoUtils.recoverBackup(modelDir, backupDir())
         val manifest = readManifest()
-        if (manifest == null) return ModelStatus(modelDir, ModelManifest.empty(), 0, 0, false, "请下载或导入经过校验的 MNN 转换包")
+            ?: return ModelStatus(modelDir, ModelManifest.empty(), 0, 0, false, "请下载或导入经过校验的 MNN 转换包")
         val count = manifest.artifacts.count { File(modelDir, it.path).let { f -> f.isFile && f.length() == it.size } }
-        val verification = runCatching { JSONObject(File(modelDir, ".verified.json").readText()) }.getOrNull()
-        val verified = verification?.optString("manifestHash") == hash(File(modelDir, "manifest.json")) &&
-            manifest.artifacts.all { a ->
-                val f = File(modelDir, a.path)
-                verification?.optJSONObject(a.path)?.let { v ->
-                    v.optLong("size") == f.length() && v.optLong("modified") == f.lastModified() && v.optString("sha256") == a.sha256
-                } == true
-            }
+        val manifestHash = runCatching { ResumableHttpDownloader.sha256(File(modelDir, "manifest.json")) }.getOrNull().orEmpty()
+        val verified = ModelRepoUtils.isVerificationValid(modelDir, "manifestHash", manifestHash, manifest.artifacts.map { Triple(it.path, it.size, it.sha256) })
         val ready = count == manifest.artifacts.size && verified
-        return ModelStatus(modelDir, manifest, count, manifest.artifacts.size, ready, if (ready) "模型已校验，可以生成" else "${count}/${manifest.artifacts.size} 个文件；需要完整校验")
+        return ModelStatus(modelDir, manifest, count, manifest.artifacts.size, ready, if (ready) "模型已校验，可以生成" else "$count/${manifest.artifacts.size} 个文件；需要完整校验")
     }
 
     suspend fun download(onProgress: (String, Long, Long) -> Unit) = withContext(Dispatchers.IO) {
-        val repo = sourceRepo.trim()
-        val downloadRevision = revision
-        require(repo.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))) { "仓库格式为 owner/repo，必须是包含 manifest.json 的 MNN 仓库" }
-        val json = fetchJson(endpoint(repo, downloadRevision, "manifest.json"))
+        val repo = sourceRepo.trim(); val rev = revision; val hub = hubPreferences.current()
+        require(REPO_REGEX.matches(repo)) { "仓库格式为 owner/repo，必须是包含 manifest.json 的 MNN 仓库" }
+        val json = JSONObject(ResumableHttpDownloader.fetchText(HubUrlRewriter.resolveFileUrl(repo, rev, "manifest.json", hub), hub, maxBytes = ModelRepoUtils.MAX_MANIFEST_BYTES))
         val manifest = ModelManifest.fromJson(json)
-        val staging = File(modelDir.parentFile, "${modelDir.name}.downloading")
-        staging.mkdirs()
+        val staging = File(modelDir.parentFile, "${modelDir.name}.downloading").apply { mkdirs() }
         val total = manifest.artifacts.sumOf { it.size }
-        val remaining = manifest.artifacts.sumOf { artifact ->
-            val target = File(staging, artifact.path)
-            if (target.isFile && matches(target, artifact)) 0L
-            else (artifact.size - File(staging, artifact.path + ".part").length()).coerceAtLeast(0L)
+        val remaining = manifest.artifacts.sumOf { a ->
+            val t = File(staging, a.path)
+            if (ModelRepoUtils.matchesSha(t, a.size, a.sha256, coroutineContext)) 0L else ModelRepoUtils.remainingResumeBytes(t, a.size, a.sha256)
         }
-        check(StatFs(staging.path).availableBytes > remaining + 512L * 1024 * 1024) {
-            "空间不足，需至少 ${String.format(java.util.Locale.US, "%.2f", remaining / 1_000_000_000.0)} GB 及 512MB 余量"
-        }
+        ModelRepoUtils.ensureSpace(staging, remaining)
         var completed = 0L
-        for (artifact in manifest.artifacts) {
+        for (a in manifest.artifacts) {
             coroutineContext.ensureActive()
-            val target = safeChild(staging, artifact.path)
-            if (!(target.isFile && matches(target, artifact))) {
-                downloadOne(endpoint(repo, downloadRevision, artifact.path), artifact, target) { done ->
-                    onProgress(artifact.path, completed + done, total)
+            val target = ModelRepoUtils.safeChild(staging, a.path)
+            if (!ModelRepoUtils.matchesSha(target, a.size, a.sha256, coroutineContext)) {
+                ModelRepoUtils.downloadVerifiedArtifact(HubUrlRewriter.resolveFileUrl(repo, rev, a.path, hub), target, a.size, a.sha256, a.path, hub, coroutineContext) { done ->
+                    onProgress(a.path, completed + done, total)
                 }
             }
-            completed += artifact.size
-            onProgress(artifact.path, completed, total)
+            completed += a.size
+            onProgress(a.path, completed, total)
         }
         File(staging, "manifest.json").writeText(json.toString(2))
         verifyDirectory(staging, manifest) { onProgress("校验 $it", completed, total) }
-        activate(staging)
+        ModelRepoUtils.activateDirectory(staging, modelDir, backupDir(), "无法激活模型，已恢复之前的模型")
     }
 
     suspend fun importTree(uri: Uri, onProgress: (String) -> Unit) = withContext(Dispatchers.IO) {
         val root = DocumentFile.fromTreeUri(context, uri) ?: error("无法打开所选目录")
-        val manifestDocument = root.findFile("manifest.json") ?: error("目录缺少 manifest.json；请先在电脑完成转换")
-        val manifestText = context.contentResolver.openInputStream(manifestDocument.uri).use { it!!.bufferedReader().readText() }
+        val manifestDoc = root.findFile("manifest.json") ?: error("目录缺少 manifest.json；请先在电脑完成转换")
+        val manifestText = context.contentResolver.openInputStream(manifestDoc.uri)!!.use { ResumableHttpDownloader.readLimited(it, ModelRepoUtils.MAX_MANIFEST_BYTES) }
         val manifest = ModelManifest.fromJson(JSONObject(manifestText))
-        val staging = File(modelDir.parentFile, "${modelDir.name}.importing")
-        staging.deleteRecursively()
-        staging.mkdirs()
-        check(StatFs(staging.path).availableBytes > manifest.artifacts.sumOf { it.size } + 512L * 1024 * 1024) { "空间不足以导入模型" }
-        manifest.artifacts.forEachIndexed { index, artifact ->
+        val staging = File(modelDir.parentFile, "${modelDir.name}.importing").apply { deleteRecursively(); mkdirs() }
+        ModelRepoUtils.ensureSpace(staging, manifest.artifacts.sumOf { it.size })
+        manifest.artifacts.forEachIndexed { idx, a ->
             coroutineContext.ensureActive()
-            val source = findDocument(root, artifact.path) ?: error("本地目录缺少 ${artifact.path}")
-            val target = safeChild(staging, artifact.path)
-            target.parentFile!!.mkdirs()
-            context.contentResolver.openInputStream(source.uri).use { input ->
-                requireNotNull(input)
-                target.outputStream().use { output ->
-                    val buffer = ByteArray(1 shl 20)
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val n = input.read(buffer)
-                        if (n <= 0) break
-                        output.write(buffer, 0, n)
-                    }
-                }
-            }
-            onProgress("导入 ${index + 1}/${manifest.artifacts.size}：${artifact.path}")
-            check(matches(target, artifact)) { "${artifact.path} 大小或 SHA-256 不匹配" }
+            val src = ModelRepoUtils.findDocument(root, a.path) ?: error("本地目录缺少 ${a.path}")
+            val target = ModelRepoUtils.safeChild(staging, a.path).apply { parentFile!!.mkdirs() }
+            context.contentResolver.openInputStream(src.uri)!!.use { inp -> target.outputStream().use { out -> ModelRepoUtils.copyBounded(inp, out, a.size, coroutineContext) } }
+            onProgress("导入 ${idx + 1}/${manifest.artifacts.size}：${a.path}")
+            check(ModelRepoUtils.matchesSha(target, a.size, a.sha256, coroutineContext)) { "${a.path} 大小或 SHA-256 不匹配" }
         }
         File(staging, "manifest.json").writeText(manifestText)
         recordVerification(staging, manifest)
-        activate(staging)
+        ModelRepoUtils.activateDirectory(staging, modelDir, backupDir(), "无法激活模型，已恢复之前的模型")
     }
 
     suspend fun verify(onProgress: (String) -> Unit) = withContext(Dispatchers.IO) {
-        val manifest = readManifest() ?: error("没有有效的模型清单")
-        verifyDirectory(modelDir, manifest, onProgress)
+        verifyDirectory(modelDir, readManifest() ?: error("没有有效的模型清单"), onProgress)
     }
 
     fun delete() {
         if (modelDir.exists()) check(modelDir.deleteRecursively()) { "无法删除 Qwen 模型" }
-        File(modelDir.parentFile, "${modelDir.name}.downloading").deleteRecursively()
-        File(modelDir.parentFile, "${modelDir.name}.importing").deleteRecursively()
-        File(modelDir.parentFile, "${modelDir.name}.backup").deleteRecursively()
+        listOf(".downloading", ".importing", ".backup").forEach { File(modelDir.parentFile, "${modelDir.name}$it").deleteRecursively() }
     }
 
     private suspend fun verifyDirectory(root: File, manifest: ModelManifest, onProgress: (String) -> Unit) {
         for (a in manifest.artifacts) {
-            coroutineContext.ensureActive()
-            onProgress(a.path)
-            check(matches(safeChild(root, a.path), a)) { "${a.path} 校验失败" }
+            coroutineContext.ensureActive(); onProgress(a.path)
+            check(ModelRepoUtils.matchesSha(ModelRepoUtils.safeChild(root, a.path), a.size, a.sha256, coroutineContext)) { "${a.path} 校验失败" }
         }
         recordVerification(root, manifest)
     }
 
-    private fun recordVerification(root: File, manifest: ModelManifest) {
-        val json = JSONObject().put("manifestHash", hash(File(root, "manifest.json")))
-        manifest.artifacts.forEach { a ->
-            val f = File(root, a.path)
-            json.put(a.path, JSONObject().put("size", f.length()).put("modified", f.lastModified()).put("sha256", a.sha256))
-        }
-        File(root, ".verified.json").writeText(json.toString())
-    }
+    private fun recordVerification(root: File, manifest: ModelManifest) =
+        ModelRepoUtils.writeVerificationStamp(root, "manifestHash", ResumableHttpDownloader.sha256(File(root, "manifest.json")), manifest.artifacts.map { Triple(it.path, it.size, it.sha256) })
 
-    private fun activate(staging: File) {
-        val backup = File(modelDir.parentFile, "${modelDir.name}.backup")
-        backup.deleteRecursively()
-        if (modelDir.exists()) check(modelDir.renameTo(backup)) { "无法备份现有模型" }
-        if (!staging.renameTo(modelDir)) {
-            backup.renameTo(modelDir)
-            error("无法激活模型，已恢复之前的模型")
-        }
-        backup.deleteRecursively()
-    }
-
-    private fun recoverBackup() {
-        val backup = File(modelDir.parentFile, "${modelDir.name}.backup")
-        if (!modelDir.exists() && backup.exists()) backup.renameTo(modelDir)
-    }
-
-    private fun fetchJson(url: String): JSONObject {
-        val text = ResumableHttpDownloader.fetchText(url, hubPreferences.current(), maxBytes = 256 * 1024)
-        return JSONObject(text)
-    }
-
-    private suspend fun downloadOne(url: String, artifact: ModelArtifact, target: File, progress: (Long) -> Unit) {
-        target.parentFile!!.mkdirs()
-        val part = File(target.path + ".part")
-        val identity = File(target.path + ".resume")
-        if (identity.takeIf { it.isFile }?.readText() != artifact.sha256 || part.length() > artifact.size) part.delete()
-        identity.writeText(artifact.sha256)
-        if (part.length() == artifact.size && matches(part, artifact)) {
-            target.delete(); check(part.renameTo(target)); identity.delete(); return
-        }
-        ResumableHttpDownloader.download(
-            url = url,
-            part = part,
-            expectedSize = artifact.size,
-            operation = coroutineContext,
-            hubSettings = hubPreferences.current()
-        ) { done, _ -> progress(done) }
-        if (!matches(part, artifact)) { part.delete(); error("${artifact.path} 校验失败，请重新下载") }
-        target.delete(); check(part.renameTo(target)); identity.delete()
-    }
-
-    private fun File.outputStream(append: Boolean) = java.io.FileOutputStream(this, append)
-    private fun matches(file: File, artifact: ModelArtifact) = file.isFile && file.length() == artifact.size && hash(file) == artifact.sha256
-    private fun hash(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(1 shl 20)
-            while (true) { val n = input.read(buffer); if (n <= 0) break; digest.update(buffer, 0, n) }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-    private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 30_000; readTimeout = 60_000
-        setRequestProperty("Accept-Encoding", "identity"); instanceFollowRedirects = true
-    }
-    private fun endpoint(repo: String, revision: String, path: String): String =
-        HubUrlRewriter.resolveFileUrl(repo, revision, path, hubPreferences.current())
-    private fun safeChild(root: File, path: String): File {
-        require(ModelManifest.validPath(path))
-        val target = File(root, path).canonicalFile
-        require(target.path.startsWith(root.canonicalPath + File.separator))
-        return target
-    }
-    private fun findDocument(root: DocumentFile, path: String): DocumentFile? {
-        var current = root
-        for (name in path.split('/')) current = current.findFile(name) ?: return null
-        return current
-    }
+    private companion object { val REPO_REGEX = Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+") }
 }

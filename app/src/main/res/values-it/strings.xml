@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Bako</string>
-    <string name="nav_workspaces">Spazi</string>
     <string name="nav_chat">Chat</string>
     <string name="nav_decision">Decisione</string>
     <string name="nav_image">Immagine</string>
@@ -12,7 +11,6 @@
     <string name="nav_settings">Impostazioni</string>
     <string name="nav_about">Info</string>
     <string name="sidebar_new_chat">Nuova chat</string>
-    <string name="sidebar_recent_chats">Chat recenti</string>
     <string name="sidebar_chat_actions">Azioni</string>
     <string name="sidebar_rename_title">Rinomina</string>
     <string name="sidebar_delete_chat_title">Eliminare questa chat?</string>
@@ -591,7 +589,6 @@
     <string name="chat_doc_reading">Lettura del documento…</string>
     <string name="chat_doc_summarize">Riassumi</string>
     <string name="chat_doc_keypoints">Punti chiave</string>
-    <string name="chat_doc_ask_placeholder">Fai una domanda su questo documento</string>
     <string name="chat_doc_remove">Rimuovi documento</string>
     <string name="chat_doc_chars_fmt">%1$d caratteri estratti</string>
     <string name="chat_doc_scanned_pdf_warn">Nessun testo estraibile trovato (forse PDF scansionato)</string>

@@ -44,17 +44,6 @@ data class RemotePairResult(
     val serverId: String
 )
 
-data class RemoteJobProgress(
-    val status: String,
-    val progressText: String,
-    val progressFraction: Float?,
-    val modelId: String?,
-    val summary: String?,
-    val artifactUrl: String?,
-    val artifactMime: String?,
-    val error: String?
-)
-
 /**
  * Full-featured HTTP/SSE client implementing [LocalApiBackend] against another phone's
  * Bako [com.tiggy.bako.api.LocalApiServer].

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Bako</string>
-    <string name="nav_workspaces">작업 공간</string>
     <string name="nav_chat">대화</string>
     <string name="nav_decision">의사결정</string>
     <string name="nav_image">이미지</string>
@@ -12,7 +11,6 @@
     <string name="nav_settings">설정</string>
     <string name="nav_about">정보</string>
     <string name="sidebar_new_chat">새 대화</string>
-    <string name="sidebar_recent_chats">최근 대화</string>
     <string name="sidebar_chat_actions">대화 작업</string>
     <string name="sidebar_rename_title">이름 변경</string>
     <string name="sidebar_delete_chat_title">이 대화를 삭제할까요?</string>
@@ -591,7 +589,6 @@
     <string name="chat_doc_reading">문서 분석 중…</string>
     <string name="chat_doc_summarize">요약 생성</string>
     <string name="chat_doc_keypoints">핵심 정리</string>
-    <string name="chat_doc_ask_placeholder">이 문서에 대해 질문하기</string>
     <string name="chat_doc_remove">문서 제거</string>
     <string name="chat_doc_chars_fmt">%1$d자 추출됨</string>
     <string name="chat_doc_scanned_pdf_warn">추출 가능한 텍스트가 없습니다 (스캔된 PDF일 수 있음)</string>
