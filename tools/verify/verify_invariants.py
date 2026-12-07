@@ -37,6 +37,50 @@ def run_z3(smt2: str) -> tuple[str, str]:
     first = out.splitlines()[0].strip() if out else "error"
     return first, out + ("\n" + proc.stderr.strip() if proc.stderr.strip() else "")
 PROOFS: List[ProofTask] = [
+    ProofTask(
+        "CE-18 (Pre-fix INV-1b)",
+        "Pre-fix ShouldOffloadKqvToHexagon(ctx<=65536) offloads 4480 MiB FP16 KV onto 1x HTP0, overflowing 3000 MiB IOVA",
+        "sat",
+        """
+        (set-logic QF_NIA)
+        (declare-const ctxLen Int)
+        (declare-const sessions Int)
+        (declare-const wPerSess Int)
+        (declare-const compBytes Int)
+        (declare-const kvPerSess Int)
+        (declare-const oldOffload Bool)
+        (assert (and (>= ctxLen 512) (<= ctxLen 65536)))
+        (assert (and (>= sessions 1) (<= sessions 4)))
+        (assert (and (>= wPerSess 0) (>= compBytes 0) (> kvPerSess 0)))
+        ; Pre-fix rule ignored kvPerSess whenever ctxLen <= 65536
+        (assert (= oldOffload (<= ctxLen 65536)))
+        ; Violation: oldOffload is true even though wPerSess + compBytes + kvPerSess > 3000 MiB
+        (assert oldOffload)
+        (assert (> (+ wPerSess compBytes kvPerSess) 3000))
+        (check-sat)
+        (get-model)
+        """,
+    ),
+    ProofTask(
+        "INV-1b (Post-fix)",
+        "Post-fix ShouldOffloadKqvToHexagon guarantees wPerSess + compBytes + max(kvPerSess, 200) <= 3000 MiB whenever offload_kqv=true",
+        "unsat",
+        """
+        (set-logic QF_LIA)
+        (declare-const ctxLen Int)
+        (declare-const wPerSess Int)
+        (declare-const compBytes Int)
+        (declare-const kvPerSess Int)
+        (declare-const kvOrOv Int)
+        (declare-const offload Bool)
+        (assert (and (>= wPerSess 0) (>= compBytes 0) (> kvPerSess 0)))
+        (assert (= kvOrOv (ite (> kvPerSess 200) kvPerSess 200)))
+        (assert (= offload (and (<= ctxLen 65536) (<= (+ wPerSess compBytes kvOrOv) 3000))))
+        ; Negated invariant: offload=true yet session footprint > 3000 MiB or ctxLen > 65536
+        (assert (and offload (or (> ctxLen 65536) (> (+ wPerSess compBytes kvPerSess) 3000))))
+        (check-sat)
+        """,
+    ),
     # ------------------------------------------------------------------
     # INV-1 (C++ runtime/core): Hexagon HTP IOVA safety + zero-layer / overflow CE
     # ------------------------------------------------------------------

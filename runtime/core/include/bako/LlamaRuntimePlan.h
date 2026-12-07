@@ -16,11 +16,43 @@ namespace omni::plan {
 constexpr uint64_t kMiB = 1024ULL * 1024ULL;
 constexpr uint64_t kGiB = 1024ULL * kMiB;
 constexpr int32_t kMaxSupportedContextTokens = 1048576; // 1M native context (Qwen4-35B-A3B)
-// Formal Hexagon KV offload policy:
-// At n_ctx <= 65536, Q8_0 KV fits inside 4x HTP v75 session IOVA alongside 10.2 GiB weights.
-// Above 65536 (128K..1M), keep all weights on HTP NPU and place the large KV cache in host LPDDR5X RAM
-// so per-session HTP IOVA never exceeds the 3192 MiB hardware window.
-constexpr bool ShouldOffloadKqvToHexagon(int32_t ctxLen, bool usingHexagon) { return !usingHexagon || ctxLen <= 65536; }
+constexpr size_t kMaxHexagonSessions = 4;
+// Snapdragon 8 Gen 3 (HTP v75) virtual session window is ~3192 MiB (3347095552 B);
+// keep 192 MiB safety headroom below hardware vmem so fastrpc_mmap never overflows.
+constexpr uint64_t kHexagonSessionVmemSafeBytes = 3000ULL * kMiB;
+constexpr uint64_t kHexagonOverheadBytes = 200ULL * kMiB;       // KV + RS + MTP + fragmentation
+constexpr uint64_t kHexagonComputeUbatch128Bytes = 1080ULL * kMiB;
+constexpr uint64_t kHexagonComputeUbatch64Bytes = 180ULL * kMiB;
+// Exact ggml block-size KV cache footprint estimator (FP16=2 B, Q8_0=34/32 B, Q4_0=18/32 B per element).
+constexpr uint64_t EstimateKvCacheBytes(int32_t kvLayers, int32_t nHeadKv, int32_t headDimK, int32_t headDimV, int32_t ctxLen, int kvQuantMode) {
+    if (kvLayers <= 0 || nHeadKv <= 0 || ctxLen <= 0 || headDimK < 0 || headDimV < 0) return 0ULL;
+    const uint64_t dimSum = static_cast<uint64_t>(headDimK) + static_cast<uint64_t>(headDimV);
+    if (dimSum == 0ULL) return 0ULL;
+    constexpr uint64_t kMaxSafe = std::numeric_limits<uint64_t>::max() / 34ULL;
+    auto mulSat = [&](uint64_t a, uint64_t b) -> uint64_t { return (b != 0ULL && a > kMaxSafe / b) ? kMaxSafe : a * b; };
+    uint64_t elems = mulSat(static_cast<uint64_t>(kvLayers), static_cast<uint64_t>(nHeadKv));
+    elems = mulSat(elems, dimSum); elems = mulSat(elems, static_cast<uint64_t>(ctxLen));
+    if (kvQuantMode == 2) return (elems * 18ULL + 31ULL) / 32ULL;
+    if (kvQuantMode == 1) return (elems * 34ULL + 31ULL) / 32ULL;
+    return elems * 2ULL;
+}
+// Formal Hexagon KV offload policy (INV-1b / CE-18):
+// Keeps KV on HTP NPU only when ctxLen <= 65536 AND per-session weights + compute + max(KV, overhead) <= 3000 MiB.
+// Prevents dense FP16 models (e.g. Qwen3-0.6B @ 40K = 4480 MiB KV on 1x HTP0) from overflowing HTP v75 IOVA.
+constexpr bool ShouldOffloadKqvToHexagon(int32_t ctxLen, bool usingHexagon, uint64_t kvCacheBytes = 0ULL,
+        size_t sessions = 1, uint64_t weightsBytes = 0ULL, uint64_t computeBytes = 0ULL) {
+    if (!usingHexagon) return true;
+    if (ctxLen > 65536) return false;
+    if (kvCacheBytes == 0ULL) return true;
+    const uint64_t s = static_cast<uint64_t>(sessions > 0 ? sessions : 1);
+    const uint64_t wPerSess = (weightsBytes / s) + ((weightsBytes % s) != 0ULL ? 1ULL : 0ULL);
+    const uint64_t kvPerSess = (kvCacheBytes / s) + ((kvCacheBytes % s) != 0ULL ? 1ULL : 0ULL);
+    const uint64_t kvOrOverhead = kvPerSess > kHexagonOverheadBytes ? kvPerSess : kHexagonOverheadBytes;
+    if (wPerSess > kHexagonSessionVmemSafeBytes || computeBytes > kHexagonSessionVmemSafeBytes || kvOrOverhead > kHexagonSessionVmemSafeBytes) return false;
+    const uint64_t used = wPerSess + computeBytes;
+    if (used > kHexagonSessionVmemSafeBytes) return false;
+    return kvOrOverhead <= kHexagonSessionVmemSafeBytes - used;
+}
 // Formal ultra-long context Hexagon compute scratchpad bound:
 // With patches/llama-offload-kqv-flash-attn.patch keeping KV/QSA/flash-attn on CPU when offload_kqv=false,
 // HTP compute scratchpads drop to ~7-16 MiB even at 1M; capping ubatch <= 64 keeps CPU sparse mask
@@ -41,13 +73,6 @@ constexpr int ResolvePreferredKvQuantMode(bool isQwen4, int32_t ctxLen, int requ
     if (isQwen4 && requestedKvMode == 0) return (ctxLen >= 262144) ? 2 : 1;
     return requestedKvMode;
 }
-constexpr size_t kMaxHexagonSessions = 4;
-// Snapdragon 8 Gen 3 (HTP v75) virtual session window is ~3192 MiB (3347095552 B);
-// keep 192 MiB safety headroom below hardware vmem so fastrpc_mmap never overflows.
-constexpr uint64_t kHexagonSessionVmemSafeBytes = 3000ULL * kMiB;
-constexpr uint64_t kHexagonOverheadBytes = 200ULL * kMiB;       // KV + RS + MTP + fragmentation
-constexpr uint64_t kHexagonComputeUbatch128Bytes = 1080ULL * kMiB;
-constexpr uint64_t kHexagonComputeUbatch64Bytes = 180ULL * kMiB;
 struct SplitGgufInfo {
     bool isSplit = false;
     std::string prefix;

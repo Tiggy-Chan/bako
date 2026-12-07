@@ -131,6 +131,9 @@ struct ModelPreloadInfo {
     uint64_t hexagonSupportedBytes = 0;
     int32_t blockCount = 0;
     int32_t expertCount = 0;
+    int32_t headDimK = 0;
+    int32_t headDimV = 0;
+    int32_t fullAttnInterval = 0;
     bool hasLazyPleShard = false;
     std::string arch;
 };
@@ -178,6 +181,8 @@ ModelPreloadInfo InspectModelPreloadInfo(const std::string& modelPath, std::erro
             if (archKey >= 0 && gguf_get_kv_type(ctx, archKey) == GGUF_TYPE_STRING) {
                 if (const char* s = gguf_get_val_str(ctx, archKey)) {
                     info.arch = s; info.blockCount = ReadGgufIntMeta(ctx, (info.arch + ".block_count").c_str()); info.expertCount = ReadGgufIntMeta(ctx, (info.arch + ".expert_count").c_str());
+                    info.headDimK = ReadGgufIntMeta(ctx, (info.arch + ".attention.key_length").c_str()); info.headDimV = ReadGgufIntMeta(ctx, (info.arch + ".attention.value_length").c_str());
+                    info.fullAttnInterval = ReadGgufIntMeta(ctx, (info.arch + ".full_attention_interval").c_str());
                 }
             }
         }
@@ -819,6 +824,15 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
         const int prefKv = ResolvePreferredKvQuantMode(isQwen4, effectiveCtx, kvQuantMode);
         const int32_t initBatch = hexPlan.valid ? hexPlan.nBatch : kDefaultBatchSize;
         const int32_t initUbatch = ResolveUltraLongContextUbatch(effectiveCtx, hexPlan.valid ? hexPlan.nUbatch : initBatch, hexPlan.valid);
+        const int32_t nLayer = std::max(0, llama_model_n_layer(impl_->model));
+        const int32_t kvLayers = (preload.fullAttnInterval > 1 && nLayer > 0) ? ((nLayer + preload.fullAttnInterval - 1) / preload.fullAttnInterval) : nLayer;
+        const int32_t nHead = std::max(1, llama_model_n_head(impl_->model));
+        const int32_t nHeadKv = std::max(0, llama_model_n_head_kv(impl_->model));
+        const int32_t defHeadDim = std::max(64, llama_model_n_embd(impl_->model) / nHead);
+        const int32_t dimK = preload.headDimK > 0 ? preload.headDimK : defHeadDim;
+        const int32_t dimV = preload.headDimV > 0 ? preload.headDimV : dimK;
+        const uint64_t hexWeights = (preload.hexagonSupportedBytes > 0) ? preload.hexagonSupportedBytes : preload.activeTrunkBytes;
+        const uint64_t hexCompute = (preload.activeTrunkBytes <= 3ULL * kGiB) ? (400ULL * kMiB) : (hexPlan.nUbatch >= 128 ? kHexagonComputeUbatch128Bytes : kHexagonComputeUbatch64Bytes);
         auto makeCtx = [&](int ctxLen, int kvMode, int32_t bat, int32_t ubat, bool isMtp) -> llama_context* {
             auto cp = llama_context_default_params();
             if (isMtp) cp.ctx_type = LLAMA_CONTEXT_TYPE_MTP;
@@ -828,7 +842,8 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             cp.n_rs_seq = isMtp ? 0u : (ShouldEnableMtpForContext(ctxLen, nMtpLayers) ? 6u : 2u); cp.n_threads = decThreads; cp.n_threads_batch = batThreads;
             cp.flash_attn_type = isQwen4 ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
             if (kvMode == 1) { cp.type_k = GGML_TYPE_Q8_0; cp.type_v = GGML_TYPE_Q8_0; } else if (kvMode == 2) { cp.type_k = GGML_TYPE_Q4_0; cp.type_v = GGML_TYPE_Q4_0; }
-            cp.offload_kqv = offloadActive && ShouldOffloadKqvToHexagon(ctxLen, hexPlan.valid); cp.op_offload = offloadActive;
+            const uint64_t kvBytes = isMtp ? 0ULL : EstimateKvCacheBytes(kvLayers, nHeadKv, dimK, dimV, ctxLen, kvMode);
+            cp.offload_kqv = offloadActive && ShouldOffloadKqvToHexagon(ctxLen, hexPlan.valid, kvBytes, hexPlan.neededSessions, hexWeights, hexCompute); cp.op_offload = offloadActive;
             cp.abort_callback = [](void* d) { return static_cast<std::atomic<bool>*>(d)->load(); };
             cp.abort_callback_data = &impl_->cancelled;
             return llama_init_from_model(impl_->model, cp);

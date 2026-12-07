@@ -374,7 +374,37 @@ static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
         assert(d.accepted && d.tokenId == 7);
     }
 
-    std::printf("[PASS] Prompt N-gram O(1) index + Qwen4 template balance + UTF-8 + huge-float proofs\n");
+    // CE-18 / INV-1b real-hardware counterexample (Snapdragon 8 Gen 3 HTP v75):
+    // Qwen3-0.6B dense FP16 KV @ 40960 ctx = 4480 MiB on 1x HTP0 > 3000 MiB safe IOVA -> MUST keep KV on host RAM!
+    {
+        const uint64_t qwen3Kv = EstimateKvCacheBytes(28, 8, 128, 128, 40960, 0);
+        assert(qwen3Kv == 4480ULL * kMiB);
+        assert(!ShouldOffloadKqvToHexagon(40960, true, qwen3Kv, 1, 407ULL * kMiB, 400ULL * kMiB));
+        // At 4096 ctx (448 MiB KV), Qwen3-0.6B comfortably fits inside HTP0 safe IOVA.
+        const uint64_t qwen3Kv4k = EstimateKvCacheBytes(28, 8, 128, 128, 4096, 0);
+        assert(qwen3Kv4k == 448ULL * kMiB);
+        assert(ShouldOffloadKqvToHexagon(4096, true, qwen3Kv4k, 1, 407ULL * kMiB, 400ULL * kMiB));
+        // Qwen4-35B-A3B hybrid (10 full-attn layers, Q8_0 @ 65536 across 4x HTP sessions = 170 MiB/session) MUST still offload KV.
+        const uint64_t qwen4Kv64k = EstimateKvCacheBytes(10, 2, 256, 256, 65536, 1);
+        assert(qwen4Kv64k == 680ULL * kMiB);
+        assert(ShouldOffloadKqvToHexagon(65536, true, qwen4Kv64k, 4, 10444ULL * kMiB, kHexagonComputeUbatch64Bytes));
+        // 10,000 randomized KV-IOVA invariant checks
+        for (int iter = 0; iter < 10000; ++iter) {
+            const int32_t ctx = 512 + static_cast<int32_t>(rng() % 131072);
+            const size_t sess = 1 + (rng() % 4);
+            const uint64_t w = (rng() % (16ULL * 1024ULL)) * kMiB;
+            const uint64_t comp = (rng() % 2 == 0) ? (400ULL * kMiB) : kHexagonComputeUbatch64Bytes;
+            const uint64_t kv = EstimateKvCacheBytes(1 + static_cast<int32_t>(rng() % 64), 1 + static_cast<int32_t>(rng() % 16), 128, 128, ctx, static_cast<int>(rng() % 3));
+            if (ShouldOffloadKqvToHexagon(ctx, true, kv, sess, w, comp)) {
+                assert(ctx <= 65536);
+                const uint64_t wPer = (w + sess - 1) / sess;
+                const uint64_t kvPer = (kv + sess - 1) / sess;
+                assert(wPer + comp + std::max(kvPer, kHexagonOverheadBytes) <= kHexagonSessionVmemSafeBytes);
+            }
+        }
+    }
+
+    std::printf("[PASS] Prompt N-gram O(1) index + Qwen4 template balance + UTF-8 + huge-float + CE-18 KV-IOVA proofs\n");
 }
 
 int main() {
