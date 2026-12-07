@@ -46,9 +46,7 @@ import kotlin.math.roundToInt
  * Real controls attach [Modifier.spotlightAnchor] so bounds are measured in-place without
  * introducing extra recompositions during layout passes.
  */
-class SpotlightController(
-    val steps: List<SpotlightStepSpec> = SpotlightGeometry.DefaultSteps
-) {
+class SpotlightController(val steps: List<SpotlightStepSpec> = SpotlightGeometry.DefaultSteps) {
     var active by mutableStateOf(false)
         private set
     var stepIndex by mutableIntStateOf(0)
@@ -89,8 +87,7 @@ val LocalSpotlightController = staticCompositionLocalOf<SpotlightController?> { 
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable fun Modifier.spotlightAnchor(anchor: SpotlightAnchor): Modifier {
-    val controller = LocalSpotlightController.current ?: return this; val token = remember { Any() }
-    DisposableEffect(controller, anchor) { onDispose { controller.unregister(anchor, token) } }
+    val controller = LocalSpotlightController.current ?: return this; val token = remember { Any() }; DisposableEffect(controller, anchor) { onDispose { controller.unregister(anchor, token) } }
     val requester = remember { BringIntoViewRequester() }; val sizeHolder = remember { IntArray(2) }; val isCurrent = controller.currentStep?.anchor == anchor
     val extraMarginPx = with(LocalDensity.current) { 96.dp.toPx() }
     LaunchedEffect(isCurrent) {
@@ -103,9 +100,7 @@ val LocalSpotlightController = staticCompositionLocalOf<SpotlightController?> { 
         } catch (_: Throwable) {
         }
     }
-    return this.bringIntoViewRequester(requester).onGloballyPositioned { coords ->
-            sizeHolder[0] = coords.size.width; sizeHolder[1] = coords.size.height; controller.register(anchor, token, coords.boundsInRoot())
-        }
+    return this.bringIntoViewRequester(requester).onGloballyPositioned { coords -> sizeHolder[0] = coords.size.width; sizeHolder[1] = coords.size.height; controller.register(anchor, token, coords.boundsInRoot()) }
 }
 
 @StringRes
@@ -140,16 +135,12 @@ private fun SpotlightAnchor.bodyRes(): Int = when (this) {
  * Top-level spotlight overlay rendered inside the main edge-to-edge Activity window so coordinates
  * match every screen, drawer, and toolbar pixel-for-pixel.
  */
-@Composable fun SpotlightGuideOverlay(
-    controller: SpotlightController,
-    onPrepareDestination: suspend (SpotlightDestination) -> Unit
-) {
+@Composable fun SpotlightGuideOverlay(controller: SpotlightController, onPrepareDestination: suspend (SpotlightDestination) -> Unit) {
     val step = controller.currentStep ?: return; val density = LocalDensity.current; val layoutDir = LocalLayoutDirection.current; val focusManager = LocalFocusManager.current
     val palette = LocalOmniPalette.current; val safeInsets = WindowInsets.safeDrawing; var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }; var cardSize by remember { mutableStateOf(IntSize.Zero) }
     var settledCutout by remember { mutableStateOf<SpotlightBox?>(null) }; val cutoutAnim = remember { Animatable(Rect.Zero, Rect.VectorConverter) }
-    val cornerRadiusPx by animateFloatAsState(targetValue = with(density) { step.cornerRadiusDp.dp.toPx() },
-        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow), label = "spotlight-corner")
+    val cornerRadiusPx by animateFloatAsState(targetValue = with(density) { step.cornerRadiusDp.dp.toPx() }, animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow), label = "spotlight-corner")
     val padPx = with(density) { 5.dp.toPx() }; val edgeInsetPx = with(density) { 5.dp.toPx() }; val cardGapPx = with(density) { 14.dp.toPx() }
     val cardMarginPx = with(density) { 16.dp.toPx() }; val compactPhoneThresholdPx = with(density) { 600.dp.toPx() }
     BackHandler(enabled = controller.active) { if (controller.stepIndex > 0) controller.back() else controller.finish() }
@@ -186,18 +177,11 @@ private fun SpotlightAnchor.bodyRes(): Int = when (this) {
         } else { controller.skipMissing() }
     }
     val scrimColor = Color.Black.copy(alpha = if (palette.dark) 0.70f else 0.56f); val accentColor = OmniColors.Accent
-    Box(
-        modifier = Modifier.fillMaxSize().onGloballyPositioned { coords ->
-                overlayOrigin = coords.positionInRoot()
-            }
-            .onSizeChanged { viewportSize = it }
-            .pointerInput(Unit) { awaitPointerEventScope { while (true) { val event = awaitPointerEvent(PointerEventPass.Main); event.changes.forEach { it.consume() } } } }
-    ) {
+    Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { coords -> overlayOrigin = coords.positionInRoot() } .onSizeChanged { viewportSize = it }
+        .pointerInput(Unit) { awaitPointerEventScope { while (true) { val event = awaitPointerEvent(PointerEventPass.Main); event.changes.forEach { it.consume() } } } }) {
         val cutout = cutoutAnim.value; val hasCutout = settledCutout != null && cutout.width > 4f && cutout.height > 4f
         // Full-screen dim scrim with animated rounded spotlight cutout + crisp hairline highlight ring
-        Canvas(
-            modifier = Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-        ) {
+        Canvas(modifier = Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
             drawRect(scrimColor)
             if (hasCutout) {
                 val radius = CornerRadius(cornerRadiusPx, cornerRadiusPx); val topLeft = Offset(cutout.left, cutout.top); val size = Size(cutout.width, cutout.height)
@@ -220,75 +204,39 @@ private fun SpotlightAnchor.bodyRes(): Int = when (this) {
             val animatedOffset by animateIntOffsetAsState(targetValue = IntOffset(targetPos.x.roundToInt(), targetPos.y.roundToInt()),
                 animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow), label = "spotlight-card-offset")
             val availableCardWidthDp = with(density) { (safeRight - safeLeft).coerceAtLeast(180f).coerceAtMost(336.dp.toPx()).toDp() }
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = OmniColors.Raised,
-                border = BorderStroke(0.6.dp, OmniColors.Line),
-                shadowElevation = if (palette.dark) 12.dp else 16.dp,
-                modifier = Modifier.offset { animatedOffset }
-                    .width(availableCardWidthDp).onSizeChanged { cardSize = it }
-            ) {
+            Surface(shape = RoundedCornerShape(16.dp), color = OmniColors.Raised, border = BorderStroke(0.6.dp, OmniColors.Line), shadowElevation = if (palette.dark) 12.dp else 16.dp,
+                modifier = Modifier.offset { animatedOffset } .width(availableCardWidthDp).onSizeChanged { cardSize = it }) {
                 val isFirst = controller.stepIndex == 0; val isLast = controller.stepIndex >= controller.steps.lastIndex
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = OmniColors.AccentSoft
-                        ) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(shape = RoundedCornerShape(8.dp), color = OmniColors.AccentSoft) {
                             Text(text = tr(R.string.guide_step_fmt, controller.stepIndex + 1, controller.steps.size), color = OmniColors.Accent,
                                 style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                         }
                         Spacer(Modifier.weight(1f))
                         if (!isLast) {
-                            TextButton(
-                                onClick = controller::finish,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.heightIn(min = 32.dp)
-                            ) {
+                            TextButton(onClick = controller::finish, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.heightIn(min = 32.dp)) {
                                 Text(tr(R.string.guide_skip), color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
-                    AnimatedContent(
-                        targetState = step.anchor,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "spotlight-step-copy"
-                    ) { anchor ->
+                    AnimatedContent(targetState = step.anchor, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "spotlight-step-copy") { anchor ->
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(text = tr(anchor.titleRes()), color = OmniColors.Ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(text = tr(anchor.bodyRes()), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, lineHeight = 19.sp)
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (!isFirst) {
-                            OutlinedButton(
-                                onClick = controller::back,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(0.5.dp, OmniColors.Line),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                modifier = Modifier.heightIn(min = 38.dp)
-                            ) {
+                            OutlinedButton(onClick = controller::back, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.5.dp, OmniColors.Line),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp), modifier = Modifier.heightIn(min = 38.dp)) {
                                 Text(tr(R.string.guide_prev), color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
                             }
                         }
                         Spacer(Modifier.weight(1f))
-                        Button(
-                            onClick = if (isLast) controller::finish else controller::next,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-                            modifier = Modifier.heightIn(min = 38.dp)
-                        ) {
+                        Button(onClick = if (isLast) controller::finish else controller::next, shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 38.dp)) {
                             Text(text = if (isLast) tr(R.string.guide_finish) else tr(R.string.guide_next), style = MaterialTheme.typography.labelLarge)
                         }
                     }

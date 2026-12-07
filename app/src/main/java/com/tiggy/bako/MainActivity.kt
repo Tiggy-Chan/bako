@@ -34,9 +34,7 @@ import com.tiggy.bako.ui.ProvideOmniLocalization
 import com.tiggy.bako.ui.QwenApp
 
 class MainActivity : ComponentActivity() {
-    override fun attachBaseContext(newBase: Context) {
-        val selected = AppLanguageManager.current(newBase); super.attachBaseContext(AppLanguageManager.localizedContext(newBase, selected))
-    }
+    override fun attachBaseContext(newBase: Context) { val selected = AppLanguageManager.current(newBase); super.attachBaseContext(AppLanguageManager.localizedContext(newBase, selected)) }
     private val inferenceCoordinator: LocalInferenceCoordinator
         get() = LocalInferenceCoordinator.shared
     private val viewModel: QwenViewModel by viewModels { appFactory { QwenViewModel(application, inferenceCoordinator) } }
@@ -56,8 +54,7 @@ class MainActivity : ComponentActivity() {
             val appState by viewModel.state.collectAsStateWithLifecycle(); val appLanguage by AppLanguageManager.language.collectAsStateWithLifecycle()
             ProvideOmniLocalization(appLanguage) {
                 OmniTheme(appState.themeMode) {
-                    val dark = LocalOmniPalette.current.dark
-                    SideEffect { WindowInsetsControllerCompat(window, window.decorView).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
+                    val dark = LocalOmniPalette.current.dark; SideEffect { WindowInsetsControllerCompat(window, window.decorView).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
                     Surface(modifier = Modifier.fillMaxSize(), color = OmniColors.Background) {
                         QwenApp(viewModel = viewModel, llmViewModel = llmViewModel, decisionViewModel = decisionViewModel, hubViewModel = hubViewModel, kbViewModel = kbViewModel,
                             speechViewModel = speechViewModel, transcribeViewModel = transcribeViewModel, ocrViewModel = ocrViewModel, imageEnhanceViewModel = imageEnhanceViewModel)

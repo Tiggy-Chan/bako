@@ -59,8 +59,7 @@ object ShareCardRenderer {
     private val ITALIC_UNDERSCORE_REGEX = Regex("(?<![A-Za-z0-9_])_([^_\n]+)_(?![A-Za-z0-9_])")
     private val STRIKETHROUGH_REGEX = Regex("~~(.+?)~~")
     private val INLINE_CODE_REGEX = Regex("`([^`\n]+)`")
-    private data class CardPalette(val canvasBg: Int, val cardBg: Int, val border: Int, val ink: Int, val secondaryInk: Int, val mutedInk: Int, val blockBg: Int, val quoteRail: Int,
-        val codeInk: Int)
+    private data class CardPalette(val canvasBg: Int, val cardBg: Int, val border: Int, val ink: Int, val secondaryInk: Int, val mutedInk: Int, val blockBg: Int, val quoteRail: Int, val codeInk: Int)
     private sealed interface MeasuredCardItem {
         val topGap: Float; val height: Float
         data class HeadingItem(val layout: StaticLayout, override val topGap: Float) : MeasuredCardItem {
@@ -69,20 +68,10 @@ object ShareCardRenderer {
         data class ParagraphItem(val layout: StaticLayout, override val topGap: Float) : MeasuredCardItem {
             override val height: Float get() = layout.height.toFloat()
         }
-        data class BulletMeasured(
-            val marker: String,
-            val indentPx: Float,
-            val layout: StaticLayout,
-            override val topGap: Float
-        ) : MeasuredCardItem {
+        data class BulletMeasured(val marker: String, val indentPx: Float, val layout: StaticLayout, override val topGap: Float) : MeasuredCardItem {
             override val height: Float get() = layout.height.toFloat()
         }
-        data class CodeMeasured(
-            val language: String,
-            val layout: StaticLayout,
-            val boxHeight: Float,
-            override val topGap: Float
-        ) : MeasuredCardItem {
+        data class CodeMeasured(val language: String, val layout: StaticLayout, val boxHeight: Float, override val topGap: Float) : MeasuredCardItem {
             override val height: Float get() = boxHeight
         }
     }
@@ -175,14 +164,7 @@ object ShareCardRenderer {
     /**
      * Renders a clean 1080px-wide PNG reply card into `<cacheDir>/share-cards/bako-card-<ts>.png`.
      */
-    fun renderReplyShareCardToPng(
-        context: Context,
-        replyMarkdown: String,
-        promptText: String? = null,
-        modelName: String? = null,
-        darkTheme: Boolean = false,
-        timestampMs: Long = System.currentTimeMillis()
-    ): File {
+    fun renderReplyShareCardToPng(context: Context, replyMarkdown: String, promptText: String? = null, modelName: String? = null, darkTheme: Boolean = false, timestampMs: Long = System.currentTimeMillis()): File {
         val palette = if (darkTheme) DarkCardPalette else LightCardPalette; val contentWidth = (CARD_WIDTH_PX - OUTER_MARGIN_PX * 2f - CARD_PADDING_H_PX * 2f).toInt()
         val headingPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.ink; textSize = 33f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
         val subHeadingPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.ink; textSize = 29f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
@@ -209,10 +191,7 @@ object ShareCardRenderer {
                     val paint = if (block.level <= 2) headingPaint else subHeadingPaint; val layout = buildStaticLayout(block.text, paint, contentWidth, lineSpacingMult = 1.28f)
                     MeasuredCardItem.HeadingItem(layout, topGap = if (isFirst) 0f else 28f)
                 }
-                is ShareCardBlock.Paragraph -> {
-                    val layout = buildStaticLayout(block.text, bodyPaint, contentWidth, lineSpacingMult = 1.44f)
-                    MeasuredCardItem.ParagraphItem(layout, topGap = if (isFirst) 0f else 22f)
-                }
+                is ShareCardBlock.Paragraph -> { val layout = buildStaticLayout(block.text, bodyPaint, contentWidth, lineSpacingMult = 1.44f); MeasuredCardItem.ParagraphItem(layout, topGap = if (isFirst) 0f else 22f) }
                 is ShareCardBlock.BulletItem -> {
                     val indent = max(34f, bulletMarkerPaint.measureText(block.marker) + 14f)
                     val layout = buildStaticLayout(block.text, bodyPaint, (contentWidth - ceil(indent).toInt()).coerceAtLeast(120), lineSpacingMult = 1.42f)
@@ -221,10 +200,8 @@ object ShareCardRenderer {
                 }
                 is ShareCardBlock.CodeBlock -> {
                     val codeInnerPadH = 24f; val codeInnerPadV = 20f; val langHeaderH = if (block.language.isNotBlank()) 30f else 0f
-                    val layout = buildStaticLayout(text = block.code, paint = codePaint, widthPx = (contentWidth - (codeInnerPadH * 2f).toInt()).coerceAtLeast(120),
-                        lineSpacingMult = 1.38f, maxLines = MAX_CODE_LINES)
-                    val boxH = codeInnerPadV * 2f + langHeaderH + layout.height.toFloat()
-                    MeasuredCardItem.CodeMeasured(language = block.language, layout = layout, boxHeight = boxH, topGap = if (isFirst) 0f else 24f)
+                    val layout = buildStaticLayout(text = block.code, paint = codePaint, widthPx = (contentWidth - (codeInnerPadH * 2f).toInt()).coerceAtLeast(120), lineSpacingMult = 1.38f, maxLines = MAX_CODE_LINES)
+                    val boxH = codeInnerPadV * 2f + langHeaderH + layout.height.toFloat(); MeasuredCardItem.CodeMeasured(language = block.language, layout = layout, boxHeight = boxH, topGap = if (isFirst) 0f else 24f)
                 }
             }
             val nextHeight = accumulatedBodyHeight + item.topGap + item.height
@@ -234,14 +211,12 @@ object ShareCardRenderer {
         val truncationLayout = if (truncated) {
             buildStaticLayout("…", footerPaint, contentWidth, lineSpacingMult = 1.2f, maxLines = 1)
         } else null
-        val truncationExtra = if (truncationLayout != null) 16f + truncationLayout.height.toFloat() else 0f
-        val cardContentHeight = promptSectionHeight + accumulatedBodyHeight + truncationExtra + footerBlockHeight
+        val truncationExtra = if (truncationLayout != null) 16f + truncationLayout.height.toFloat() else 0f; val cardContentHeight = promptSectionHeight + accumulatedBodyHeight + truncationExtra + footerBlockHeight
         val rawTotalHeight = ceil(OUTER_MARGIN_PX * 2f + CARD_PADDING_V_PX * 2f + cardContentHeight).toInt(); val totalHeight = rawTotalHeight.coerceIn(MIN_HEIGHT_PX, MAX_HEIGHT_PX)
         val bitmap = Bitmap.createBitmap(CARD_WIDTH_PX, totalHeight, Bitmap.Config.ARGB_8888); val outDir = File(context.applicationContext.cacheDir, SHARE_CARDS_DIR).apply { mkdirs() }
         val outFile = File(outDir, "bako-card-$timestampMs.png")
         try {
-            val canvas = Canvas(bitmap); canvas.drawColor(palette.canvasBg)
-            val cardRect = RectF(OUTER_MARGIN_PX, OUTER_MARGIN_PX, CARD_WIDTH_PX - OUTER_MARGIN_PX, totalHeight - OUTER_MARGIN_PX)
+            val canvas = Canvas(bitmap); canvas.drawColor(palette.canvasBg); val cardRect = RectF(OUTER_MARGIN_PX, OUTER_MARGIN_PX, CARD_WIDTH_PX - OUTER_MARGIN_PX, totalHeight - OUTER_MARGIN_PX)
             val cardFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = palette.cardBg }
             val hairlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f; color = palette.border }
             canvas.drawRoundRect(cardRect, CARD_CORNER_RADIUS_PX, CARD_CORNER_RADIUS_PX, cardFillPaint)
@@ -280,12 +255,8 @@ object ShareCardRenderer {
             if (truncationLayout != null) { cursorY += 16f; canvas.save(); canvas.translate(contentLeft, cursorY); truncationLayout.draw(canvas); canvas.restore() }
             // Subtle hairline footer pinned cleanly to the bottom of the card
             val footerTopY = totalHeight - OUTER_MARGIN_PX - CARD_PADDING_V_PX - footerLayout.height.toFloat(); val dividerY = footerTopY - 24f
-            canvas.drawLine(contentLeft, dividerY, contentRight, dividerY, hairlinePaint); canvas.save(); canvas.translate(contentLeft, footerTopY); footerLayout.draw(canvas)
-            canvas.restore()
-            FileOutputStream(outFile).use { fos ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
-            }
-            pruneOldCards(outDir, keep = outFile); return outFile
+            canvas.drawLine(contentLeft, dividerY, contentRight, dividerY, hairlinePaint); canvas.save(); canvas.translate(contentLeft, footerTopY); footerLayout.draw(canvas); canvas.restore()
+            FileOutputStream(outFile).use { fos -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos) }; pruneOldCards(outDir, keep = outFile); return outFile
         } finally {
             bitmap.recycle()
         }
@@ -299,13 +270,7 @@ object ShareCardRenderer {
         val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(timestampMs)); val cleanModel = modelName?.trim()?.take(48).orEmpty()
         return if (cleanModel.isNotEmpty()) { "Bako · $cleanModel · $dateStr" } else { "Bako · $dateStr" }
     }
-    private fun buildStaticLayout(
-        text: CharSequence,
-        paint: TextPaint,
-        widthPx: Int,
-        lineSpacingMult: Float = 1.4f,
-        maxLines: Int = Int.MAX_VALUE
-    ): StaticLayout {
+    private fun buildStaticLayout(text: CharSequence, paint: TextPaint, widthPx: Int, lineSpacingMult: Float = 1.4f, maxLines: Int = Int.MAX_VALUE): StaticLayout {
         val safeWidth = max(1, min(widthPx, CARD_WIDTH_PX)); val builder = StaticLayout.Builder.obtain(text, 0, text.length, paint, safeWidth)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0f, lineSpacingMult).setIncludePad(false)
         if (maxLines < Int.MAX_VALUE) { builder.setMaxLines(maxLines); builder.setEllipsize(TextUtils.TruncateAt.END) }

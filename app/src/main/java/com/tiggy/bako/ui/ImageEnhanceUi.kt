@@ -47,37 +47,14 @@ import java.io.File
  * - BiRefNet-lite Offline Smart Background Removal (transparent PNG cutout)
  * - Finger-Paint Inpaint Mask Editor (attaches `--mask` for Custom SD local inpainting)
  */
-@Composable fun ImageEnhanceSheet(
-    enhanceViewModel: ImageEnhanceViewModel,
-    currentImageUri: Uri?,
-    onApplyInpaintMask: (File) -> Unit,
-    onEnhancedSaved: (ImageEnhanceResult) -> Unit,
-    onModels: () -> Unit,
-    onDismiss: () -> Unit
-) {
+@Composable fun ImageEnhanceSheet(enhanceViewModel: ImageEnhanceViewModel, currentImageUri: Uri?, onApplyInpaintMask: (File) -> Unit, onEnhancedSaved: (ImageEnhanceResult) -> Unit, onModels: () -> Unit,
+    onDismiss: () -> Unit) {
     val state by enhanceViewModel.state.collectAsStateWithLifecycle(); var showMaskEditor by remember { mutableStateOf(false) }
-    val upscalePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            enhanceViewModel.upscaleImageUri(uri) { res ->
-                onEnhancedSaved(res); onDismiss()
-            }
-        }
-    }
-    val cutoutPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            enhanceViewModel.removeBackgroundUri(uri) { res ->
-                onEnhancedSaved(res); onDismiss()
-            }
-        }
-    }
+    val upscalePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) { enhanceViewModel.upscaleImageUri(uri) { res -> onEnhancedSaved(res); onDismiss() } } }
+    val cutoutPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) { enhanceViewModel.removeBackgroundUri(uri) { res -> onEnhancedSaved(res); onDismiss() } } }
     OmniSheet(tr(R.string.image_enhance_title), onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            state.error?.let { err ->
-                Text(err, style = MaterialTheme.typography.bodySmall, color = OmniColors.Danger)
-            }
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            state.error?.let { err -> Text(err, style = MaterialTheme.typography.bodySmall, color = OmniColors.Danger) }
             if (state.processing) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -89,22 +66,12 @@ import java.io.File
                 }
             }
             // 1. Real-ESRGAN 4x Upscaler
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = OmniColors.Field,
-                border = BorderStroke(0.5.dp, OmniColors.Line)
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+            Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line)) {
+                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.Hd, null, tint = OmniColors.Accent, modifier = Modifier.size(24.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(tr(R.string.image_enhance_upscale_title), style = MaterialTheme.typography.titleSmall, color = OmniColors.Ink)
-                        Text(if (state.upscalerReady) tr(R.string.image_enhance_upscale_desc) else "需下载 Real-ESRGAN 4×（17 MB）", style = MaterialTheme.typography.labelSmall,
-                            color = OmniColors.Muted)
+                        Text(if (state.upscalerReady) tr(R.string.image_enhance_upscale_desc) else "需下载 Real-ESRGAN 4×（17 MB）", style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted)
                     }
                     if (state.upscalerReady) {
                         Button(onClick = { upscalePicker.launch(arrayOf("image/*")) }, enabled = !state.processing,
@@ -112,29 +79,16 @@ import java.io.File
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) { Text(tr(R.string.image_enhance_pick_photo)) }
                     } else if (state.downloadingUpscaler) {
                         Text("${(state.upscalerDownloadProgress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = OmniColors.Accent)
-                    } else {
-                        OutlinedButton(onClick = enhanceViewModel::downloadUpscaler, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) { Text(tr(R.string.common_download)) }
-                    }
+                    } else { OutlinedButton(onClick = enhanceViewModel::downloadUpscaler, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) { Text(tr(R.string.common_download)) } }
                 }
             }
             // 2. BiRefNet-lite Background Removal / Smart Cutout
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = OmniColors.Field,
-                border = BorderStroke(0.5.dp, OmniColors.Line)
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+            Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line)) {
+                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.ContentCut, null, tint = OmniColors.Accent, modifier = Modifier.size(24.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(tr(R.string.image_enhance_cutout_title), style = MaterialTheme.typography.titleSmall, color = OmniColors.Ink)
-                        Text(if (state.mattingReady) tr(R.string.image_enhance_cutout_desc) else "需下载 BiRefNet-lite（109 MB · MIT）", style = MaterialTheme.typography.labelSmall,
-                            color = OmniColors.Muted)
+                        Text(if (state.mattingReady) tr(R.string.image_enhance_cutout_desc) else "需下载 BiRefNet-lite（109 MB · MIT）", style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted)
                     }
                     if (state.mattingReady) {
                         Button(onClick = { cutoutPicker.launch(arrayOf("image/*")) }, enabled = !state.processing,
@@ -142,78 +96,41 @@ import java.io.File
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) { Text(tr(R.string.image_enhance_pick_photo)) }
                     } else if (state.downloadingMatting) {
                         Text("${(state.mattingDownloadProgress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = OmniColors.Accent)
-                    } else {
-                        OutlinedButton(onClick = enhanceViewModel::downloadMatting, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) { Text(tr(R.string.common_download)) }
-                    }
+                    } else { OutlinedButton(onClick = enhanceViewModel::downloadMatting, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) { Text(tr(R.string.common_download)) } }
                 }
             }
             // 3. Finger-Paint Inpaint Mask Editor (when a reference/input image is attached in Custom SD)
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = OmniColors.Field,
-                border = BorderStroke(0.5.dp, OmniColors.Line)
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+            Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line)) {
+                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.Brush, null, tint = OmniColors.Accent, modifier = Modifier.size(24.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(tr(R.string.image_enhance_inpaint_title), style = MaterialTheme.typography.titleSmall, color = OmniColors.Ink)
-                        Text(if (currentImageUri != null) tr(R.string.image_enhance_inpaint_desc) else tr(R.string.image_enhance_inpaint_need_img),
-                            style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted)
+                        Text(if (currentImageUri != null) tr(R.string.image_enhance_inpaint_desc) else tr(R.string.image_enhance_inpaint_need_img), style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted)
                     }
                     OutlinedButton(onClick = { showMaskEditor = true }, enabled = currentImageUri != null && !state.processing,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) { Text(tr(R.string.image_enhance_paint_mask)) }
                 }
             }
-            TextButton(
-                onClick = { onDismiss(); onModels() },
-                modifier = Modifier.align(Alignment.End)
-            ) {
+            TextButton(onClick = { onDismiss(); onModels() }, modifier = Modifier.align(Alignment.End)) {
                 Icon(Icons.Outlined.Tune, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(tr(R.string.common_manage_models))
             }
         }
     }
     if (showMaskEditor && currentImageUri != null) {
-        InpaintMaskEditorDialog(
-            imageUri = currentImageUri,
-            onConfirm = { strokes, invert, w, h ->
-                val maskFile = enhanceViewModel.renderInpaintMask(w, h, strokes, invert); onApplyInpaintMask(maskFile); showMaskEditor = false; onDismiss()
-            },
-            onDismiss = { showMaskEditor = false }
-        )
+        InpaintMaskEditorDialog(imageUri = currentImageUri,
+            onConfirm = { strokes, invert, w, h -> val maskFile = enhanceViewModel.renderInpaintMask(w, h, strokes, invert); onApplyInpaintMask(maskFile); showMaskEditor = false; onDismiss() },
+            onDismiss = { showMaskEditor = false })
     }
 }
 
-@Composable fun InpaintMaskEditorDialog(
-    imageUri: Uri,
-    onConfirm: (strokes: List<MaskStroke>, invert: Boolean, width: Int, height: Int) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val bitmap = remember(imageUri) { runCatching { context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull() }
+@Composable fun InpaintMaskEditorDialog(imageUri: Uri, onConfirm: (strokes: List<MaskStroke>, invert: Boolean, width: Int, height: Int) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current; val bitmap = remember(imageUri) { runCatching { context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull() }
     val strokes = remember { mutableStateListOf<MaskStroke>() }; var activePoints by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
     var brushFraction by remember { mutableFloatStateOf(0.08f) }; var invertMask by remember { mutableStateOf(false) }
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = OmniColors.Background
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(modifier = Modifier.fillMaxSize(), color = OmniColors.Background) {
+            Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onDismiss) { Text(tr(R.string.common_cancel), color = OmniColors.Muted) }
                     Text(tr(R.string.image_enhance_paint_mask), style = MaterialTheme.typography.titleMedium, color = OmniColors.Ink, modifier = Modifier.weight(1f))
                     IconButton(onClick = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) }) { Icon(Icons.AutoMirrored.Outlined.Undo, null, tint = OmniColors.Muted) }
@@ -221,15 +138,10 @@ import java.io.File
                     Button(onClick = { val w = bitmap?.width ?: 512; val h = bitmap?.height ?: 512; onConfirm(strokes.toList(), invertMask, w, h) }, enabled = strokes.isNotEmpty(),
                         colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent)) { Text(tr(R.string.common_done)) }
                 }
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     if (bitmap != null) {
                         val ratio = (bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat()).coerceIn(0.35f, 2.5f)
-                        Box(
-                            modifier = Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(14.dp)).border(0.8.dp, OmniColors.Line, RoundedCornerShape(14.dp))
-                        ) {
+                        Box(modifier = Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(14.dp)).border(0.8.dp, OmniColors.Line, RoundedCornerShape(14.dp))) {
                             Image(bitmap = bitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
                             Canvas(
                                 modifier = Modifier.fillMaxSize().pointerInput(brushFraction) {
@@ -241,8 +153,7 @@ import java.io.File
                                     .pointerInput(brushFraction) {
                                         detectDragGestures(
                                             onDragStart = { pos ->
-                                                val nx = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f); val ny = (pos.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                                activePoints = listOf(nx to ny)
+                                                val nx = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f); val ny = (pos.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f); activePoints = listOf(nx to ny)
                                             },
                                             onDrag = { change, _ ->
                                                 val pos = change.position; val nx = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)

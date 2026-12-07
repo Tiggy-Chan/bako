@@ -45,9 +45,7 @@ class ModelStorageConfig private constructor(context: Context) {
     val settings: StateFlow<ModelStorageSettings> = _settings.asStateFlow()
     fun current(): ModelStorageSettings = _settings.value
     fun update(transform: (ModelStorageSettings) -> ModelStorageSettings): ModelStorageSettings {
-        val next = transform(_settings.value).let { s ->
-            s.copy(customPath = sanitizeAbsolutePath(s.customPath).orEmpty(), linkedDirs = s.linkedDirs.mapNotNull(::sanitizeAbsolutePath).distinct().take(MAX_LINKED_DIRS))
-        }
+        val next = transform(_settings.value).let { s -> s.copy(customPath = sanitizeAbsolutePath(s.customPath).orEmpty(), linkedDirs = s.linkedDirs.mapNotNull(::sanitizeAbsolutePath).distinct().take(MAX_LINKED_DIRS)) }
         saveSettings(next); _settings.value = next; return next
     }
     fun defaultModelsRoot(): File = File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "models")
@@ -172,9 +170,7 @@ class ModelStorageConfig private constructor(context: Context) {
         private fun File.canonicalPathEquals(other: File): Boolean = runCatching { canonicalPath == other.canonicalPath }.getOrDefault(absolutePath == other.absolutePath)
         private fun hasRegularFiles(dir: File): Boolean {
             if (!dir.isDirectory) return false
-            return dir.listFiles().orEmpty().any { child ->
-                (child.isFile && !child.name.startsWith(".")) || (child.isDirectory && !child.name.startsWith(".") && child.listFiles().orEmpty().isNotEmpty())
-            }
+            return dir.listFiles().orEmpty().any { child -> (child.isFile && !child.name.startsWith(".")) || (child.isDirectory && !child.name.startsWith(".") && child.listFiles().orEmpty().isNotEmpty()) }
         }
     }
 }

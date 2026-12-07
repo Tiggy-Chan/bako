@@ -20,12 +20,7 @@ class LocalLlamaEmbeddingEngine : AutoCloseable {
     private var loadedKey: String? = null
     @Volatile var dimension: Int = 0
         private set
-    suspend fun load(
-        modelFile: File,
-        modelKey: String,
-        threads: Int = 4,
-        contextTokens: Int = 1024
-    ): String? = execution.withLock {
+    suspend fun load(modelFile: File, modelKey: String, threads: Int = 4, contextTokens: Int = 1024): String? = execution.withLock {
         withContext(Dispatchers.Default) {
             val effectiveKey = "$modelKey:$threads:$contextTokens"
             if (handle != 0L && loadedKey == effectiveKey) return@withContext null

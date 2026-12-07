@@ -51,8 +51,7 @@ private enum class ApiSnippetTab { Mcp, ClaudeCode, OpenAiCurl, MultimodalCurl }
     var snippetTab by remember { mutableStateOf(ApiSnippetTab.Mcp) }; val copiedMsg = tr(R.string.common_copied)
     fun copyText(label: String, text: String) {
         runCatching {
-            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager; cb.setPrimaryClip(ClipData.newPlainText(label, text))
-            Toast.makeText(context, copiedMsg, Toast.LENGTH_SHORT).show()
+            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager; cb.setPrimaryClip(ClipData.newPlainText(label, text)); Toast.makeText(context, copiedMsg, Toast.LENGTH_SHORT).show()
         }
     }
     val displayHost = if (config.allowLan) lanIps.firstOrNull() ?: "127.0.0.1" else "127.0.0.1"; val baseUrl = "http://$displayHost:${status.port}"
@@ -60,12 +59,7 @@ private enum class ApiSnippetTab { Mcp, ClaudeCode, OpenAiCurl, MultimodalCurl }
         ?: chatModels.firstOrNull()?.id ?: "inkling2-mini"
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Server power & status card
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = OmniColors.Surface,
-            border = BorderStroke(0.5.dp, OmniColors.Line),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        Surface(shape = RoundedCornerShape(14.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.size(9.dp).clip(CircleShape).background(if (status.running) OmniColors.Success else OmniColors.Dim))
@@ -83,38 +77,17 @@ private enum class ApiSnippetTab { Mcp, ClaudeCode, OpenAiCurl, MultimodalCurl }
                     )
                 }
                 Text(tr(R.string.local_api_subtitle), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
-                status.error?.let { err ->
-                    Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall)
-                }
+                status.error?.let { err -> Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) }
             }
         }
         // Network & Security controls
         SectionLabel(tr(R.string.local_api_sec_network))
-        SettingRow(
-            title = tr(R.string.local_api_allow_lan),
+        SettingRow(title = tr(R.string.local_api_allow_lan),
             detail = if (config.allowLan) { tr(R.string.local_api_lan_on_detail, lanIps.joinToString(", ").ifBlank { "0.0.0.0" }) } else { tr(R.string.local_api_lan_off_detail) },
-            trailing = {
-                Switch(
-                    checked = config.allowLan,
-                    onCheckedChange = { allow ->
-                        LocalApiServerController.updateConfig(context) { it.copy(allowLan = allow) }
-                    }
-                )
-            }
-        )
+            trailing = { Switch(checked = config.allowLan, onCheckedChange = { allow -> LocalApiServerController.updateConfig(context) { it.copy(allowLan = allow) } }) })
         HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
-        SettingRow(
-            title = tr(R.string.local_api_require_auth),
-            detail = if (config.requireAuth) { tr(R.string.local_api_require_auth_on_detail) } else { tr(R.string.local_api_require_auth_off_detail) },
-            trailing = {
-                Switch(
-                    checked = config.requireAuth,
-                    onCheckedChange = { require ->
-                        LocalApiServerController.updateConfig(context) { it.copy(requireAuth = require) }
-                    }
-                )
-            }
-        )
+        SettingRow(title = tr(R.string.local_api_require_auth), detail = if (config.requireAuth) { tr(R.string.local_api_require_auth_on_detail) } else { tr(R.string.local_api_require_auth_off_detail) },
+            trailing = { Switch(checked = config.requireAuth, onCheckedChange = { require -> LocalApiServerController.updateConfig(context) { it.copy(requireAuth = require) } }) })
         HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line); val portRangeErr = tr(R.string.settings_int_range_error, LocalApiConfig.MIN_PORT, LocalApiConfig.MAX_PORT)
         val applyPort = {
             val p = portText.trim().toIntOrNull()
@@ -124,8 +97,7 @@ private enum class ApiSnippetTab { Mcp, ClaudeCode, OpenAiCurl, MultimodalCurl }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OmniTextField(value = portText, onValueChange = { portText = it.filter(Char::isDigit).take(5); portError = null }, label = tr(R.string.local_api_port_label),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { applyPort() }),
-                modifier = Modifier.weight(1f))
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { applyPort() }), modifier = Modifier.weight(1f))
             TextButton(onClick = applyPort, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr(R.string.common_apply)) }
         }
         portError?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.labelSmall) }
@@ -135,21 +107,11 @@ private enum class ApiSnippetTab { Mcp, ClaudeCode, OpenAiCurl, MultimodalCurl }
                 val t = config.apiToken
                 if (t.length <= 12) "••••••••" else "${t.take(9)}••••••${t.takeLast(4)}"
             }
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = OmniColors.Field,
-                border = BorderStroke(0.5.dp, OmniColors.Line),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+            Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text(tr(R.string.local_api_token_label), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
-                        Text(maskedToken, color = OmniColors.Ink, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
+                        Text(maskedToken, color = OmniColors.Ink, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = { copyText("API Token", config.apiToken) }, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Outlined.ContentCopy, tr(R.string.common_copy), tint = OmniColors.Accent, modifier = Modifier.size(18.dp))
@@ -166,20 +128,12 @@ private enum class ApiSnippetTab { Mcp, ClaudeCode, OpenAiCurl, MultimodalCurl }
         val activeModelInfo = chatModels.firstOrNull { it.id == activeDefaultModel }; val activeCaps = activeModelInfo?.capabilityProfile
         if (chatModels.isNotEmpty()) {
             SectionLabel(tr(R.string.local_api_default_model))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                chatModels.forEach { m ->
-                    ComposerChip(label = m.name, onClick = { LocalApiServerController.updateConfig(context) { it.copy(defaultChatModelId = m.id) } },
-                        selected = activeDefaultModel == m.id)
-                }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                chatModels.forEach { m -> ComposerChip(label = m.name, onClick = { LocalApiServerController.updateConfig(context) { it.copy(defaultChatModelId = m.id) } }, selected = activeDefaultModel == m.id) }
             }
             val modelMetaLine = buildList {
                 activeCaps?.formatContextShort()?.let { add("$it ctx") }
-                activeCaps?.effortOptions?.takeIf { it.isNotEmpty() }?.let { opts ->
-                    add(opts.joinToString(" / ") { it.label })
-                }
+                activeCaps?.effortOptions?.takeIf { it.isNotEmpty() }?.let { opts -> add(opts.joinToString(" / ") { it.label }) }
             }.joinToString(" · ")
             if (modelMetaLine.isNotBlank()) { Text(modelMetaLine, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall) }
         }
@@ -188,13 +142,9 @@ private enum class ApiSnippetTab { Mcp, ClaudeCode, OpenAiCurl, MultimodalCurl }
         val effortOptions = activeCaps?.effortOptions?.takeIf { it.isNotEmpty() } ?: listOf(ModelEffortOption(ReasoningEffort.Off, "off"), ModelEffortOption(ReasoningEffort.Low, "low"),
             ModelEffortOption(ReasoningEffort.Medium, "medium"), ModelEffortOption(ReasoningEffort.High, "high"), ModelEffortOption(ReasoningEffort.XHigh, "xhigh"))
         val selectedEffort = activeCaps?.normalize(config.defaultReasoningEffort) ?: config.defaultReasoningEffort
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             effortOptions.forEach { opt ->
-                ComposerChip(label = opt.label, onClick = { LocalApiServerController.updateConfig(context) { it.copy(defaultReasoningEffort = opt.effort) } },
-                    selected = selectedEffort == opt.effort)
+                ComposerChip(label = opt.label, onClick = { LocalApiServerController.updateConfig(context) { it.copy(defaultReasoningEffort = opt.effort) } }, selected = selectedEffort == opt.effort)
             }
         }
         Text(tr(R.string.local_api_default_effort_hint), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
@@ -204,32 +154,22 @@ private enum class ApiSnippetTab { Mcp, ClaudeCode, OpenAiCurl, MultimodalCurl }
             Text(tr(R.string.local_api_no_models_hint), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
         } else {
             val grouped = remember(readyModels) { readyModels.groupBy { it.modality } }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 grouped.forEach { (modality, list) ->
                     val modLabel = when (modality) {
                         "chat" -> tr(R.string.nav_chat); "embedding" -> tr(R.string.local_api_mod_embedding); "tts" -> tr(R.string.nav_voice); "asr" -> tr(R.string.nav_transcribe)
                         "ocr" -> tr(R.string.nav_ocr); "image" -> tr(R.string.nav_image); "upscaler" -> tr(R.string.local_api_mod_upscaler)
-                        "matting" -> tr(R.string.local_api_mod_matting); "music" -> tr(R.string.nav_music); "video" -> tr(R.string.nav_video); "decision" -> tr(R.string.nav_decision)
-                        else -> modality
+                        "matting" -> tr(R.string.local_api_mod_matting); "music" -> tr(R.string.nav_music); "video" -> tr(R.string.nav_video); "decision" -> tr(R.string.nav_decision); else -> modality
                     }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = OmniColors.Field,
-                        border = BorderStroke(0.5.dp, OmniColors.Line)
-                    ) {
-                        Text("$modLabel (${list.size})", color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    Surface(shape = RoundedCornerShape(8.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line)) {
+                        Text("$modLabel (${list.size})", color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                     }
                 }
             }
         }
         // Copyable client connection snippets (Claude Code + OpenAI + All Modalities)
         SectionLabel(tr(R.string.local_api_connect_guide))
-        val snippetLabels = mapOf(ApiSnippetTab.Mcp to "MCP", ApiSnippetTab.ClaudeCode to "Claude Code", ApiSnippetTab.OpenAiCurl to "OpenAI",
-            ApiSnippetTab.MultimodalCurl to tr(R.string.local_api_tab_multimodal))
+        val snippetLabels = mapOf(ApiSnippetTab.Mcp to "MCP", ApiSnippetTab.ClaudeCode to "Claude Code", ApiSnippetTab.OpenAiCurl to "OpenAI", ApiSnippetTab.MultimodalCurl to tr(R.string.local_api_tab_multimodal))
         OmniTabs(items = ApiSnippetTab.entries, selected = snippetTab, label = { snippetLabels[it] ?: it.name }, onSelect = { snippetTab = it })
         val snippetText = when (snippetTab) {
             ApiSnippetTab.Mcp -> buildString {
@@ -246,8 +186,7 @@ private enum class ApiSnippetTab { Mcp, ClaudeCode, OpenAiCurl, MultimodalCurl }
             ApiSnippetTab.OpenAiCurl -> buildString {
                 append("curl $baseUrl/v1/chat/completions \\\n")
                 if (config.requireAuth) { append("  -H \"Authorization: Bearer ${config.apiToken}\" \\\n") }
-                append("  -H \"Content-Type: application/json\" \\\n")
-                append("  -d '{\"model\":\"$activeDefaultModel\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}'")
+                append("  -H \"Content-Type: application/json\" \\\n"); append("  -d '{\"model\":\"$activeDefaultModel\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}'")
             }
             ApiSnippetTab.MultimodalCurl -> buildString {
                 append("# Models:  GET  $baseUrl/v1/models\n"); append("# TTS:     POST $baseUrl/v1/audio/speech\n"); append("# ASR:     POST $baseUrl/v1/audio/transcriptions\n")
@@ -256,12 +195,7 @@ private enum class ApiSnippetTab { Mcp, ClaudeCode, OpenAiCurl, MultimodalCurl }
                 append("# RAG:     POST $baseUrl/v1/knowledge/search")
             }
         }
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = OmniColors.Field,
-            border = BorderStroke(0.5.dp, OmniColors.Line),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(snippetText, color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -274,19 +208,10 @@ private enum class ApiSnippetTab { Mcp, ClaudeCode, OpenAiCurl, MultimodalCurl }
         // Real live request log
         if (status.recentLogs.isNotEmpty()) {
             SectionLabel(tr(R.string.local_api_recent_requests))
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = OmniColors.Surface,
-                border = BorderStroke(0.5.dp, OmniColors.Line),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     status.recentLogs.take(12).forEach { log ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("${log.statusCode}", color = if (log.statusCode in 200..299) OmniColors.Success else OmniColors.Danger,
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), fontWeight = FontWeight.SemiBold)
                             Text("${log.method} ${log.path}", color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), maxLines = 1,

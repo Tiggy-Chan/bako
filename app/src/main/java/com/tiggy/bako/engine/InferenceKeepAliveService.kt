@@ -32,12 +32,7 @@ object InferenceKeepAliveManager {
     private val _state = MutableStateFlow<ActiveInferenceNotification?>(null)
     val state: StateFlow<ActiveInferenceNotification?> = _state.asStateFlow()
     @Volatile private var cancelCallback: (() -> Unit)? = null
-    fun begin(
-        context: Context,
-        title: String,
-        detail: String,
-        onCancel: (() -> Unit)? = null
-    ) {
+    fun begin(context: Context, title: String, detail: String, onCancel: (() -> Unit)? = null) {
         cancelCallback = onCancel; _state.value = ActiveInferenceNotification(title = title, detail = detail, fraction = null)
         runCatching {
             val intent = Intent(context.applicationContext, InferenceKeepAliveService::class.java)
@@ -45,9 +40,7 @@ object InferenceKeepAliveManager {
         }
     }
     fun update(detail: String, fraction: Float?, shortChip: String? = null) {
-        _state.update { current ->
-            current?.copy(detail = detail.ifBlank { current.detail }, fraction = fraction?.coerceIn(0f, 1f) ?: current.fraction, shortChip = shortChip ?: current.shortChip)
-        }
+        _state.update { current -> current?.copy(detail = detail.ifBlank { current.detail }, fraction = fraction?.coerceIn(0f, 1f) ?: current.fraction, shortChip = shortChip ?: current.shortChip) }
     }
     fun end() { cancelCallback = null; _state.value = null }
     internal fun triggerCancel() { runCatching { cancelCallback?.invoke() } }
@@ -96,11 +89,7 @@ class InferenceKeepAliveService : Service() {
     private fun ensureChannel() {
         val localized = AppLanguageManager.localizedContext(this); val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                localized.getString(R.string.inference_notif_channel),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
+            val channel = NotificationChannel(CHANNEL_ID, localized.getString(R.string.inference_notif_channel), NotificationManager.IMPORTANCE_LOW).apply {
                 description = localized.getString(R.string.inference_notif_channel_desc); setShowBadge(false)
             }
             nm.createNotificationChannel(channel)
@@ -108,19 +97,15 @@ class InferenceKeepAliveService : Service() {
     }
     private fun buildNotification(active: ActiveInferenceNotification?): Notification {
         val localized = AppLanguageManager.localizedContext(this)
-        val openIntent = PendingIntent.getActivity(this, 10, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val cancelIntent = PendingIntent.getService(this, 11, Intent(this, InferenceKeepAliveService::class.java).setAction(ACTION_CANCEL),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val openIntent = PendingIntent.getActivity(this, 10, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val cancelIntent = PendingIntent.getService(this, 11, Intent(this, InferenceKeepAliveService::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val title = active?.title?.takeIf { it.isNotBlank() }
             ?: localized.getString(R.string.inference_notif_channel)
         val detail = active?.detail?.takeIf { it.isNotBlank() }
             ?: localized.getString(R.string.models_inferring)
         val builder = Notification.Builder(this, CHANNEL_ID).setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle(title).setContentText(detail)
-            .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(openIntent).addAction(
-                Notification.Action.Builder(null, localized.getString(R.string.common_stop), cancelIntent).build())
-        LiveUpdateNotificationHelper.applyProgressAndLiveUpdate(builder = builder, fraction = active?.fraction, shortChipText = active?.shortChip, title = title, content = detail,
-            business = "bako_inference")
+            .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(openIntent).addAction(Notification.Action.Builder(null, localized.getString(R.string.common_stop), cancelIntent).build())
+        LiveUpdateNotificationHelper.applyProgressAndLiveUpdate(builder = builder, fraction = active?.fraction, shortChipText = active?.shortChip, title = title, content = detail, business = "bako_inference")
         return builder.build()
     }
     companion object {

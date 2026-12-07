@@ -24,45 +24,24 @@ import com.tiggy.bako.R
 import com.tiggy.bako.data.KnowledgeBaseSummary
 import com.tiggy.bako.data.KnowledgeDocumentSummary
 
-@Composable fun KnowledgeBasePage(
-    kbViewModel: KnowledgeBaseViewModel,
-    onMenu: (() -> Unit)?,
-    onUseInChat: (KnowledgeBaseSummary) -> Unit,
-    onOpenModels: () -> Unit
-) {
+@Composable fun KnowledgeBasePage(kbViewModel: KnowledgeBaseViewModel, onMenu: (() -> Unit)?, onUseInChat: (KnowledgeBaseSummary) -> Unit, onOpenModels: () -> Unit) {
     val state by kbViewModel.state.collectAsStateWithLifecycle(); var showCreateDialog by remember { mutableStateOf(false) }
     var deleteBaseTarget by remember { mutableStateOf<KnowledgeBaseSummary?>(null) }; var deleteDocTarget by remember { mutableStateOf<KnowledgeDocumentSummary?>(null) }
-    val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) kbViewModel.importDocument(uri)
-    }
+    val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) kbViewModel.importDocument(uri) }
     val selected = state.selectedBase; val busy = state.indexing != null
-    WorkspaceScaffold(
-        title = tr(R.string.nav_knowledge_base),
-        subtitle = state.activeEmbeddingModel?.name ?: tr(R.string.kb_lexical_mode_subtitle),
-        onMenu = onMenu,
-        actionsAnchor = SpotlightAnchor.KnowledgeBaseAdd,
-        actions = {
-            IconButton(onClick = { showCreateDialog = true }, enabled = !busy, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Outlined.Add, tr(R.string.kb_create_title), tint = OmniColors.Ink)
-            }
-        }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+    WorkspaceScaffold(title = tr(R.string.nav_knowledge_base), subtitle = state.activeEmbeddingModel?.name ?: tr(R.string.kb_lexical_mode_subtitle), onMenu = onMenu, actionsAnchor = SpotlightAnchor.KnowledgeBaseAdd,
+        actions = { IconButton(onClick = { showCreateDialog = true }, enabled = !busy, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Add, tr(R.string.kb_create_title), tint = OmniColors.Ink) } }) { padding ->
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item(key = "embedding-card") {
                 ReadingColumn {
                     ContentCard(title = tr(R.string.kb_embedding_section)) {
                         if (state.embeddingModels.isEmpty()) {
-                            Text(tr(R.string.kb_no_embedding_note), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = onOpenModels) { Text(tr(R.string.kb_get_embedding_model)) }
+                            Text(tr(R.string.kb_no_embedding_note), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall); TextButton(onClick = onOpenModels) { Text(tr(R.string.kb_get_embedding_model)) }
                         } else {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(state.embeddingModels, key = { it.id }) { model ->
-                                    ComposerChip(label = model.name, onClick = { kbViewModel.selectEmbeddingModel(model.id) }, selected = model.id == state.selectedEmbeddingModelId,
-                                        enabled = !busy)
+                                    ComposerChip(label = model.name, onClick = { kbViewModel.selectEmbeddingModel(model.id) }, selected = model.id == state.selectedEmbeddingModelId, enabled = !busy)
                                 }
                             }
                         }
@@ -72,12 +51,7 @@ import com.tiggy.bako.data.KnowledgeDocumentSummary
             state.indexing?.let { progress ->
                 item(key = "indexing-progress") {
                     ReadingColumn {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = OmniColors.Surface,
-                            border = BorderStroke(0.5.dp, OmniColors.Line),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        Surface(shape = RoundedCornerShape(14.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Text(tr(R.string.kb_indexing_fmt, progress.fileName, progress.currentChunk, progress.totalChunks), color = OmniColors.Ink,
@@ -91,24 +65,14 @@ import com.tiggy.bako.data.KnowledgeDocumentSummary
                     }
                 }
             }
-            state.error?.let { err ->
-                item(key = "kb-error") { ReadingColumn { Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) } }
-            }
+            state.error?.let { err -> item(key = "kb-error") { ReadingColumn { Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) } } }
             if (state.bases.isEmpty()) {
                 item(key = "kb-empty") {
                     ReadingColumn {
-                        Column(
-                            Modifier.fillMaxWidth().padding(vertical = 32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OmniEmptyState(icon = Icons.AutoMirrored.Outlined.LibraryBooks, title = tr(R.string.kb_empty_title), subtitle = tr(R.string.kb_empty_subtitle))
-                            OutlinedButton(
-                                onClick = { showCreateDialog = true },
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(0.5.dp, OmniColors.Line),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent)
-                            ) {
+                            OutlinedButton(onClick = { showCreateDialog = true }, shape = RoundedCornerShape(12.dp), border = BorderStroke(0.5.dp, OmniColors.Line),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent)) {
                                 Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr(R.string.kb_create_title))
                             }
                         }
@@ -119,8 +83,7 @@ import com.tiggy.bako.data.KnowledgeDocumentSummary
                     ReadingColumn {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(state.bases, key = { it.id }) { base ->
-                                ComposerChip(label = "${base.name} (${base.documentCount})", onClick = { kbViewModel.selectBase(base.id) }, selected = base.id == selected?.id,
-                                    enabled = !busy)
+                                ComposerChip(label = "${base.name} (${base.documentCount})", onClick = { kbViewModel.selectBase(base.id) }, selected = base.id == selected?.id, enabled = !busy)
                             }
                         }
                     }
@@ -131,40 +94,22 @@ import com.tiggy.bako.data.KnowledgeDocumentSummary
                             ContentCard(
                                 title = selected.name,
                                 trailing = {
-                                    IconButton(
-                                        onClick = { deleteBaseTarget = selected },
-                                        enabled = !busy,
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
+                                    IconButton(onClick = { deleteBaseTarget = selected }, enabled = !busy, modifier = Modifier.size(36.dp)) {
                                         Icon(Icons.Outlined.DeleteOutline, tr(R.string.common_delete), tint = OmniColors.Danger, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             ) {
-                                Text(tr(R.string.kb_stats_fmt, selected.documentCount, selected.chunkCount, selected.embeddedChunkCount), color = OmniColors.Muted,
-                                    style = MaterialTheme.typography.bodySmall)
+                                Text(tr(R.string.kb_stats_fmt, selected.documentCount, selected.chunkCount, selected.embeddedChunkCount), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(
-                                        onClick = {
-                                            docPicker.launch(arrayOf("text/*", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                                                "application/json", "*/*"))
-                                        },
-                                        enabled = !busy,
-                                        modifier = Modifier.weight(1f).heightIn(min = 42.dp),
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(0.5.dp, OmniColors.Line),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent)
-                                    ) {
+                                        onClick = { docPicker.launch(arrayOf("text/*", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/json", "*/*")) },
+                                        enabled = !busy, modifier = Modifier.weight(1f).heightIn(min = 42.dp), shape = RoundedCornerShape(12.dp), border = BorderStroke(0.5.dp, OmniColors.Line),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent)) {
                                         Icon(Icons.Outlined.UploadFile, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
                                         Text(tr(R.string.kb_add_document), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
-                                    OutlinedButton(
-                                        onClick = { onUseInChat(selected) },
-                                        enabled = !busy && selected.chunkCount > 0,
-                                        modifier = Modifier.weight(1f).heightIn(min = 42.dp),
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(0.5.dp, OmniColors.Line),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Ink)
-                                    ) {
+                                    OutlinedButton(onClick = { onUseInChat(selected) }, enabled = !busy && selected.chunkCount > 0, modifier = Modifier.weight(1f).heightIn(min = 42.dp), shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(0.5.dp, OmniColors.Line), colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Ink)) {
                                         Icon(Icons.Outlined.ChatBubbleOutline, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
                                         Text(tr(R.string.kb_ask_in_chat), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
@@ -180,31 +125,19 @@ import com.tiggy.bako.data.KnowledgeDocumentSummary
                     item(key = "kb-docs-header") { ReadingColumn { SectionLabel(tr(R.string.kb_documents_section)) } }
                     if (state.documents.isEmpty()) {
                         item(key = "kb-no-docs") {
-                            ReadingColumn {
-                                Text(tr(R.string.kb_no_documents_hint), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.padding(vertical = 8.dp))
-                            }
+                            ReadingColumn { Text(tr(R.string.kb_no_documents_hint), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp)) }
                         }
                     } else {
                         items(state.documents, key = { it.id }) { doc ->
                             ReadingColumn {
                                 Column(Modifier.fillMaxWidth()) {
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Outlined.Description, null, tint = OmniColors.Muted, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp))
                                         Column(Modifier.weight(1f)) {
-                                            Text(doc.fileName, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis)
-                                            Text(tr(R.string.kb_doc_meta_fmt, doc.chunkCount, doc.charCount, doc.embeddedChunkCount), color = OmniColors.Muted,
-                                                style = MaterialTheme.typography.labelSmall)
+                                            Text(doc.fileName, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(tr(R.string.kb_doc_meta_fmt, doc.chunkCount, doc.charCount, doc.embeddedChunkCount), color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall)
                                         }
-                                        IconButton(
-                                            onClick = { deleteDocTarget = doc },
-                                            enabled = !busy,
-                                            modifier = Modifier.size(40.dp)
-                                        ) {
+                                        IconButton(onClick = { deleteDocTarget = doc }, enabled = !busy, modifier = Modifier.size(40.dp)) {
                                             Icon(Icons.Outlined.DeleteOutline, tr(R.string.common_delete), tint = OmniColors.Dim, modifier = Modifier.size(18.dp))
                                         }
                                     }

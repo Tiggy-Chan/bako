@@ -14,8 +14,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 
 enum class DocumentFormat { PlainText, Markdown, Html, Docx, Pdf }
 
-data class ExtractedDocument(val fileName: String, val format: DocumentFormat, val text: String, val originalBytes: Long, val truncated: Boolean = false, val pageCount: Int = 0,
-    val isLikelyScannedPdf: Boolean = false)
+data class ExtractedDocument(val fileName: String, val format: DocumentFormat, val text: String, val originalBytes: Long, val truncated: Boolean = false, val pageCount: Int = 0, val isLikelyScannedPdf: Boolean = false)
 
 /**
  * Pure on-device document text extractor with zero third-party native or JAR dependencies.
@@ -46,10 +45,7 @@ object DocumentTextExtractor {
             }
         }
         if (declaredSize > MAX_FILE_BYTES) { throw IllegalArgumentException("File exceeds ${MAX_FILE_BYTES / (1024 * 1024)} MB limit") }
-        val mime = resolver.getType(uri)
-        val bytes = resolver.openInputStream(uri)?.use { input ->
-            readBounded(input, MAX_FILE_BYTES)
-        } ?: throw IllegalStateException("Cannot open selected document")
+        val mime = resolver.getType(uri); val bytes = resolver.openInputStream(uri)?.use { input -> readBounded(input, MAX_FILE_BYTES) } ?: throw IllegalStateException("Cannot open selected document")
         return extractFromBytes(fileName, mime, bytes)
     }
     fun extractFromBytes(fileName: String, mimeType: String?, bytes: ByteArray): ExtractedDocument {
@@ -74,21 +70,15 @@ object DocumentTextExtractor {
     }
     fun detectFormat(fileName: String, mimeType: String?, bytes: ByteArray): DocumentFormat {
         val lowerName = fileName.lowercase(Locale.US); val lowerMime = mimeType.orEmpty().lowercase(Locale.US)
-        if (lowerName.endsWith(".pdf") || lowerMime == "application/pdf" ||
-            (bytes.size >= 5 && bytes[0] == '%'.code.toByte() && bytes[1] == 'P'.code.toByte() &&
-                bytes[2] == 'D'.code.toByte() && bytes[3] == 'F'.code.toByte() && bytes[4] == '-'.code.toByte())
-        ) {
+        if (lowerName.endsWith(".pdf") || lowerMime == "application/pdf" || (bytes.size >= 5 && bytes[0] == '%'.code.toByte() && bytes[1] == 'P'.code.toByte() &&
+            bytes[2] == 'D'.code.toByte() && bytes[3] == 'F'.code.toByte() && bytes[4] == '-'.code.toByte())) {
             return DocumentFormat.Pdf
         }
-        if (lowerName.endsWith(".docx") || lowerMime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        ) {
-            return DocumentFormat.Docx
-        }
+        if (lowerName.endsWith(".docx") || lowerMime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document") { return DocumentFormat.Docx }
         if (lowerName.endsWith(".html") || lowerName.endsWith(".htm") || lowerMime == "text/html") { return DocumentFormat.Html }
         if (lowerName.endsWith(".md") || lowerName.endsWith(".markdown") || lowerMime == "text/markdown") { return DocumentFormat.Markdown }
         // Reject obvious binary archives/media that are neither PDF nor DOCX.
-        if (bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte() && bytes[2] == 0x03.toByte() && bytes[3] == 0x04.toByte()
-        ) {
+        if (bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte() && bytes[2] == 0x03.toByte() && bytes[3] == 0x04.toByte()) {
             // Might be a .docx with missing extension — probe for word/document.xml
             if (zipContainsEntry(bytes, "word/document.xml")) { return DocumentFormat.Docx }
         }
@@ -122,8 +112,7 @@ object DocumentTextExtractor {
         if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) { return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE) }
         // Strict UTF-8 first
         runCatching {
-            val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
-            return decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+            val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT); return decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString()
         }
         // Fallback to GB18030 for legacy Chinese .txt files if supported
         runCatching {
@@ -132,17 +121,9 @@ object DocumentTextExtractor {
         }
         return String(bytes, Charsets.UTF_8)
     }
-    private fun finalize(
-        fileName: String,
-        format: DocumentFormat,
-        rawText: String,
-        originalBytes: Long,
-        pageCount: Int = 0,
-        likelyScanned: Boolean = false
-    ): ExtractedDocument {
+    private fun finalize(fileName: String, format: DocumentFormat, rawText: String, originalBytes: Long, pageCount: Int = 0, likelyScanned: Boolean = false): ExtractedDocument {
         val cleaned = rawText.trim(); val truncated = cleaned.length > MAX_EXTRACTED_CHARS; val bounded = if (truncated) cleaned.substring(0, MAX_EXTRACTED_CHARS) else cleaned
-        return ExtractedDocument(fileName = fileName, format = format, text = bounded, originalBytes = originalBytes, truncated = truncated, pageCount = pageCount,
-            isLikelyScannedPdf = likelyScanned)
+        return ExtractedDocument(fileName = fileName, format = format, text = bounded, originalBytes = originalBytes, truncated = truncated, pageCount = pageCount, isLikelyScannedPdf = likelyScanned)
     }
     private fun normalizeLineEndings(text: String): String {
         val out = StringBuilder(text.length); var i = 0; val n = text.length; var nlRun = 0
@@ -186,9 +167,7 @@ object DocumentTextExtractor {
         while (i < n) {
             val c = html[i]
             if (c == '<') {
-                if (i + 3 < n && html[i + 1] == '!' && html[i + 2] == '-' && html[i + 3] == '-') {
-                    val end = html.indexOf("-->", i + 4); i = if (end >= 0) end + 3 else n; pendingSpace = true; continue
-                }
+                if (i + 3 < n && html[i + 1] == '!' && html[i + 2] == '-' && html[i + 3] == '-') { val end = html.indexOf("-->", i + 4); i = if (end >= 0) end + 3 else n; pendingSpace = true; continue }
                 val gt = html.indexOf('>', i + 1)
                 if (gt < 0) break
                 var tStart = i + 1
@@ -248,10 +227,8 @@ object DocumentTextExtractor {
     }
     private fun isBlockBreakTag(s: String, off: Int, len: Int): Boolean = when (len) {
         2 -> (s[off] == 'b' || s[off] == 'B') && (s[off + 1] == 'r' || s[off + 1] == 'R') || s[off] == '/' && (s[off + 1] == 'p' || s[off + 1] == 'P')
-        3 -> s[off] == '/' && (s.regionMatches(off + 1, "li", 0, 2, true) || s.regionMatches(off + 1, "tr", 0, 2, true) ||
-            ((s[off + 1] == 'h' || s[off + 1] == 'H') && s[off + 2] in '1'..'6'))
-        4 -> s[off] == '/' && s.regionMatches(off + 1, "div", 0, 3, true)
-        8 -> s[off] == '/' && (s.regionMatches(off + 1, "section", 0, 7, true) || s.regionMatches(off + 1, "article", 0, 7, true)); else -> false
+        3 -> s[off] == '/' && (s.regionMatches(off + 1, "li", 0, 2, true) || s.regionMatches(off + 1, "tr", 0, 2, true) || ((s[off + 1] == 'h' || s[off + 1] == 'H') && s[off + 2] in '1'..'6'))
+        4 -> s[off] == '/' && s.regionMatches(off + 1, "div", 0, 3, true); 8 -> s[off] == '/' && (s.regionMatches(off + 1, "section", 0, 7, true) || s.regionMatches(off + 1, "article", 0, 7, true)); else -> false
     }
     private fun findSemiBounded(s: String, start: Int, end: Int): Int {
         for (k in start until end) {
@@ -307,13 +284,11 @@ object DocumentTextExtractor {
                 if (entry.name == "word/document.xml") { documentXml = readBounded(zis, MAX_DOCX_XML_BYTES); break }
             }
         }
-        val xmlBytes = documentXml ?: throw IllegalArgumentException("DOCX archive missing word/document.xml"); val text = parseDocxXml(xmlBytes)
-        return finalize(fileName, DocumentFormat.Docx, text, bytes.size.toLong())
+        val xmlBytes = documentXml ?: throw IllegalArgumentException("DOCX archive missing word/document.xml"); val text = parseDocxXml(xmlBytes); return finalize(fileName, DocumentFormat.Docx, text, bytes.size.toLong())
     }
     internal fun parseDocxXml(xmlBytes: ByteArray): String {
         val factory = DocumentBuilderFactory.newInstance().apply {
-            isNamespaceAware = true; runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            isNamespaceAware = true; runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }; runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
             runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
         }
         val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(xmlBytes)); val out = StringBuilder()
@@ -348,11 +323,7 @@ object DocumentTextExtractor {
         walk(doc.documentElement); return normalizeLineEndings(out.toString())
     }
     // Pure-Kotlin PDF text extractor (supports FlateDecode + ToUnicode CMap)
-    private data class PdfCMap(
-        val single: Map<Int, String> = emptyMap(),
-        val ranges: List<Triple<Int, Int, Int>> = emptyList(),
-        val codeByteLength: Int = 2
-    ) {
+    private data class PdfCMap(val single: Map<Int, String> = emptyMap(), val ranges: List<Triple<Int, Int, Int>> = emptyList(), val codeByteLength: Int = 2) {
         fun decodeHex(hex: String): String {
             val clean = hex.filter { !it.isWhitespace() }
             if (clean.isEmpty()) return ""
@@ -439,8 +410,7 @@ object DocumentTextExtractor {
             while (dataEnd > dataStart && (bytes[dataEnd - 1] == '\n'.code.toByte() || bytes[dataEnd - 1] == '\r'.code.toByte())) { dataEnd-- }
             searchPos = endIdx + 9
             if (isImage || dataEnd <= dataStart) continue
-            val isFlate = dict.contains("/FlateDecode")
-            val isUnsupportedFilter = dict.contains("/DCTDecode") || dict.contains("/JPXDecode") || dict.contains("/CCITTFaxDecode") || dict.contains("/JBIG2Decode")
+            val isFlate = dict.contains("/FlateDecode"); val isUnsupportedFilter = dict.contains("/DCTDecode") || dict.contains("/JPXDecode") || dict.contains("/CCITTFaxDecode") || dict.contains("/JBIG2Decode")
             if (isUnsupportedFilter) continue
             val slice = bytes.copyOfRange(dataStart, dataEnd); val decoded = if (isFlate) inflateSafely(slice) else slice
             if (decoded != null && decoded.isNotEmpty()) { results.add(String(decoded, Charsets.ISO_8859_1)) }
@@ -482,8 +452,7 @@ object DocumentTextExtractor {
         CMAP_BFRANGE_REGEX.findAll(cmapText).forEach { block ->
             val body = block.groupValues[1]
             CMAP_HEX3_REGEX.findAll(body).forEach { m ->
-                val s1 = m.groupValues[1].toIntOrNull(16) ?: return@forEach; val s2 = m.groupValues[2].toIntOrNull(16) ?: return@forEach
-                val dst = m.groupValues[3].toIntOrNull(16) ?: return@forEach
+                val s1 = m.groupValues[1].toIntOrNull(16) ?: return@forEach; val s2 = m.groupValues[2].toIntOrNull(16) ?: return@forEach; val dst = m.groupValues[3].toIntOrNull(16) ?: return@forEach
                 if (s2 >= s1 && s2 - s1 <= 4096) { ranges.add(Triple(s1, s2, dst)) }
             }
             CMAP_RANGE_ARR_REGEX.findAll(body).forEach { m ->
@@ -513,8 +482,7 @@ object DocumentTextExtractor {
         while (pos < len) {
             val bt = findPdfToken(content, "BT", pos)
             if (bt < 0) break
-            val et = findPdfToken(content, "ET", bt + 2); val blockEnd = if (et >= 0) et else len; val block = content.substring(bt + 2, blockEnd)
-            val blockText = extractTextFromBtBlock(block, cmap)
+            val et = findPdfToken(content, "ET", bt + 2); val blockEnd = if (et >= 0) et else len; val block = content.substring(bt + 2, blockEnd); val blockText = extractTextFromBtBlock(block, cmap)
             if (blockText.isNotBlank()) {
                 if (out.isNotEmpty() && out.last() != '\n') out.append('\n')
                 out.append(blockText)

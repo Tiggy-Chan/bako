@@ -34,10 +34,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.tiggy.bako.R
 import kotlinx.coroutines.*
 
-private enum class AboutQrAsset(@DrawableRes val qrRes: Int, val fileName: String) {
-    WeChat(R.drawable.donate_wechat, "bako-wechat-pay.png"),
-    Alipay(R.drawable.donate_alipay, "bako-alipay.jpg")
-}
+private enum class AboutQrAsset(@DrawableRes val qrRes: Int, val fileName: String) { WeChat(R.drawable.donate_wechat, "bako-wechat-pay.png"), Alipay(R.drawable.donate_alipay, "bako-alipay.jpg") }
 
 private enum class SponsorChannel(val asset: AboutQrAsset) { WeChat(AboutQrAsset.WeChat), Alipay(AboutQrAsset.Alipay) }
 
@@ -47,66 +44,32 @@ private enum class SponsorChannel(val asset: AboutQrAsset) { WeChat(AboutQrAsset
 @Composable fun FlavorAboutSection() {
     val context = LocalContext.current; val scope = rememberCoroutineScope(); var sponsorChannel by rememberSaveable { mutableStateOf(SponsorChannel.WeChat) }
     var zoomedQr by remember { mutableStateOf<AboutQrAsset?>(null) }; var sponsorFeedback by remember { mutableStateOf<String?>(null) }; val wechatLabel = tr(R.string.about_wechat_pay)
-    val alipayLabel = tr(R.string.about_alipay); val sponsorSavedMsg = tr(R.string.about_qr_saved); val saveFailedMsg = tr(R.string.about_qr_save_failed)
-    SectionLabel(tr(R.string.about_section_sponsor))
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = OmniColors.Surface,
-        border = BorderStroke(0.5.dp, OmniColors.Line),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+    val alipayLabel = tr(R.string.about_alipay); val sponsorSavedMsg = tr(R.string.about_qr_saved); val saveFailedMsg = tr(R.string.about_qr_save_failed); SectionLabel(tr(R.string.about_section_sponsor))
+    Surface(shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(text = tr(R.string.about_sponsor_desc), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
             OmniTabs(items = SponsorChannel.entries, selected = sponsorChannel, label = { when (it) { SponsorChannel.WeChat -> wechatLabel; SponsorChannel.Alipay -> alipayLabel } },
                 onSelect = { sponsorChannel = it; sponsorFeedback = null })
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = Color.White,
-                border = BorderStroke(0.5.dp, OmniColors.Line),
-                modifier = Modifier.widthIn(max = 240.dp).fillMaxWidth().clickable { zoomedQr = sponsorChannel.asset }
-            ) {
+            Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(0.5.dp, OmniColors.Line),
+                modifier = Modifier.widthIn(max = 240.dp).fillMaxWidth().clickable { zoomedQr = sponsorChannel.asset }) {
                 Image(painter = painterResource(sponsorChannel.asset.qrRes), contentDescription = if (sponsorChannel == SponsorChannel.WeChat) wechatLabel else alipayLabel,
                     contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().aspectRatio(0.82f).padding(8.dp))
             }
             Text(text = tr(R.string.about_tap_zoom), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
-            OutlinedButton(
-                onClick = { scope.launch { val ok = saveQrToGallery(context, sponsorChannel.asset); sponsorFeedback = if (ok) sponsorSavedMsg else saveFailedMsg } },
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(0.5.dp, OmniColors.Line),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
-            ) {
-                Icon(Icons.Outlined.Download, null, tint = OmniColors.Accent, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(6.dp))
-                Text(tr(R.string.about_save_qr), color = OmniColors.Accent)
+            OutlinedButton(onClick = { scope.launch { val ok = saveQrToGallery(context, sponsorChannel.asset); sponsorFeedback = if (ok) sponsorSavedMsg else saveFailedMsg } }, shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)) {
+                Icon(Icons.Outlined.Download, null, tint = OmniColors.Accent, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)); Text(tr(R.string.about_save_qr), color = OmniColors.Accent)
             }
             sponsorFeedback?.let { feedback ->
-                Text(text = feedback, color = if (feedback == sponsorSavedMsg) OmniColors.Success else OmniColors.Danger, style = MaterialTheme.typography.labelSmall,
-                    textAlign = TextAlign.Center)
+                Text(text = feedback, color = if (feedback == sponsorSavedMsg) OmniColors.Success else OmniColors.Danger, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
             }
         }
     }
     zoomedQr?.let { qr ->
-        Dialog(
-            onDismissRequest = { zoomedQr = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-        ) {
-            Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f)).clickable { zoomedQr = null },
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color.White,
-                        modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth()
-                    ) {
+        Dialog(onDismissRequest = { zoomedQr = null }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f)).clickable { zoomedQr = null }, contentAlignment = Alignment.Center) {
+                Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Surface(shape = RoundedCornerShape(16.dp), color = Color.White, modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth()) {
                         Image(painter = painterResource(qr.qrRes), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().padding(10.dp))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -131,14 +94,10 @@ private suspend fun saveQrToGallery(context: Context, asset: AboutQrAsset): Bool
             val format = if (isPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG; val resolver = context.contentResolver
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, asset.fileName); put(MediaStore.Images.Media.MIME_TYPE, mime)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Bako"); put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Bako"); put(MediaStore.Images.Media.IS_PENDING, 1) }
             }
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@withContext false; insertedUri = uri
-            resolver.openOutputStream(uri)?.use { out ->
-                check(bitmap.compress(format, 96, out))
-            } ?: error("Failed to open gallery output stream")
+            resolver.openOutputStream(uri)?.use { out -> check(bitmap.compress(format, 96, out)) } ?: error("Failed to open gallery output stream")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { values.clear(); values.put(MediaStore.Images.Media.IS_PENDING, 0); resolver.update(uri, values, null, null) }
             insertedUri = null
             true

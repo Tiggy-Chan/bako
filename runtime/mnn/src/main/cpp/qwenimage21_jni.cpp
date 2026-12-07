@@ -24,7 +24,6 @@ constexpr int kRunActive = 1;
 constexpr int kRunCancelling = 2;
 struct GenerationCancelled {};
 struct JavaExceptionPending {};
-
 struct Handle {
     std::unique_ptr<Diffusion> model;
     QwenImage21Diffusion* qwen = nullptr;  // same object, typed
@@ -33,7 +32,6 @@ struct Handle {
     int errorCode = 0;
     std::string error;
 };
-
 std::string toString(JNIEnv* env, jstring s) {
     if (env == nullptr || s == nullptr) return std::string();
     const jsize len = env->GetStringLength(s);
@@ -49,32 +47,24 @@ std::string toString(JNIEnv* env, jstring s) {
             if (low >= 0xDC00u && low <= 0xDFFFu) {
                 cp = 0x10000u + (((cp - 0xD800u) << 10) | (low - 0xDC00u));
                 ++i;
-            } else {
-                cp = 0xFFFDu;
-            }
+            } else { cp = 0xFFFDu; }
         } else if (cp >= 0xD800u && cp <= 0xDFFFu) {
             cp = 0xFFFDu;
         }
         if (cp <= 0x7Fu) {
             r.push_back(static_cast<char>(cp));
         } else if (cp <= 0x7FFu) {
-            r.push_back(static_cast<char>(0xC0u | (cp >> 6)));
-            r.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+            r.push_back(static_cast<char>(0xC0u | (cp >> 6))); r.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
         } else if (cp <= 0xFFFFu) {
-            r.push_back(static_cast<char>(0xE0u | (cp >> 12)));
-            r.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
-            r.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+            r.push_back(static_cast<char>(0xE0u | (cp >> 12))); r.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu))); r.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
         } else {
-            r.push_back(static_cast<char>(0xF0u | (cp >> 18)));
-            r.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
-            r.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+            r.push_back(static_cast<char>(0xF0u | (cp >> 18))); r.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu))); r.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
             r.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
         }
     }
     env->ReleaseStringChars(s, chars);
     return r;
 }
-
 jstring fromUtf8(JNIEnv* env, const std::string& s) {
     if (env == nullptr) return nullptr;
     if (s.empty()) return env->NewString(nullptr, 0);
@@ -86,8 +76,7 @@ jstring fromUtf8(JNIEnv* env, const std::string& s) {
         const uint8_t b0 = bytes[i];
         uint32_t cp = 0xFFFDu;
         if (b0 <= 0x7Fu) {
-            cp = b0;
-            i += 1;
+            cp = b0; i += 1;
         } else if ((b0 & 0xE0u) == 0xC0u && i + 1 < s.size() && (bytes[i + 1] & 0xC0u) == 0x80u) {
             const uint32_t v = ((b0 & 0x1Fu) << 6) | (bytes[i + 1] & 0x3Fu);
             if (v >= 0x80u) { cp = v; i += 2; } else { i += 1; }
@@ -95,21 +84,17 @@ jstring fromUtf8(JNIEnv* env, const std::string& s) {
                    (bytes[i + 1] & 0xC0u) == 0x80u && (bytes[i + 2] & 0xC0u) == 0x80u) {
             const uint32_t v = ((b0 & 0x0Fu) << 12) | ((bytes[i + 1] & 0x3Fu) << 6) | (bytes[i + 2] & 0x3Fu);
             if (v >= 0x800u && !(v >= 0xD800u && v <= 0xDFFFu)) { cp = v; i += 3; } else { i += 1; }
-        } else if ((b0 & 0xF8u) == 0xF0u && i + 3 < s.size() &&
-                   (bytes[i + 1] & 0xC0u) == 0x80u && (bytes[i + 2] & 0xC0u) == 0x80u &&
+        } else if ((b0 & 0xF8u) == 0xF0u && i + 3 < s.size() && (bytes[i + 1] & 0xC0u) == 0x80u && (bytes[i + 2] & 0xC0u) == 0x80u &&
                    (bytes[i + 3] & 0xC0u) == 0x80u) {
             const uint32_t v = ((b0 & 0x07u) << 18) | ((bytes[i + 1] & 0x3Fu) << 12) |
                                ((bytes[i + 2] & 0x3Fu) << 6) | (bytes[i + 3] & 0x3Fu);
             if (v >= 0x10000u && v <= 0x10FFFFu) { cp = v; i += 4; } else { i += 1; }
-        } else {
-            i += 1;
-        }
+        } else { i += 1; }
         if (cp <= 0xFFFFu) {
             utf16.push_back(static_cast<jchar>(cp));
         } else {
             const uint32_t adj = cp - 0x10000u;
-            utf16.push_back(static_cast<jchar>(0xD800u + (adj >> 10)));
-            utf16.push_back(static_cast<jchar>(0xDC00u + (adj & 0x3FFu)));
+            utf16.push_back(static_cast<jchar>(0xD800u + (adj >> 10))); utf16.push_back(static_cast<jchar>(0xDC00u + (adj & 0x3FFu)));
         }
     }
     return env->NewString(utf16.data(), static_cast<jsize>(utf16.size()));
@@ -124,10 +109,8 @@ Java_com_scsonic_qwenimage21_QwenImage21_nativeCreate(JNIEnv* env, jclass, jstri
     auto* handle = new (std::nothrow) Handle;
     if (!handle) return 0;
     try {
-        handle->model.reset(Diffusion::createDiffusion(dir, QWEN_IMAGE_21,
-                                                       useGpu ? MNN_FORWARD_OPENCL : MNN_FORWARD_CPU, memoryMode, 512,
-                                                       512, textEncoderOnCpu, vaeOnCpu, GPU_MEMORY_BUFFER,
-                                                       PRECISION_LOW, CFG_MODE_AUTO, threads));
+        handle->model.reset(Diffusion::createDiffusion(dir, QWEN_IMAGE_21, useGpu ? MNN_FORWARD_OPENCL : MNN_FORWARD_CPU, memoryMode, 512, 512, textEncoderOnCpu, vaeOnCpu, GPU_MEMORY_BUFFER,
+            PRECISION_LOW, CFG_MODE_AUTO, threads));
         handle->qwen = static_cast<QwenImage21Diffusion*>(handle->model.get());
         if (!handle->model || !handle->model->load()) {
             LOGE("failed to load Qwen-Image-2.1 from %s", dir.c_str());
@@ -195,11 +178,8 @@ Java_com_scsonic_qwenimage21_QwenImage21_nativeGenerate(JNIEnv* env, jclass, jlo
         std::string img2 = toString(env, inputImage2);
         if (!img2.empty()) {
             // Second reference image: bypass the single-path run() dispatcher.
-            ok = handle->qwen->runEdit(toString(env, prompt), std::vector<std::string>{img1, img2},
-                                       toString(env, outputPng), steps, seed, cb);
-        } else {
-            ok = handle->model->run(toString(env, prompt), toString(env, outputPng), steps, seed, 1.0f, cb, img1);
-        }
+            ok = handle->qwen->runEdit(toString(env, prompt), std::vector<std::string>{img1, img2}, toString(env, outputPng), steps, seed, cb);
+        } else { ok = handle->model->run(toString(env, prompt), toString(env, outputPng), steps, seed, 1.0f, cb, img1); }
         handle->errorCode = ok ? 0 : handle->qwen->lastErrorCode();
         handle->error = ok ? "" : handle->qwen->lastError();
         if (!ok && handle->errorCode == 0) {
@@ -226,8 +206,7 @@ Java_com_scsonic_qwenimage21_QwenImage21_nativeGenerate(JNIEnv* env, jclass, jlo
         handle->errorCode = kCancelled;
         handle->error = "Generation cancelled";
     }
-    LOGI("generate %s %s", handle->errorCode == 0 ? "ok" : (handle->errorCode == kCancelled ? "cancelled" : "failed"),
-         handle->error.c_str());
+    LOGI("generate %s %s", handle->errorCode == 0 ? "ok" : (handle->errorCode == kCancelled ? "cancelled" : "failed"), handle->error.c_str());
     return handle->errorCode;
 }
 
@@ -237,9 +216,7 @@ Java_com_scsonic_qwenimage21_QwenImage21_nativeLastError(JNIEnv* env, jclass, jl
     return fromUtf8(env, handle ? handle->error : std::string());
 }
 
-extern "C" JNIEXPORT jint JNICALL Java_com_scsonic_qwenimage21_QwenImage21_nativeAvailableMemoryMB(JNIEnv*, jclass) {
-    return QwenImage21Diffusion::availableMemoryMB();
-}
+extern "C" JNIEXPORT jint JNICALL Java_com_scsonic_qwenimage21_QwenImage21_nativeAvailableMemoryMB(JNIEnv*, jclass) { return QwenImage21Diffusion::availableMemoryMB(); }
 
 extern "C" JNIEXPORT void JNICALL Java_com_scsonic_qwenimage21_QwenImage21_nativeCancel(JNIEnv*, jclass, jlong ptr) {
     auto handle = reinterpret_cast<Handle*>(ptr);

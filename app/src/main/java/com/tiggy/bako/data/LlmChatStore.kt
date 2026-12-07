@@ -28,10 +28,7 @@ class LlmChatStore(context: Context) {
         val parent = file.parentFile ?: error("无法确定会话目录"); check(parent.isDirectory || parent.mkdirs()) { "无法创建会话目录" }; val temporary = File(parent, "conversations.json.tmp")
         try {
             val content = LlmChatArchive.serialize(snapshot); require(content.toByteArray(Charsets.UTF_8).size <= MAX_ARCHIVE_BYTES) { "会话存档超过 8MB，请整理旧对话" }
-            FileOutputStream(temporary).use { output ->
-                output.write(content.toByteArray(Charsets.UTF_8)); output.fd.sync()
-            }
-            Os.rename(temporary.absolutePath, file.absolutePath)
+            FileOutputStream(temporary).use { output -> output.write(content.toByteArray(Charsets.UTF_8)); output.fd.sync() }; Os.rename(temporary.absolutePath, file.absolutePath)
         } finally {
             temporary.delete()
         }

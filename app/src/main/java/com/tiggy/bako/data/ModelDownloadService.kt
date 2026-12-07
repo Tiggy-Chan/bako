@@ -15,33 +15,20 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.util.Locale
 
-data class ActiveDownloadState(
-    val id: String,
-    val title: String,
-    val file: String,
-    val downloadedBytes: Long,
-    val totalBytes: Long,
-    val bytesPerSecond: Long = 0L
-) {
+data class ActiveDownloadState(val id: String, val title: String, val file: String, val downloadedBytes: Long, val totalBytes: Long, val bytesPerSecond: Long = 0L) {
     val fraction: Float
         get() = if (totalBytes > 0L) (downloadedBytes.toDouble() / totalBytes.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
 }
 
 data class QueuedDownloadInfo(val id: String, val title: String)
 
-data class DownloadManagerState(
-    val active: ActiveDownloadState? = null,
-    val queue: List<QueuedDownloadInfo> = emptyList(),
-    val lastError: String? = null,
-    val lastCompletedTitle: String? = null,
-    val revision: Long = 0L
-) {
+data class DownloadManagerState(val active: ActiveDownloadState? = null, val queue: List<QueuedDownloadInfo> = emptyList(), val lastError: String? = null, val lastCompletedTitle: String? = null, val revision: Long = 0L
+    ) {
     val running: Boolean get() = active != null
     fun isPendingOrActive(id: String): Boolean = active?.id == id || queue.any { it.id == id }
 }
 
-private data class PendingDownloadTask(val id: String, val title: String, val run: suspend (onProgress: (file: String, downloaded: Long, total: Long) -> Unit) -> Unit,
-    val onSuccess: () -> Unit = {})
+private data class PendingDownloadTask(val id: String, val title: String, val run: suspend (onProgress: (file: String, downloaded: Long, total: Long) -> Unit) -> Unit, val onSuccess: () -> Unit = {})
 
 /**
  * Process-wide download coordinator backed by [ModelDownloadService] so multi-GB model downloads
@@ -55,13 +42,7 @@ object ModelDownloadManager {
     private var currentJob: Job? = null
     private val _state = MutableStateFlow(DownloadManagerState())
     val state: StateFlow<DownloadManagerState> = _state.asStateFlow()
-    fun enqueue(
-        context: Context,
-        id: String,
-        title: String,
-        onSuccess: () -> Unit = {},
-        run: suspend (onProgress: (file: String, downloaded: Long, total: Long) -> Unit) -> Unit
-    ): Boolean {
+    fun enqueue(context: Context, id: String, title: String, onSuccess: () -> Unit = {}, run: suspend (onProgress: (file: String, downloaded: Long, total: Long) -> Unit) -> Unit): Boolean {
         val appContext = context.applicationContext
         val startNext: PendingDownloadTask?
         synchronized(lock) {
@@ -88,8 +69,7 @@ object ModelDownloadManager {
     }
     fun clearError() { _state.update { it.copy(lastError = null) } }
     private fun launchTask(appContext: Context, task: PendingDownloadTask) {
-        _state.update { it.copy(active = ActiveDownloadState(task.id, task.title, "准备下载…", 0L, 0L, 0L), lastError = null) }
-        var lastTimeMs = System.currentTimeMillis(); var lastBytes = 0L; var smoothedSpeed = 0L
+        _state.update { it.copy(active = ActiveDownloadState(task.id, task.title, "准备下载…", 0L, 0L, 0L), lastError = null) }; var lastTimeMs = System.currentTimeMillis(); var lastBytes = 0L; var smoothedSpeed = 0L
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var errorMessage: String? = null; var completed = false
             try {
@@ -99,10 +79,7 @@ object ModelDownloadManager {
                         val delta = (done - lastBytes).coerceAtLeast(0L); val instant = (delta * 1000L) / dt
                         smoothedSpeed = if (smoothedSpeed == 0L) instant else (smoothedSpeed * 7 + instant * 3) / 10; lastTimeMs = now; lastBytes = done
                     }
-                    _state.update { current ->
-                        current.copy(active = ActiveDownloadState(id = task.id, title = task.title, file = file, downloadedBytes = done, totalBytes = total,
-                            bytesPerSecond = smoothedSpeed))
-                    }
+                    _state.update { current -> current.copy(active = ActiveDownloadState(id = task.id, title = task.title, file = file, downloadedBytes = done, totalBytes = total, bytesPerSecond = smoothedSpeed)) }
                 }
                 completed = true; runCatching { task.onSuccess() }
             } catch (_: CancellationException) {
@@ -146,8 +123,7 @@ object ModelDownloadManager {
 internal data class DownloadFgsDecision(val mustPromoteForegroundFirst: Boolean, val cancelActiveDownload: Boolean, val stopImmediatelyAfterPromote: Boolean)
 
 internal fun resolveDownloadFgsCommand(action: String?, hasActiveTask: Boolean): DownloadFgsDecision {
-    val isCancel = action == ModelDownloadService.ACTION_CANCEL
-    return DownloadFgsDecision(mustPromoteForegroundFirst = true, cancelActiveDownload = isCancel, stopImmediatelyAfterPromote = !hasActiveTask || isCancel)
+    val isCancel = action == ModelDownloadService.ACTION_CANCEL; return DownloadFgsDecision(mustPromoteForegroundFirst = true, cancelActiveDownload = isCancel, stopImmediatelyAfterPromote = !hasActiveTask || isCancel)
 }
 
 class ModelDownloadService : Service() {
@@ -173,8 +149,7 @@ class ModelDownloadService : Service() {
                     } else {
                         val now = System.currentTimeMillis()
                         if (now - lastNotifyMs >= 500L || current.downloadedBytes >= current.totalBytes) {
-                            lastNotifyMs = now; val manager = getSystemService(NotificationManager::class.java)
-                            runCatching { manager.notify(NOTIFICATION_ID, buildNotification(current)) }
+                            lastNotifyMs = now; val manager = getSystemService(NotificationManager::class.java); runCatching { manager.notify(NOTIFICATION_ID, buildNotification(current)) }
                         }
                     }
                 }
@@ -196,11 +171,7 @@ class ModelDownloadService : Service() {
     private fun ensureChannel() {
         val localized = AppLanguageManager.localizedContext(this); val manager = getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                localized.getString(com.tiggy.bako.R.string.download_notif_channel),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
+            val channel = NotificationChannel(CHANNEL_ID, localized.getString(com.tiggy.bako.R.string.download_notif_channel), NotificationManager.IMPORTANCE_LOW).apply {
                 description = localized.getString(com.tiggy.bako.R.string.download_notif_channel_desc); setShowBadge(false)
             }
             manager.createNotificationChannel(channel)
@@ -208,14 +179,10 @@ class ModelDownloadService : Service() {
     }
     private fun buildNotification(active: ActiveDownloadState?): Notification {
         val localized = AppLanguageManager.localizedContext(this)
-        val openIntent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val cancelIntent = PendingIntent.getService(this, 1, Intent(this, ModelDownloadService::class.java).setAction(ACTION_CANCEL),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val openIntent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val cancelIntent = PendingIntent.getService(this, 1, Intent(this, ModelDownloadService::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(this, CHANNEL_ID)
-        val title = active?.let {
-            localized.getString(com.tiggy.bako.R.string.download_notif_downloading, it.title)
-        } ?: localized.getString(com.tiggy.bako.R.string.download_notif_channel)
+        val title = active?.let { localized.getString(com.tiggy.bako.R.string.download_notif_downloading, it.title) } ?: localized.getString(com.tiggy.bako.R.string.download_notif_channel)
         val text = if (active == null) {
             localized.getString(com.tiggy.bako.R.string.download_notif_preparing)
         } else {
@@ -227,9 +194,7 @@ class ModelDownloadService : Service() {
         builder.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(title).setContentText(text).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(openIntent)
             .addAction(Notification.Action.Builder(null, localized.getString(com.tiggy.bako.R.string.common_cancel), cancelIntent).build())
         val fraction = if (active != null && active.totalBytes > 0L) active.fraction else null; val chipText = fraction?.let { "${(it * 100f).toInt().coerceIn(0, 100)}%" }
-        LiveUpdateNotificationHelper.applyProgressAndLiveUpdate(builder = builder, fraction = fraction, shortChipText = chipText, title = title, content = text,
-            business = "bako_download")
-        return builder.build()
+        LiveUpdateNotificationHelper.applyProgressAndLiveUpdate(builder = builder, fraction = fraction, shortChipText = chipText, title = title, content = text, business = "bako_download"); return builder.build()
     }
     companion object {
         private const val CHANNEL_ID = "omni_model_download"

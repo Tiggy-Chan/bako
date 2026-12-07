@@ -10,13 +10,9 @@ import com.tiggy.bako.R
 import com.tiggy.bako.data.*
 import com.tiggy.bako.engine.KvCachePrecision
 
-val LocalAppLanguage = staticCompositionLocalOf { AppLanguage.System }
-val LocalLocalizedContext = staticCompositionLocalOf<Context> { error("LocalLocalizedContext must be provided via ProvideOmniLocalization") }
+val LocalAppLanguage = staticCompositionLocalOf { AppLanguage.System }; val LocalLocalizedContext = staticCompositionLocalOf<Context> { error("LocalLocalizedContext must be provided via ProvideOmniLocalization") }
 
-@Composable fun ProvideOmniLocalization(
-    language: AppLanguage,
-    content: @Composable () -> Unit
-) {
+@Composable fun ProvideOmniLocalization(language: AppLanguage, content: @Composable () -> Unit) {
     val base = LocalContext.current; val localized = remember(base, language) { AppLanguageManager.localizedContext(base, language) }
     CompositionLocalProvider(LocalAppLanguage provides language, LocalLocalizedContext provides localized, content = content)
 }
@@ -44,13 +40,10 @@ val LocalLocalizedContext = staticCompositionLocalOf<Context> { error("LocalLoca
 
 @Composable fun ConversationTimeBucket.localizedLabel(): String = when (this) {
     ConversationTimeBucket.Pinned -> tr(R.string.sidebar_bucket_pinned); ConversationTimeBucket.Today -> tr(R.string.sidebar_bucket_today)
-    ConversationTimeBucket.Yesterday -> tr(R.string.sidebar_bucket_yesterday); ConversationTimeBucket.Last7Days -> tr(R.string.sidebar_bucket_last7)
-    ConversationTimeBucket.Older -> tr(R.string.sidebar_bucket_older)
+    ConversationTimeBucket.Yesterday -> tr(R.string.sidebar_bucket_yesterday); ConversationTimeBucket.Last7Days -> tr(R.string.sidebar_bucket_last7); ConversationTimeBucket.Older -> tr(R.string.sidebar_bucket_older)
 }
 
-@Composable fun ThemeMode.localizedLabel(): String = when (this) {
-    ThemeMode.System -> tr(R.string.theme_system); ThemeMode.Light -> tr(R.string.theme_light); ThemeMode.Dark -> tr(R.string.theme_dark)
-}
+@Composable fun ThemeMode.localizedLabel(): String = when (this) { ThemeMode.System -> tr(R.string.theme_system); ThemeMode.Light -> tr(R.string.theme_light); ThemeMode.Dark -> tr(R.string.theme_dark) }
 
 @Composable fun KvCachePrecision.localizedDetail(): String = when (this) {
     KvCachePrecision.Fp16 -> tr(R.string.kv_fp16_detail); KvCachePrecision.Q8_0 -> tr(R.string.kv_q8_detail); KvCachePrecision.Q4_0 -> tr(R.string.kv_q4_detail)
@@ -71,8 +64,7 @@ val LocalLocalizedContext = staticCompositionLocalOf<Context> { error("LocalLoca
     HubSearchCategory.GgufChat -> tr(R.string.models_cat_gguf); HubSearchCategory.MnnChat -> tr(R.string.models_cat_mnn)
     HubSearchCategory.DecisionGguf -> tr(R.string.models_cat_decision); HubSearchCategory.SdImage -> tr(R.string.nav_image); HubSearchCategory.VideoWan -> tr(R.string.nav_video)
     HubSearchCategory.MusicAudio -> tr(R.string.nav_music); HubSearchCategory.SpeechTts -> tr(R.string.models_cat_speech); HubSearchCategory.SpeechAsr -> tr(R.string.models_cat_asr)
-    HubSearchCategory.SpeechS2S -> tr(R.string.models_cat_s2s); HubSearchCategory.DocumentOcr -> tr(R.string.models_cat_ocr)
-    HubSearchCategory.Embedding -> tr(R.string.models_cat_embedding)
+    HubSearchCategory.SpeechS2S -> tr(R.string.models_cat_s2s); HubSearchCategory.DocumentOcr -> tr(R.string.models_cat_ocr); HubSearchCategory.Embedding -> tr(R.string.models_cat_embedding)
 }
 
 @Composable fun HubSearchCategory.localizedHint(): String = when (this) {
@@ -80,8 +72,7 @@ val LocalLocalizedContext = staticCompositionLocalOf<Context> { error("LocalLoca
     HubSearchCategory.DecisionGguf -> tr(R.string.models_hint_decision); HubSearchCategory.SdImage -> tr(R.string.models_hint_image)
     HubSearchCategory.VideoWan -> tr(R.string.models_hint_video); HubSearchCategory.MusicAudio -> tr(R.string.models_hint_music)
     HubSearchCategory.SpeechTts -> tr(R.string.models_hint_speech); HubSearchCategory.SpeechAsr -> tr(R.string.models_hint_asr)
-    HubSearchCategory.SpeechS2S -> tr(R.string.models_hint_s2s); HubSearchCategory.DocumentOcr -> tr(R.string.models_hint_ocr)
-    HubSearchCategory.Embedding -> tr(R.string.models_hint_embedding)
+    HubSearchCategory.SpeechS2S -> tr(R.string.models_hint_s2s); HubSearchCategory.DocumentOcr -> tr(R.string.models_hint_ocr); HubSearchCategory.Embedding -> tr(R.string.models_hint_embedding)
 }
 
 @Composable fun HubSearchCategory.localizedEmptyMessage(): String = when (this) {
@@ -101,18 +92,15 @@ val LocalLocalizedContext = staticCompositionLocalOf<Context> { error("LocalLoca
 
 @Composable fun BenchmarkModality.localizedLabel(): String = when (this) {
     BenchmarkModality.Chat -> tr(R.string.nav_chat); BenchmarkModality.Decision -> tr(R.string.nav_decision); BenchmarkModality.Image -> tr(R.string.nav_image)
-    BenchmarkModality.Music -> tr(R.string.nav_music); BenchmarkModality.Video -> tr(R.string.nav_video); BenchmarkModality.Speech -> tr(R.string.nav_voice)
-    BenchmarkModality.Transcribe -> tr(R.string.nav_transcribe)
+    BenchmarkModality.Music -> tr(R.string.nav_music); BenchmarkModality.Video -> tr(R.string.nav_video); BenchmarkModality.Speech -> tr(R.string.nav_voice); BenchmarkModality.Transcribe -> tr(R.string.nav_transcribe)
 }
 
 @Composable fun EvidenceTier.localizedLabel(): String = when (this) {
-    EvidenceTier.PublicLeaderboard -> tr(R.string.evidence_leaderboard); EvidenceTier.OfficialReport -> tr(R.string.evidence_official)
-    EvidenceTier.EdgeReference -> tr(R.string.evidence_edge)
+    EvidenceTier.PublicLeaderboard -> tr(R.string.evidence_leaderboard); EvidenceTier.OfficialReport -> tr(R.string.evidence_official); EvidenceTier.EdgeReference -> tr(R.string.evidence_edge)
 }
 
 @Composable fun DeviceFitLevel.localizedLabel(): String = when (this) {
-    DeviceFitLevel.Smooth -> tr(R.string.fit_smooth); DeviceFitLevel.Usable -> tr(R.string.fit_usable); DeviceFitLevel.Tight -> tr(R.string.fit_tight)
-    DeviceFitLevel.LikelyOom -> tr(R.string.fit_oom)
+    DeviceFitLevel.Smooth -> tr(R.string.fit_smooth); DeviceFitLevel.Usable -> tr(R.string.fit_usable); DeviceFitLevel.Tight -> tr(R.string.fit_tight); DeviceFitLevel.LikelyOom -> tr(R.string.fit_oom)
 }
 
 @Composable fun DeviceHardwareSnapshot.localizedSummary(): String {
@@ -142,14 +130,12 @@ val LocalLocalizedContext = staticCompositionLocalOf<Context> { error("LocalLoca
     HubCompanionNote.Flux2Klein9BShared -> tr(R.string.hub_comp_flux2_9b); HubCompanionNote.Flux3KleinShared -> tr(R.string.hub_comp_flux3_klein)
     HubCompanionNote.ErnieImageShared -> tr(R.string.hub_comp_ernie_image); HubCompanionNote.WanShared -> tr(R.string.hub_comp_wan, companionNoteArg.orEmpty())
     HubCompanionNote.MiniMaxH3PiShared -> tr(R.string.hub_comp_minimax_h3); HubCompanionNote.Yue2Sidecars -> tr(R.string.hub_comp_yue2, companionNoteArg.orEmpty())
-    HubCompanionNote.SelfContainedAudioGguf -> tr(R.string.hub_comp_audio_single)
-    HubCompanionNote.PhononDefaultVoice -> tr(R.string.hub_comp_phonon_voice, companionNoteArg ?: "default-voice.safetensors")
+    HubCompanionNote.SelfContainedAudioGguf -> tr(R.string.hub_comp_audio_single); HubCompanionNote.PhononDefaultVoice -> tr(R.string.hub_comp_phonon_voice, companionNoteArg ?: "default-voice.safetensors")
     HubCompanionNote.DecisionBlockBidir -> tr(R.string.hub_comp_dec_bidir); HubCompanionNote.DecisionCausal -> tr(R.string.hub_comp_dec_causal); null -> companionSummary
 }
 
 @Composable fun HfRepoOption.localizedSplitWarning(): String? = when (splitWarningKey) {
-    HubSplitWarning.SplitGguf -> tr(R.string.hub_split_gguf); HubSplitWarning.WanMoE14B -> tr(R.string.hub_wan_moe14b)
-    HubSplitWarning.MiniMaxH3Unpruned -> tr(R.string.hub_minimax_h3_unpruned); null -> splitWarning
+    HubSplitWarning.SplitGguf -> tr(R.string.hub_split_gguf); HubSplitWarning.WanMoE14B -> tr(R.string.hub_wan_moe14b); HubSplitWarning.MiniMaxH3Unpruned -> tr(R.string.hub_minimax_h3_unpruned); null -> splitWarning
 }
 
 @Composable fun HfRepoSummary.localizedSummary(): String {
@@ -170,8 +156,7 @@ val LocalLocalizedContext = staticCompositionLocalOf<Context> { error("LocalLoca
         "curated_minimax_h3_abiray" -> R.string.curated_minimax_h3_abiray; "curated_wan22_qs" -> R.string.curated_wan22_qs; "curated_wan22_unsloth" -> R.string.curated_wan22_unsloth
         "curated_wan21_13b" -> R.string.curated_wan21_13b; "curated_wan21_offgrid" -> R.string.curated_wan21_offgrid; "curated_audiocpp" -> R.string.curated_audiocpp
         "curated_yue2" -> R.string.curated_yue2; "curated_ming3_tts" -> R.string.curated_ming3_tts; "curated_audiocpp_tts" -> R.string.curated_audiocpp_tts
-        "curated_phonon_31m" -> R.string.curated_phonon_31m; "curated_bge_small_zh" -> R.string.curated_bge_small_zh; "curated_qwen3_emb_06b" -> R.string.curated_qwen3_emb_06b
-        else -> null
+        "curated_phonon_31m" -> R.string.curated_phonon_31m; "curated_bge_small_zh" -> R.string.curated_bge_small_zh; "curated_qwen3_emb_06b" -> R.string.curated_qwen3_emb_06b; else -> null
     }
     return if (resId != null) tr(resId) else summary
 }

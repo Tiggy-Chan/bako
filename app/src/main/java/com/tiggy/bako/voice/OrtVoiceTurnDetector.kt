@@ -27,10 +27,7 @@ import kotlin.math.sqrt
  * maintains recurrent hidden state (`[2, 1, 128]`), and supports both scalar rank-0 and
  * rank-1 `[1]` int64 `sr` tensors across Silero ONNX exports.
  */
-class SileroVadEngine private constructor(
-    private val env: OrtEnvironment,
-    private val session: OrtSession
-) : Closeable {
+class SileroVadEngine private constructor(private val env: OrtEnvironment, private val session: OrtSession) : Closeable {
     private val lock = Any()
     private val contextTail = FloatArray(CONTEXT_SAMPLES)
     private val combinedInput = FloatArray(CONTEXT_SAMPLES + CHUNK_SAMPLES)
@@ -72,8 +69,7 @@ class SileroVadEngine private constructor(
         System.arraycopy(combinedInput, CONTEXT_SAMPLES + CHUNK_SAMPLES - CONTEXT_SAMPLES, contextTail, 0, CONTEXT_SAMPLES); prob.coerceIn(0f, 1f)
     }
     private fun runInference(rank1Sr: Boolean): Float {
-        val srShape = if (rank1Sr) longArrayOf(1L) else longArrayOf()
-        val inputTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(combinedInput), longArrayOf(1L, (CONTEXT_SAMPLES + CHUNK_SAMPLES).toLong()))
+        val srShape = if (rank1Sr) longArrayOf(1L) else longArrayOf(); val inputTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(combinedInput), longArrayOf(1L, (CONTEXT_SAMPLES + CHUNK_SAMPLES).toLong()))
         val stateTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(recurrentState), longArrayOf(2L, 1L, 128L))
         val srTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(SAMPLE_RATE.toLong())), srShape)
         return inputTensor.use { inT ->
@@ -159,23 +155,15 @@ object WhisperMelExtractor {
     private const val LOG_FLOOR = 1e-10
     private const val DYNAMIC_RANGE_DB = 8.0
     // Periodic Hann window matching torch.hann_window(400, periodic=True)
-    private val HANN_WINDOW = DoubleArray(N_FFT) { n ->
-        0.5 * (1.0 - cos(2.0 * PI * n / N_FFT))
-    }
+    private val HANN_WINDOW = DoubleArray(N_FFT) { n -> 0.5 * (1.0 - cos(2.0 * PI * n / N_FFT)) }
     // 25-point real DFT tables for k2 = 0..12 (conjugate symmetry fills k2 = 13..24)
     private const val N1 = 16
     private const val N2 = 25
     private const val N2_HALF = 13 // 0..12 inclusive
-    private val COS25 = DoubleArray(N2_HALF * N2) { idx ->
-        val k2 = idx / N2; val n2 = idx % N2; cos(2.0 * PI * n2 * k2 / N2)
-    }
-    private val SIN25 = DoubleArray(N2_HALF * N2) { idx ->
-        val k2 = idx / N2; val n2 = idx % N2; sin(2.0 * PI * n2 * k2 / N2)
-    }
+    private val COS25 = DoubleArray(N2_HALF * N2) { idx -> val k2 = idx / N2; val n2 = idx % N2; cos(2.0 * PI * n2 * k2 / N2) }
+    private val SIN25 = DoubleArray(N2_HALF * N2) { idx -> val k2 = idx / N2; val n2 = idx % N2; sin(2.0 * PI * n2 * k2 / N2) }
     // Cooley-Tukey twiddle factors W_400^(n1 * k2) = exp(-i * 2*pi * n1 * k2 / 400)
-    private val TW400_RE = DoubleArray(N2 * N1) { idx ->
-        val k2 = idx / N1; val n1 = idx % N1; cos(2.0 * PI * n1 * k2 / N_FFT)
-    }
+    private val TW400_RE = DoubleArray(N2 * N1) { idx -> val k2 = idx / N1; val n1 = idx % N1; cos(2.0 * PI * n1 * k2 / N_FFT) }
     private val TW400_IM = DoubleArray(N2 * N1) { idx ->
         val k2 = idx / N1; val n1 = idx % N1
         -sin(2.0 * PI * n1 * k2 / N_FFT)
@@ -244,17 +232,12 @@ object WhisperMelExtractor {
             val mainStart = max(PAD_SAMPLES, activeStartPadded); val mainEnd = PAD_SAMPLES + WINDOW_SAMPLES
             for (p in mainStart until mainEnd) {
                 val wIdx = p - PAD_SAMPLES
-                if (wIdx >= zeroPrefixLen) {
-                    val raw = pcm16k[srcStart + (wIdx - zeroPrefixLen)].toDouble(); activePadded[p - activeStartPadded] = ((if (raw.isFinite()) raw else 0.0) - mean) * invStd
-                }
+                if (wIdx >= zeroPrefixLen) { val raw = pcm16k[srcStart + (wIdx - zeroPrefixLen)].toDouble(); activePadded[p - activeStartPadded] = ((if (raw.isFinite()) raw else 0.0) - mean) * invStd }
             }
-            if (activeStartPadded < PAD_SAMPLES) {
-                for (i in activeStartPadded until PAD_SAMPLES) { activePadded[i - activeStartPadded] = activePadded[PAD_SAMPLES + (PAD_SAMPLES - i) - activeStartPadded] }
-            }
+            if (activeStartPadded < PAD_SAMPLES) { for (i in activeStartPadded until PAD_SAMPLES) { activePadded[i - activeStartPadded] = activePadded[PAD_SAMPLES + (PAD_SAMPLES - i) - activeStartPadded] } }
             // Right reflect pad
             for (i in 0 until PAD_SAMPLES) {
-                val dstIdx = PAD_SAMPLES + WINDOW_SAMPLES + i - activeStartPadded; val srcIdx = PAD_SAMPLES + WINDOW_SAMPLES - 2 - i - activeStartPadded
-                activePadded[dstIdx] = activePadded[srcIdx]
+                val dstIdx = PAD_SAMPLES + WINDOW_SAMPLES + i - activeStartPadded; val srcIdx = PAD_SAMPLES + WINDOW_SAMPLES - 2 - i - activeStartPadded; activePadded[dstIdx] = activePadded[srcIdx]
             }
         }
         // Write log10 directly into FloatArray(64_000) — eliminates 512 KB DoubleArray(64_000) allocation!
@@ -286,8 +269,7 @@ object WhisperMelExtractor {
         val floor = (maxLog - DYNAMIC_RANGE_DB).toFloat()
         if (constFrames > 0) {
             for (m in 0 until N_MELS) {
-                val rowBase = m * N_FRAMES; val constClamped = max(features[rowBase], floor)
-                java.util.Arrays.fill(features, rowBase, rowBase + constFrames, (constClamped + 4.0f) * 0.25f)
+                val rowBase = m * N_FRAMES; val constClamped = max(features[rowBase], floor); java.util.Arrays.fill(features, rowBase, rowBase + constFrames, (constClamped + 4.0f) * 0.25f)
                 for (f in constFrames until N_FRAMES) { val v = features[rowBase + f]; features[rowBase + f] = ((if (v > floor) v else floor) + 4.0f) * 0.25f }
             }
         } else { for (i in 0 until OUTPUT_SIZE) { val v = features[i]; features[i] = ((if (v > floor) v else floor) + 4.0f) * 0.25f } }
@@ -297,16 +279,8 @@ object WhisperMelExtractor {
      * Exact 400-point real-input power spectrum `|DFT(x)[0..200]|^2` via Cooley-Tukey
      * factorization `400 = 16 * 25`.
      */
-    internal fun computeFft400PowerSpectrum(
-        input400: DoubleArray,
-        stageRe: DoubleArray = DoubleArray(N1 * N2),
-        stageIm: DoubleArray = DoubleArray(N1 * N2),
-        fft16Re: DoubleArray = DoubleArray(N1),
-        fft16Im: DoubleArray = DoubleArray(N1),
-        powerOut: DoubleArray = DoubleArray(N_FREQ_BINS),
-        tRe: DoubleArray = DoubleArray(0),
-        tIm: DoubleArray = DoubleArray(0)
-    ): DoubleArray {
+    internal fun computeFft400PowerSpectrum(input400: DoubleArray, stageRe: DoubleArray = DoubleArray(N1 * N2), stageIm: DoubleArray = DoubleArray(N1 * N2), fft16Re: DoubleArray = DoubleArray(N1),
+        fft16Im: DoubleArray = DoubleArray(N1), powerOut: DoubleArray = DoubleArray(N_FREQ_BINS), tRe: DoubleArray = DoubleArray(0), tIm: DoubleArray = DoubleArray(0)): DoubleArray {
         // Stage 1: 16 independent 25-point real DFTs along n2 (stride 16) with conjugate symmetry.
         // Tight loop keeps all accumulators in CPU FP registers (zero stack spill on JVM/ART).
         for (n1 in 0 until N1) {
@@ -324,8 +298,7 @@ object WhisperMelExtractor {
         for (k2 in 0 until N2) {
             val twBase = k2 * N1
             for (n1 in 0 until N1) {
-                val gRe = stageRe[n1 * N2 + k2]; val gIm = stageIm[n1 * N2 + k2]; val wRe = TW400_RE[twBase + n1]; val wIm = TW400_IM[twBase + n1]; fft16Re[n1] = gRe * wRe - gIm * wIm
-                fft16Im[n1] = gRe * wIm + gIm * wRe
+                val gRe = stageRe[n1 * N2 + k2]; val gIm = stageIm[n1 * N2 + k2]; val wRe = TW400_RE[twBase + n1]; val wIm = TW400_IM[twBase + n1]; fft16Re[n1] = gRe * wRe - gIm * wIm; fft16Im[n1] = gRe * wIm + gIm * wRe
             }
             fft16InPlace(fft16Re, fft16Im)
             val maxK1 = if (k2 == 0) 8 else 7 // 25*8 + 0 = 200; 25*7 + 24 = 199
@@ -365,13 +338,8 @@ object WhisperMelExtractor {
     private fun buildSlaneyMelFilterbank(): Array<DoubleArray> {
         val fMin = 0.0
         val fMax = SAMPLE_RATE / 2.0 // 8000 Hz
-        val minMel = hzToMelSlaney(fMin); val maxMel = hzToMelSlaney(fMax)
-        val filterFreqs = DoubleArray(N_MELS + 2) { m ->
-            val mel = minMel + (maxMel - minMel) * m / (N_MELS + 1); melToHzSlaney(mel)
-        }
-        val fftFreqs = DoubleArray(N_FREQ_BINS) { b ->
-            b.toDouble() * SAMPLE_RATE / N_FFT
-        }
+        val minMel = hzToMelSlaney(fMin); val maxMel = hzToMelSlaney(fMax); val filterFreqs = DoubleArray(N_MELS + 2) { m -> val mel = minMel + (maxMel - minMel) * m / (N_MELS + 1); melToHzSlaney(mel) }
+        val fftFreqs = DoubleArray(N_FREQ_BINS) { b -> b.toDouble() * SAMPLE_RATE / N_FFT }
         return Array(N_MELS) { m ->
             val fLeft = filterFreqs[m]; val fCenter = filterFreqs[m + 1]; val fRight = filterFreqs[m + 2]
             val enorm = 2.0 / (fRight - fLeft) // Slaney area normalization
@@ -398,10 +366,7 @@ object WhisperMelExtractor {
  * which in Smart-Turn v3.2 is **already post-sigmoid probability in `(0, 1)`** (do NOT apply
  * sigmoid a second time).
  */
-class SmartTurnEngine private constructor(
-    private val env: OrtEnvironment,
-    private val session: OrtSession
-) : Closeable {
+class SmartTurnEngine private constructor(private val env: OrtEnvironment, private val session: OrtSession) : Closeable {
     private val lock = Any()
     private var closed = false
     private val inputName: String = session.inputNames.firstOrNull { it.equals("input_features", ignoreCase = true) }
@@ -412,13 +377,11 @@ class SmartTurnEngine private constructor(
     fun predictFromPcm(pcm16k: FloatArray): Float { val features = WhisperMelExtractor.extract(pcm16k); return predictFromFeatures(features) }
     /** Computes semantic turn-completion probability in `[0f, 1f]` from `[80, 800]` log-mel features. */
     fun predictFromFeatures(features: FloatArray): Float = synchronized(lock) {
-        check(!closed) { "SmartTurnEngine has been closed" }
-        require(features.size == WhisperMelExtractor.OUTPUT_SIZE) { "Expected ${WhisperMelExtractor.OUTPUT_SIZE} log-mel features, got ${features.size}" }
+        check(!closed) { "SmartTurnEngine has been closed" }; require(features.size == WhisperMelExtractor.OUTPUT_SIZE) { "Expected ${WhisperMelExtractor.OUTPUT_SIZE} log-mel features, got ${features.size}" }
         val shape = longArrayOf(1L, WhisperMelExtractor.N_MELS.toLong(), WhisperMelExtractor.N_FRAMES.toLong())
         OnnxTensor.createTensor(env, FloatBuffer.wrap(features), shape).use { inputTensor ->
             session.run(mapOf(inputName to inputTensor)).use { results ->
-                val outTensor = (results.get(outputName).orElse(null) ?: results[0]) as OnnxTensor; val fb = outTensor.floatBuffer
-                val rawProb = if (fb != null && fb.remaining() > 0) fb.get(0) else 0f
+                val outTensor = (results.get(outputName).orElse(null) ?: results[0]) as OnnxTensor; val fb = outTensor.floatBuffer; val rawProb = if (fb != null && fb.remaining() > 0) fb.get(0) else 0f
                 // Smart-Turn v3.2 ONNX output "logits" is already post-sigmoid in (0, 1).
                 if (rawProb.isFinite()) rawProb.coerceIn(0f, 1f) else 0f
             }
@@ -433,9 +396,7 @@ class SmartTurnEngine private constructor(
     companion object {
         fun fromFile(modelFile: File, threads: Int = 2): SmartTurnEngine {
             require(modelFile.isFile && modelFile.length() > 0L) { "Smart-Turn ONNX model missing: ${modelFile.absolutePath}" }; val env = OrtEnvironment.getEnvironment()
-            val opts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(threads.coerceIn(1, 4)); setInterOpNumThreads(1); setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            }
+            val opts = OrtSession.SessionOptions().apply { setIntraOpNumThreads(threads.coerceIn(1, 4)); setInterOpNumThreads(1); setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT) }
             return try {
                 val session = env.createSession(modelFile.absolutePath, opts); SmartTurnEngine(env, session)
             } finally {
@@ -444,9 +405,7 @@ class SmartTurnEngine private constructor(
         }
         fun fromBytes(modelBytes: ByteArray, threads: Int = 2): SmartTurnEngine {
             require(modelBytes.isNotEmpty()) { "Smart-Turn ONNX model bytes empty" }; val env = OrtEnvironment.getEnvironment()
-            val opts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(threads.coerceIn(1, 4)); setInterOpNumThreads(1); setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            }
+            val opts = OrtSession.SessionOptions().apply { setIntraOpNumThreads(threads.coerceIn(1, 4)); setInterOpNumThreads(1); setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT) }
             return try {
                 val session = env.createSession(modelBytes, opts); SmartTurnEngine(env, session)
             } finally {
@@ -462,8 +421,7 @@ enum class TurnEvent { SpeechStarted, BargeIn, TurnCompleted, Reset }
 
 data class VoiceTurnConfig(val chunkSamples: Int = SileroVadEngine.CHUNK_SAMPLES, val chunkDurationMs: Long = SileroVadEngine.CHUNK_DURATION_MS, val speechStartThreshold: Float = 0.50f,
     val speechContinueThreshold: Float = 0.35f, val bargeInThreshold: Float = 0.72f, val minSpeechStartMs: Long = 160L, val minBargeInMs: Long = 192L,
-    val smartTurnCheckSilenceMs: Long = 400L, val smartTurnThreshold: Float = 0.50f, val maxTrailingSilenceMs: Long = 1400L, val fallbackSilenceMs: Long = 900L,
-    val energyNoiseFloorRms: Float = 0.015f)
+    val smartTurnCheckSilenceMs: Long = 400L, val smartTurnThreshold: Float = 0.50f, val maxTrailingSilenceMs: Long = 1400L, val fallbackSilenceMs: Long = 900L, val energyNoiseFloorRms: Float = 0.015f)
 
 data class VoiceTurnTelemetry(val state: VoiceTurnState = VoiceTurnState.Idle, val vadProb: Float = 0f, val turnProb: Float? = null, val usingNeuralVad: Boolean = false,
     val usingSmartTurn: Boolean = false, val speechDurationMs: Long = 0L, val trailingSilenceMs: Long = 0L)
@@ -476,12 +434,8 @@ data class VoiceTurnTelemetry(val state: VoiceTurnState = VoiceTurnState.Idle, v
  * higher-threshold barge-in detection during assistant playback, and Smart-Turn semantic
  * end-of-turn confirmation after short trailing silence.
  */
-class VoiceTurnCoordinator(
-    private val config: VoiceTurnConfig = VoiceTurnConfig(),
-    private val neuralVadScorer: ((FloatArray) -> Float)? = null,
-    private val vadStateReset: (() -> Unit)? = null,
-    private val smartTurnPredictor: ((FloatArray) -> Float)? = null
-) {
+class VoiceTurnCoordinator(private val config: VoiceTurnConfig = VoiceTurnConfig(), private val neuralVadScorer: ((FloatArray) -> Float)? = null, private val vadStateReset: (() -> Unit)? = null,
+    private val smartTurnPredictor: ((FloatArray) -> Float)? = null) {
     private val lock = Any()
     private val preRollChunks = ArrayDeque<FloatArray>()
     private val utteranceRing = FloatArray(WhisperMelExtractor.WINDOW_SAMPLES)
@@ -508,9 +462,7 @@ class VoiceTurnCoordinator(
         speechDurationMs = 0L; trailingSilenceMs = 0L; smartTurnQueriedForPause = false; lastVadProb = 0f; lastTurnProb = null
         vadStateReset?.invoke()
     }
-    fun setAssistantSpeaking(speaking: Boolean) = synchronized(lock) {
-        if (this.assistantSpeaking != speaking) { this.assistantSpeaking = speaking; pendingBargeInMs = 0L; pendingSpeechMs = 0L; preRollChunks.clear() }
-    }
+    fun setAssistantSpeaking(speaking: Boolean) = synchronized(lock) { if (this.assistantSpeaking != speaking) { this.assistantSpeaking = speaking; pendingBargeInMs = 0L; pendingSpeechMs = 0L; preRollChunks.clear() } }
     fun reset(): TurnEvent = synchronized(lock) {
         clearAudioBuffersLocked(); currentState = VoiceTurnState.Idle; assistantSpeaking = false; pendingSpeechMs = 0L; pendingBargeInMs = 0L; speechDurationMs = 0L
         trailingSilenceMs = 0L; smartTurnQueriedForPause = false; lastVadProb = 0f; lastTurnProb = null
@@ -536,10 +488,7 @@ class VoiceTurnCoordinator(
         val out = FloatArray(len)
         if (utteranceTotalWritten < utteranceRing.size) {
             System.arraycopy(utteranceRing, 0, out, 0, len)
-        } else {
-            val tailLen = utteranceRing.size - utteranceWritePos; System.arraycopy(utteranceRing, utteranceWritePos, out, 0, tailLen)
-            System.arraycopy(utteranceRing, 0, out, tailLen, utteranceWritePos)
-        }
+        } else { val tailLen = utteranceRing.size - utteranceWritePos; System.arraycopy(utteranceRing, utteranceWritePos, out, 0, tailLen); System.arraycopy(utteranceRing, 0, out, tailLen, utteranceWritePos) }
         out
     }
     private fun handleListeningLocked(chunk: FloatArray, vadProb: Float, dt: Long): TurnEvent? {
@@ -569,9 +518,7 @@ class VoiceTurnCoordinator(
     }
     private fun handleTrailingSilenceLocked(chunk: FloatArray, vadProb: Float, dt: Long): TurnEvent? {
         appendToUtteranceLocked(chunk)
-        if (vadProb >= config.speechStartThreshold) {
-            currentState = VoiceTurnState.SpeechDetected; speechDurationMs += dt; trailingSilenceMs = 0L; smartTurnQueriedForPause = false; return null
-        }
+        if (vadProb >= config.speechStartThreshold) { currentState = VoiceTurnState.SpeechDetected; speechDurationMs += dt; trailingSilenceMs = 0L; smartTurnQueriedForPause = false; return null }
         trailingSilenceMs += dt; return evaluateSilenceCompletionLocked()
     }
     private fun evaluateSilenceCompletionLocked(): TurnEvent? {
@@ -642,11 +589,7 @@ class VoiceTurnCoordinator(
  * then `<modelsRoot>/speech/`, cleanly falling back to RMS energy VAD / timeout turn completion
  * when either model file is not yet installed.
  */
-class OrtVoiceTurnDetector private constructor(
-    private val sileroVad: SileroVadEngine?,
-    private val smartTurn: SmartTurnEngine?,
-    val coordinator: VoiceTurnCoordinator
-) : Closeable {
+class OrtVoiceTurnDetector private constructor(private val sileroVad: SileroVadEngine?, private val smartTurn: SmartTurnEngine?, val coordinator: VoiceTurnCoordinator) : Closeable {
     val usingNeuralVad: Boolean get() = sileroVad != null; val usingSmartTurn: Boolean get() = smartTurn != null; val state: VoiceTurnState get() = coordinator.state
     val telemetry: VoiceTurnTelemetry get() = coordinator.telemetry
     fun startListening(assistantSpeaking: Boolean = false) { coordinator.startListening(assistantSpeaking) }
@@ -660,11 +603,7 @@ class OrtVoiceTurnDetector private constructor(
         const val SMART_TURN_FILENAME = "smart-turn-v3.2-cpu.onnx"
         private const val ASSET_SPEECH_DIR = "speech"
         private const val CACHE_SUBDIR = "speech-ort"
-        fun create(
-            context: Context,
-            modelsRoot: File? = null,
-            config: VoiceTurnConfig = VoiceTurnConfig()
-        ): OrtVoiceTurnDetector {
+        fun create(context: Context, modelsRoot: File? = null, config: VoiceTurnConfig = VoiceTurnConfig()): OrtVoiceTurnDetector {
             val appCtx = context.applicationContext
             val speechDirs = buildList {
                 if (modelsRoot != null) add(File(modelsRoot, ASSET_SPEECH_DIR))
@@ -672,21 +611,12 @@ class OrtVoiceTurnDetector private constructor(
                     .getOrNull()?.let { dir -> if (none { it.absolutePath == dir.absolutePath }) add(dir) }
             }
             val vadFile = resolveModelFile(appCtx, SILERO_VAD_FILENAME, speechDirs); val turnFile = resolveModelFile(appCtx, SMART_TURN_FILENAME, speechDirs)
-            val vadEngine = vadFile?.let { file ->
-                runCatching { SileroVadEngine.fromFile(file) }.getOrNull()
-            }
-            val turnEngine = turnFile?.let { file ->
-                runCatching { SmartTurnEngine.fromFile(file) }.getOrNull()
-            }
+            val vadEngine = vadFile?.let { file -> runCatching { SileroVadEngine.fromFile(file) }.getOrNull() }; val turnEngine = turnFile?.let { file -> runCatching { SmartTurnEngine.fromFile(file) }.getOrNull() }
             val coordinator = VoiceTurnCoordinator(config = config, neuralVadScorer = vadEngine?.let { engine -> { chunk -> engine.processChunk(chunk) } },
                 vadStateReset = vadEngine?.let { engine -> { engine.reset() } }, smartTurnPredictor = turnEngine?.let { engine -> { pcm -> engine.predictFromPcm(pcm) } })
             return OrtVoiceTurnDetector(vadEngine, turnEngine, coordinator)
         }
-        private fun resolveModelFile(
-            context: Context,
-            fileName: String,
-            externalSpeechDirs: List<File>
-        ): File? {
+        private fun resolveModelFile(context: Context, fileName: String, externalSpeechDirs: List<File>): File? {
             // 1. Check bundled APK assets/speech/<fileName> and stage into private cache if present.
             val stagedAsset = stageAssetIfPresent(context, "$ASSET_SPEECH_DIR/$fileName", fileName)
             if (stagedAsset != null) return stagedAsset
@@ -704,10 +634,7 @@ class OrtVoiceTurnDetector private constructor(
                 val cacheDir = File(context.cacheDir, CACHE_SUBDIR).apply { mkdirs() }; val dest = File(cacheDir, fileName)
                 val expectedSize = runCatching { context.assets.openFd(assetPath).use { it.length } }.getOrDefault(-1L)
                 if (dest.isFile && dest.length() > 0L && (expectedSize <= 0L || dest.length() == expectedSize)) { return dest }
-                val tmp = File(cacheDir, "$fileName.tmp")
-                context.assets.open(assetPath).use { input ->
-                    tmp.outputStream().use { output -> input.copyTo(output) }
-                }
+                val tmp = File(cacheDir, "$fileName.tmp"); context.assets.open(assetPath).use { input -> tmp.outputStream().use { output -> input.copyTo(output) } }
                 if (dest.exists()) dest.delete()
                 if (tmp.renameTo(dest)) dest else tmp
             }.getOrNull()

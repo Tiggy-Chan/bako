@@ -16,8 +16,7 @@ internal object ModelRepoUtils {
     const val RESERVE_BYTES = 512L * 1024L * 1024L
     const val MAX_MANIFEST_BYTES = 256 * 1024
     fun safeChild(root: File, path: String, validator: (String) -> Boolean = ModelManifest::validPath): File {
-        require(validator(path)) { "非法路径：$path" }; val target = File(root, path).canonicalFile; require(target.path.startsWith(root.canonicalPath + File.separator)) { "路径越界：$path" }
-        return target
+        require(validator(path)) { "非法路径：$path" }; val target = File(root, path).canonicalFile; require(target.path.startsWith(root.canonicalPath + File.separator)) { "路径越界：$path" }; return target
     }
     fun matchesSha(file: File, expectedSize: Long, expectedSha256: String, op: CoroutineContext? = null): Boolean =
         file.isFile && file.length() == expectedSize && ResumableHttpDownloader.sha256(file, op) == expectedSha256
@@ -26,20 +25,9 @@ internal object ModelRepoUtils {
         val done = if (part.isFile && part.length() <= size && runCatching { id.readText() }.getOrNull() == sha256) part.length() else 0L; return (size - done).coerceAtLeast(0L)
     }
     fun ensureSpace(dir: File, neededBytes: Long, reserveBytes: Long = RESERVE_BYTES) {
-        val avail = StatFs(dir.path).availableBytes
-        check(avail >= neededBytes + reserveBytes) { "空间不足，还需 ${String.format(Locale.US, "%.2f", (neededBytes + reserveBytes) / 1_000_000_000.0)} GB 可用空间" }
+        val avail = StatFs(dir.path).availableBytes; check(avail >= neededBytes + reserveBytes) { "空间不足，还需 ${String.format(Locale.US, "%.2f", (neededBytes + reserveBytes) / 1_000_000_000.0)} GB 可用空间" }
     }
-    fun downloadVerifiedArtifact(
-        url: String,
-        target: File,
-        expectedSize: Long,
-        expectedSha256: String,
-        label: String,
-        hubSettings: HubSettings,
-        op: CoroutineContext,
-        maxAttempts: Int = 5,
-        onDone: (Long) -> Unit
-    ) {
+    fun downloadVerifiedArtifact(url: String, target: File, expectedSize: Long, expectedSha256: String, label: String, hubSettings: HubSettings, op: CoroutineContext, maxAttempts: Int = 5, onDone: (Long) -> Unit) {
         target.parentFile?.let { check(it.isDirectory || it.mkdirs()) { "无法创建模型目录" } }
         val part = File("${target.path}.part"); val id = File("${target.path}.resume")
         if (part.length() > expectedSize || (part.isFile && runCatching { id.readText() }.getOrNull() != expectedSha256)) { if (part.exists()) check(part.delete()) { "无法清理失效续传文件" } }

@@ -16,13 +16,8 @@ data class ConversationGroup(val bucket: ConversationTimeBucket, val entries: Li
 object ConversationOrganizer {
     private const val SNIPPET_BEFORE = 14
     private const val SNIPPET_AFTER = 38
-    fun organize(
-        conversations: List<LlmConversation>,
-        query: String = "",
-        defaultNewChatTitle: String = "新对话",
-        nowMillis: Long = System.currentTimeMillis(),
-        zone: ZoneId = ZoneId.systemDefault()
-    ): List<ConversationGroup> {
+    fun organize(conversations: List<LlmConversation>, query: String = "", defaultNewChatTitle: String = "新对话", nowMillis: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()
+        ): List<ConversationGroup> {
         val needle = query.trim()
         val matched = conversations.mapNotNull { conversation ->
             matchConversation(conversation, needle, defaultNewChatTitle)
@@ -44,21 +39,13 @@ object ConversationOrganizer {
             }
             buckets.getOrPut(bucket) { mutableListOf() }.add(entry)
         }
-        return ConversationTimeBucket.entries.mapNotNull { bucket ->
-            buckets[bucket]?.takeIf { it.isNotEmpty() }?.let { ConversationGroup(bucket, it) }
-        }
+        return ConversationTimeBucket.entries.mapNotNull { bucket -> buckets[bucket]?.takeIf { it.isNotEmpty() }?.let { ConversationGroup(bucket, it) } }
     }
-    private fun matchConversation(
-        conversation: LlmConversation,
-        needle: String,
-        defaultNewChatTitle: String
-    ): ConversationListEntry? {
+    private fun matchConversation(conversation: LlmConversation, needle: String, defaultNewChatTitle: String): ConversationListEntry? {
         if (needle.isEmpty()) return ConversationListEntry(conversation)
         val displayTitle = if (conversation.title == "新对话") defaultNewChatTitle else conversation.title
         val titleMatches = displayTitle.contains(needle, ignoreCase = true) || conversation.title.contains(needle, ignoreCase = true)
-        val matchedMessage = conversation.messages.asReversed().firstOrNull { msg ->
-            msg.content.contains(needle, ignoreCase = true)
-        }
+        val matchedMessage = conversation.messages.asReversed().firstOrNull { msg -> msg.content.contains(needle, ignoreCase = true) }
         if (!titleMatches && matchedMessage == null) return null
         val snippet = if (!titleMatches && matchedMessage != null) { extractSnippet(matchedMessage.content, needle) } else { null }; return ConversationListEntry(conversation, snippet)
     }

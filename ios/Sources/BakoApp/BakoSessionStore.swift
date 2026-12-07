@@ -41,14 +41,7 @@ public struct ChatMessage: Identifiable, Equatable {
     public var thinking: String
     public var isStreaming: Bool
     public var metricsSummary: String?
-    public init(
-        id: UUID = UUID(),
-        role: Role,
-        content: String,
-        thinking: String = "",
-        isStreaming: Bool = false,
-        metricsSummary: String? = nil
-    ) {
+    public init(id: UUID = UUID(), role: Role, content: String, thinking: String = "", isStreaming: Bool = false, metricsSummary: String? = nil) {
         self.id = id; self.role = role; self.content = content; self.thinking = thinking; self.isStreaming = isStreaming; self.metricsSummary = metricsSummary
     }
 }
@@ -93,8 +86,7 @@ public final class BakoSessionStore: ObservableObject {
                 let deviceName = withUnsafePointer(to: &caps.gpu_device_name) { ptr in
                     ptr.withMemoryRebound(to: CChar.self, capacity: 128) { String(cString: $0) }
                 }
-                probed = BackendStatus(usesMetal: caps.has_metal, label: caps.has_metal ? "Metal" : "CPU", deviceName: deviceName,
-                    recommendedThreads: max(2, Int(caps.recommended_threads)))
+                probed = BackendStatus(usesMetal: caps.has_metal, label: caps.has_metal ? "Metal" : "CPU", deviceName: deviceName, recommendedThreads: max(2, Int(caps.recommended_threads)))
             }
             #endif
             Task { @MainActor [weak self] in

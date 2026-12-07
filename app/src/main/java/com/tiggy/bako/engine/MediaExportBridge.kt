@@ -36,19 +36,14 @@ object MediaExportBridge {
      * Transcodes a local `.webm` video (Wan2.2 video-only or MiniMax-H3 VP8 + 32kHz PCM audio)
      * into a standard H.264 + AAC `.mp4` suitable for WeChat, Xiaohongshu, and system galleries.
      */
-    suspend fun exportWebmToMp4(
-        inputWebm: File,
-        outputMp4: File,
-        onProgress: (Int) -> Unit = {}
-    ): File = withContext(Dispatchers.IO) {
+    suspend fun exportWebmToMp4(inputWebm: File, outputMp4: File, onProgress: (Int) -> Unit = {}): File = withContext(Dispatchers.IO) {
         require(inputWebm.isFile) { "Source video file does not exist" }
         outputMp4.parentFile?.mkdirs()
         val tmpOut = File(outputMp4.parentFile, "${outputMp4.name}.tmp")
         if (tmpOut.exists()) tmpOut.delete()
         val extractor = MediaExtractor()
         try {
-            extractor.setDataSource(inputWebm.absolutePath); var videoTrackIndex = -1; var audioTrackIndex = -1; var videoInputFormat: MediaFormat? = null
-            var audioInputFormat: MediaFormat? = null
+            extractor.setDataSource(inputWebm.absolutePath); var videoTrackIndex = -1; var audioTrackIndex = -1; var videoInputFormat: MediaFormat? = null; var audioInputFormat: MediaFormat? = null
             for (i in 0 until extractor.trackCount) {
                 val fmt = extractor.getTrackFormat(i); val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
                 if (mime.startsWith("video/") && videoTrackIndex < 0) {
@@ -79,26 +74,15 @@ object MediaExportBridge {
     /**
      * Converts a 16-bit PCM `.wav` track into a compact `.m4a` (AAC-LC in MPEG-4 container).
      */
-    suspend fun exportWavToM4a(
-        inputWav: File,
-        outputM4a: File,
-        bitrate: Int = 192_000,
-        onProgress: (Int) -> Unit = {}
-    ): File = withContext(Dispatchers.IO) {
+    suspend fun exportWavToM4a(inputWav: File, outputM4a: File, bitrate: Int = 192_000, onProgress: (Int) -> Unit = {}): File = withContext(Dispatchers.IO) {
         require(inputWav.isFile) { "Source audio file does not exist" }; val header = FileInputStream(inputWav).use { ExportFormatters.parseWavHeader(it) }
         outputM4a.parentFile?.mkdirs()
         val tmpOut = File(outputM4a.parentFile, "${outputM4a.name}.tmp")
         if (tmpOut.exists()) tmpOut.delete()
-        val aacFormat = MediaFormat.createAudioFormat(
-            MediaFormat.MIMETYPE_AUDIO_AAC,
-            header.sampleRate,
-            header.channels
-        ).apply {
-            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC); setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 65536)
+        val aacFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, header.sampleRate, header.channels).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC); setInteger(MediaFormat.KEY_BIT_RATE, bitrate); setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 65536)
         }
-        val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC); var muxer: MediaMuxer? = null; var muxerStarted = false; var audioTrackIdx = -1
-        val info = MediaCodec.BufferInfo()
+        val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC); var muxer: MediaMuxer? = null; var muxerStarted = false; var audioTrackIdx = -1; val info = MediaCodec.BufferInfo()
         try {
             encoder.configure(aacFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE); encoder.start()
             muxer = MediaMuxer(tmpOut.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4); val bytesPerSampleFrame = header.channels * 2
@@ -115,12 +99,10 @@ object MediaExportBridge {
                     if (!inputDone) {
                         val inIdx = encoder.dequeueInputBuffer(TIMEOUT_US)
                         if (inIdx >= 0) {
-                            val inBuf = encoder.getInputBuffer(inIdx)!!; inBuf.clear()
-                            val remaining = (totalPcmBytes - bytesRead).coerceAtMost(inBuf.capacity().toLong()).coerceAtMost(chunkBuf.size.toLong()).toInt()
+                            val inBuf = encoder.getInputBuffer(inIdx)!!; inBuf.clear(); val remaining = (totalPcmBytes - bytesRead).coerceAtMost(inBuf.capacity().toLong()).coerceAtMost(chunkBuf.size.toLong()).toInt()
                             val n = if (remaining > 0) fis.read(chunkBuf, 0, remaining) else -1
                             if (n <= 0) {
-                                val eosPts = (totalSamplesFed * 1_000_000L) / header.sampleRate; encoder.queueInputBuffer(inIdx, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                                inputDone = true
+                                val eosPts = (totalSamplesFed * 1_000_000L) / header.sampleRate; encoder.queueInputBuffer(inIdx, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inputDone = true
                             } else {
                                 inBuf.put(chunkBuf, 0, n); val ptsUs = (totalSamplesFed * 1_000_000L) / header.sampleRate; encoder.queueInputBuffer(inIdx, 0, n, ptsUs, 0)
                                 bytesRead += n; totalSamplesFed += n / bytesPerSampleFrame; onProgress(((bytesRead * 95L) / totalPcmBytes).toInt().coerceIn(0, 95))
@@ -129,15 +111,11 @@ object MediaExportBridge {
                     }
                     val outIdx = encoder.dequeueOutputBuffer(info, TIMEOUT_US)
                     when {
-                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                            check(!muxerStarted); audioTrackIdx = muxer.addTrack(encoder.outputFormat); muxer.start(); muxerStarted = true
-                        }
+                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> { check(!muxerStarted); audioTrackIdx = muxer.addTrack(encoder.outputFormat); muxer.start(); muxerStarted = true }
                         outIdx >= 0 -> {
                             val outBuf = encoder.getOutputBuffer(outIdx)!!
                             if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) { info.size = 0 }
-                            if (info.size > 0 && muxerStarted) {
-                                outBuf.position(info.offset); outBuf.limit(info.offset + info.size); muxer.writeSampleData(audioTrackIdx, outBuf, info)
-                            }
+                            if (info.size > 0 && muxerStarted) { outBuf.position(info.offset); outBuf.limit(info.offset + info.size); muxer.writeSampleData(audioTrackIdx, outBuf, info) }
                             encoder.releaseOutputBuffer(outIdx, false)
                             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) { outputDone = true }
                         }
@@ -154,30 +132,16 @@ object MediaExportBridge {
             if (tmpOut.exists()) tmpOut.delete()
         }
     }
-    suspend fun exportTextToMarkdown(
-        context: Context,
-        title: String,
-        markdownBody: String
-    ): File = withContext(Dispatchers.IO) {
-        val safe = ExportFormatters.sanitizeExportFileName(title, "omni_export"); val out = File(exportDir(context), "${safe}_${System.currentTimeMillis() / 1000}.md")
-        out.writeText(markdownBody, Charsets.UTF_8)
+    suspend fun exportTextToMarkdown(context: Context, title: String, markdownBody: String): File = withContext(Dispatchers.IO) {
+        val safe = ExportFormatters.sanitizeExportFileName(title, "omni_export"); val out = File(exportDir(context), "${safe}_${System.currentTimeMillis() / 1000}.md"); out.writeText(markdownBody, Charsets.UTF_8)
         out
     }
-    suspend fun exportAbcScore(
-        context: Context,
-        title: String,
-        abcScore: String
-    ): File = withContext(Dispatchers.IO) {
+    suspend fun exportAbcScore(context: Context, title: String, abcScore: String): File = withContext(Dispatchers.IO) {
         require(abcScore.isNotBlank()) { "ABC 乐谱内容为空" }; val safe = ExportFormatters.sanitizeExportFileName(title, "omni_score")
         val out = File(exportDir(context), "${safe}_${System.currentTimeMillis() / 1000}.abc"); out.writeText(abcScore, Charsets.UTF_8)
         out
     }
-    suspend fun exportAbcToMidi(
-        context: Context,
-        title: String,
-        abcScore: String,
-        fallbackBpm: Int = 120
-    ): File = withContext(Dispatchers.IO) {
+    suspend fun exportAbcToMidi(context: Context, title: String, abcScore: String, fallbackBpm: Int = 120): File = withContext(Dispatchers.IO) {
         val converted = AbcToMidiConverter.convert(abcScore, fallbackBpm = fallbackBpm); val safe = ExportFormatters.sanitizeExportFileName(title, "omni_score")
         val out = File(exportDir(context), "${safe}_${System.currentTimeMillis() / 1000}.mid"); out.writeBytes(converted.bytes)
         out
@@ -186,15 +150,10 @@ object MediaExportBridge {
      * Renders clean paginated A4 PDF using Android's native [PdfDocument] and [StaticLayout]
      * so CJK and Latin text wrap naturally with zero third-party PDF libraries.
      */
-    suspend fun exportTextToPdf(
-        context: Context,
-        title: String,
-        body: String
-    ): File = withContext(Dispatchers.IO) {
+    suspend fun exportTextToPdf(context: Context, title: String, body: String): File = withContext(Dispatchers.IO) {
         val safe = ExportFormatters.sanitizeExportFileName(title, "omni_export"); val out = File(exportDir(context), "${safe}_${System.currentTimeMillis() / 1000}.pdf")
         val pageWidth = 595 // A4 at 72 dpi
-        val pageHeight = 842; val marginX = 48f; val marginTop = 52f; val marginBottom = 52f; val contentWidth = (pageWidth - marginX * 2).toInt()
-        val usableHeight = (pageHeight - marginTop - marginBottom).toInt()
+        val pageHeight = 842; val marginX = 48f; val marginTop = 52f; val marginBottom = 52f; val contentWidth = (pageWidth - marginX * 2).toInt(); val usableHeight = (pageHeight - marginTop - marginBottom).toInt()
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(20, 20, 24); textSize = 16f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
         val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(36, 36, 42); textSize = 10.5f; typeface = Typeface.DEFAULT }
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(130, 130, 140); textSize = 8.5f }
@@ -207,8 +166,7 @@ object MediaExportBridge {
                 val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create(); val page = document.startPage(pageInfo); val canvas = page.canvas
                 canvas.drawColor(Color.WHITE); var yOffset = marginTop
                 if (pageNumber == 1 && title.isNotBlank()) {
-                    val titleLayout = StaticLayout.Builder.obtain(title, 0, title.length, titlePaint, contentWidth).setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                        .setLineSpacing(2f, 1.1f).build()
+                    val titleLayout = StaticLayout.Builder.obtain(title, 0, title.length, titlePaint, contentWidth).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(2f, 1.1f).build()
                     canvas.save(); canvas.translate(marginX, yOffset); titleLayout.draw(canvas); canvas.restore(); yOffset += titleLayout.height + 16f
                 }
                 val maxY = pageHeight - marginBottom; var drawnOnPage = 0
@@ -224,19 +182,13 @@ object MediaExportBridge {
                 pageNumber++
                 if (lineIdx >= totalLines) break
             }
-            FileOutputStream(out).use { fos ->
-                document.writeTo(fos)
-            }
+            FileOutputStream(out).use { fos -> document.writeTo(fos) }
             out
         } finally {
             document.close()
         }
     }
-    private fun encodeAudioTrackToAac(
-        inputWebm: File,
-        audioTrackIndex: Int,
-        inputFormat: MediaFormat
-    ): Pair<MediaFormat, List<EncodedSample>>? {
+    private fun encodeAudioTrackToAac(inputWebm: File, audioTrackIndex: Int, inputFormat: MediaFormat): Pair<MediaFormat, List<EncodedSample>>? {
         val inputMime = inputFormat.getString(MediaFormat.KEY_MIME).orEmpty()
         val sampleRate = if (inputFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
             inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
@@ -249,8 +201,7 @@ object MediaExportBridge {
         try {
             extractor.setDataSource(inputWebm.absolutePath); extractor.selectTrack(audioTrackIndex)
             val encFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels).apply {
-                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC); setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 65536)
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC); setInteger(MediaFormat.KEY_BIT_RATE, 128_000); setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 65536)
             }
             encoder.configure(encFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE); encoder.start(); val isRawPcm = inputMime == MediaFormat.MIMETYPE_AUDIO_RAW
             if (!isRawPcm) { decoder = MediaCodec.createDecoderByType(inputMime); decoder.configure(inputFormat, null, null, 0); decoder.start() }
@@ -263,8 +214,7 @@ object MediaExportBridge {
                         if (inIdx >= 0) {
                             val inBuf = encoder.getInputBuffer(inIdx)!!; inBuf.clear(); val size = extractor.readSampleData(inBuf, 0)
                             if (size < 0) {
-                                val eosPts = (rawPcmBytesFed / bytesPerFrame) * 1_000_000L / sampleRate
-                                encoder.queueInputBuffer(inIdx, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM); encoderInputDone = true
+                                val eosPts = (rawPcmBytesFed / bytesPerFrame) * 1_000_000L / sampleRate; encoder.queueInputBuffer(inIdx, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM); encoderInputDone = true
                             } else {
                                 val samplePts = extractor.sampleTime.takeIf { it >= 0L }
                                     ?: ((rawPcmBytesFed / bytesPerFrame) * 1_000_000L / sampleRate)
@@ -333,15 +283,7 @@ object MediaExportBridge {
             runCatching { decoder?.stop() }; runCatching { decoder?.release() }; runCatching { encoder.stop() }; runCatching { encoder.release() }; extractor.release()
         }
     }
-    private fun transcodeVideoAndMux(
-        inputWebm: File,
-        videoTrackIndex: Int,
-        videoInputFormat: MediaFormat,
-        audioFormat: MediaFormat?,
-        audioSamples: List<EncodedSample>,
-        outputFile: File,
-        onProgress: (Int) -> Unit
-    ) {
+    private fun transcodeVideoAndMux(inputWebm: File, videoTrackIndex: Int, videoInputFormat: MediaFormat, audioFormat: MediaFormat?, audioSamples: List<EncodedSample>, outputFile: File, onProgress: (Int) -> Unit) {
         val width = videoInputFormat.getInteger(MediaFormat.KEY_WIDTH); val height = videoInputFormat.getInteger(MediaFormat.KEY_HEIGHT)
         val fps = if (videoInputFormat.containsKey(MediaFormat.KEY_FRAME_RATE)) {
             runCatching { videoInputFormat.getInteger(MediaFormat.KEY_FRAME_RATE) }
@@ -358,8 +300,7 @@ object MediaExportBridge {
             extractor.setDataSource(inputWebm.absolutePath); extractor.selectTrack(videoTrackIndex); val encColorFormat = chooseEncoderColorFormat(encoder)
             val bitrate = (width.toLong() * height.toLong() * fps.toLong() / 3L).coerceIn(1_500_000L, 6_000_000L).toInt()
             val encFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, encColorFormat); setInteger(MediaFormat.KEY_BIT_RATE, bitrate); setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, encColorFormat); setInteger(MediaFormat.KEY_BIT_RATE, bitrate); setInteger(MediaFormat.KEY_FRAME_RATE, fps); setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             }
             encoder.configure(encFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE); encoder.start()
             videoInputFormat.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
@@ -380,8 +321,7 @@ object MediaExportBridge {
                     if (outIdx >= 0) {
                         val isEos = decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                         if (decInfo.size > 0) {
-                            val srcImage = decoder.getOutputImage(outIdx)
-                            val ptsUs = if (decInfo.presentationTimeUs > lastVideoPtsUs) { decInfo.presentationTimeUs } else { lastVideoPtsUs + defaultFrameStepUs }
+                            val srcImage = decoder.getOutputImage(outIdx); val ptsUs = if (decInfo.presentationTimeUs > lastVideoPtsUs) { decInfo.presentationTimeUs } else { lastVideoPtsUs + defaultFrameStepUs }
                             lastVideoPtsUs = ptsUs
                             if (srcImage != null) {
                                 try {
@@ -398,10 +338,7 @@ object MediaExportBridge {
                             var queuedEos = false
                             while (!queuedEos) {
                                 val encIn = encoder.dequeueInputBuffer(TIMEOUT_US)
-                                if (encIn >= 0) {
-                                    encoder.queueInputBuffer(encIn, 0, 0, (lastVideoPtsUs + defaultFrameStepUs).coerceAtLeast(0L), MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                                    queuedEos = true
-                                }
+                                if (encIn >= 0) { encoder.queueInputBuffer(encIn, 0, 0, (lastVideoPtsUs + defaultFrameStepUs).coerceAtLeast(0L), MediaCodec.BUFFER_FLAG_END_OF_STREAM); queuedEos = true }
                             }
                             decoderDone = true
                         }
@@ -417,9 +354,7 @@ object MediaExportBridge {
                     } else if (encOut >= 0) {
                         val outBuf = encoder.getOutputBuffer(encOut)!!
                         if (encInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) { encInfo.size = 0 }
-                        if (encInfo.size > 0 && muxerStarted) {
-                            outBuf.position(encInfo.offset); outBuf.limit(encInfo.offset + encInfo.size); muxer.writeSampleData(muxVideoTrack, outBuf, encInfo)
-                        }
+                        if (encInfo.size > 0 && muxerStarted) { outBuf.position(encInfo.offset); outBuf.limit(encInfo.offset + encInfo.size); muxer.writeSampleData(muxVideoTrack, outBuf, encInfo) }
                         encoder.releaseOutputBuffer(encOut, false)
                         if (encInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) { encoderDone = true; break }
                     }
@@ -436,26 +371,17 @@ object MediaExportBridge {
             }
             muxer.stop()
         } finally {
-            runCatching { decoder.stop() }; runCatching { decoder.release() }; runCatching { encoder.stop() }; runCatching { encoder.release() }; runCatching { muxer.release() }
-            extractor.release()
+            runCatching { decoder.stop() }; runCatching { decoder.release() }; runCatching { encoder.stop() }; runCatching { encoder.release() }; runCatching { muxer.release() }; extractor.release()
         }
     }
     private fun chooseEncoderColorFormat(encoder: MediaCodec): Int {
         val caps = runCatching { encoder.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC) }.getOrNull(); val formats = caps?.colorFormats ?: intArrayOf()
         return when {
             MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible in formats -> MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
-            MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar in formats -> MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
-            else -> MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar
+            MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar in formats -> MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar; else -> MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar
         }
     }
-    private fun feedFrameToEncoder(
-        encoder: MediaCodec,
-        srcImage: Image,
-        encColorFormat: Int,
-        width: Int,
-        height: Int,
-        ptsUs: Long
-    ) {
+    private fun feedFrameToEncoder(encoder: MediaCodec, srcImage: Image, encColorFormat: Int, width: Int, height: Int, ptsUs: Long) {
         var encInIdx = -1
         while (encInIdx < 0) { encInIdx = encoder.dequeueInputBuffer(TIMEOUT_US) }
         val dstImage = runCatching { encoder.getInputImage(encInIdx) }.getOrNull(); val expectedBytes = width * height * 3 / 2
@@ -479,9 +405,7 @@ object MediaExportBridge {
             val dstPixelStride = dstPlane.pixelStride; val cropLeft = if (p == 0) crop.left else crop.left / 2; val cropTop = if (p == 0) crop.top else crop.top / 2
             if (srcPixelStride == 1 && dstPixelStride == 1) {
                 val rowBytes = ByteArray(planeW)
-                for (row in 0 until planeH) {
-                    srcBuf.position((cropTop + row) * srcRowStride + cropLeft); srcBuf.get(rowBytes, 0, planeW); dstBuf.position(row * dstRowStride); dstBuf.put(rowBytes, 0, planeW)
-                }
+                for (row in 0 until planeH) { srcBuf.position((cropTop + row) * srcRowStride + cropLeft); srcBuf.get(rowBytes, 0, planeW); dstBuf.position(row * dstRowStride); dstBuf.put(rowBytes, 0, planeW) }
             } else {
                 for (row in 0 until planeH) {
                     val srcRowBase = (cropTop + row) * srcRowStride + cropLeft * srcPixelStride; val dstRowBase = row * dstRowStride
@@ -491,11 +415,9 @@ object MediaExportBridge {
         }
     }
     private fun packYuv420ToBuffer(src: Image, dst: ByteBuffer, width: Int, height: Int, semiPlanarNv12: Boolean) {
-        val crop = src.cropRect; val w = width.coerceAtMost(crop.width()); val h = height.coerceAtMost(crop.height()); val yPlane = src.planes[0]; val yBuf = yPlane.buffer
-        val rowBytes = ByteArray(w)
+        val crop = src.cropRect; val w = width.coerceAtMost(crop.width()); val h = height.coerceAtMost(crop.height()); val yPlane = src.planes[0]; val yBuf = yPlane.buffer; val rowBytes = ByteArray(w)
         for (row in 0 until h) { yBuf.position((crop.top + row) * yPlane.rowStride + crop.left); yBuf.get(rowBytes, 0, w); dst.put(rowBytes, 0, w) }
-        val uPlane = src.planes[1]; val vPlane = src.planes[2]; val uBuf = uPlane.buffer; val vBuf = vPlane.buffer; val cw = w / 2; val ch = h / 2; val cLeft = crop.left / 2
-        val cTop = crop.top / 2
+        val uPlane = src.planes[1]; val vPlane = src.planes[2]; val uBuf = uPlane.buffer; val vBuf = vPlane.buffer; val cw = w / 2; val ch = h / 2; val cLeft = crop.left / 2; val cTop = crop.top / 2
         if (semiPlanarNv12) {
             for (row in 0 until ch) {
                 val uBase = (cTop + row) * uPlane.rowStride + cLeft * uPlane.pixelStride; val vBase = (cTop + row) * vPlane.rowStride + cLeft * vPlane.pixelStride

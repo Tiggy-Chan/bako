@@ -30,8 +30,7 @@ class LocalLlamaChatEngine : AutoCloseable {
         backend: GgufComputeBackend = GgufComputeBackend.Auto, mmprojFile: File? = null): String? =
         execution.withLock {
             withContext(Dispatchers.Default) {
-                val mmprojPath = mmprojFile?.takeIf { it.isFile }?.absolutePath.orEmpty()
-                val effectiveKey = "$modelKey:$mmprojPath:$threads:$contextTokens:${kvPrecision.nativeMode}:${backend.nativeCode}"
+                val mmprojPath = mmprojFile?.takeIf { it.isFile }?.absolutePath.orEmpty(); val effectiveKey = "$modelKey:$mmprojPath:$threads:$contextTokens:${kvPrecision.nativeMode}:${backend.nativeCode}"
                 if (handle != 0L && loadedKey == effectiveKey) return@withContext null
                 replaceHandle(0L); val created = nativeCreate(); check(created != 0L) { "无法创建 GGUF 对话会话" }; replaceHandle(created)
                 val error = lifecycle.read { nativeLoad(created, modelFile.absolutePath, mmprojPath, threads, contextTokens, kvPrecision.nativeMode, backend.nativeCode) }
@@ -40,8 +39,7 @@ class LocalLlamaChatEngine : AutoCloseable {
                 } else {
                     loadedKey = effectiveKey; effectiveContextTokens = lifecycle.read { if (handle != 0L) nativeEffectiveContext(handle) else 0 }
                     modelTrainContextTokens = lifecycle.read { if (handle != 0L) nativeTrainContext(handle) else 0 }
-                    activeBackendLabel = lifecycle.read { if (handle != 0L) nativeActiveBackendLabel(handle).orEmpty() else "" }
-                    hasVisionLoaded = lifecycle.read { if (handle != 0L) nativeHasVision(handle) else false }
+                    activeBackendLabel = lifecycle.read { if (handle != 0L) nativeActiveBackendLabel(handle).orEmpty() else "" }; hasVisionLoaded = lifecycle.read { if (handle != 0L) nativeHasVision(handle) else false }
                 }
                 error
             }
@@ -51,17 +49,8 @@ class LocalLlamaChatEngine : AutoCloseable {
         if (next == 0L) { effectiveContextTokens = 0; modelTrainContextTokens = 0; activeBackendLabel = ""; hasVisionLoaded = false }
         if (previous != next) nativeDestroy(previous)
     }
-    suspend fun generate(
-        conversationId: String,
-        messages: List<Pair<String, String>>,
-        maxNewTokens: Int,
-        thinking: Boolean,
-        sampling: ChatSamplingParams = ChatSamplingParams(),
-        imagePaths: List<String> = emptyList(),
-        reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking),
-        thinkingBudgetTokens: Int = 0,
-        callback: LlmStreamCallback
-    ): NativeLlmResult = execution.withLock {
+    suspend fun generate(conversationId: String, messages: List<Pair<String, String>>, maxNewTokens: Int, thinking: Boolean, sampling: ChatSamplingParams = ChatSamplingParams(), imagePaths: List<String> = emptyList(),
+        reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking), thinkingBudgetTokens: Int = 0, callback: LlmStreamCallback): NativeLlmResult = execution.withLock {
         withContext(Dispatchers.Default) {
             lifecycle.readLock().lock()
             try {
@@ -134,8 +123,7 @@ class LocalLlamaChatEngine : AutoCloseable {
         @JvmStatic private external fun nativeTrainContext(handle: Long): Int
         @JvmStatic private external fun nativeActiveBackendLabel(handle: Long): String?
         @JvmStatic private external fun nativeGenerate(handle: Long, conversationId: String, roles: Array<String>, contents: Array<String>,
-            imagePaths: Array<String>, maxNewTokens: Int, reasoningEffort: Int, thinkingBudgetTokens: Int,
-            temperature: Float, topP: Float, topK: Int, repeatPenalty: Float, callback: LlmStreamCallback): NativeLlmResult
+            imagePaths: Array<String>, maxNewTokens: Int, reasoningEffort: Int, thinkingBudgetTokens: Int, temperature: Float, topP: Float, topK: Int, repeatPenalty: Float, callback: LlmStreamCallback): NativeLlmResult
         @JvmStatic private external fun nativeCancel(handle: Long)
         @JvmStatic private external fun nativeDestroy(handle: Long)
     }

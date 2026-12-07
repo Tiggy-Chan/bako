@@ -15,22 +15,11 @@ import kotlinx.coroutines.flow.*
 
 data class PeerHostMetadata(val serverId: String = "bako-local", val deviceName: String = "Bako", val soc: String = "", val appVersion: String = "0.2.5")
 
-data class PeerDeviceInfo(
-    val serverId: String,
-    val deviceName: String,
-    val soc: String,
-    val appVersion: String,
-    val port: Int,
-    val readyModelsCount: Int,
-    val modalities: List<String>,
-    val authRequired: Boolean,
-    val pairingEnabled: Boolean = true,
-    val apiVersion: Int = 1
-) {
+data class PeerDeviceInfo(val serverId: String, val deviceName: String, val soc: String, val appVersion: String, val port: Int, val readyModelsCount: Int, val modalities: List<String>, val authRequired: Boolean,
+    val pairingEnabled: Boolean = true, val apiVersion: Int = 1) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("server_id", serverId); put("device_name", deviceName); put("soc", soc); put("app_version", appVersion); put("port", port); put("ready_models", readyModelsCount)
-        put("modalities", JSONArray().apply { modalities.forEach { put(it) } }); put("auth_required", authRequired); put("pairing_enabled", pairingEnabled)
-        put("api_version", apiVersion)
+        put("modalities", JSONArray().apply { modalities.forEach { put(it) } }); put("auth_required", authRequired); put("pairing_enabled", pairingEnabled); put("api_version", apiVersion)
     }
     companion object {
         fun fromJson(json: JSONObject): PeerDeviceInfo {
@@ -49,24 +38,14 @@ data class PeerDeviceInfo(
     }
 }
 
-data class PairedPeerToken(
-    val peerId: String,
-    val clientName: String,
-    val token: String,
-    val issuedAtMs: Long,
-    val lastSeenMs: Long = issuedAtMs,
-    val revoked: Boolean = false
-) {
-    fun toJson(): JSONObject = JSONObject().apply {
-        put("peer_id", peerId); put("client_name", clientName); put("token", token); put("issued_at_ms", issuedAtMs); put("last_seen_ms", lastSeenMs); put("revoked", revoked)
-    }
+data class PairedPeerToken(val peerId: String, val clientName: String, val token: String, val issuedAtMs: Long, val lastSeenMs: Long = issuedAtMs, val revoked: Boolean = false) {
+    fun toJson(): JSONObject = JSONObject().apply { put("peer_id", peerId); put("client_name", clientName); put("token", token); put("issued_at_ms", issuedAtMs); put("last_seen_ms", lastSeenMs); put("revoked", revoked) }
     companion object {
         fun fromJson(json: JSONObject): PairedPeerToken? {
             val peerId = json.optString("peer_id").trim(); val token = json.optString("token").trim()
             if (peerId.isEmpty() || token.isEmpty()) return null
             return PairedPeerToken(peerId = peerId, clientName = json.optString("client_name").ifBlank { "Bako Peer" }, token = token,
-                issuedAtMs = json.optLong("issued_at_ms", System.currentTimeMillis()), lastSeenMs = json.optLong("last_seen_ms", System.currentTimeMillis()),
-                revoked = json.optBoolean("revoked", false))
+                issuedAtMs = json.optLong("issued_at_ms", System.currentTimeMillis()), lastSeenMs = json.optLong("last_seen_ms", System.currentTimeMillis()), revoked = json.optBoolean("revoked", false))
         }
     }
 }
@@ -89,14 +68,7 @@ sealed interface PairPollOutcome {
     data object NotFound : PairPollOutcome
 }
 
-data class BakoConnectUri(
-    val host: String,
-    val port: Int,
-    val pairCode: String? = null,
-    val deviceName: String? = null,
-    val serverId: String? = null,
-    val scheme: String = "http"
-) {
+data class BakoConnectUri(val host: String, val port: Int, val pairCode: String? = null, val deviceName: String? = null, val serverId: String? = null, val scheme: String = "http") {
     val baseUrl: String get() = "$scheme://$host:$port"
     fun toUriString(): String {
         val params = mutableListOf("host=${encode(host)}", "port=$port")
@@ -119,20 +91,17 @@ data class BakoConnectUri(
                 query.split('&').forEach { part ->
                     val idx = part.indexOf('=')
                     if (idx > 0) {
-                        val k = runCatching { decode(part.substring(0, idx)) }.getOrNull()?.lowercase() ?: return@forEach
-                        val v = runCatching { decode(part.substring(idx + 1)) }.getOrNull().orEmpty(); map[k] = v
+                        val k = runCatching { decode(part.substring(0, idx)) }.getOrNull()?.lowercase() ?: return@forEach; val v = runCatching { decode(part.substring(idx + 1)) }.getOrNull().orEmpty(); map[k] = v
                     }
                 }
-                val host = map["host"]?.trim().orEmpty(); val port = map["port"]?.trim()?.toIntOrNull() ?: 11435
-                val scheme = if (map["tls"] == "1" || map["tls"].equals("true", ignoreCase = true)) "https" else "http"
+                val host = map["host"]?.trim().orEmpty(); val port = map["port"]?.trim()?.toIntOrNull() ?: 11435; val scheme = if (map["tls"] == "1" || map["tls"].equals("true", ignoreCase = true)) "https" else "http"
                 if (host.isEmpty() || port !in 1024..65535) return null
                 if (!isAllowedPeerHost(host, scheme)) return null
                 return BakoConnectUri(host = host, port = port, pairCode = map["code"]?.trim()?.takeIf { it.isNotEmpty() }, deviceName = map["name"]?.trim()?.takeIf { it.isNotEmpty() },
                     serverId = map["id"]?.trim()?.takeIf { it.isNotEmpty() }, scheme = scheme)
             }
             // Fallback: accept "http://192.168.1.5:11435" or "192.168.1.5:11435" or "192.168.1.5"
-            val normalized = if (trimmed.contains("://")) trimmed else "http://$trimmed"; val uri = runCatching { URI(normalized) }.getOrNull() ?: return null
-            val scheme = (uri.scheme ?: "http").lowercase()
+            val normalized = if (trimmed.contains("://")) trimmed else "http://$trimmed"; val uri = runCatching { URI(normalized) }.getOrNull() ?: return null; val scheme = (uri.scheme ?: "http").lowercase()
             if (scheme != "http" && scheme != "https") return null
             val host = uri.host?.trim().orEmpty(); val port = if (uri.port > 0) uri.port else if (scheme == "https") 443 else 11435
             if (host.isEmpty() || port !in 1..65535) return null
@@ -173,8 +142,7 @@ data class BakoConnectUri(
                 if (labels.any { it.length > 1 && it[0] == '0' }) return false
                 val octets = labels.map { it.toIntOrNull() ?: return false }
                 if (octets.any { it !in 0..255 }) return false
-                val (a, b) = octets[0] to octets[1]
-                return a == 127 || a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168) || (a == 169 && b == 254) || (a == 100 && b in 64..127)
+                val (a, b) = octets[0] to octets[1]; return a == 127 || a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168) || (a == 169 && b == 254) || (a == 100 && b in 64..127)
             }
             return false
         }
@@ -185,12 +153,8 @@ data class BakoConnectUri(
  * Pure-Kotlin pairing & revocable peer-token manager shared by [com.tiggy.bako.api.LocalApiServer]
  * and unit/integration tests.
  */
-class PeerPairingManager(
-    initialMetadata: PeerHostMetadata = PeerHostMetadata(),
-    initialTokens: List<PairedPeerToken> = emptyList(),
-    private val clockMs: () -> Long = { System.currentTimeMillis() },
-    private val onTokensChanged: (List<PairedPeerToken>) -> Unit = {}
-) {
+class PeerPairingManager(initialMetadata: PeerHostMetadata = PeerHostMetadata(), initialTokens: List<PairedPeerToken> = emptyList(), private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val onTokensChanged: (List<PairedPeerToken>) -> Unit = {}) {
     private val random = SecureRandom()
     @Volatile private var hostMetadata: PeerHostMetadata = initialMetadata
     private val tokensById = ConcurrentHashMap<String, PairedPeerToken>()
@@ -203,8 +167,7 @@ class PeerPairingManager(
     val pendingRequests: StateFlow<List<PendingPairRequest>> = _pendingRequests.asStateFlow()
     private val _activePairCode = MutableStateFlow<OneTimePairCode?>(null)
     val activePairCode: StateFlow<OneTimePairCode?> = _activePairCode.asStateFlow()
-    private data class PendingEntry(val request: PendingPairRequest, val status: PendingStatus = PendingStatus.Pending, val issuedToken: PairedPeerToken? = null,
-        val delivered: Boolean = false)
+    private data class PendingEntry(val request: PendingPairRequest, val status: PendingStatus = PendingStatus.Pending, val issuedToken: PairedPeerToken? = null, val delivered: Boolean = false)
     private enum class PendingStatus { Pending, Approved, Denied }
     init {
         initialTokens.forEach {
@@ -217,22 +180,15 @@ class PeerPairingManager(
     fun updateMetadata(meta: PeerHostMetadata) { hostMetadata = meta }
     /** Generates a fresh single-use 8-character pairing code valid for 3 minutes (for NFC / QR). */
     fun generateOneTimePairCode(ttlMs: Long = PAIR_CODE_TTL_MS): OneTimePairCode {
-        pruneExpired(); val now = clockMs(); val alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; val sb = StringBuilder(8)
-        repeat(8) { sb.append(alphabet[random.nextInt(alphabet.length)]) }
-        val codeObj = OneTimePairCode(code = sb.toString(), createdAtMs = now, expiresAtMs = now + ttlMs, used = false)
-        pairCodes[codeObj.code] = codeObj; _activePairCode.value = codeObj; return codeObj
+        pruneExpired(); val now = clockMs(); val alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; val sb = StringBuilder(8); repeat(8) { sb.append(alphabet[random.nextInt(alphabet.length)]) }
+        val codeObj = OneTimePairCode(code = sb.toString(), createdAtMs = now, expiresAtMs = now + ttlMs, used = false); pairCodes[codeObj.code] = codeObj; _activePairCode.value = codeObj; return codeObj
     }
     fun currentOrNewPairCode(): OneTimePairCode {
         val now = clockMs(); val existing = _activePairCode.value
         if (existing != null && !existing.used && existing.expiresAtMs - now > 20_000L) { return existing }
         return generateOneTimePairCode()
     }
-    fun handlePairPost(
-        clientName: String,
-        clientDeviceId: String,
-        pairCode: String?,
-        remoteIp: String
-    ): PairPostOutcome {
+    fun handlePairPost(clientName: String, clientDeviceId: String, pairCode: String?, remoteIp: String): PairPostOutcome {
         pruneExpired(); val cleanName = clientName.trim().ifEmpty { "Bako Peer" }.take(48); val cleanDeviceId = clientDeviceId.trim().take(64); val now = clockMs()
         // Mode B: Instant one-time pair code (NFC tap / QR scan)
         val normalizedCode = pairCode?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
@@ -267,10 +223,7 @@ class PeerPairingManager(
                     if (token == null || entry.delivered) {
                         pendingEntries.remove(requestId)
                         PairPollOutcome.Expired
-                    } else {
-                        pendingEntries[requestId] = entry.copy(delivered = true)
-                        PairPollOutcome.Approved(peerToken = token, deviceName = hostMetadata.deviceName, serverId = hostMetadata.serverId)
-                    }
+                    } else { pendingEntries[requestId] = entry.copy(delivered = true); PairPollOutcome.Approved(peerToken = token, deviceName = hostMetadata.deviceName, serverId = hostMetadata.serverId) }
                 }
             }
         }
@@ -281,8 +234,7 @@ class PeerPairingManager(
             val entry = pendingEntries[requestId] ?: return null
             if (entry.status != PendingStatus.Pending) return entry.issuedToken
             if (now > entry.request.expiresAtMs) { pendingEntries.remove(requestId); publishPending(); return null }
-            val token = issuePeerToken(entry.request.clientName); pendingEntries[requestId] = entry.copy(status = PendingStatus.Approved, issuedToken = token); publishPending()
-            return token
+            val token = issuePeerToken(entry.request.clientName); pendingEntries[requestId] = entry.copy(status = PendingStatus.Approved, issuedToken = token); publishPending(); return token
         }
     }
     fun denyPending(requestId: String) {
@@ -292,9 +244,7 @@ class PeerPairingManager(
             pendingEntries[requestId] = entry.copy(status = PendingStatus.Denied); publishPending()
         }
     }
-    fun revokePeer(peerId: String): Boolean {
-        val existing = tokensById[peerId] ?: return false; tokensById[peerId] = existing.copy(revoked = true); peerIdByToken.remove(existing.token); publishTokens(); return true
-    }
+    fun revokePeer(peerId: String): Boolean { val existing = tokensById[peerId] ?: return false; tokensById[peerId] = existing.copy(revoked = true); peerIdByToken.remove(existing.token); publishTokens(); return true }
     fun removePeer(peerId: String): Boolean { val removed = tokensById.remove(peerId) ?: return false; peerIdByToken.remove(removed.token); publishTokens(); return true }
     fun isAuthorizedPeerToken(candidate: String?): Boolean {
         if (candidate.isNullOrBlank() || !candidate.startsWith(PEER_TOKEN_PREFIX)) return false

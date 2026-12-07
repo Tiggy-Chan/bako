@@ -9,8 +9,7 @@ const val DECISION_NONE_OPTION = "none of the options listed here"
 const val DECISION_NONE_DESCRIPTION = "The correct option is not among the options listed in this question."
 private const val NOUL_TRUE = "the statement is true / the answer is yes"
 private const val NOUL_FALSE = "the statement is false / the answer is no"
-private val excludedSlotLabels = setOf("BQ", "BZ", "CJ", "CQ", "CZ", "DQ", "DZ", "EJ", "EY", "FJ", "FQ", "FV", "FZ",
-    "GJ", "GK", "GQ", "GZ", "HJ", "IY", "JF", "JG", "JH", "JL", "JN", "JQ")
+private val excludedSlotLabels = setOf("BQ", "BZ", "CJ", "CQ", "CZ", "DQ", "DZ", "EJ", "EY", "FJ", "FQ", "FV", "FZ", "GJ", "GK", "GQ", "GZ", "HJ", "IY", "JF", "JG", "JH", "JL", "JN", "JQ")
 
 fun decisionSlotLabels(count: Int = 256): List<String> {
     require(count in 1..256)
@@ -29,15 +28,9 @@ enum class DecisionKind(val json: String) { Choice("choice"), Noul("noul"), Scor
 
 data class DecisionOption(val name: String = "", val description: String)
 
-data class DecisionQuestion(
-    val id: String,
-    val kind: DecisionKind,
-    val instructions: String = "",
-    val options: List<DecisionOption> = emptyList()
-) {
+data class DecisionQuestion(val id: String, val kind: DecisionKind, val instructions: String = "", val options: List<DecisionOption> = emptyList()) {
     init {
-        require(id.length in 1..60 && id.all { it.isLetterOrDigit() || it == '_' || it == '-' }); require(instructions.length <= 8192)
-        require(options.all { it.name.length <= 200 && it.description.length <= 8192 })
+        require(id.length in 1..60 && id.all { it.isLetterOrDigit() || it == '_' || it == '-' }); require(instructions.length <= 8192); require(options.all { it.name.length <= 200 && it.description.length <= 8192 })
         when (kind) {
             DecisionKind.Choice -> {
                 require(options.size in 1..2048) { "选择问题需要 1–2048 个选项" }; require(options.all { it.name.isNotBlank() }) { "选项名称不能为空" }
@@ -57,16 +50,8 @@ data class DecisionRequestPlan(val state: String, val branches: List<DecisionBra
 
 data class DecisionOptionResult(val name: String, val description: String, val probability: Double, val slot: String)
 
-data class DecisionAnswer(
-    val questionId: String,
-    val kind: DecisionKind,
-    val options: List<DecisionOptionResult>,
-    val bestIndex: Int,
-    val score: Double? = null,
-    val confidence: Double? = null,
-    val allowedMass: Double,
-    val chunks: Int
-) {
+data class DecisionAnswer(val questionId: String, val kind: DecisionKind, val options: List<DecisionOptionResult>, val bestIndex: Int, val score: Double? = null, val confidence: Double? = null, val allowedMass: Double,
+    val chunks: Int) {
     val yesProbability: Double? get() = if (kind == DecisionKind.Noul) options[0].probability else null
 }
 
@@ -86,9 +71,7 @@ private fun renderEntry(value: Any?): String = when (value) {
 
 fun parseDecisionRequest(input: String): Pair<String, List<DecisionQuestion>> {
     val root = JSONTokener(input).nextValue() as? JSONObject ?: throw IllegalArgumentException("请求需要是 JSON 对象")
-    val state = when (val value = root.opt("state")) {
-        is String -> value; is JSONObject -> value.toString(2); is JSONArray -> value.toString(2); null, JSONObject.NULL -> ""; else -> value.toString()
-    }
+    val state = when (val value = root.opt("state")) { is String -> value; is JSONObject -> value.toString(2); is JSONArray -> value.toString(2); null, JSONObject.NULL -> ""; else -> value.toString() }
     val questionsJson = root.optJSONObject("questions") ?: throw IllegalArgumentException("缺少 questions 对象"); require(questionsJson.length() in 1..32) { "每次需要 1–32 个问题" }
     val questions = questionsJson.keys().asSequence().map { id ->
         val item = questionsJson.getJSONObject(id); val kind = DecisionKind.entries.firstOrNull { it.json == item.optString("type") }
@@ -97,9 +80,7 @@ fun parseDecisionRequest(input: String): Pair<String, List<DecisionQuestion>> {
         val options = when (kind) {
             DecisionKind.Choice -> {
                 val criteria = item.optJSONObject("criteria") ?: throw IllegalArgumentException("选择问题缺少 criteria 对象"); require(criteria.length() in 1..2048) { "选择问题需要 1–2048 个选项" }
-                criteria.keys().asSequence().map { name ->
-                    DecisionOption(name, renderEntry(criteria.opt(name)))
-                }.toList()
+                criteria.keys().asSequence().map { name -> DecisionOption(name, renderEntry(criteria.opt(name))) }.toList()
             }
             DecisionKind.Noul -> {
                 val criteria = item.optJSONObject("criteria")
@@ -107,9 +88,7 @@ fun parseDecisionRequest(input: String): Pair<String, List<DecisionQuestion>> {
             }
             DecisionKind.Score -> {
                 val criteria = item.optJSONArray("criteria") ?: throw IllegalArgumentException("评分问题缺少 criteria 数组"); require(criteria.length() in 1..10) { "评分需要 1–10 个等级" }
-                (0 until criteria.length()).map { index ->
-                    DecisionOption(description = renderEntry(criteria.opt(index)))
-                }
+                (0 until criteria.length()).map { index -> DecisionOption(description = renderEntry(criteria.opt(index))) }
             }
         }
         DecisionQuestion(id, kind, instructions, options)
@@ -120,8 +99,7 @@ fun parseDecisionRequest(input: String): Pair<String, List<DecisionQuestion>> {
 private fun renderSuffix(question: DecisionQuestion, names: List<String>, descriptions: List<String>): String {
     val instructions = question.instructions.trim().ifEmpty {
         when (question.kind) {
-            DecisionKind.Choice -> "Which option applies to the state?"; DecisionKind.Noul -> "Is the statement true, or is the answer to the question yes?"
-            DecisionKind.Score -> "Which level describes the state?"
+            DecisionKind.Choice -> "Which option applies to the state?"; DecisionKind.Noul -> "Is the statement true, or is the answer to the question yes?"; DecisionKind.Score -> "Which level describes the state?"
         }
     }
     val header = if (question.kind == DecisionKind.Score) "Rate the state:" else "Question:"; val labels = decisionSlotLabels(names.size)
@@ -149,9 +127,7 @@ private fun branch(question: DecisionQuestion, indices: List<Int>, chunk: Int? =
             }
         }
         DecisionKind.Choice -> question.options
-        DecisionKind.Score -> question.options.mapIndexed { index, option ->
-            DecisionOption("level $index", option.description)
-        }
+        DecisionKind.Score -> question.options.mapIndexed { index, option -> DecisionOption("level $index", option.description) }
     }
     val selected = indices.filter { it >= 0 }.map { options[it] } + if (indices.contains(-1)) listOf(DecisionOption(DECISION_NONE_OPTION, DECISION_NONE_DESCRIPTION)) else emptyList()
     return DecisionBranchSpec(question, renderSuffix(question, selected.map { it.name }, selected.map { it.description }), indices, chunk)
@@ -184,13 +160,11 @@ fun scoreConfidence(probabilities: List<Double>): Double {
     for (index in 1 until probabilities.size) { if (probabilities[index] > probabilities[mode]) mode = index }
     var distance = 0.0
     for (index in probabilities.indices) distance += probabilities[index] * kotlin.math.abs(index - mode)
-    val center = (probabilities.size - 1) / 2.0; val uniformDeviation = probabilities.indices.sumOf { kotlin.math.abs(it - center) } / probabilities.size
-    return (1.0 - distance / uniformDeviation).coerceIn(0.0, 1.0)
+    val center = (probabilities.size - 1) / 2.0; val uniformDeviation = probabilities.indices.sumOf { kotlin.math.abs(it - center) } / probabilities.size; return (1.0 - distance / uniformDeviation).coerceIn(0.0, 1.0)
 }
 
 private fun normalized(values: List<Double>): List<Double> {
-    require(values.isNotEmpty() && values.all { it.isFinite() && it >= 0.0 }); val total = values.sum(); require(total.isFinite() && total > 0.0) { "模型返回了无效概率" }
-    return values.map { it / total }
+    require(values.isNotEmpty() && values.all { it.isFinite() && it >= 0.0 }); val total = values.sum(); require(total.isFinite() && total > 0.0) { "模型返回了无效概率" }; return values.map { it / total }
 }
 
 private data class EvaluatedBranch(val spec: DecisionBranchSpec, val probabilities: List<Double>, val allowedMass: Double, val prefillUs: Long)
@@ -201,9 +175,7 @@ fun parseDecisionResult(json: String, plan: DecisionRequestPlan): DecisionResult
     val raw = plan.branches.mapIndexed { index, spec ->
         val branch = branches.getJSONObject(index)
         val probabilities = normalized(branch.getJSONArray("probabilities").let { values ->
-            (0 until values.length()).map { index ->
-                val value = values[index]; require(value is Number && value.toDouble().isFinite()) { "模型返回了非数值概率" }; value.toDouble()
-            }
+            (0 until values.length()).map { index -> val value = values[index]; require(value is Number && value.toDouble().isFinite()) { "模型返回了非数值概率" }; value.toDouble() }
         })
         val allowedMass = branch.getDouble("allowedMass"); require(allowedMass.isFinite() && allowedMass > 0.0 && allowedMass <= 1.000001)
         require(probabilities.size == spec.optionIndices.size); require(branch.getJSONArray("logits").length() == probabilities.size)
@@ -237,21 +209,12 @@ fun parseDecisionResult(json: String, plan: DecisionRequestPlan): DecisionResult
             DecisionKind.Choice -> question.options.map { it.description }
             DecisionKind.Score -> question.options.map { it.description }
         }
-        val optionSlots = names.indices.map { option ->
-            val spec = own.first { it.spec.optionIndices.contains(option) }.spec; spec.optionIndices.indexOf(option)
-        }
-        val options = names.indices.map { index ->
-            DecisionOptionResult(names[index], descriptions[index], normalizedProbabilities[index], slots[optionSlots[index]])
-        }
-        DecisionAnswer(
-            question.id, question.kind, options,
-            bestIndex = normalizedProbabilities.indices.maxBy { normalizedProbabilities[it] },
+        val optionSlots = names.indices.map { option -> val spec = own.first { it.spec.optionIndices.contains(option) }.spec; spec.optionIndices.indexOf(option) }
+        val options = names.indices.map { index -> DecisionOptionResult(names[index], descriptions[index], normalizedProbabilities[index], slots[optionSlots[index]]) }
+        DecisionAnswer(question.id, question.kind, options, bestIndex = normalizedProbabilities.indices.maxBy { normalizedProbabilities[it] },
             score = if (question.kind == DecisionKind.Score) expectedScore(normalizedProbabilities) else null,
-            confidence = when (question.kind) {
-                DecisionKind.Choice -> choiceConfidence(normalizedProbabilities); DecisionKind.Score -> scoreConfidence(normalizedProbabilities); DecisionKind.Noul -> null
-            },
-            allowedMass = own.map { it.allowedMass }.average(), chunks = chunks
-        )
+            confidence = when (question.kind) { DecisionKind.Choice -> choiceConfidence(normalizedProbabilities); DecisionKind.Score -> scoreConfidence(normalizedProbabilities); DecisionKind.Noul -> null },
+            allowedMass = own.map { it.allowedMass }.average(), chunks = chunks)
     }
     return DecisionResult(answers, root.getInt("prefixTokens"), root.getLong("prefixPrefillUs"), raw.sumOf { it.prefillUs })
 }

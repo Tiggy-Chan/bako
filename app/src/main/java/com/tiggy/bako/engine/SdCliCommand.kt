@@ -18,8 +18,7 @@ internal fun buildSdCliVideoCommand(options: SdCliVideoOptions): List<String> {
         require(VideoSettings.isValidH3FrameCount(options.frames, max = 56)) { "端侧 MiniMax-H3 帧数必须为 5–56 且满足 17k+5" }
     } else { require(options.frames in 5..41 && (options.frames - 1) % 4 == 0) { "端侧视频帧数必须为 5–41 且满足 4n+1" } }
     require(options.fps in 8..30) { "帧率必须为 8–30" }; require(options.steps in 1..12) { "端侧视频步数必须为 1–12" }
-    require(options.cfgScale.isFinite() && options.cfgScale in 0.5f..15.0f) { "CFG 必须在 0.5 到 15 之间" }; require(options.threads in 2..8)
-    require(options.output.extension.equals("webm", ignoreCase = true))
+    require(options.cfgScale.isFinite() && options.cfgScale in 0.5f..15.0f) { "CFG 必须在 0.5 到 15 之间" }; require(options.threads in 2..8); require(options.output.extension.equals("webm", ignoreCase = true))
     fun fmt(v: Float): String = String.format(Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
     return buildList {
         add("sd-jni"); add("-M"); add("vid_gen"); add("--diffusion-model"); add(options.diffusionModel.absolutePath)

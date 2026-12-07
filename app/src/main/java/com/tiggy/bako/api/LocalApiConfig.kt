@@ -6,17 +6,8 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.security.SecureRandom
 
-data class LocalApiConfig(
-    val port: Int = DEFAULT_PORT,
-    val allowLan: Boolean = false,
-    val requireAuth: Boolean = false,
-    val apiToken: String = "",
-    val keepModelLoaded: Boolean = true,
-    val defaultChatModelId: String = "",
-    val defaultReasoningEffort: ReasoningEffort = ReasoningEffort.Off,
-    val maxContextTokens: Int = 4096,
-    val defaultMaxTokens: Int = 8192
-) {
+data class LocalApiConfig(val port: Int = DEFAULT_PORT, val allowLan: Boolean = false, val requireAuth: Boolean = false, val apiToken: String = "", val keepModelLoaded: Boolean = true,
+    val defaultChatModelId: String = "", val defaultReasoningEffort: ReasoningEffort = ReasoningEffort.Off, val maxContextTokens: Int = 4096, val defaultMaxTokens: Int = 8192) {
     val bindHost: String get() = if (allowLan) "0.0.0.0" else "127.0.0.1"
     companion object {
         const val DEFAULT_PORT = 11435
@@ -49,8 +40,7 @@ object LocalApiPreferences {
     }
     fun save(context: Context, config: LocalApiConfig) {
         val cleanToken = config.apiToken.trim().ifEmpty { generateToken() }; context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putInt(KEY_PORT, config.port.coerceIn(LocalApiConfig.MIN_PORT, LocalApiConfig.MAX_PORT))
-            .putBoolean(KEY_ALLOW_LAN, config.allowLan).putBoolean(KEY_REQUIRE_AUTH, config.requireAuth)
+            .edit().putInt(KEY_PORT, config.port.coerceIn(LocalApiConfig.MIN_PORT, LocalApiConfig.MAX_PORT)).putBoolean(KEY_ALLOW_LAN, config.allowLan).putBoolean(KEY_REQUIRE_AUTH, config.requireAuth)
             .putString(KEY_TOKEN, cleanToken).putBoolean(KEY_KEEP_LOADED, config.keepModelLoaded)
             .putString(KEY_DEFAULT_MODEL, config.defaultChatModelId).putString(KEY_DEFAULT_EFFORT, config.defaultReasoningEffort.apiValue)
             .putInt(KEY_MAX_CONTEXT, config.maxContextTokens.coerceIn(1024, 1_048_576)).putInt(KEY_DEFAULT_MAX_TOKENS, config.defaultMaxTokens.coerceIn(128, 65_536)).apply()

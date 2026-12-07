@@ -11,13 +11,7 @@ enum class SpeechComputeBackend(val wire: String) {
     companion object { fun fromWire(value: String?): SpeechComputeBackend = entries.firstOrNull { it.wire.equals(value?.trim(), ignoreCase = true) } ?: Auto }
 }
 
-enum class AsrFamily(
-    val wire: String,
-    val displayName: String,
-    val supportsDiarization: Boolean = false,
-    val supportsLanguageHint: Boolean = true,
-    val supportsItn: Boolean = false
-) {
+enum class AsrFamily(val wire: String, val displayName: String, val supportsDiarization: Boolean = false, val supportsLanguageHint: Boolean = true, val supportsItn: Boolean = false) {
     SenseVoice("sense_asr", "SenseVoice-Small", supportsDiarization = false, supportsLanguageHint = true, supportsItn = true),
     Qwen3Asr("qwen3_asr", "Qwen3-ASR", supportsDiarization = false, supportsLanguageHint = true),
     MossTranscribeDiarize("moss_transcribe_diarize", "MOSS-Transcribe-Diarize", supportsDiarization = true, supportsLanguageHint = false),
@@ -58,17 +52,10 @@ enum class AsrLanguage(val code: String, val labelZh: String, val labelEn: Strin
     companion object { fun fromCode(code: String?): AsrLanguage = entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: Auto }
 }
 
-data class AsrSettings(
-    val selectedModelId: String = BUILTIN_SENSEVOICE_ID,
-    val language: AsrLanguage = AsrLanguage.Auto,
-    val backend: SpeechComputeBackend = SpeechComputeBackend.Auto,
-    val threads: Int = 6,
-    val enableItn: Boolean = true,
-    val chunkSeconds: Int = 30
-) {
+data class AsrSettings(val selectedModelId: String = BUILTIN_SENSEVOICE_ID, val language: AsrLanguage = AsrLanguage.Auto, val backend: SpeechComputeBackend = SpeechComputeBackend.Auto, val threads: Int = 6,
+    val enableItn: Boolean = true, val chunkSeconds: Int = 30) {
     fun toJson(): JSONObject = JSONObject().apply {
-        put("selectedModelId", selectedModelId); put("language", language.code); put("backend", backend.wire); put("threads", threads); put("enableItn", enableItn)
-        put("chunkSeconds", chunkSeconds)
+        put("selectedModelId", selectedModelId); put("language", language.code); put("backend", backend.wire); put("threads", threads); put("enableItn", enableItn); put("chunkSeconds", chunkSeconds)
     }
     companion object {
         const val BUILTIN_SENSEVOICE_ID = "builtin:sensevoice_asr"
@@ -82,12 +69,7 @@ data class AsrSettings(
     }
 }
 
-data class AsrSegment(
-    val startSec: Float,
-    val endSec: Float,
-    val text: String,
-    val speaker: String? = null
-) {
+data class AsrSegment(val startSec: Float, val endSec: Float, val text: String, val speaker: String? = null) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("startSec", startSec.toDouble()); put("endSec", endSec.toDouble()); put("text", text)
         if (!speaker.isNullOrBlank()) put("speaker", speaker)
@@ -98,20 +80,8 @@ data class AsrSegment(
     }
 }
 
-data class AsrRecord(
-    val id: String,
-    val title: String,
-    val audioPath: String,
-    val durationSec: Float,
-    val modelId: String,
-    val modelName: String,
-    val family: AsrFamily,
-    val language: String,
-    val text: String,
-    val segments: List<AsrSegment> = emptyList(),
-    val elapsedSec: Float = 0f,
-    val createdAtMs: Long = System.currentTimeMillis()
-) {
+data class AsrRecord(val id: String, val title: String, val audioPath: String, val durationSec: Float, val modelId: String, val modelName: String, val family: AsrFamily, val language: String, val text: String,
+    val segments: List<AsrSegment> = emptyList(), val elapsedSec: Float = 0f, val createdAtMs: Long = System.currentTimeMillis()) {
     fun toSrt(): String {
         val segs = if (segments.isNotEmpty()) { segments } else { val end = durationSec.coerceAtLeast(1f); listOf(AsrSegment(0f, end, text)) }
         return buildString {
@@ -153,9 +123,7 @@ data class AsrRecord(
             val totalMs = (sec.coerceAtLeast(0f) * 1000f).toLong(); val h = totalMs / 3_600_000; val m = (totalMs % 3_600_000) / 60_000; val s = (totalMs % 60_000) / 1_000
             val ms = totalMs % 1_000; return String.format(Locale.US, "%02d:%02d:%02d,%03d", h, m, s, ms)
         }
-        private fun formatClock(sec: Float): String {
-            val total = sec.coerceAtLeast(0f).toInt(); val m = total / 60; val s = total % 60; return String.format(Locale.US, "%02d:%02d", m, s)
-        }
+        private fun formatClock(sec: Float): String { val total = sec.coerceAtLeast(0f).toInt(); val m = total / 60; val s = total % 60; return String.format(Locale.US, "%02d:%02d", m, s) }
     }
 }
 

@@ -9,9 +9,7 @@ enum class ThermalPowerProfile {
     Eco,
     Balanced,
     Performance;
-    fun threadsFor(recommendedPerfThreads: Int): Int {
-        val perf = recommendedPerfThreads.coerceIn(4, 6); return when (this) { Eco -> 3; Balanced -> perf; Performance -> (perf + 2).coerceAtMost(8) }
-    }
+    fun threadsFor(recommendedPerfThreads: Int): Int { val perf = recommendedPerfThreads.coerceIn(4, 6); return when (this) { Eco -> 3; Balanced -> perf; Performance -> (perf + 2).coerceAtMost(8) } }
     companion object { fun fromPref(raw: String?): ThermalPowerProfile = entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: Balanced }
 }
 
@@ -24,19 +22,10 @@ data class MemoryAssessment(val blocked: Boolean, val warning: Boolean, val mess
  */
 object MemoryGuardrails {
     private const val GB = 1_000_000_000L
-    fun evaluateMemoryRequirement(
-        totalRamBytes: Long,
-        availRamBytes: Long,
-        lowMemory: Boolean,
-        requiredTotalRamBytes: Long,
-        requiredAvailRamBytes: Long,
-        taskLabel: String
-    ): MemoryAssessment {
-        val totalGb = totalRamBytes / GB.toDouble(); val availGb = availRamBytes / GB.toDouble(); val needTotalGb = requiredTotalRamBytes / GB.toDouble()
-        val needAvailGb = requiredAvailRamBytes / GB.toDouble()
+    fun evaluateMemoryRequirement(totalRamBytes: Long, availRamBytes: Long, lowMemory: Boolean, requiredTotalRamBytes: Long, requiredAvailRamBytes: Long, taskLabel: String): MemoryAssessment {
+        val totalGb = totalRamBytes / GB.toDouble(); val availGb = availRamBytes / GB.toDouble(); val needTotalGb = requiredTotalRamBytes / GB.toDouble(); val needAvailGb = requiredAvailRamBytes / GB.toDouble()
         if (totalRamBytes > 0L && totalRamBytes < (requiredTotalRamBytes * 0.80).toLong()) {
-            return MemoryAssessment(blocked = true, warning = true, message = String.format(Locale.US, "当前设备总内存约 %.1f GB，运行「%s」至少需要约 %.0f GB 内存，强行运行会触发系统内存回收闪退。建议使用更轻量模型或降低分辨率。",
-                totalGb, taskLabel, needTotalGb))
+            return MemoryAssessment(blocked = true, warning = true, message = String.format(Locale.US, "当前设备总内存约 %.1f GB，运行「%s」至少需要约 %.0f GB 内存，强行运行会触发系统内存回收闪退。建议使用更轻量模型或降低分辨率。", totalGb, taskLabel, needTotalGb))
         }
         if (lowMemory || (availRamBytes > 0L && availRamBytes < (requiredAvailRamBytes * 0.65).toLong())) {
             return MemoryAssessment(blocked = true, warning = true, message = String.format(Locale.US, "当前可用内存不足（剩余 %.1f GB / 总计 %.1f GB），运行「%s」建议至少保留 %.1f GB 可用内存。请先清理后台应用后再试。",
@@ -47,24 +36,14 @@ object MemoryGuardrails {
         }
         return MemoryAssessment(blocked = false, warning = false, message = null)
     }
-    fun checkBeforeRun(
-        context: Context,
-        requiredTotalRamBytes: Long,
-        requiredAvailRamBytes: Long,
-        taskLabel: String
-    ): MemoryAssessment {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return MemoryAssessment(false, false)
-        val info = ActivityManager.MemoryInfo(); am.getMemoryInfo(info)
+    fun checkBeforeRun(context: Context, requiredTotalRamBytes: Long, requiredAvailRamBytes: Long, taskLabel: String): MemoryAssessment {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return MemoryAssessment(false, false); val info = ActivityManager.MemoryInfo(); am.getMemoryInfo(info)
         val assessment = evaluateMemoryRequirement(totalRamBytes = info.totalMem, availRamBytes = info.availMem, lowMemory = info.lowMemory,
             requiredTotalRamBytes = requiredTotalRamBytes, requiredAvailRamBytes = requiredAvailRamBytes, taskLabel = taskLabel)
         if (assessment.blocked) { throw IOException(assessment.message ?: "设备内存不足，无法启动 $taskLabel") }
         return assessment
     }
-    fun diagnoseNativeFailure(
-        exitCode: Int,
-        outputTail: String,
-        context: Context? = null
-    ): String {
+    fun diagnoseNativeFailure(exitCode: Int, outputTail: String, context: Context? = null): String {
         val lower = outputTail.lowercase(Locale.ROOT)
         val memSuffix = context?.let { ctx ->
             runCatching {

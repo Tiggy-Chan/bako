@@ -35,8 +35,7 @@ internal class Utf8StreamDecoder {
     private val pending = ByteArrayOutputStream()
     fun decode(chunk: ByteArray): String {
         if (chunk.isEmpty()) return ""
-        pending.write(chunk); val raw = pending.toByteArray(); pending.reset(); val input = ByteBuffer.wrap(raw); val output = CharBuffer.allocate((raw.size * 2).coerceAtLeast(16))
-        decoder.decode(input, output, false)
+        pending.write(chunk); val raw = pending.toByteArray(); pending.reset(); val input = ByteBuffer.wrap(raw); val output = CharBuffer.allocate((raw.size * 2).coerceAtLeast(16)); decoder.decode(input, output, false)
         if (input.hasRemaining()) { val remaining = ByteArray(input.remaining()); input.get(remaining); pending.write(remaining) }
         output.flip(); return output.toString()
     }

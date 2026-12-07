@@ -42,30 +42,12 @@ object NativeEngineBridge {
                 appInfo.sourceDir?.let(::add)
                 appInfo.splitSourceDirs?.let(::addAll)
             }
-            apks.any { apkPath ->
-                runCatching {
-                    ZipFile(apkPath).use { zip ->
-                        zip.getEntry("lib/arm64-v8a/$libFileName") != null
-                    }
-                }.getOrDefault(false)
-            }
+            apks.any { apkPath -> runCatching { ZipFile(apkPath).use { zip -> zip.getEntry("lib/arm64-v8a/$libFileName") != null } }.getOrDefault(false) }
         }
         packagedCache[libFileName] = present; return present
     }
-    fun runSd(
-        args: Array<String>,
-        openClCacheDir: String,
-        callback: LogByteCallback
-    ): Int {
-        ensureSdLoaded(); return nativeRunSd(args, openClCacheDir, callback)
-    }
-    fun runYue2(
-        args: Array<String>,
-        workDir: String,
-        callback: LogByteCallback
-    ): Int {
-        ensureYue2Loaded(); return nativeRunYue2(args, workDir, callback)
-    }
+    fun runSd(args: Array<String>, openClCacheDir: String, callback: LogByteCallback): Int { ensureSdLoaded(); return nativeRunSd(args, openClCacheDir, callback) }
+    fun runYue2(args: Array<String>, workDir: String, callback: LogByteCallback): Int { ensureYue2Loaded(); return nativeRunYue2(args, workDir, callback) }
     private fun ensureSdLoaded() {
         if (sdLoaded) return
         synchronized(sdLoadLock) { if (!sdLoaded) { System.loadLibrary(SD_LIBRARY_NAME); sdLoaded = true } }

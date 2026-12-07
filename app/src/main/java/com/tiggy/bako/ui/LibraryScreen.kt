@@ -41,18 +41,10 @@ private enum class LibraryTab(@StringRes val labelRes: Int) { Images(R.string.na
 private data class MenuAction(val label: String, val danger: Boolean = false, val onClick: () -> Unit)
 
 /** The work directory: finished images, tracks, videos, and speech clips. */
-@Composable fun LibraryScreen(
-    state: QwenUiState,
-    viewModel: QwenViewModel,
-    speechViewModel: SpeechViewModel,
-    onMenu: (() -> Unit)?,
-    onPreview: (String) -> Unit,
-    onOpenWorkspace: (AppDomain) -> Unit
-) {
+@Composable fun LibraryScreen(state: QwenUiState, viewModel: QwenViewModel, speechViewModel: SpeechViewModel, onMenu: (() -> Unit)?, onPreview: (String) -> Unit, onOpenWorkspace: (AppDomain) -> Unit) {
     val context = LocalContext.current; val scope = rememberCoroutineScope(); val speechState by speechViewModel.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(LibraryTab.Images) }; var deleteImage by remember { mutableStateOf<GenerationJob?>(null) }
-    var deleteTrack by remember { mutableStateOf<MusicTrack?>(null) }; var deleteVideo by remember { mutableStateOf<VideoItem?>(null) }
-    var deleteClip by remember { mutableStateOf<SpeechClip?>(null) }
+    var deleteTrack by remember { mutableStateOf<MusicTrack?>(null) }; var deleteVideo by remember { mutableStateOf<VideoItem?>(null) }; var deleteClip by remember { mutableStateOf<SpeechClip?>(null) }
     val images = remember(state.jobs) {
         state.jobs.filter { it.state == "done" && it.outputPath?.let { path -> File(path).isFile } == true }
             .sortedByDescending { it.createdAt }
@@ -77,15 +69,10 @@ private data class MenuAction(val label: String, val danger: Boolean = false, va
                             items(images, key = { it.id }) { job ->
                                 val path = job.outputPath.orEmpty(); val prompt = job.settings.prompt.ifBlank { job.mossSettings?.prompt.orEmpty() }
                                     .ifBlank { imageFallbackLabel }
-                                MediaCell(
-                                    caption = prompt,
-                                    detail = null,
-                                    onOpen = { onPreview(path) },
+                                MediaCell(caption = prompt, detail = null, onOpen = { onPreview(path) },
                                     actions = listOf(MenuAction(continueEditLabel) { if (viewModel.editImage(path)) onOpenWorkspace(AppDomain.ImageStudio) },
-                                        MenuAction(makeVideoLabel) { if (viewModel.useImageAsVideoFirstFrame(path)) onOpenWorkspace(AppDomain.VideoStudio) },
-                                        MenuAction(shareLabel) { runCatching { shareMediaFile(context, File(path), "image/png", shareImageTitle) } },
-                                        MenuAction(deleteLabel, danger = true) { deleteImage = job })
-                                ) {
+                                    MenuAction(makeVideoLabel) { if (viewModel.useImageAsVideoFirstFrame(path)) onOpenWorkspace(AppDomain.VideoStudio) },
+                                    MenuAction(shareLabel) { runCatching { shareMediaFile(context, File(path), "image/png", shareImageTitle) } }, MenuAction(deleteLabel, danger = true) { deleteImage = job })) {
                                     OmniAsyncImage(path, prompt, Modifier.fillMaxSize(), maxDimension = 512, contentScale = ContentScale.Crop)
                                 }
                             }
@@ -119,8 +106,7 @@ private data class MenuAction(val label: String, val danger: Boolean = false, va
                                                 scope.launch {
                                                     Toast.makeText(context, convertingMp4Toast, Toast.LENGTH_SHORT).show()
                                                     runCatching {
-                                                        val src = File(video.videoPath)
-                                                        val cached = File(MediaExportBridge.exportDir(context), "${src.nameWithoutExtension}_${src.lastModified()}.mp4")
+                                                        val src = File(video.videoPath); val cached = File(MediaExportBridge.exportDir(context), "${src.nameWithoutExtension}_${src.lastModified()}.mp4")
                                                         val mp4 = if (cached.isFile && cached.length() > 0L) cached else MediaExportBridge.exportWebmToMp4(src, cached)
                                                         shareMediaFile(context, mp4, "video/mp4", shareVideoTitle)
                                                     }.onFailure { err ->
@@ -153,8 +139,7 @@ private data class MenuAction(val label: String, val danger: Boolean = false, va
                         } else {
                             items(speechState.clips, key = { it.id }) { clip ->
                                 SpeechLibraryRow(clip = clip, playing = speechState.isPlaying && speechState.nowPlayingClip?.id == clip.id, onPlay = { speechViewModel.playClip(clip) },
-                                    onShare = { runCatching { shareMediaFile(context, File(clip.audioPath), audioMimeType(clip.audioPath), shareVoiceTitle) } },
-                                    onDelete = { deleteClip = clip })
+                                    onShare = { runCatching { shareMediaFile(context, File(clip.audioPath), audioMimeType(clip.audioPath), shareVoiceTitle) } }, onDelete = { deleteClip = clip })
                             }
                         }
                     }
@@ -163,40 +148,24 @@ private data class MenuAction(val label: String, val danger: Boolean = false, va
         }
     }
     deleteImage?.let { job ->
-        ConfirmDeleteDialog(tr(R.string.library_delete_image_title), tr(R.string.library_delete_file_body), onConfirm = { viewModel.deleteImageJob(job.id); deleteImage = null },
-            onDismiss = { deleteImage = null })
+        ConfirmDeleteDialog(tr(R.string.library_delete_image_title), tr(R.string.library_delete_file_body), onConfirm = { viewModel.deleteImageJob(job.id); deleteImage = null }, onDismiss = { deleteImage = null })
     }
     deleteTrack?.let { track ->
         val displayTitle = if (track.title.isBlank() || track.title == "未命名曲目") tr(R.string.music_untitled) else track.title
-        ConfirmDeleteDialog(tr(R.string.music_delete_title), tr(R.string.music_delete_body, displayTitle), onConfirm = { viewModel.deleteMusicTrack(track); deleteTrack = null },
-            onDismiss = { deleteTrack = null })
+        ConfirmDeleteDialog(tr(R.string.music_delete_title), tr(R.string.music_delete_body, displayTitle), onConfirm = { viewModel.deleteMusicTrack(track); deleteTrack = null }, onDismiss = { deleteTrack = null })
     }
     deleteVideo?.let { video ->
-        ConfirmDeleteDialog(tr(R.string.library_delete_video_title), tr(R.string.library_delete_file_body), onConfirm = { viewModel.deleteVideo(video); deleteVideo = null },
-            onDismiss = { deleteVideo = null })
+        ConfirmDeleteDialog(tr(R.string.library_delete_video_title), tr(R.string.library_delete_file_body), onConfirm = { viewModel.deleteVideo(video); deleteVideo = null }, onDismiss = { deleteVideo = null })
     }
-    deleteClip?.let { clip ->
-        ConfirmDeleteDialog(tr(R.string.voice_delete_title), clip.text.take(80), onConfirm = { speechViewModel.deleteClip(clip); deleteClip = null }, onDismiss = { deleteClip = null })
-    }
+    deleteClip?.let { clip -> ConfirmDeleteDialog(tr(R.string.voice_delete_title), clip.text.take(80), onConfirm = { speechViewModel.deleteClip(clip); deleteClip = null }, onDismiss = { deleteClip = null }) }
 }
 
-@Composable private fun LibraryGrid(
-    columns: Int,
-    padding: PaddingValues,
-    tab: LibraryTab,
-    onTab: (LibraryTab) -> Unit,
-    rowSpacing: Dp,
-    content: LazyGridScope.() -> Unit
-) {
+@Composable private fun LibraryGrid(columns: Int, padding: PaddingValues, tab: LibraryTab, onTab: (LibraryTab) -> Unit, rowSpacing: Dp, content: LazyGridScope.() -> Unit) {
     val localized = LocalLocalizedContext.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(columns),
-            modifier = Modifier.widthIn(max = 960.dp).fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(rowSpacing)
-        ) {
+        LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.widthIn(max = 960.dp).fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(rowSpacing)) {
             item(key = "tabs", span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.padding(bottom = 6.dp)) { OmniTabs(items = LibraryTab.entries, selected = tab, label = { localized.getString(it.labelRes) }, onSelect = onTab) }
             }
@@ -205,38 +174,23 @@ private data class MenuAction(val label: String, val danger: Boolean = false, va
     }
 }
 
-private fun LazyGridScope.emptyItem(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String) {
-    item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { OmniEmptyState(icon, title) }
-}
+private fun LazyGridScope.emptyItem(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String) { item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { OmniEmptyState(icon, title) } }
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable private fun MediaCell(
-    caption: String,
-    detail: String?,
-    onOpen: () -> Unit,
-    actions: List<MenuAction>,
-    thumbnail: @Composable BoxScope.() -> Unit
-) {
+@Composable private fun MediaCell(caption: String, detail: String?, onOpen: () -> Unit, actions: List<MenuAction>, thumbnail: @Composable BoxScope.() -> Unit) {
     var menu by remember { mutableStateOf(false) }; val openLabel = tr(R.string.common_open); val moreLabel = tr(R.string.common_more_actions)
     Column(Modifier.fillMaxWidth()) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(OmniColors.Field).combinedClickable(onClickLabel = openLabel, onClick = onOpen,
-                onLongClickLabel = moreLabel, onLongClick = { menu = true })
-        ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(OmniColors.Field).combinedClickable(onClickLabel = openLabel, onClick = onOpen,
+            onLongClickLabel = moreLabel, onLongClick = { menu = true })) {
             thumbnail()
             Box(Modifier.align(Alignment.TopEnd)) {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
-                    Box(
-                        Modifier.size(28.dp).clip(CircleShape).background(OmniColors.Background.copy(alpha = 0.72f)),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    Box(Modifier.size(28.dp).clip(CircleShape).background(OmniColors.Background.copy(alpha = 0.72f)), contentAlignment = Alignment.Center) {
                         Icon(Icons.Outlined.MoreHoriz, moreLabel, tint = OmniColors.Ink, modifier = Modifier.size(18.dp))
                     }
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = OmniColors.Raised) {
-                    actions.forEach { action ->
-                        DropdownMenuItem(text = { Text(action.label, color = if (action.danger) OmniColors.Danger else OmniColors.Ink) }, onClick = { menu = false; action.onClick() })
-                    }
+                    actions.forEach { action -> DropdownMenuItem(text = { Text(action.label, color = if (action.danger) OmniColors.Danger else OmniColors.Ink) }, onClick = { menu = false; action.onClick() }) }
                 }
             }
         }
@@ -245,13 +199,7 @@ private fun LazyGridScope.emptyItem(icon: androidx.compose.ui.graphics.vector.Im
     }
 }
 
-@Composable private fun TrackRow(
-    track: MusicTrack,
-    playing: Boolean,
-    onPlay: () -> Unit,
-    onShare: () -> Unit,
-    onDelete: (() -> Unit)?
-) {
+@Composable private fun TrackRow(track: MusicTrack, playing: Boolean, onPlay: () -> Unit, onShare: () -> Unit, onDelete: (() -> Unit)?) {
     val pauseLabel = tr(R.string.common_pause); val playLabel = tr(R.string.common_play); val shareLabel = tr(R.string.common_share); val deleteLabel = tr(R.string.common_delete)
     val untitled = tr(R.string.music_untitled); val displayTitle = if (track.title.isBlank() || track.title == "未命名曲目") untitled else track.title
     Column(Modifier.fillMaxWidth()) {
@@ -263,26 +211,16 @@ private fun LazyGridScope.emptyItem(icon: androidx.compose.ui.graphics.vector.Im
                 Text(displayTitle, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${formatMediaDuration(track.durationSec)} · ${track.bpm} BPM", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
             }
-            IconButton(onClick = onShare, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Outlined.Share, "$shareLabel $displayTitle", tint = OmniColors.Muted, modifier = Modifier.size(20.dp))
-            }
+            IconButton(onClick = onShare, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Share, "$shareLabel $displayTitle", tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
             if (onDelete != null) {
-                IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.DeleteOutline, "$deleteLabel $displayTitle", tint = OmniColors.Muted, modifier = Modifier.size(20.dp))
-                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.DeleteOutline, "$deleteLabel $displayTitle", tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
             }
         }
         HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
     }
 }
 
-@Composable private fun SpeechLibraryRow(
-    clip: SpeechClip,
-    playing: Boolean,
-    onPlay: () -> Unit,
-    onShare: () -> Unit,
-    onDelete: () -> Unit
-) {
+@Composable private fun SpeechLibraryRow(clip: SpeechClip, playing: Boolean, onPlay: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
     val pauseLabel = tr(R.string.common_pause); val playLabel = tr(R.string.common_play); val shareLabel = tr(R.string.common_share); val deleteLabel = tr(R.string.common_delete)
     val detail = buildList {
         add(clip.modelLabel)
@@ -291,9 +229,7 @@ private fun LazyGridScope.emptyItem(icon: androidx.compose.ui.graphics.vector.Im
     }.joinToString(" · ")
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onPlay, modifier = Modifier.size(48.dp)) {
-                Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playing) pauseLabel else playLabel, tint = OmniColors.Accent)
-            }
+            IconButton(onClick = onPlay, modifier = Modifier.size(48.dp)) { Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playing) pauseLabel else playLabel, tint = OmniColors.Accent) }
             Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
                 Text(clip.text, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(detail, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -306,11 +242,8 @@ private fun LazyGridScope.emptyItem(icon: androidx.compose.ui.graphics.vector.Im
 }
 
 @Composable private fun ConfirmDeleteDialog(title: String, text: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = { Text(text) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(tr(R.string.common_delete), color = OmniColors.Danger) } },
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = { Text(text) }, confirmButton = { TextButton(onClick = onConfirm) { Text(tr(R.string.common_delete), color = OmniColors.Danger) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr(R.string.common_cancel)) } }, containerColor = OmniColors.Raised)
 }
 
-private fun audioMimeType(path: String): String = when (File(path).extension.lowercase()) {
-    "mp3" -> "audio/mpeg"; "wav" -> "audio/wav"; "m4a", "aac" -> "audio/mp4"; "ogg" -> "audio/ogg"; else -> "audio/*"
-}
+private fun audioMimeType(path: String): String = when (File(path).extension.lowercase()) { "mp3" -> "audio/mpeg"; "wav" -> "audio/wav"; "m4a", "aac" -> "audio/mp4"; "ogg" -> "audio/ogg"; else -> "audio/*" }

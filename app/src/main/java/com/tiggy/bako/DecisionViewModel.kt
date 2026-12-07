@@ -15,48 +15,24 @@ enum class DecisionPhase { Idle, Verifying, Loading, Computing }
 
 data class DecisionModelChoice(val id: String, val name: String, val totalBytes: Long, val ready: Boolean, val builtIn: Boolean, val attentionMode: String = "block_bidirectional")
 
-data class DecisionDraft(
-    val id: String,
-    val kind: DecisionKind,
-    val instructions: String = "",
-    val options: List<DecisionOption> = emptyList()
-) {
+data class DecisionDraft(val id: String, val kind: DecisionKind, val instructions: String = "", val options: List<DecisionOption> = emptyList()) {
     fun validated() = DecisionQuestion(id, kind, instructions, options)
 }
 
-data class DecisionUiState(
-    val ready: Boolean = false,
-    val stateText: String = "",
-    val jsonState: Boolean = false,
-    val questions: List<DecisionDraft> = listOf(DecisionDraft("q1", DecisionKind.Noul)),
-    val phase: DecisionPhase = DecisionPhase.Idle,
-    val model: LlmModelStatus? = null,
-    val decisionModels: List<DecisionModelChoice> = emptyList(),
-    val selectedModelId: String = "elephant-1",
-    val loadedModelId: String? = null,
-    val threads: Int = 4,
-    val result: DecisionResult? = null,
-    val progress: Int = 0,
-    val total: Int = 0,
-    val loaded: Boolean = false,
-    val remoteDecisionReady: Boolean = false,
-    val error: String? = null
-) {
-    val busy get() = phase != DecisionPhase.Idle
-    val selectedModelChoice: DecisionModelChoice? get() = decisionModels.firstOrNull { it.id == selectedModelId } ?: decisionModels.firstOrNull()
+data class DecisionUiState(val ready: Boolean = false, val stateText: String = "", val jsonState: Boolean = false, val questions: List<DecisionDraft> = listOf(DecisionDraft("q1", DecisionKind.Noul)),
+    val phase: DecisionPhase = DecisionPhase.Idle, val model: LlmModelStatus? = null, val decisionModels: List<DecisionModelChoice> = emptyList(), val selectedModelId: String = "elephant-1",
+    val loadedModelId: String? = null, val threads: Int = 4, val result: DecisionResult? = null, val progress: Int = 0, val total: Int = 0, val loaded: Boolean = false, val remoteDecisionReady: Boolean = false,
+    val error: String? = null) {
+    val busy get() = phase != DecisionPhase.Idle; val selectedModelChoice: DecisionModelChoice? get() = decisionModels.firstOrNull { it.id == selectedModelId } ?: decisionModels.firstOrNull()
     val modelReady get() = selectedModelChoice?.ready == true || (selectedModelId == "elephant-1" && model?.ready == true) || remoteDecisionReady
 }
 
-class DecisionViewModel(
-    application: Application,
-    private val coordinator: LocalInferenceCoordinator
-) : AndroidViewModel(application) {
+class DecisionViewModel(application: Application, private val coordinator: LocalInferenceCoordinator) : AndroidViewModel(application) {
     private val repository = LlmModelRepository(application)
     private val hubRepository = InstalledHubModelsRepository.get(application)
     private val prefs = application.getSharedPreferences("decision-settings", Context.MODE_PRIVATE)
     private val engine = LocalDecisionEngine(File(application.cacheDir, "decision-runtime"))
-    private val _state = MutableStateFlow(DecisionUiState(selectedModelId = prefs.getString("selectedModelId", MODEL_ID).orEmpty().ifBlank { MODEL_ID },
-        threads = prefs.getInt("threads", DEFAULT_THREADS).coerceIn(2, 8)))
+    private val _state = MutableStateFlow(DecisionUiState(selectedModelId = prefs.getString("selectedModelId", MODEL_ID).orEmpty().ifBlank { MODEL_ID }, threads = prefs.getInt("threads", DEFAULT_THREADS).coerceIn(2, 8)))
     val state: StateFlow<DecisionUiState> = _state.asStateFlow()
     private var operation: Job? = null
     private var nextId = 2
@@ -64,23 +40,15 @@ class DecisionViewModel(
     private val evictionKey = "decision:${System.identityHashCode(this)}"
     init {
         coordinator.registerEvictor(evictionKey) { engine.unload(); _state.update { it.copy(loaded = false, loadedModelId = null) } }
-        viewModelScope.launch {
-            ComputeTargetManager.state.collect { ct ->
-                _state.update { it.copy(remoteDecisionReady = ct.remoteHasModality("decision")) }
-            }
-        }
+        viewModelScope.launch { ComputeTargetManager.state.collect { ct -> _state.update { it.copy(remoteDecisionReady = ct.remoteHasModality("decision")) } } }
         viewModelScope.launch {
             val (model, choices) = withContext(Dispatchers.IO) { buildModelLists() }
-            _state.update { cur ->
-                val activeId = resolveSelectedModelId(cur.selectedModelId, choices); cur.copy(ready = true, model = model, decisionModels = choices, selectedModelId = activeId)
-            }
+            _state.update { cur -> val activeId = resolveSelectedModelId(cur.selectedModelId, choices); cur.copy(ready = true, model = model, decisionModels = choices, selectedModelId = activeId) }
         }
         viewModelScope.launch {
             hubRepository.models.collect {
                 val (model, choices) = withContext(Dispatchers.IO) { buildModelLists() }
-                _state.update { cur ->
-                    val activeId = resolveSelectedModelId(cur.selectedModelId, choices); cur.copy(model = model, decisionModels = choices, selectedModelId = activeId)
-                }
+                _state.update { cur -> val activeId = resolveSelectedModelId(cur.selectedModelId, choices); cur.copy(model = model, decisionModels = choices, selectedModelId = activeId) }
             }
         }
         viewModelScope.launch {
@@ -88,9 +56,7 @@ class DecisionViewModel(
             ModelDownloadManager.state.collect { dl ->
                 if (dl.revision != lastRev) {
                     lastRev = dl.revision; val (model, choices) = withContext(Dispatchers.IO) { buildModelLists() }
-                    _state.update { cur ->
-                        val activeId = resolveSelectedModelId(cur.selectedModelId, choices); cur.copy(model = model, decisionModels = choices, selectedModelId = activeId)
-                    }
+                    _state.update { cur -> val activeId = resolveSelectedModelId(cur.selectedModelId, choices); cur.copy(model = model, decisionModels = choices, selectedModelId = activeId) }
                 }
             }
         }
@@ -112,9 +78,7 @@ class DecisionViewModel(
             }.ifEmpty {
                 listOf(DecisionOption("", ""), DecisionOption("", ""))
             }
-            DecisionKind.Score -> question.options.take(10).ifEmpty {
-                listOf(DecisionOption(description = "Low"), DecisionOption(description = "Medium"), DecisionOption(description = "High"))
-            }
+            DecisionKind.Score -> question.options.take(10).ifEmpty { listOf(DecisionOption(description = "Low"), DecisionOption(description = "Medium"), DecisionOption(description = "High")) }
         }
         question.copy(kind = kind, options = options)
     }
@@ -155,21 +119,12 @@ class DecisionViewModel(
     fun refreshModel() {
         viewModelScope.launch {
             val (model, choices) = withContext(Dispatchers.IO) { buildModelLists() }
-            _state.update { cur ->
-                val activeId = resolveSelectedModelId(cur.selectedModelId, choices); cur.copy(model = model, decisionModels = choices, selectedModelId = activeId)
-            }
+            _state.update { cur -> val activeId = resolveSelectedModelId(cur.selectedModelId, choices); cur.copy(model = model, decisionModels = choices, selectedModelId = activeId) }
         }
     }
     fun downloadModel() {
-        ModelDownloadManager.enqueue(
-            context = getApplication(),
-            id = "builtin-decision:$MODEL_ID",
-            title = "Elephant-1 9B",
-            onSuccess = { refreshModel() }
-        ) { onProgress ->
-            repository.download(MODEL_ID) { progress ->
-                onProgress(progress.file, progress.completed, progress.total)
-            }
+        ModelDownloadManager.enqueue(context = getApplication(), id = "builtin-decision:$MODEL_ID", title = "Elephant-1 9B", onSuccess = { refreshModel() }) { onProgress ->
+            repository.download(MODEL_ID) { progress -> onProgress(progress.file, progress.completed, progress.total) }
         }
     }
     fun verifyModel() = modelTask { withContext(Dispatchers.IO) { repository.verify(MODEL_ID) } }
@@ -184,17 +139,13 @@ class DecisionViewModel(
             try {
                 val completed = coordinator.withInference("decision-models:$MODEL_ID") { action() }; checkNotNull(completed) { "Another inference task is currently running" }
                 val (model, choices) = withContext(Dispatchers.IO) { buildModelLists() }
-                _state.update { cur ->
-                    cur.copy(model = model, decisionModels = choices, selectedModelId = resolveSelectedModelId(cur.selectedModelId, choices), phase = DecisionPhase.Idle, error = null)
-                }
+                _state.update { cur -> cur.copy(model = model, decisionModels = choices, selectedModelId = resolveSelectedModelId(cur.selectedModelId, choices), phase = DecisionPhase.Idle, error = null) }
             } catch (error: CancellationException) {
                 _state.update { it.copy(phase = DecisionPhase.Idle) }
                 throw error
             } catch (error: Throwable) {
                 val (model, choices) = withContext(Dispatchers.IO) { buildModelLists() }
-                _state.update { cur ->
-                    cur.copy(model = model, decisionModels = choices, phase = DecisionPhase.Idle, error = error.message ?: error.toString())
-                }
+                _state.update { cur -> cur.copy(model = model, decisionModels = choices, phase = DecisionPhase.Idle, error = error.message ?: error.toString()) }
             } finally {
                 operation = null
             }
@@ -232,8 +183,7 @@ class DecisionViewModel(
         operation = viewModelScope.launch {
             try {
                 if (remoteClient != null) {
-                    _state.update { it.copy(phase = DecisionPhase.Computing, total = questions.size) }
-                    val remoteModelId = remoteState.remoteModelsFor("decision").firstOrNull()?.id.orEmpty()
+                    _state.update { it.copy(phase = DecisionPhase.Computing, total = questions.size) }; val remoteModelId = remoteState.remoteModelsFor("decision").firstOrNull()?.id.orEmpty()
                     val (_, answers) = remoteClient.runDecision(renderedState, questions, remoteModelId)
                     if (cancelRequested) {
                         _state.update { it.copy(phase = DecisionPhase.Idle, progress = 0) }
@@ -277,9 +227,7 @@ class DecisionViewModel(
                 when {
                     result.cancelled -> _state.update { it.copy(phase = DecisionPhase.Idle, progress = 0) }
                     result.error.isNotBlank() -> _state.update { it.copy(phase = DecisionPhase.Idle, error = result.error, progress = 0) }
-                    else -> {
-                        val answers = parseDecisionResult(result.resultJson, requireNotNull(plan)); _state.update { it.copy(phase = DecisionPhase.Idle, result = answers, error = null) }
-                    }
+                    else -> { val answers = parseDecisionResult(result.resultJson, requireNotNull(plan)); _state.update { it.copy(phase = DecisionPhase.Idle, result = answers, error = null) } }
                 }
             } catch (error: CancellationException) {
                 _state.update { it.copy(phase = DecisionPhase.Idle, progress = 0) }
@@ -305,8 +253,7 @@ class DecisionViewModel(
     private fun buildModelLists(): Pair<LlmModelStatus, List<DecisionModelChoice>> {
         val builtIn = refreshStatus(); val hubInstalled = hubRepository.refresh().filter { it.type == HubModelType.DecisionGguf }
         val choices = buildList {
-            add(DecisionModelChoice(id = builtIn.spec.id, name = builtIn.spec.name, totalBytes = builtIn.spec.totalBytes, ready = builtIn.ready, builtIn = true,
-                attentionMode = "block_bidirectional"))
+            add(DecisionModelChoice(id = builtIn.spec.id, name = builtIn.spec.name, totalBytes = builtIn.spec.totalBytes, ready = builtIn.ready, builtIn = true, attentionMode = "block_bidirectional"))
             hubInstalled.forEach { model ->
                 add(DecisionModelChoice(id = model.id, name = model.name, totalBytes = model.totalBytes, ready = hubRepository.isPresent(model), builtIn = false,
                     attentionMode = model.metadata["attentionMode"] ?: "causal"))
@@ -325,9 +272,7 @@ class DecisionViewModel(
     }
     private fun updateQuestion(id: String, transform: (DecisionDraft) -> DecisionDraft) {
         if (_state.value.busy) return
-        _state.update { state ->
-            state.copy(questions = state.questions.map { if (it.id == id) transform(it) else it }, result = null, error = null)
-        }
+        _state.update { state -> state.copy(questions = state.questions.map { if (it.id == id) transform(it) else it }, result = null, error = null) }
     }
     private fun updateOption(id: String, index: Int, transform: (DecisionOption) -> DecisionOption) =
         updateQuestion(id) { question ->

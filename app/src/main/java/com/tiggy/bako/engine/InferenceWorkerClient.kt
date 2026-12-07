@@ -19,22 +19,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  * (`android:process=":engine"`). Streams UTF-8 decoded log output in real time and supports clean
  * cancellation that tears down the isolated `:engine` process without disturbing the UI process.
  */
-internal class InferenceWorkerClient(
-    private val context: Context
-) {
+internal class InferenceWorkerClient(private val context: Context) {
     private val appContext = context.applicationContext
     @Volatile private var serviceMessenger: Messenger? = null
     @Volatile private var cancelled = false
     @Volatile private var activeCompletion: CompletableDeferred<Int>? = null
     private class WorkerRecycleRaceException(message: String) : IOException(message)
-    suspend fun run(
-        jobId: String,
-        engine: String,
-        args: List<String>,
-        openClCacheDir: String = "",
-        workDir: String = "",
-        onOutputChunk: (String) -> Unit
-    ): Int {
+    suspend fun run(jobId: String, engine: String, args: List<String>, openClCacheDir: String = "", workDir: String = "", onOutputChunk: (String) -> Unit): Int {
         cancelled = false
         // Wait for the previous :engine process to finish its idle self-teardown and cgroup reap
         // when two isolated native jobs (e.g. TTS -> ASR or Agent tool chain) run back-to-back.
@@ -58,14 +49,7 @@ internal class InferenceWorkerClient(
             }
         }
     }
-    private suspend fun runOnce(
-        jobId: String,
-        engine: String,
-        args: List<String>,
-        openClCacheDir: String,
-        workDir: String,
-        onOutputChunk: (String) -> Unit
-    ): Int {
+    private suspend fun runOnce(jobId: String, engine: String, args: List<String>, openClCacheDir: String, workDir: String, onOutputChunk: (String) -> Unit): Int {
         val startedMs = System.currentTimeMillis(); val sawOutput = AtomicBoolean(false); val completion = CompletableDeferred<Int>(); activeCompletion = completion
         val decoder = Utf8StreamDecoder(); val replyThread = HandlerThread("omni-ipc-$jobId").apply { start() }
         val replyHandler = object : Handler(replyThread.looper) {
@@ -107,8 +91,7 @@ internal class InferenceWorkerClient(
                 try {
                     remote.send(runMsg)
                 } catch (error: Throwable) {
-                    completion.completeExceptionally(if (cancelled) CancellationException("已取消生成")
-                        else WorkerRecycleRaceException("无法向推理服务发送任务：${error.message ?: error.javaClass.simpleName}"))
+                    completion.completeExceptionally(if (cancelled) CancellationException("已取消生成") else WorkerRecycleRaceException("无法向推理服务发送任务：${error.message ?: error.javaClass.simpleName}"))
                 }
             }
             override fun onServiceDisconnected(name: ComponentName?) {
@@ -116,19 +99,14 @@ internal class InferenceWorkerClient(
                 if (!completion.isCompleted) {
                     val earlyRecycle = !sawOutput.get() && (System.currentTimeMillis() - startedMs) < 2_500L
                     completion.completeExceptionally(
-                        when {
-                            cancelled -> CancellationException("已取消生成"); earlyRecycle -> WorkerRecycleRaceException("推理进程异常中止（可能因内存不足被系统回收）")
-                            else -> IOException("推理进程异常中止（可能因内存不足被系统回收）")
-                        }
-                    )
+                        when { cancelled -> CancellationException("已取消生成"); earlyRecycle -> WorkerRecycleRaceException("推理进程异常中止（可能因内存不足被系统回收）"); else -> IOException("推理进程异常中止（可能因内存不足被系统回收）") })
                 }
             }
             override fun onBindingDied(name: ComponentName?) {
                 serviceMessenger = null
                 if (!completion.isCompleted) {
                     val earlyRecycle = !sawOutput.get() && (System.currentTimeMillis() - startedMs) < 2_500L
-                    completion.completeExceptionally(
-                        when { cancelled -> CancellationException("已取消生成"); earlyRecycle -> WorkerRecycleRaceException("推理进程已退出"); else -> IOException("推理进程已退出") })
+                    completion.completeExceptionally(when { cancelled -> CancellationException("已取消生成"); earlyRecycle -> WorkerRecycleRaceException("推理进程已退出"); else -> IOException("推理进程已退出") })
                 }
             }
             override fun onNullBinding(name: ComponentName?) {

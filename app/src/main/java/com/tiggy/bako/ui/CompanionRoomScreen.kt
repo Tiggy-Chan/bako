@@ -72,22 +72,14 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
  * - Inline bottom chat bar + expandable half/full transcript drawer connected to Local/Agent/Remote Bako
  * - Auto local Ming-3 TTS read-aloud with immediate interrupt on typing or microphone recording
  */
-@Composable fun CompanionRoomScreen(
-    llmViewModel: LlmViewModel,
-    speechViewModel: SpeechViewModel,
-    transcribeViewModel: TranscribeViewModel,
-    onMenu: (() -> Unit)?,
-    onSwitchMode: () -> Unit,
-    onModels: () -> Unit
-) {
+@Composable fun CompanionRoomScreen(llmViewModel: LlmViewModel, speechViewModel: SpeechViewModel, transcribeViewModel: TranscribeViewModel, onMenu: (() -> Unit)?, onSwitchMode: () -> Unit, onModels: () -> Unit) {
     val context = LocalContext.current; val scope = rememberCoroutineScope(); val petState by PetRepository.state.collectAsStateWithLifecycle()
     val roomProfiles by CompanionRoomStore.profiles.collectAsStateWithLifecycle(); val llmState by llmViewModel.state.collectAsStateWithLifecycle()
     val speechState by speechViewModel.state.collectAsStateWithLifecycle(); val asrState by transcribeViewModel.state.collectAsStateWithLifecycle()
     val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle(); val openComputeSheet = LocalOpenComputeTargetSheet.current; val activePet = petState.activePet
     val petId = activePet?.id ?: "bako-chan"; val profile = roomProfiles[petId] ?: CompanionRoomStore.profileFor(petId); val affinity = profile.affinityLevel()
     val autoSpeak = petState.settings.autoSpeakInRoom; LaunchedEffect(Unit) { CompanionRoomStore.ensureInitialized(context); PetRepository.ensureInitialized(context) }
-    var portraitBitmap by remember(petId) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(activePet?.id) { portraitBitmap = activePet?.let { PetBitmapCache.loadPortraitImage(context, it, maxSidePx = 1152) } }
+    var portraitBitmap by remember(petId) { mutableStateOf<ImageBitmap?>(null) }; LaunchedEffect(activePet?.id) { portraitBitmap = activePet?.let { PetBitmapCache.loadPortraitImage(context, it, maxSidePx = 1152) } }
     val reducedMotion = remember(context) { runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
     val interactionEngine = remember(petId) { CompanionInteractionEngine() }; val scaleAnim = remember { Animatable(1f) }; val rotAnim = remember { Animatable(0f) }
     val offsetYAnim = remember { Animatable(0f) }; var stageDialogue by remember(petId) { mutableStateOf(activePet?.quotes?.idle?.firstOrNull() ?: "欢迎来到伙伴小屋。") }
@@ -119,15 +111,9 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
                 when (kind) {
                     CompanionReactionKind.Headpat -> { offsetYAnim.snapTo(8f); offsetYAnim.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) }
                     CompanionReactionKind.FacePoke, CompanionReactionKind.BodyTap,
-                    CompanionReactionKind.PropTea, CompanionReactionKind.PropCube -> {
-                        scaleAnim.snapTo(0.95f); scaleAnim.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
-                    }
-                    CompanionReactionKind.Dizzy -> {
-                        for (angle in listOf(-6f, 6f, -4f, 4f, 0f)) { rotAnim.animateTo(angle, spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)) }
-                    }
-                    CompanionReactionKind.Shake -> {
-                        for (angle in listOf(5f, -5f, 2.5f, 0f)) { rotAnim.animateTo(angle, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) }
-                    }
+                    CompanionReactionKind.PropTea, CompanionReactionKind.PropCube -> { scaleAnim.snapTo(0.95f); scaleAnim.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) }
+                    CompanionReactionKind.Dizzy -> { for (angle in listOf(-6f, 6f, -4f, 4f, 0f)) { rotAnim.animateTo(angle, spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)) } }
+                    CompanionReactionKind.Shake -> { for (angle in listOf(5f, -5f, 2.5f, 0f)) { rotAnim.animateTo(angle, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) } }
                 }
             }
         }
@@ -154,11 +140,9 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
     LaunchedEffect(latestAssistant?.id, latestAssistant?.content, latestAssistant?.status, llmState.phase, autoSpeak) {
         if (latestAssistant != null && latestAssistant.content.isNotBlank()) {
             stageDialogue = latestAssistant.content.trim().take(260)
-            if (autoSpeak && llmState.phase == LlmPhase.Idle && latestAssistant.status == LlmMessageStatus.Complete && latestAssistant.id != lastSpokenMessageId
-            ) {
+            if (autoSpeak && llmState.phase == LlmPhase.Idle && latestAssistant.status == LlmMessageStatus.Complete && latestAssistant.id != lastSpokenMessageId) {
                 lastSpokenMessageId = latestAssistant.id; val binding = petState.effectiveVoiceBinding(activePet)
-                speechViewModel.speakWithPetVoice(messageId = latestAssistant.id, markdownContent = latestAssistant.content, voiceId = binding.voiceId, emotion = binding.emotion,
-                    voiceProfileId = binding.voiceProfileId)
+                speechViewModel.speakWithPetVoice(messageId = latestAssistant.id, markdownContent = latestAssistant.content, voiceId = binding.voiceId, emotion = binding.emotion, voiceProfileId = binding.voiceProfileId)
             }
         }
     }
@@ -185,9 +169,7 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
             if (granted) { transcribeViewModel.startRecording() } else { micPermLauncher.launch(Manifest.permission.RECORD_AUDIO) }
         }
     }
-    Column(
-        Modifier.fillMaxSize().background(OmniColors.Background).imePadding().navigationBarsPadding()
-    ) {
+    Column(Modifier.fillMaxSize().background(OmniColors.Background).imePadding().navigationBarsPadding()) {
         WorkspaceTopBar(
             title = activePet?.name ?: tr(R.string.nav_companion_room),
             subtitle = "${affinity.titleZh} Lv.${affinity.level} · ${affinity.currentPoints}/${affinity.nextThreshold}",
@@ -205,9 +187,7 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
                     Icon(if (autoSpeak) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff, contentDescription = tr(R.string.room_auto_tts_toggle),
                         tint = if (autoSpeak) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(20.dp))
                 }
-                IconButton(onClick = { showMemories = true }) {
-                    Icon(Icons.Outlined.BookmarkBorder, tr(R.string.room_memories_title), tint = OmniColors.Muted, modifier = Modifier.size(20.dp))
-                }
+                IconButton(onClick = { showMemories = true }) { Icon(Icons.Outlined.BookmarkBorder, tr(R.string.room_memories_title), tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
                 IconButton(onClick = { showPicker = true }) { Icon(Icons.Outlined.Face, tr(R.string.pet_menu_switch), tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
                 IconButton(onClick = { showSettings = true }) { Icon(Icons.Outlined.Tune, tr(R.string.pet_menu_settings), tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
             }
@@ -217,10 +197,7 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
             // 1. Portrait Stage (visible in Collapsed and Half modes)
             if (drawerMode != RoomDrawerMode.Full) {
                 val stageHeightFraction = if (drawerMode == RoomDrawerMode.Half) 0.48f else 1f
-                Box(
-                    modifier = Modifier.fillMaxWidth().fillMaxHeight(stageHeightFraction).align(Alignment.TopCenter),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
+                Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(stageHeightFraction).align(Alignment.TopCenter), contentAlignment = Alignment.BottomCenter) {
                     // Subtle matte floor plane
                     Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter).background(OmniColors.Surface.copy(alpha = 0.65f)))
                     // Interactive Full-Body Portrait
@@ -234,26 +211,19 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
                                 .graphicsLayer { scaleX = scaleAnim.value; scaleY = scaleAnim.value; rotationZ = rotAnim.value; translationY = offsetYAnim.value }
                                 .pointerInput(activePet.id, portraitSize) {
                                     detectTapGestures { offset ->
-                                        val normY = if (portraitSize.height > 0) offset.y / portraitSize.height.toFloat() else 0.5f
-                                        triggerReaction(interactionEngine.onPortraitTap(normY), activePet)
+                                        val normY = if (portraitSize.height > 0) offset.y / portraitSize.height.toFloat() else 0.5f; triggerReaction(interactionEngine.onPortraitTap(normY), activePet)
                                     }
                                 }
                         )
                     }
                     // Quiet Corner Props (left & right bottom corners)
                     if (activePet != null && drawerMode == RoomDrawerMode.Collapsed) {
-                        Column(
-                            modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        Column(modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             RoomPropChip(icon = Icons.Outlined.LocalCafe, label = tr(R.string.room_prop_tea), onClick = { triggerReaction(CompanionReactionKind.PropTea, activePet) })
-                            RoomPropChip(icon = Icons.Outlined.BookmarkBorder, label = "${tr(R.string.room_memories_short)} (${profile.memories.size})",
-                                onClick = { showMemories = true })
+                            RoomPropChip(icon = Icons.Outlined.BookmarkBorder, label = "${tr(R.string.room_memories_short)} (${profile.memories.size})", onClick = { showMemories = true })
                         }
                         if (openComputeSheet != null) {
-                            Box(
-                                modifier = Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 12.dp)
-                            ) {
+                            Box(modifier = Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 12.dp)) {
                                 RoomPropChip(icon = Icons.Outlined.Devices, label = computeState.activeRemotePeer?.deviceName?.take(10) ?: tr(R.string.peer_sidebar_local),
                                     onClick = { triggerReaction(CompanionReactionKind.PropCube, activePet); openComputeSheet() })
                             }
@@ -261,22 +231,15 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
                     }
                     // Quiet speech card over lower stage
                     if (drawerMode == RoomDrawerMode.Collapsed) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = OmniColors.Raised.copy(alpha = 0.94f),
-                            border = BorderStroke(0.5.dp, OmniColors.Line),
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().widthIn(max = 520.dp)
-                        ) {
+                        Surface(shape = RoundedCornerShape(16.dp), color = OmniColors.Raised.copy(alpha = 0.94f), border = BorderStroke(0.5.dp, OmniColors.Line),
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().widthIn(max = 520.dp)) {
                             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                                     Text(activePet?.name ?: "Bako 娘", color = OmniColors.Accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                     if (llmState.busy) {
                                         Text("回应中…", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
                                     } else if (speechState.isPlaying) {
-                                        TextButton(
-                                            onClick = { interruptSpeechImmediately() },
-                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                        ) {
+                                        TextButton(onClick = { interruptSpeechImmediately() }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
                                             Text("停止播报", style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted)
                                         }
                                     }
@@ -290,59 +253,30 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
             // 2. Expandable Half / Full Transcript Drawer
             if (drawerMode != RoomDrawerMode.Collapsed) {
                 val drawerFraction = if (drawerMode == RoomDrawerMode.Full) 1f else 0.54f
-                Surface(
-                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                    color = OmniColors.Surface,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.fillMaxWidth().fillMaxHeight(drawerFraction).align(Alignment.BottomCenter)
-                ) {
+                Surface(shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line),
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(drawerFraction).align(Alignment.BottomCenter)) {
                     Column(Modifier.fillMaxSize()) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(tr(R.string.room_transcript_title, messages.size), color = OmniColors.Ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold
-                                )
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(tr(R.string.room_transcript_title, messages.size), color = OmniColors.Ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                IconButton(
-                                    onClick = { drawerMode = if (drawerMode == RoomDrawerMode.Full) RoomDrawerMode.Half else RoomDrawerMode.Full },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(if (drawerMode == RoomDrawerMode.Full) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess, null, tint = OmniColors.Muted,
-                                        modifier = Modifier.size(18.dp))
+                                IconButton(onClick = { drawerMode = if (drawerMode == RoomDrawerMode.Full) RoomDrawerMode.Half else RoomDrawerMode.Full }, modifier = Modifier.size(34.dp)) {
+                                    Icon(if (drawerMode == RoomDrawerMode.Full) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess, null, tint = OmniColors.Muted, modifier = Modifier.size(18.dp))
                                 }
-                                IconButton(
-                                    onClick = { drawerMode = RoomDrawerMode.Collapsed },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
+                                IconButton(onClick = { drawerMode = RoomDrawerMode.Collapsed }, modifier = Modifier.size(34.dp)) {
                                     Icon(Icons.Outlined.Close, null, tint = OmniColors.Muted, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                         if (messages.isEmpty()) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(tr(R.string.room_transcript_empty), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
-                            }
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(tr(R.string.room_transcript_empty), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall) }
                         } else {
-                            LazyColumn(
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                                contentPadding = PaddingValues(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
+                            LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(messages, key = { it.id }) { msg ->
                                     val isUser = msg.role == "user"
-                                    Row(
-                                        Modifier.fillMaxWidth(),
-                                        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = if (isUser) OmniColors.Selected else OmniColors.Raised,
-                                            border = BorderStroke(0.5.dp, OmniColors.Line),
-                                            modifier = Modifier.widthIn(max = 320.dp)
-                                        ) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
+                                        Surface(shape = RoundedCornerShape(14.dp), color = if (isUser) OmniColors.Selected else OmniColors.Raised, border = BorderStroke(0.5.dp, OmniColors.Line),
+                                            modifier = Modifier.widthIn(max = 320.dp)) {
                                             Text(msg.content.ifBlank { if (msg.status == LlmMessageStatus.Streaming) "…" else "" }, color = OmniColors.Ink,
                                                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                                         }
@@ -358,40 +292,23 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
         HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
         Surface(color = OmniColors.Surface, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(
-                        onClick = {
-                            drawerMode = when (drawerMode) {
-                                RoomDrawerMode.Collapsed -> RoomDrawerMode.Half; RoomDrawerMode.Half -> RoomDrawerMode.Full; RoomDrawerMode.Full -> RoomDrawerMode.Collapsed
-                            }
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                    ) {
-                        Icon(if (drawerMode == RoomDrawerMode.Collapsed) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
+                        onClick = { drawerMode = when (drawerMode) { RoomDrawerMode.Collapsed -> RoomDrawerMode.Half; RoomDrawerMode.Half -> RoomDrawerMode.Full; RoomDrawerMode.Full -> RoomDrawerMode.Collapsed } },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                        Icon(if (drawerMode == RoomDrawerMode.Collapsed) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
                         Text(
                             when (drawerMode) {
-                                RoomDrawerMode.Collapsed -> tr(R.string.room_open_drawer, messages.size); RoomDrawerMode.Half -> tr(R.string.room_expand_full)
-                                RoomDrawerMode.Full -> tr(R.string.room_collapse_drawer)
+                                RoomDrawerMode.Collapsed -> tr(R.string.room_open_drawer, messages.size); RoomDrawerMode.Half -> tr(R.string.room_expand_full); RoomDrawerMode.Full -> tr(R.string.room_collapse_drawer)
                             },
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
                     if (!llmState.modelReady) {
-                        TextButton(onClick = onModels, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                            Text(tr(R.string.common_open_models), style = MaterialTheme.typography.labelSmall)
-                        }
+                        TextButton(onClick = onModels, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text(tr(R.string.common_open_models), style = MaterialTheme.typography.labelSmall) }
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OmniTextField(
                         value = llmState.draft,
                         onValueChange = { text ->
@@ -403,21 +320,14 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
                         maxLines = 3,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(
-                        onClick = { toggleRoomVoiceInput() },
-                        enabled = !dictatingBusy && !llmState.busy,
-                        modifier = Modifier.size(40.dp).clip(CircleShape).background(if (asrState.isRecording) OmniColors.Danger.copy(alpha = 0.16f) else OmniColors.Field)
-                    ) {
+                    IconButton(onClick = { toggleRoomVoiceInput() }, enabled = !dictatingBusy && !llmState.busy,
+                        modifier = Modifier.size(40.dp).clip(CircleShape).background(if (asrState.isRecording) OmniColors.Danger.copy(alpha = 0.16f) else OmniColors.Field)) {
                         Icon(if (asrState.isRecording) Icons.Outlined.Stop else Icons.Outlined.Mic, contentDescription = tr(R.string.nav_transcribe),
                             tint = if (asrState.isRecording) OmniColors.Danger else OmniColors.Muted, modifier = Modifier.size(20.dp))
                     }
-                    IconButton(
-                        onClick = {
-                            if (llmState.busy) { llmViewModel.cancel() } else { interruptSpeechImmediately(); CompanionRoomStore.addAffinity(context, petId, 2); llmViewModel.send() }
-                        },
+                    IconButton(onClick = { if (llmState.busy) { llmViewModel.cancel() } else { interruptSpeechImmediately(); CompanionRoomStore.addAffinity(context, petId, 2); llmViewModel.send() } },
                         enabled = llmState.busy || llmState.draft.isNotBlank(),
-                        modifier = Modifier.size(40.dp).clip(CircleShape).background(if (llmState.busy || llmState.draft.isNotBlank()) OmniColors.Accent else OmniColors.Field)
-                    ) {
+                        modifier = Modifier.size(40.dp).clip(CircleShape).background(if (llmState.busy || llmState.draft.isNotBlank()) OmniColors.Accent else OmniColors.Field)) {
                         Icon(if (llmState.busy) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.Send, contentDescription = tr(R.string.common_send),
                             tint = if (llmState.busy || llmState.draft.isNotBlank()) OmniColors.OnAccent else OmniColors.Dim, modifier = Modifier.size(18.dp))
                     }
@@ -429,87 +339,39 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
     if (showSettings) { PetSettingsSheet(speechViewModel = speechViewModel, onDismiss = { showSettings = false }, onOpenPicker = { showPicker = true }) }
     if (showMemories) {
         CompanionMemoriesSheet(petName = activePet?.name ?: "Bako 娘", memories = profile.memories, onAdd = { text -> CompanionRoomStore.addMemory(context, petId, text) },
-            onEdit = { id, text -> CompanionRoomStore.updateMemory(context, petId, id, text) }, onDelete = { id -> CompanionRoomStore.deleteMemory(context, petId, id) },
-            onDismiss = { showMemories = false })
+            onEdit = { id, text -> CompanionRoomStore.updateMemory(context, petId, id, text) }, onDelete = { id -> CompanionRoomStore.deleteMemory(context, petId, id) }, onDismiss = { showMemories = false })
     }
 }
 
-@Composable private fun RoomPropChip(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(999.dp),
-        color = OmniColors.Raised.copy(alpha = 0.9f),
-        border = BorderStroke(0.5.dp, OmniColors.Line)
-    ) {
-        Row(
-            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
+@Composable private fun RoomPropChip(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(999.dp), color = OmniColors.Raised.copy(alpha = 0.9f), border = BorderStroke(0.5.dp, OmniColors.Line)) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Icon(icon, null, tint = OmniColors.Muted, modifier = Modifier.size(14.dp)); Text(label, color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
     }
 }
 
-@Composable private fun CompanionMemoriesSheet(
-    petName: String,
-    memories: List<CompanionMemoryItem>,
-    onAdd: (String) -> Unit,
-    onEdit: (String, String) -> Unit,
-    onDelete: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
+@Composable private fun CompanionMemoriesSheet(petName: String, memories: List<CompanionMemoryItem>, onAdd: (String) -> Unit, onEdit: (String, String) -> Unit, onDelete: (String) -> Unit, onDismiss: () -> Unit) {
     var draft by remember { mutableStateOf("") }; var editingItem by remember { mutableStateOf<CompanionMemoryItem?>(null) }; var editText by remember { mutableStateOf("") }
     OmniSheet(onDismiss = onDismiss, title = tr(R.string.room_memories_sheet_title, petName)) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(max = 520.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr(R.string.room_memories_desc), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OmniTextField(value = draft, onValueChange = { draft = it.take(240) }, label = "", placeholder = "例如：我习惯用 Kotlin 写 Android，偏好简洁回答", modifier = Modifier.weight(1f))
-                TextButton(
-                    onClick = { if (draft.isNotBlank()) { onAdd(draft); draft = "" } },
-                    enabled = draft.isNotBlank()
-                ) {
-                    Text(tr(R.string.agent_add_provider))
-                }
+                TextButton(onClick = { if (draft.isNotBlank()) { onAdd(draft); draft = "" } }, enabled = draft.isNotBlank()) { Text(tr(R.string.agent_add_provider)) }
             }
             if (memories.isEmpty()) {
                 Text(tr(R.string.room_memories_empty), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
             } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f, fill = false).heightIn(max = 320.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                LazyColumn(modifier = Modifier.weight(1f, fill = false).heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(memories, key = { it.id }) { item ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = OmniColors.Field,
-                            border = BorderStroke(0.5.dp, OmniColors.Line),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                        Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(item.text, color = OmniColors.Ink, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                IconButton(
-                                    onClick = { editingItem = item; editText = item.text },
-                                    modifier = Modifier.size(30.dp)
-                                ) {
+                                IconButton(onClick = { editingItem = item; editText = item.text }, modifier = Modifier.size(30.dp)) {
                                     Icon(Icons.Outlined.Edit, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp))
                                 }
-                                IconButton(
-                                    onClick = { onDelete(item.id) },
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Icon(Icons.Outlined.DeleteOutline, null, tint = OmniColors.Dim, modifier = Modifier.size(16.dp))
-                                }
+                                IconButton(onClick = { onDelete(item.id) }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.DeleteOutline, null, tint = OmniColors.Dim, modifier = Modifier.size(16.dp)) }
                             }
                         }
                     }
@@ -518,24 +380,10 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
         }
     }
     editingItem?.let { item ->
-        AlertDialog(
-            onDismissRequest = { editingItem = null },
-            containerColor = OmniColors.Raised,
-            title = { Text(tr(R.string.room_memory_edit_title), color = OmniColors.Ink) },
-            text = {
-                OmniTextField(value = editText, onValueChange = { editText = it.take(240) }, label = tr(R.string.room_memory_edit_title), minLines = 2, maxLines = 4,
-                    modifier = Modifier.fillMaxWidth())
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { onEdit(item.id, editText); editingItem = null },
-                    enabled = editText.isNotBlank()
-                ) {
-                    Text(tr(R.string.common_apply))
-                }
-            },
-            dismissButton = { TextButton(onClick = { editingItem = null }) { Text(tr(R.string.common_cancel)) } }
-        )
+        AlertDialog(onDismissRequest = { editingItem = null }, containerColor = OmniColors.Raised, title = { Text(tr(R.string.room_memory_edit_title), color = OmniColors.Ink) },
+            text = { OmniTextField(value = editText, onValueChange = { editText = it.take(240) }, label = tr(R.string.room_memory_edit_title), minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = { TextButton(onClick = { onEdit(item.id, editText); editingItem = null }, enabled = editText.isNotBlank()) { Text(tr(R.string.common_apply)) } },
+            dismissButton = { TextButton(onClick = { editingItem = null }) { Text(tr(R.string.common_cancel)) } })
     }
 }
 

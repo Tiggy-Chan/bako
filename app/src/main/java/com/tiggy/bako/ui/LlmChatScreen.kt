@@ -57,17 +57,8 @@ import com.tiggy.bako.engine.*
 import kotlinx.coroutines.*
 import java.util.Locale
 
-@Composable fun LlmChatScreen(
-    viewModel: LlmViewModel,
-    kbViewModel: KnowledgeBaseViewModel,
-    speechViewModel: SpeechViewModel? = null,
-    transcribeViewModel: TranscribeViewModel? = null,
-    onMenu: (() -> Unit)?,
-    onModels: () -> Unit,
-    onManageKnowledgeBases: () -> Unit,
-    onPreviewImage: (String) -> Unit = {},
-    onOpenSettings: () -> Unit = {}
-) {
+@Composable fun LlmChatScreen(viewModel: LlmViewModel, kbViewModel: KnowledgeBaseViewModel, speechViewModel: SpeechViewModel? = null, transcribeViewModel: TranscribeViewModel? = null, onMenu: (() -> Unit)?,
+    onModels: () -> Unit, onManageKnowledgeBases: () -> Unit, onPreviewImage: (String) -> Unit = {}, onOpenSettings: () -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle(); val kbState by kbViewModel.state.collectAsStateWithLifecycle()
     val speechState = speechViewModel?.state?.collectAsStateWithLifecycle()?.value; val asrState = transcribeViewModel?.state?.collectAsStateWithLifecycle()?.value
     var picking by remember { mutableStateOf(false) }; var pickingKb by remember { mutableStateOf(false) }; var pickingAgent by remember { mutableStateOf(false) }
@@ -76,8 +67,7 @@ import java.util.Locale
     var showPetPicker by remember { mutableStateOf(false) }; var showPetSettings by remember { mutableStateOf(false) }; val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope(); val exportShareTitle = tr(R.string.export_share_title); val exportFailedFmt = tr(R.string.export_failed_fmt, "%s")
     val conversation = state.conversation; val selectedModel = state.selectedModelChoice
-    val localModelName = selectedModel?.name ?: if (conversation?.modelId.isNullOrBlank()) tr(R.string.chat_models_sheet_title) else tr(R.string.chat_no_model)
-    val activeExternal = state.activeExternalProvider
+    val localModelName = selectedModel?.name ?: if (conversation?.modelId.isNullOrBlank()) tr(R.string.chat_models_sheet_title) else tr(R.string.chat_no_model); val activeExternal = state.activeExternalProvider
     val modelName = when {
         activeExternal != null -> tr(R.string.agent_cloud_header_fmt, activeExternal.name)
         state.agentModeEnabled -> tr(R.string.agent_local_header_fmt, localModelName); else -> localModelName
@@ -85,13 +75,8 @@ import java.util.Locale
     val activeCaps = selectedModel?.capabilities ?: ModelCapabilityProfile.BINARY_THINKING; val rawReasoningEffort = conversation?.reasoningEffort ?: ReasoningEffort.Off
     val effectiveEffort = activeCaps.normalize(rawReasoningEffort); val thinking = effectiveEffort.isEnabled; val activeEffortLabel = activeCaps.labelFor(effectiveEffort)
     var showEffortMenu by remember { mutableStateOf(false) }; val loading = state.phase == LlmPhase.Loading; val running = loading || state.phase == LlmPhase.Generating
-    val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.attachDocument(uri)
-    }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.attachImage(uri)
-    }
-    val micDeniedMsg = tr(R.string.asr_mic_permission_denied)
+    val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.attachDocument(uri) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.attachImage(uri) }; val micDeniedMsg = tr(R.string.asr_mic_permission_denied)
     val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && transcribeViewModel != null) {
             transcribeViewModel.startRecording()
@@ -108,9 +93,7 @@ import java.util.Locale
                     val res = tvm.transcribeAudioDirect(captured.first)
                     res.onSuccess { text ->
                         val clean = text.trim()
-                        if (clean.isNotEmpty() && !clean.startsWith("（未检测到")) {
-                            val current = viewModel.state.value.draft; val next = if (current.isBlank()) clean else "$current $clean"; viewModel.updateDraft(next)
-                        }
+                        if (clean.isNotEmpty() && !clean.startsWith("（未检测到")) { val current = viewModel.state.value.draft; val next = if (current.isBlank()) clean else "$current $clean"; viewModel.updateDraft(next) }
                     }.onFailure { err ->
                         Toast.makeText(context, err.message ?: "语音转写失败", Toast.LENGTH_LONG).show()
                     }
@@ -130,52 +113,25 @@ import java.util.Locale
             confirmButton = { TextButton(onClick = viewModel::clearAlert) { Text(tr(R.string.common_got_it)) } }, containerColor = OmniColors.Raised)
     }
     if (picking) {
-        ModelPicker(state = state, selectedId = conversation?.modelId, onSelect = { id -> viewModel.selectModel(id); picking = false }, onManage = { picking = false; onModels() },
-            onDismiss = { picking = false })
+        ModelPicker(state = state, selectedId = conversation?.modelId, onSelect = { id -> viewModel.selectModel(id); picking = false }, onManage = { picking = false; onModels() }, onDismiss = { picking = false })
     }
     if (pickingKb) {
-        KnowledgeBasePickerSheet(
-            bases = kbState.bases,
-            selectedId = state.selectedKnowledgeBaseId,
-            onSelect = { base ->
-                viewModel.selectKnowledgeBase(base?.id, base?.name); pickingKb = false
-            },
-            onManage = { pickingKb = false; onManageKnowledgeBases() },
-            onDismiss = { pickingKb = false }
-        )
+        KnowledgeBasePickerSheet(bases = kbState.bases, selectedId = state.selectedKnowledgeBaseId, onSelect = { base -> viewModel.selectKnowledgeBase(base?.id, base?.name); pickingKb = false },
+            onManage = { pickingKb = false; onManageKnowledgeBases() }, onDismiss = { pickingKb = false })
     }
     if (pickingAgent) {
-        AgentQuickSheet(
-            state = state,
-            onToggleAgent = viewModel::setAgentModeEnabled,
-            onSelectExternal = { id ->
-                viewModel.selectExternalProvider(id); pickingAgent = false
-            },
-            onSelectWorkspace = { name -> viewModel.selectOrCreateWorkspace(name) },
-            onConfigureProviders = { pickingAgent = false; onOpenSettings() },
-            onDismiss = { pickingAgent = false }
-        )
+        AgentQuickSheet(state = state, onToggleAgent = viewModel::setAgentModeEnabled, onSelectExternal = { id -> viewModel.selectExternalProvider(id); pickingAgent = false },
+            onSelectWorkspace = { name -> viewModel.selectOrCreateWorkspace(name) }, onConfigureProviders = { pickingAgent = false; onOpenSettings() }, onDismiss = { pickingAgent = false })
     }
-    previewingArtifact?.let { art ->
-        OfflineArtifactPreviewSheet(artifact = art, onDismiss = { previewingArtifact = null })
-    }
+    previewingArtifact?.let { art -> OfflineArtifactPreviewSheet(artifact = art, onDismiss = { previewingArtifact = null }) }
     if (showLiveCall && transcribeViewModel != null && speechViewModel != null) {
-        LiveVoiceCallSheet(llmViewModel = viewModel, transcribeViewModel = transcribeViewModel, speechViewModel = speechViewModel, onDismiss = { showLiveCall = false },
-            onModels = onModels)
+        LiveVoiceCallSheet(llmViewModel = viewModel, transcribeViewModel = transcribeViewModel, speechViewModel = speechViewModel, onDismiss = { showLiveCall = false }, onModels = onModels)
     }
     if (editingSystemPrompt) {
-        ChatSystemPromptSheet(
-            conversationPrompt = conversation?.systemPrompt,
-            globalPrompt = state.systemPrompt,
-            onApplyConversation = { prompt ->
-                viewModel.setConversationSystemPrompt(prompt); editingSystemPrompt = false
-            },
-            onSaveGlobal = { prompt ->
-                viewModel.setSystemPrompt(prompt); viewModel.setConversationSystemPrompt(null); editingSystemPrompt = false
-            },
-            onResetToGlobal = { viewModel.setConversationSystemPrompt(null); editingSystemPrompt = false },
-            onDismiss = { editingSystemPrompt = false }
-        )
+        ChatSystemPromptSheet(conversationPrompt = conversation?.systemPrompt, globalPrompt = state.systemPrompt,
+            onApplyConversation = { prompt -> viewModel.setConversationSystemPrompt(prompt); editingSystemPrompt = false },
+            onSaveGlobal = { prompt -> viewModel.setSystemPrompt(prompt); viewModel.setConversationSystemPrompt(null); editingSystemPrompt = false },
+            onResetToGlobal = { viewModel.setConversationSystemPrompt(null); editingSystemPrompt = false }, onDismiss = { editingSystemPrompt = false })
     }
     val conversationTitle = when (val t = conversation?.title) {
         null -> tr(R.string.nav_chat)
@@ -203,8 +159,7 @@ import java.util.Locale
                                 showExportMenu = false; val md = ExportFormatters.formatConversationMarkdown(conversation, modelName)
                                 scope.launch {
                                     runCatching {
-                                        val file = MediaExportBridge.exportTextToMarkdown(context, conversationTitle, md)
-                                        shareMediaFile(context, file, "text/markdown", exportShareTitle)
+                                        val file = MediaExportBridge.exportTextToMarkdown(context, conversationTitle, md); shareMediaFile(context, file, "text/markdown", exportShareTitle)
                                     }.onFailure { err ->
                                         Toast.makeText(context, String.format(exportFailedFmt, err.message ?: ""), Toast.LENGTH_SHORT).show()
                                     }
@@ -228,80 +183,41 @@ import java.util.Locale
                 }
             }
             if (transcribeViewModel != null && speechViewModel != null) {
-                IconButton(
-                    onClick = { showLiveCall = true },
-                    enabled = !state.busy,
-                    modifier = Modifier.width(42.dp).height(48.dp).spotlightAnchor(SpotlightAnchor.ChatVoiceCall)
-                ) {
+                IconButton(onClick = { showLiveCall = true }, enabled = !state.busy, modifier = Modifier.width(42.dp).height(48.dp).spotlightAnchor(SpotlightAnchor.ChatVoiceCall)) {
                     Icon(Icons.Outlined.Call, tr(R.string.live_call_title), tint = OmniColors.Muted.copy(alpha = if (state.busy) 0.5f else 1f), modifier = Modifier.size(20.dp))
                 }
             }
             val hasCustomPrompt = !conversation?.systemPrompt.isNullOrBlank()
-            IconButton(
-                onClick = { editingSystemPrompt = true },
-                enabled = !state.busy,
-                modifier = Modifier.width(42.dp).height(48.dp).spotlightAnchor(SpotlightAnchor.ChatSystemPrompt)
-            ) {
-                Box(
-                    Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(if (hasCustomPrompt) OmniColors.AccentSoft else Color.Transparent),
-                    contentAlignment = Alignment.Center
-                ) {
+            IconButton(onClick = { editingSystemPrompt = true }, enabled = !state.busy, modifier = Modifier.width(42.dp).height(48.dp).spotlightAnchor(SpotlightAnchor.ChatSystemPrompt)) {
+                Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(if (hasCustomPrompt) OmniColors.AccentSoft else Color.Transparent), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Tune, tr(R.string.settings_system_prompt),
                         tint = (if (hasCustomPrompt) OmniColors.Accent else OmniColors.Muted).copy(alpha = if (state.busy) 0.5f else 1f), modifier = Modifier.size(20.dp))
                 }
             }
             Box {
                 if (thinking) {
-                    Surface(
-                        onClick = { if (!state.busy) showEffortMenu = true },
-                        enabled = !state.busy,
-                        shape = RoundedCornerShape(10.dp),
-                        color = OmniColors.AccentSoft,
-                        modifier = Modifier.padding(end = 6.dp).height(34.dp).spotlightAnchor(SpotlightAnchor.ChatDeepThinking)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Outlined.Psychology, tr(R.string.chat_deep_thinking), tint = OmniColors.Accent.copy(alpha = if (state.busy) 0.5f else 1f),
-                                modifier = Modifier.size(18.dp))
+                    Surface(onClick = { if (!state.busy) showEffortMenu = true }, enabled = !state.busy, shape = RoundedCornerShape(10.dp), color = OmniColors.AccentSoft,
+                        modifier = Modifier.padding(end = 6.dp).height(34.dp).spotlightAnchor(SpotlightAnchor.ChatDeepThinking)) {
+                        Row(modifier = Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Outlined.Psychology, tr(R.string.chat_deep_thinking), tint = OmniColors.Accent.copy(alpha = if (state.busy) 0.5f else 1f), modifier = Modifier.size(18.dp))
                             Text(activeEffortLabel, color = OmniColors.Accent.copy(alpha = if (state.busy) 0.5f else 1f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                         }
                     }
                 } else {
-                    IconButton(
-                        onClick = { showEffortMenu = true },
-                        enabled = !state.busy,
-                        modifier = Modifier.width(42.dp).height(48.dp).spotlightAnchor(SpotlightAnchor.ChatDeepThinking)
-                    ) {
-                        Box(
-                            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Outlined.Psychology, tr(R.string.chat_deep_thinking), tint = OmniColors.Muted.copy(alpha = if (state.busy) 0.5f else 1f),
-                                modifier = Modifier.size(22.dp))
+                    IconButton(onClick = { showEffortMenu = true }, enabled = !state.busy, modifier = Modifier.width(42.dp).height(48.dp).spotlightAnchor(SpotlightAnchor.ChatDeepThinking)) {
+                        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Psychology, tr(R.string.chat_deep_thinking), tint = OmniColors.Muted.copy(alpha = if (state.busy) 0.5f else 1f), modifier = Modifier.size(22.dp))
                         }
                     }
                 }
-                DropdownMenu(
-                    expanded = showEffortMenu,
-                    onDismissRequest = { showEffortMenu = false },
-                    containerColor = OmniColors.Surface
-                ) {
-                    val headerMeta = buildList {
-                        activeCaps.formatContextShort()?.let { add("$it ctx") }; add(activeCaps.effortOptions.joinToString(" / ") { it.label })
-                    }.joinToString(" · ")
+                DropdownMenu(expanded = showEffortMenu, onDismissRequest = { showEffortMenu = false }, containerColor = OmniColors.Surface) {
+                    val headerMeta = buildList { activeCaps.formatContextShort()?.let { add("$it ctx") }; add(activeCaps.effortOptions.joinToString(" / ") { it.label }) }.joinToString(" · ")
                     Text(text = headerMeta, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                     HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                     activeCaps.effortOptions.forEach { opt ->
-                        DropdownMenuItem(
-                            text = { Text(opt.label, color = if (effectiveEffort == opt.effort) OmniColors.Accent else OmniColors.Ink, style = MaterialTheme.typography.bodyMedium) },
-                            trailingIcon = {
-                                RadioButton(selected = effectiveEffort == opt.effort, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent))
-                            },
-                            onClick = { showEffortMenu = false; viewModel.setReasoningEffort(opt.effort) }
-                        )
+                        DropdownMenuItem(text = { Text(opt.label, color = if (effectiveEffort == opt.effort) OmniColors.Accent else OmniColors.Ink, style = MaterialTheme.typography.bodyMedium) },
+                            trailingIcon = { RadioButton(selected = effectiveEffort == opt.effort, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent)) },
+                            onClick = { showEffortMenu = false; viewModel.setReasoningEffort(opt.effort) })
                     }
                 }
             }
@@ -312,72 +228,40 @@ import java.util.Locale
             val hasStatus = loading || state.documentLoading || attachedImg != null || attachedDoc != null || docProgress != null || pendingApproval != null || queuedFollowUp != null || showMidGenControls || state.error != null
             val status: (@Composable () -> Unit)? = if (hasStatus) ({
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (pendingApproval != null) {
-                        AgentApprovalInlineCard(request = pendingApproval, onApprove = { viewModel.resolvePendingApproval(true) },
-                            onDecline = { viewModel.resolvePendingApproval(false) })
-                    }
+                    if (pendingApproval != null) { AgentApprovalInlineCard(request = pendingApproval, onApprove = { viewModel.resolvePendingApproval(true) }, onDecline = { viewModel.resolvePendingApproval(false) }) }
                     if (queuedFollowUp != null) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = OmniColors.Field,
-                            border = BorderStroke(0.5.dp, OmniColors.Line),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text("已排队：${queuedFollowUp.take(36)}", color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                TextButton(
-                                    onClick = { viewModel.steerNow(queuedFollowUp) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                                ) {
+                        Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                            Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("已排队：${queuedFollowUp.take(36)}", color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { viewModel.steerNow(queuedFollowUp) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                                     Text("立即插话", style = MaterialTheme.typography.labelSmall)
                                 }
-                                IconButton(
-                                    onClick = viewModel::clearQueuedFollowUp,
-                                    modifier = Modifier.size(24.dp)
-                                ) {
+                                IconButton(onClick = viewModel::clearQueuedFollowUp, modifier = Modifier.size(24.dp)) {
                                     Icon(Icons.Outlined.Close, tr(R.string.common_cancel), tint = OmniColors.Dim, modifier = Modifier.size(15.dp))
                                 }
                             }
                         }
                     }
                     if (showMidGenControls) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TextButton(
-                                onClick = { viewModel.queueFollowUp(state.draft) },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
-                            ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { viewModel.queueFollowUp(state.draft) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
                                 Text("排队发送", style = MaterialTheme.typography.labelSmall, color = OmniColors.Ink)
                             }
                             Spacer(Modifier.width(4.dp))
-                            TextButton(
-                                onClick = { viewModel.steerNow(state.draft) },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
-                            ) {
+                            TextButton(onClick = { viewModel.steerNow(state.draft) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
                                 Text("打断并立即发送", style = MaterialTheme.typography.labelSmall, color = OmniColors.Accent)
                             }
                         }
                     }
                     if (state.documentLoading) { Text(tr(R.string.chat_doc_reading), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall) }
-                    if (attachedImg != null) {
-                        AttachedImageBar(imagePath = attachedImg, visionReady = selectedModel?.supportsVision == true, busy = state.busy, onClear = viewModel::clearAttachedImage)
-                    }
+                    if (attachedImg != null) { AttachedImageBar(imagePath = attachedImg, visionReady = selectedModel?.supportsVision == true, busy = state.busy, onClear = viewModel::clearAttachedImage) }
                     if (attachedDoc != null) {
                         AttachedDocumentBar(doc = attachedDoc, busy = state.busy, onSummarize = { viewModel.runDocumentAction(DocumentQuickAction.Summarize, summarizeActionLabel) },
                             onKeyPoints = { viewModel.runDocumentAction(DocumentQuickAction.KeyPoints, keyPointsActionLabel) }, onClear = viewModel::clearAttachedDocument)
                     }
                     if (docProgress != null) {
                         val stageText = when (docProgress.stage) {
-                            DocumentSummaryStage.SinglePass -> tr(R.string.chat_doc_stage_single)
-                            DocumentSummaryStage.MapChunk -> tr(R.string.chat_doc_stage_chunk, docProgress.currentChunk, docProgress.totalChunks)
+                            DocumentSummaryStage.SinglePass -> tr(R.string.chat_doc_stage_single); DocumentSummaryStage.MapChunk -> tr(R.string.chat_doc_stage_chunk, docProgress.currentChunk, docProgress.totalChunks)
                             DocumentSummaryStage.ReduceFinal -> tr(R.string.chat_doc_stage_reduce)
                         }
                         Text(stageText, color = OmniColors.Accent, style = MaterialTheme.typography.bodySmall)
@@ -385,11 +269,7 @@ import java.util.Locale
                         Text(tr(R.string.chat_loading_model), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
                     }
                     state.error?.let { errMsg ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(errMsg, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                             if (activeExternal != null) { TextButton(onClick = viewModel::fallbackToLocalBrain) { Text("切回本地模型", style = MaterialTheme.typography.labelSmall) } }
                         }
@@ -411,10 +291,7 @@ import java.util.Locale
                     enabled = state.ready,
                     status = status,
                     tools = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.spotlightAnchor(SpotlightAnchor.ChatComposerTools)
-                        ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.spotlightAnchor(SpotlightAnchor.ChatComposerTools)) {
                             ComposerChip(label = "", onClick = { imagePicker.launch(arrayOf("image/*")) }, icon = Icons.Outlined.AddPhotoAlternate, enabled = !state.busy,
                                 selected = attachedImg != null, contentDescription = tr(R.string.chat_attach_image))
                             ComposerChip(
@@ -433,8 +310,7 @@ import java.util.Locale
                         if (transcribeViewModel != null) {
                             val isRec = asrState?.isRecording == true
                             ComposerChip(label = if (isRec) "${asrState?.recordingSec ?: 0}s" else if (dictatingBusy) "…" else "", onClick = { toggleVoiceDictation() },
-                                icon = if (isRec) Icons.Outlined.Stop else Icons.Outlined.Mic, enabled = !state.busy && !dictatingBusy, selected = isRec,
-                                contentDescription = tr(R.string.chat_voice_input))
+                                icon = if (isRec) Icons.Outlined.Stop else Icons.Outlined.Mic, enabled = !state.busy && !dictatingBusy, selected = isRec, contentDescription = tr(R.string.chat_voice_input))
                         }
                         ComposerChip(
                             label = when {
@@ -469,13 +345,8 @@ import java.util.Locale
                         readAloudPlaying = speechState?.isPlaying == true,
                         onReadAloud = if (speechViewModel != null) { msg ->
                             val voiceBinding = com.tiggy.bako.pets.PetRepository.state.value.effectiveVoiceBinding()
-                            speechViewModel.speakWithPetVoice(
-                                messageId = msg.id,
-                                markdownContent = msg.content,
-                                voiceId = voiceBinding.voiceId,
-                                emotion = voiceBinding.emotion,
-                                voiceProfileId = voiceBinding.voiceProfileId
-                            ) {
+                            speechViewModel.speakWithPetVoice(messageId = msg.id, markdownContent = msg.content, voiceId = voiceBinding.voiceId, emotion = voiceBinding.emotion,
+                                voiceProfileId = voiceBinding.voiceProfileId) {
                                 Toast.makeText(context, readAloudNeedModel, Toast.LENGTH_SHORT).show()
                             }
                         } else null,
@@ -483,8 +354,7 @@ import java.util.Locale
                             scope.launch {
                                 runCatching {
                                     val png = withContext(Dispatchers.IO) {
-                                        renderReplyShareCardToPng(context = context, replyMarkdown = msg.content, promptText = promptText, modelName = modelName,
-                                            darkTheme = isDarkCanvas)
+                                        renderReplyShareCardToPng(context = context, replyMarkdown = msg.content, promptText = promptText, modelName = modelName, darkTheme = isDarkCanvas)
                                     }
                                     context.startActivity(android.content.Intent.createChooser(ShareCardRenderer.buildShareIntent(context, png), exportShareTitle))
                                 }.onFailure { err ->
@@ -509,12 +379,7 @@ import java.util.Locale
     if (showPetSettings) { PetSettingsSheet(speechViewModel = speechViewModel, onDismiss = { showPetSettings = false }, onOpenPicker = { showPetPicker = true }) }
 }
 
-@Composable private fun TabletWorkspaceInspectorPane(
-    state: LlmUiState,
-    padding: PaddingValues,
-    onOpenArtifact: (AgentArtifact) -> Unit,
-    onOpenAgentSheet: () -> Unit
-) {
+@Composable private fun TabletWorkspaceInspectorPane(state: LlmUiState, padding: PaddingValues, onOpenArtifact: (AgentArtifact) -> Unit, onOpenAgentSheet: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val files = remember(state.activeWorkspaceName, state.workspaces, state.phase) {
         runCatching {
@@ -523,19 +388,11 @@ import java.util.Locale
                 ?.take(30).orEmpty()
         }.getOrDefault(emptyList())
     }
-    Column(
-        modifier = Modifier.width(268.dp).fillMaxHeight().background(OmniColors.Surface)
-            .padding(start = 12.dp, end = 12.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    Column(modifier = Modifier.width(268.dp).fillMaxHeight().background(OmniColors.Surface)
+        .padding(start = 12.dp, end = 12.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             SectionLabel("工作区 · ${state.activeWorkspaceName}", Modifier.weight(1f))
-            TextButton(
-                onClick = onOpenAgentSheet,
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-            ) {
-                Text("切换", style = MaterialTheme.typography.labelSmall)
-            }
+            TextButton(onClick = onOpenAgentSheet, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) { Text("切换", style = MaterialTheme.typography.labelSmall) }
         }
         if (files.isEmpty()) {
             Text("当前工作区暂无文件，可让 Agent 创建 HTML / SVG / 代码文件并在此预览。", color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
@@ -543,20 +400,9 @@ import java.util.Locale
             LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(files, key = { it.absolutePath }) { f ->
                     val mime = WorkspaceFileOps.guessMimeType(f.name); val previewable = WorkspaceFileOps.isPreviewableWebArtifact(mime, f.absolutePath)
-                    Surface(
-                        onClick = {
-                            onOpenArtifact(AgentArtifact(kind = AgentArtifactKind.Document, filePath = f.absolutePath, mimeType = mime, label = f.name, summary = "${f.length()}B"))
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        color = OmniColors.Field,
-                        border = BorderStroke(0.5.dp, OmniColors.Line),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
+                    Surface(onClick = { onOpenArtifact(AgentArtifact(kind = AgentArtifactKind.Document, filePath = f.absolutePath, mimeType = mime, label = f.name, summary = "${f.length()}B")) },
+                        shape = RoundedCornerShape(10.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(if (previewable) Icons.Outlined.Visibility else Icons.Outlined.Code, null, tint = OmniColors.Accent, modifier = Modifier.size(16.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(f.name, color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -568,47 +414,28 @@ import java.util.Locale
             }
         }
         if (state.discoveredSkills.isNotEmpty()) {
-            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
-            Text("已加载 ${state.discoveredSkills.size} 个 SKILL.md", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
+            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line); Text("已加载 ${state.discoveredSkills.size} 个 SKILL.md", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
 
-@Composable private fun Transcript(
-    state: LlmUiState,
-    padding: PaddingValues,
-    onModels: () -> Unit,
-    onRegenerate: () -> Unit,
-    activeReadAloudId: String? = null,
-    readAloudSynthesizing: Boolean = false,
-    readAloudPlaying: Boolean = false,
-    onReadAloud: ((LlmMessage) -> Unit)? = null,
-    onShareCard: ((LlmMessage, String?) -> Unit)? = null,
-    onPreviewImage: (String) -> Unit = {},
-    onPreviewArtifact: (AgentArtifact) -> Unit = {},
-    previewingAudioPath: String? = null,
-    onTogglePlayAudio: ((String) -> Unit)? = null
-) {
+@Composable private fun Transcript(state: LlmUiState, padding: PaddingValues, onModels: () -> Unit, onRegenerate: () -> Unit, activeReadAloudId: String? = null, readAloudSynthesizing: Boolean = false,
+    readAloudPlaying: Boolean = false, onReadAloud: ((LlmMessage) -> Unit)? = null, onShareCard: ((LlmMessage, String?) -> Unit)? = null, onPreviewImage: (String) -> Unit = {},
+    onPreviewArtifact: (AgentArtifact) -> Unit = {}, previewingAudioPath: String? = null, onTogglePlayAudio: ((String) -> Unit)? = null) {
     val listState = rememberLazyListState(); val conversation = state.conversation; val messages = conversation?.messages.orEmpty()
     val atBottom by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index == listState.layoutInfo.totalItemsCount - 1 } }
     LaunchedEffect(conversation?.id, messages.size) { if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex, 100_000) }
     val tail = messages.lastOrNull()?.let { it.content.length + it.reasoning.length + it.toolTraces.size * 100 + it.artifacts.size * 100 }
     LaunchedEffect(tail) { if (atBottom && messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex, 100_000) }
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 12.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
-    ) {
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         if (messages.isEmpty()) {
             item {
                 Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OmniBrandMark(modifier = Modifier.size(40.dp), cornerRadius = 11.dp)
-                        Text(tr(R.string.chat_start_title), color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium)
+                        OmniBrandMark(modifier = Modifier.size(40.dp), cornerRadius = 11.dp); Text(tr(R.string.chat_start_title), color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium)
                         if (state.ready && !state.modelReady) {
-                            Text(tr(R.string.chat_start_subtitle), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium)
-                            TextButton(onClick = onModels) { Text(tr(R.string.common_open_models)) }
+                            Text(tr(R.string.chat_start_subtitle), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium); TextButton(onClick = onModels) { Text(tr(R.string.common_open_models)) }
                         }
                     }
                 }
@@ -623,8 +450,7 @@ import java.util.Locale
                 ReadingColumn {
                     val isLast = message.id == lastId
                     MessageItem(message = message, usage = if (isLast && !state.busy) state.usage else null, canRegenerate = isLast && !state.busy && message.role == "assistant",
-                        onRegenerate = onRegenerate, readAloudBusy = activeReadAloudId == message.id && readAloudSynthesizing,
-                        readAloudPlaying = activeReadAloudId == message.id && readAloudPlaying,
+                        onRegenerate = onRegenerate, readAloudBusy = activeReadAloudId == message.id && readAloudSynthesizing, readAloudPlaying = activeReadAloudId == message.id && readAloudPlaying,
                         onReadAloud = if (onReadAloud != null && !state.busy && message.role == "assistant") ({ onReadAloud(message) }) else null,
                         onShareCard = if (onShareCard != null && message.role == "assistant") ({ onShareCard(message, prevUserPrompt) }) else null, onPreviewImage = onPreviewImage,
                         onPreviewArtifact = onPreviewArtifact, previewingAudioPath = previewingAudioPath, onTogglePlayAudio = onTogglePlayAudio)
@@ -634,28 +460,15 @@ import java.util.Locale
     }
 }
 
-@Composable private fun MessageItem(
-    message: LlmMessage,
-    usage: LlmUsage?,
-    canRegenerate: Boolean = false,
-    onRegenerate: () -> Unit = {},
-    readAloudBusy: Boolean = false,
-    readAloudPlaying: Boolean = false,
-    onReadAloud: ((() -> Unit))? = null,
-    onShareCard: (() -> Unit)? = null,
-    onPreviewImage: (String) -> Unit = {},
-    onPreviewArtifact: (AgentArtifact) -> Unit = {},
-    previewingAudioPath: String? = null,
-    onTogglePlayAudio: ((String) -> Unit)? = null
-) {
+@Composable private fun MessageItem(message: LlmMessage, usage: LlmUsage?, canRegenerate: Boolean = false, onRegenerate: () -> Unit = {}, readAloudBusy: Boolean = false, readAloudPlaying: Boolean = false,
+    onReadAloud: ((() -> Unit))? = null, onShareCard: (() -> Unit)? = null, onPreviewImage: (String) -> Unit = {}, onPreviewArtifact: (AgentArtifact) -> Unit = {}, previewingAudioPath: String? = null,
+    onTogglePlayAudio: ((String) -> Unit)? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current; val copiedToast = tr(R.string.common_copied); val copyLabel = tr(R.string.chat_copy_reply)
     if (message.role == "user") {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             message.imagePath?.let { path ->
                 val bmp = remember(path) { runCatching { File(path).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.absolutePath) } }.getOrNull() }
-                if (bmp != null) {
-                    Image(bitmap = bmp.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(160.dp).clip(RoundedCornerShape(14.dp)))
-                }
+                if (bmp != null) { Image(bitmap = bmp.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(160.dp).clip(RoundedCornerShape(14.dp))) }
             }
             SelectionContainer { RequestBubble(message.content) }
         }
@@ -664,10 +477,7 @@ import java.util.Locale
     Column(Modifier.fillMaxWidth()) {
         if (message.reasoning.isNotBlank()) {
             var expanded by remember(message.id) { mutableStateOf(false) }; val thinkingNow = message.status == LlmMessageStatus.Streaming && message.content.isBlank()
-            Row(
-                Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(8.dp)).clickable { expanded = !expanded },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(8.dp)).clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
                 Text(if (thinkingNow) tr(R.string.chat_thinking_now) else tr(R.string.chat_thinking_process), color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium)
                 Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = OmniColors.Muted, modifier = Modifier.padding(start = 2.dp).size(17.dp))
             }
@@ -685,22 +495,17 @@ import java.util.Locale
             CircularProgressIndicator(Modifier.size(18.dp), color = OmniColors.Accent, strokeWidth = 2.dp)
         }
         if (message.artifacts.isNotEmpty()) {
-            AgentArtifactsBlock(artifacts = message.artifacts, onPreviewImage = onPreviewImage, onPreviewArtifact = onPreviewArtifact, previewingAudioPath = previewingAudioPath,
-                onTogglePlayAudio = onTogglePlayAudio)
+            AgentArtifactsBlock(artifacts = message.artifacts, onPreviewImage = onPreviewImage, onPreviewArtifact = onPreviewArtifact, previewingAudioPath = previewingAudioPath, onTogglePlayAudio = onTogglePlayAudio)
         }
         if (message.citations.isNotEmpty()) { CitationsDisclosure(message.id, message.citations) }
         val status = when (message.status) {
-            LlmMessageStatus.Complete, LlmMessageStatus.Streaming -> null; LlmMessageStatus.Cancelled -> tr(R.string.chat_stopped)
-            LlmMessageStatus.Interrupted -> tr(R.string.chat_interrupted)
+            LlmMessageStatus.Complete, LlmMessageStatus.Streaming -> null; LlmMessageStatus.Cancelled -> tr(R.string.chat_stopped); LlmMessageStatus.Interrupted -> tr(R.string.chat_interrupted)
             LlmMessageStatus.MaxTokens -> if (message.reasoning.isNotBlank() && message.content.isBlank()) {
                 tr(R.string.chat_think_limit)
             } else tr(R.string.chat_limit_reached)
             LlmMessageStatus.Failed -> tr(R.string.chat_failed)
         }
-        status?.let {
-            Text(it, color = if (message.status == LlmMessageStatus.Failed) OmniColors.Danger else OmniColors.Dim,
-                style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
-        }
+        status?.let { Text(it, color = if (message.status == LlmMessageStatus.Failed) OmniColors.Danger else OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp)) }
         usage?.let { Text(usageCaption(it), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp)) }
         if (message.status != LlmMessageStatus.Streaming && (message.content.isNotBlank() || canRegenerate)) {
             Row(Modifier.offset(x = (-10).dp), verticalAlignment = Alignment.CenterVertically) {
@@ -716,11 +521,7 @@ import java.util.Locale
                     ) {
                         Icon(Icons.Outlined.ContentCopy, copyLabel, tint = OmniColors.Dim, modifier = Modifier.size(17.dp))
                     }
-                    if (onShareCard != null) {
-                        IconButton(onClick = onShareCard, modifier = Modifier.size(40.dp)) {
-                            Icon(Icons.Outlined.Share, "生成分享卡", tint = OmniColors.Dim, modifier = Modifier.size(17.dp))
-                        }
-                    }
+                    if (onShareCard != null) { IconButton(onClick = onShareCard, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.Share, "生成分享卡", tint = OmniColors.Dim, modifier = Modifier.size(17.dp)) } }
                     if (onReadAloud != null) {
                         IconButton(onClick = onReadAloud, modifier = Modifier.size(40.dp)) {
                             when {
@@ -732,26 +533,15 @@ import java.util.Locale
                     }
                 }
                 if (canRegenerate) {
-                    IconButton(onClick = onRegenerate, modifier = Modifier.size(40.dp)) {
-                        Icon(Icons.Outlined.Refresh, tr(R.string.chat_regenerate), tint = OmniColors.Dim, modifier = Modifier.size(18.dp))
-                    }
+                    IconButton(onClick = onRegenerate, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.Refresh, tr(R.string.chat_regenerate), tint = OmniColors.Dim, modifier = Modifier.size(18.dp)) }
                 }
             }
         }
     }
 }
 
-@Composable private fun AgentApprovalInlineCard(
-    request: AgentApprovalRequest,
-    onApprove: () -> Unit,
-    onDecline: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = OmniColors.Surface,
-        border = BorderStroke(0.8.dp, OmniColors.Warning.copy(alpha = 0.55f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+@Composable private fun AgentApprovalInlineCard(request: AgentApprovalRequest, onApprove: () -> Unit, onDecline: () -> Unit) {
+    Surface(shape = RoundedCornerShape(14.dp), color = OmniColors.Surface, border = BorderStroke(0.8.dp, OmniColors.Warning.copy(alpha = 0.55f)), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Outlined.WarningAmber, null, tint = OmniColors.Warning, modifier = Modifier.size(16.dp))
@@ -759,21 +549,12 @@ import java.util.Locale
             }
             Text(request.riskSummary, color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
             if (request.argumentsSummary.isNotBlank()) {
-                Text(request.argumentsSummary, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), maxLines = 2,
-                    overflow = TextOverflow.Ellipsis)
+                Text(request.argumentsSummary, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDecline) { Text("取消", color = OmniColors.Muted) }; Spacer(Modifier.width(6.dp))
-                Button(
-                    onClick = onApprove,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                ) {
+                Button(onClick = onApprove, shape = RoundedCornerShape(10.dp), colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
                     Text("允许执行", style = MaterialTheme.typography.labelMedium)
                 }
             }
@@ -783,18 +564,9 @@ import java.util.Locale
 
 @Composable private fun AgentToolTracesBlock(messageId: String, traces: List<AgentToolTrace>) {
     var expanded by remember(messageId) { mutableStateOf(traces.any { it.status == "running" || it.diff.isNotBlank() }) }; val anyRunning = traces.any { it.status == "running" }
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = OmniColors.Field,
-        border = BorderStroke(0.5.dp, OmniColors.Line),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
-    ) {
+    Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { expanded = !expanded },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (anyRunning) {
                     CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.8.dp, color = OmniColors.Accent)
                 } else { Icon(Icons.Outlined.Hub, null, tint = OmniColors.Accent, modifier = Modifier.size(15.dp)) }
@@ -811,13 +583,9 @@ import java.util.Locale
                                 Text(trItem.argumentsSummary, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), maxLines = 1,
                                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             }
-                            if (trItem.elapsedMs > 0L) {
-                                Text(String.format(Locale.US, "%.1fs", trItem.elapsedMs / 1000f), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
-                            }
+                            if (trItem.elapsedMs > 0L) { Text(String.format(Locale.US, "%.1fs", trItem.elapsedMs / 1000f), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall) }
                         }
-                        if (trItem.resultSummary.isNotBlank()) {
-                            Text(trItem.resultSummary, color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
+                        if (trItem.resultSummary.isNotBlank()) { Text(trItem.resultSummary, color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                         if (trItem.diff.isNotBlank()) { AgentCodeDiffCard(trItem.diff) }
                     }
                 }
@@ -828,16 +596,8 @@ import java.util.Locale
 
 @Composable private fun AgentCodeDiffCard(diff: String) {
     val lines = remember(diff) { diff.lines().take(24) }
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = OmniColors.Surface,
-        border = BorderStroke(0.5.dp, OmniColors.Line),
-        modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
-    ) {
-        Column(
-            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp)
-        ) {
+    Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth().padding(top = 2.dp)) {
+        Column(modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             lines.forEach { line ->
                 val lineColor = when {
                     line.startsWith("+") && !line.startsWith("+++") -> OmniColors.Success
@@ -851,13 +611,8 @@ import java.util.Locale
     }
 }
 
-@Composable private fun AgentArtifactsBlock(
-    artifacts: List<AgentArtifact>,
-    onPreviewImage: (String) -> Unit,
-    onPreviewArtifact: (AgentArtifact) -> Unit,
-    previewingAudioPath: String?,
-    onTogglePlayAudio: ((String) -> Unit)?
-) {
+@Composable private fun AgentArtifactsBlock(artifacts: List<AgentArtifact>, onPreviewImage: (String) -> Unit, onPreviewArtifact: (AgentArtifact) -> Unit, previewingAudioPath: String?,
+    onTogglePlayAudio: ((String) -> Unit)?) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         artifacts.forEach { art ->
             when (art.kind) {
@@ -870,18 +625,9 @@ import java.util.Locale
                 }
                 AgentArtifactKind.Audio -> {
                     val playing = previewingAudioPath == art.filePath
-                    Surface(
-                        onClick = { onTogglePlayAudio?.invoke(art.filePath) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = OmniColors.Field,
-                        border = BorderStroke(0.5.dp, OmniColors.Line),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                    Surface(onClick = { onTogglePlayAudio?.invoke(art.filePath) }, shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(if (playing) Icons.Outlined.Stop else Icons.Outlined.PlayArrow, null, tint = OmniColors.Accent, modifier = Modifier.size(20.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(art.label, color = OmniColors.Ink, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -892,18 +638,8 @@ import java.util.Locale
                 }
                 AgentArtifactKind.Document -> {
                     val isWebPreview = WorkspaceFileOps.isPreviewableWebArtifact(art.mimeType, art.filePath)
-                    Surface(
-                        onClick = { onPreviewArtifact(art) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = OmniColors.Field,
-                        border = BorderStroke(0.5.dp, OmniColors.Line),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                    Surface(onClick = { onPreviewArtifact(art) }, shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(if (isWebPreview) Icons.Outlined.Visibility else Icons.Outlined.Code, null, tint = OmniColors.Accent, modifier = Modifier.size(18.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(art.label, color = OmniColors.Ink, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -914,14 +650,8 @@ import java.util.Locale
                     }
                 }
                 else -> {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = OmniColors.Field,
-                        border = BorderStroke(0.5.dp, OmniColors.Line),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("${art.label} · ${art.summary.ifBlank { File(art.filePath).name }}", color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(10.dp))
+                    Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                        Text("${art.label} · ${art.summary.ifBlank { File(art.filePath).name }}", color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
                     }
                 }
             }
@@ -929,14 +659,8 @@ import java.util.Locale
     }
 }
 
-@Composable private fun AgentQuickSheet(
-    state: LlmUiState,
-    onToggleAgent: (Boolean) -> Unit,
-    onSelectExternal: (String?) -> Unit,
-    onSelectWorkspace: (String) -> String?,
-    onConfigureProviders: () -> Unit,
-    onDismiss: () -> Unit
-) {
+@Composable private fun AgentQuickSheet(state: LlmUiState, onToggleAgent: (Boolean) -> Unit, onSelectExternal: (String?) -> Unit, onSelectWorkspace: (String) -> String?, onConfigureProviders: () -> Unit,
+    onDismiss: () -> Unit) {
     var newWorkspaceName by remember { mutableStateOf("") }; var workspaceError by remember { mutableStateOf<String?>(null) }
     OmniSheet(title = tr(R.string.agent_harness_title), onDismiss = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -951,8 +675,7 @@ import java.util.Locale
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OmniTextField(value = newWorkspaceName, onValueChange = { newWorkspaceName = it; workspaceError = null }, label = "新建/切换项目工作区（如 demo-web）",
-                    modifier = Modifier.weight(1f))
+                OmniTextField(value = newWorkspaceName, onValueChange = { newWorkspaceName = it; workspaceError = null }, label = "新建/切换项目工作区（如 demo-web）", modifier = Modifier.weight(1f))
                 TextButton(
                     onClick = {
                         val err = onSelectWorkspace(newWorkspaceName)
@@ -967,19 +690,13 @@ import java.util.Locale
             }
             workspaceError?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.labelSmall) }
             if (state.discoveredSkills.isNotEmpty() || state.externalMcpServers.isNotEmpty()) {
-                Text("已发现 ${state.discoveredSkills.size} 个 SKILL.md · 已配置 ${state.externalMcpServers.count { it.enabled }} 个外部 MCP", color = OmniColors.Dim,
-                    style = MaterialTheme.typography.labelSmall)
+                Text("已发现 ${state.discoveredSkills.size} 个 SKILL.md · 已配置 ${state.externalMcpServers.count { it.enabled }} 个外部 MCP", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
             }
             HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line); SectionLabel(tr(R.string.agent_active_brain_section))
-            Surface(
-                onClick = { onSelectExternal(null) },
-                shape = RoundedCornerShape(12.dp),
-                color = if (state.activeExternalProviderId == null) OmniColors.AccentSoft else OmniColors.Field,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Surface(onClick = { onSelectExternal(null) }, shape = RoundedCornerShape(12.dp), color = if (state.activeExternalProviderId == null) OmniColors.AccentSoft else OmniColors.Field,
+                modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = state.activeExternalProviderId == null, onClick = { onSelectExternal(null) },
-                        colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent))
+                    RadioButton(selected = state.activeExternalProviderId == null, onClick = { onSelectExternal(null) }, colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent))
                     Column(Modifier.padding(start = 4.dp)) {
                         Text(tr(R.string.agent_brain_local_title), color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium)
                         Text(tr(R.string.agent_brain_local_detail), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
@@ -988,12 +705,7 @@ import java.util.Locale
             }
             state.externalProviders.filter { it.enabled }.forEach { provider ->
                 val sel = state.activeExternalProviderId == provider.id
-                Surface(
-                    onClick = { onSelectExternal(provider.id) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (sel) OmniColors.AccentSoft else OmniColors.Field,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Surface(onClick = { onSelectExternal(provider.id) }, shape = RoundedCornerShape(12.dp), color = if (sel) OmniColors.AccentSoft else OmniColors.Field, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = sel, onClick = { onSelectExternal(provider.id) }, colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent))
                         Column(Modifier.padding(start = 4.dp)) {
@@ -1011,26 +723,15 @@ import java.util.Locale
 @Composable private fun CitationsDisclosure(messageId: String, citations: List<LlmCitation>) {
     var expanded by remember(messageId) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        Row(
-            Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(8.dp)).clickable { expanded = !expanded },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(8.dp)).clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.AutoMirrored.Outlined.LibraryBooks, null, tint = OmniColors.Accent, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(5.dp))
             Text(tr(R.string.kb_citations_fmt, citations.size), color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium)
             Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = OmniColors.Muted, modifier = Modifier.padding(start = 2.dp).size(16.dp))
         }
         if (expanded) {
-            Column(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 citations.forEachIndexed { idx, cite ->
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = OmniColors.Field,
-                        border = BorderStroke(0.5.dp, OmniColors.Line),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("[${idx + 1}] ${cite.docName} · #${cite.chunkIndex + 1}", color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall)
                             Text(cite.snippet, color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
@@ -1042,25 +743,14 @@ import java.util.Locale
     }
 }
 
-@Composable private fun ChatSystemPromptSheet(
-    conversationPrompt: String?,
-    globalPrompt: String,
-    onApplyConversation: (String) -> Unit,
-    onSaveGlobal: (String) -> Unit,
-    onResetToGlobal: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val isPerChat = !conversationPrompt.isNullOrBlank()
-    var draft by remember(conversationPrompt, globalPrompt) { mutableStateOf(conversationPrompt?.takeIf { it.isNotBlank() } ?: globalPrompt) }
+@Composable private fun ChatSystemPromptSheet(conversationPrompt: String?, globalPrompt: String, onApplyConversation: (String) -> Unit, onSaveGlobal: (String) -> Unit, onResetToGlobal: () -> Unit, onDismiss: () -> Unit
+    ) {
+    val isPerChat = !conversationPrompt.isNullOrBlank(); var draft by remember(conversationPrompt, globalPrompt) { mutableStateOf(conversationPrompt?.takeIf { it.isNotBlank() } ?: globalPrompt) }
     val presetLabels = mapOf("default" to tr(R.string.chat_sys_preset_default), "concise" to tr(R.string.chat_sys_preset_concise),
         "translator" to tr(R.string.chat_sys_preset_translator), "coding" to tr(R.string.chat_sys_preset_coding), "analyst" to tr(R.string.chat_sys_preset_analyst))
     OmniSheet(tr(R.string.settings_system_prompt), onDismiss) {
-        Column(
-            Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(tr(if (isPerChat) R.string.chat_sys_scope_session else R.string.chat_sys_scope_global), color = if (isPerChat) OmniColors.Accent else OmniColors.Muted,
-                style = MaterialTheme.typography.labelSmall)
+        Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(tr(if (isPerChat) R.string.chat_sys_scope_session else R.string.chat_sys_scope_global), color = if (isPerChat) OmniColors.Accent else OmniColors.Muted, style = MaterialTheme.typography.labelSmall)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(LlmConversation.PRESETS, key = { it.id }) { preset ->
                     ComposerChip(label = presetLabels[preset.id] ?: preset.id, onClick = { draft = preset.prompt }, selected = draft.trim() == preset.prompt.trim())
@@ -1068,55 +758,24 @@ import java.util.Locale
             }
             OmniTextField(value = draft, onValueChange = { draft = it.take(LlmConversation.MAX_SYSTEM_PROMPT_CHARS) }, label = tr(R.string.settings_system_prompt),
                 placeholder = LlmConversation.SYSTEM_PROMPT, minLines = 4, maxLines = 8, modifier = Modifier.fillMaxWidth())
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (isPerChat) { TextButton(onClick = onResetToGlobal) { Text(tr(R.string.chat_sys_use_global), color = OmniColors.Muted) } }
-                Spacer(Modifier.weight(1f))
-                TextButton(
-                    onClick = { onSaveGlobal(draft.trim().ifBlank { LlmConversation.SYSTEM_PROMPT }) }
-                ) {
-                    Text(tr(R.string.chat_sys_save_global), color = OmniColors.Muted)
-                }
-                TextButton(
-                    onClick = { onApplyConversation(draft) }
-                ) {
-                    Text(tr(R.string.chat_sys_apply_session), color = OmniColors.Accent)
-                }
+                Spacer(Modifier.weight(1f)); TextButton(onClick = { onSaveGlobal(draft.trim().ifBlank { LlmConversation.SYSTEM_PROMPT }) }) { Text(tr(R.string.chat_sys_save_global), color = OmniColors.Muted) }
+                TextButton(onClick = { onApplyConversation(draft) }) { Text(tr(R.string.chat_sys_apply_session), color = OmniColors.Accent) }
             }
         }
     }
 }
 
-@Composable private fun KnowledgeBasePickerSheet(
-    bases: List<KnowledgeBaseSummary>,
-    selectedId: String?,
-    onSelect: (KnowledgeBaseSummary?) -> Unit,
-    onManage: () -> Unit,
-    onDismiss: () -> Unit
-) {
+@Composable private fun KnowledgeBasePickerSheet(bases: List<KnowledgeBaseSummary>, selectedId: String?, onSelect: (KnowledgeBaseSummary?) -> Unit, onManage: () -> Unit, onDismiss: () -> Unit) {
     OmniSheet(tr(R.string.kb_picker_title), onDismiss) {
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-            SettingRow(
-                title = tr(R.string.kb_picker_none),
-                onClick = { onSelect(null) },
-                trailing = {
-                    RadioButton(selected = selectedId == null, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent, unselectedColor = OmniColors.Dim))
-                }
-            )
+            SettingRow(title = tr(R.string.kb_picker_none), onClick = { onSelect(null) },
+                trailing = { RadioButton(selected = selectedId == null, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent, unselectedColor = OmniColors.Dim)) })
             HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
             bases.forEach { base ->
-                SettingRow(
-                    title = base.name,
-                    detail = tr(R.string.kb_stats_fmt, base.documentCount, base.chunkCount, base.embeddedChunkCount),
-                    onClick = { onSelect(base) },
-                    trailing = {
-                        RadioButton(selected = base.id == selectedId, onClick = null,
-                            colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent, unselectedColor = OmniColors.Dim))
-                    }
-                )
+                SettingRow(title = base.name, detail = tr(R.string.kb_stats_fmt, base.documentCount, base.chunkCount, base.embeddedChunkCount), onClick = { onSelect(base) },
+                    trailing = { RadioButton(selected = base.id == selectedId, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent, unselectedColor = OmniColors.Dim)) })
                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
             }
             SettingRow(title = tr(R.string.kb_manage_action), detail = tr(R.string.kb_empty_subtitle), onClick = onManage,
@@ -1125,24 +784,10 @@ import java.util.Locale
     }
 }
 
-@Composable private fun AttachedImageBar(
-    imagePath: String,
-    visionReady: Boolean,
-    busy: Boolean,
-    onClear: () -> Unit
-) {
+@Composable private fun AttachedImageBar(imagePath: String, visionReady: Boolean, busy: Boolean, onClear: () -> Unit) {
     val bmp = remember(imagePath) { runCatching { File(imagePath).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.absolutePath) } }.getOrNull() }
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = OmniColors.Field,
-        border = BorderStroke(0.5.dp, OmniColors.Line),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+    Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (bmp != null) {
                 Image(bitmap = bmp.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)))
             } else { Icon(Icons.Outlined.AddPhotoAlternate, null, tint = OmniColors.Accent, modifier = Modifier.size(22.dp)) }
@@ -1151,26 +796,13 @@ import java.util.Locale
                 Text(if (visionReady) tr(R.string.chat_image_vision_ready) else tr(R.string.chat_image_missing_mmproj),
                     color = if (visionReady) OmniColors.Muted else OmniColors.Warning, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = onClear, enabled = !busy, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Outlined.Close, tr(R.string.chat_doc_remove), tint = OmniColors.Muted, modifier = Modifier.size(16.dp))
-            }
+            IconButton(onClick = onClear, enabled = !busy, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Close, tr(R.string.chat_doc_remove), tint = OmniColors.Muted, modifier = Modifier.size(16.dp)) }
         }
     }
 }
 
-@Composable private fun AttachedDocumentBar(
-    doc: ExtractedDocument,
-    busy: Boolean,
-    onSummarize: () -> Unit,
-    onKeyPoints: () -> Unit,
-    onClear: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = OmniColors.Field,
-        border = BorderStroke(0.5.dp, OmniColors.Line),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+@Composable private fun AttachedDocumentBar(doc: ExtractedDocument, busy: Boolean, onSummarize: () -> Unit, onKeyPoints: () -> Unit, onClear: () -> Unit) {
+    Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Description, null, tint = OmniColors.Accent, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
@@ -1179,9 +811,7 @@ import java.util.Locale
                     val meta = if (doc.isLikelyScannedPdf) { tr(R.string.chat_doc_scanned_pdf_warn) } else { tr(R.string.chat_doc_chars_fmt, doc.text.length) }
                     Text(meta, color = if (doc.isLikelyScannedPdf) OmniColors.Warning else OmniColors.Muted, style = MaterialTheme.typography.labelSmall)
                 }
-                IconButton(onClick = onClear, enabled = !busy, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.Close, tr(R.string.chat_doc_remove), tint = OmniColors.Muted, modifier = Modifier.size(16.dp))
-                }
+                IconButton(onClick = onClear, enabled = !busy, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Close, tr(R.string.chat_doc_remove), tint = OmniColors.Muted, modifier = Modifier.size(16.dp)) }
             }
             if (!busy && doc.text.isNotBlank()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1193,28 +823,15 @@ import java.util.Locale
 }
 
 @Composable private fun ModelChip(name: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(10.dp),
-        color = Color.Transparent,
-        modifier = modifier.heightIn(min = 40.dp)
-    ) {
+    Surface(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(10.dp), color = Color.Transparent, modifier = modifier.heightIn(min = 40.dp)) {
         Row(Modifier.padding(start = 10.dp, end = 6.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(name, color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false))
+            Text(name, color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Icon(Icons.Outlined.ExpandMore, tr(R.string.chat_choose_model), tint = OmniColors.Muted, modifier = Modifier.padding(start = 2.dp).size(18.dp))
         }
     }
 }
 
-@Composable private fun ModelPicker(
-    state: LlmUiState,
-    selectedId: String?,
-    onSelect: (String) -> Unit,
-    onManage: () -> Unit,
-    onDismiss: () -> Unit
-) {
+@Composable private fun ModelPicker(state: LlmUiState, selectedId: String?, onSelect: (String) -> Unit, onManage: () -> Unit, onDismiss: () -> Unit) {
     OmniSheet(tr(R.string.chat_choose_model), onDismiss) {
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
             state.chatModels.forEach { choice ->
@@ -1240,8 +857,7 @@ import java.util.Locale
     val rate = if (usage.decodeUs > 0) {
         String.format(Locale.getDefault(), " · %.1f tok/s", usage.generatedTokens * 1_000_000.0 / usage.decodeUs)
     } else ""
-    val dropped = if (usage.droppedMessages > 0) tr(R.string.chat_dropped_messages, usage.droppedMessages) else ""
-    return "$dropped${usage.promptTokens} → ${usage.generatedTokens} tokens$rate"
+    val dropped = if (usage.droppedMessages > 0) tr(R.string.chat_dropped_messages, usage.droppedMessages) else ""; return "$dropped${usage.promptTokens} → ${usage.generatedTokens} tokens$rate"
 }
 
 private fun modelSize(bytes: Long): String = String.format(Locale.getDefault(), "%.1f GB", bytes / 1_000_000_000.0)

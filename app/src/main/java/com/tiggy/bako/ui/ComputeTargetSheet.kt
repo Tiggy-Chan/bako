@@ -40,17 +40,11 @@ val LocalOpenComputeTargetSheet = compositionLocalOf<(() -> Unit)?> { null }
  * `bako://connect?...` link / LAN address.
  */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun ComputeTargetSheet(
-    onDismiss: () -> Unit
-) {
+@Composable fun ComputeTargetSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current; val state by ComputeTargetManager.state.collectAsStateWithLifecycle(); var manualInput by remember { mutableStateOf("") }
-    var manualError by remember { mutableStateOf<String?>(null) }
-    DisposableEffect(Unit) { ComputeTargetManager.startNearbyDiscovery(context); onDispose { ComputeTargetManager.stopNearbyDiscovery() } }
+    var manualError by remember { mutableStateOf<String?>(null) }; DisposableEffect(Unit) { ComputeTargetManager.startNearbyDiscovery(context); onDispose { ComputeTargetManager.stopNearbyDiscovery() } }
     OmniSheet(onDismiss = onDismiss, title = tr(R.string.peer_sheet_title)) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(tr(R.string.peer_sheet_subtitle), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
             // Active pairing progress / feedback banner
             when (val phase = state.pairingPhase) {
@@ -61,18 +55,9 @@ val LocalOpenComputeTargetSheet = compositionLocalOf<(() -> Unit)?> { null }
             }
             // 1. Local device option
             SectionLabel(tr(R.string.peer_section_active)); val isLocal = state.target is ComputeTarget.Local
-            Surface(
-                onClick = { ComputeTargetManager.selectLocal(context) },
-                shape = RoundedCornerShape(14.dp),
-                color = if (isLocal) OmniColors.Selected else OmniColors.Surface,
-                border = BorderStroke(0.5.dp, if (isLocal) OmniColors.Accent else OmniColors.Line),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+            Surface(onClick = { ComputeTargetManager.selectLocal(context) }, shape = RoundedCornerShape(14.dp), color = if (isLocal) OmniColors.Selected else OmniColors.Surface,
+                border = BorderStroke(0.5.dp, if (isLocal) OmniColors.Accent else OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.Smartphone, contentDescription = null, tint = if (isLocal) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(20.dp))
                     Column(Modifier.weight(1f)) {
                         Text(tr(R.string.peer_local_device), color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
@@ -98,12 +83,7 @@ val LocalOpenComputeTargetSheet = compositionLocalOf<(() -> Unit)?> { null }
                 if (state.scanningNearby) { CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp, color = OmniColors.Muted) }
             }
             if (state.discoveredPeers.isEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = OmniColors.Field,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                     Text(tr(R.string.peer_nearby_empty), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
                 }
             } else {
@@ -111,25 +91,17 @@ val LocalOpenComputeTargetSheet = compositionLocalOf<(() -> Unit)?> { null }
                     NearbyPeerRow(
                         peer = nearby,
                         onConnect = {
-                            ComputeTargetManager.connectAndPair(context = context, connectUri = BakoConnectUri(host = nearby.host, port = nearby.port, deviceName = nearby.deviceName,
-                                serverId = nearby.serverId))
+                            ComputeTargetManager.connectAndPair(context = context, connectUri = BakoConnectUri(host = nearby.host, port = nearby.port, deviceName = nearby.deviceName, serverId = nearby.serverId))
                         }
                     )
                 }
             }
             // 4. Tap-to-pair / QR / Paste connect link
             HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line); SectionLabel(tr(R.string.peer_section_manual))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(Icons.Outlined.Nfc, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp))
-                Text(tr(R.string.peer_nfc_qr_hint), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.Nfc, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp)); Text(tr(R.string.peer_nfc_qr_hint), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OmniTextField(value = manualInput, onValueChange = { manualInput = it; manualError = null }, label = tr(R.string.peer_manual_input_label),
                     placeholder = "bako://connect?... 或 192.168.1.x:11435", modifier = Modifier.weight(1f))
                 TextButton(
@@ -151,23 +123,9 @@ val LocalOpenComputeTargetSheet = compositionLocalOf<(() -> Unit)?> { null }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun SavedPeerRow(
-    peer: SavedRemotePeer,
-    selected: Boolean,
-    online: Boolean?,
-    latencyMs: Long?,
-    error: String?,
-    onSelect: () -> Unit,
-    onRefresh: () -> Unit,
-    onDelete: () -> Unit
-) {
-    Surface(
-        onClick = onSelect,
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) OmniColors.Selected else OmniColors.Surface,
-        border = BorderStroke(0.5.dp, if (selected) OmniColors.Accent else OmniColors.Line),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+@Composable private fun SavedPeerRow(peer: SavedRemotePeer, selected: Boolean, online: Boolean?, latencyMs: Long?, error: String?, onSelect: () -> Unit, onRefresh: () -> Unit, onDelete: () -> Unit) {
+    Surface(onClick = onSelect, shape = RoundedCornerShape(14.dp), color = if (selected) OmniColors.Selected else OmniColors.Surface, border = BorderStroke(0.5.dp, if (selected) OmniColors.Accent else OmniColors.Line),
+        modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
@@ -180,8 +138,7 @@ val LocalOpenComputeTargetSheet = compositionLocalOf<(() -> Unit)?> { null }
                         )
                 )
                 Column(Modifier.weight(1f)) {
-                    Text(peer.deviceName, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
+                    Text(peer.deviceName, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val meta = buildList {
                         add(peer.baseUrl.removePrefix("http://").removePrefix("https://"))
                         if (peer.soc.isNotBlank()) add(peer.soc)
@@ -189,23 +146,14 @@ val LocalOpenComputeTargetSheet = compositionLocalOf<(() -> Unit)?> { null }
                     }.joinToString(" · ")
                     Text(meta, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
                 }
-                if (selected) {
-                    IconButton(onClick = onRefresh, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Refresh, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp)) }
-                }
-                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.DeleteOutline, tr(R.string.common_delete), tint = OmniColors.Dim, modifier = Modifier.size(16.dp))
-                }
+                if (selected) { IconButton(onClick = onRefresh, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Refresh, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp)) } }
+                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.DeleteOutline, tr(R.string.common_delete), tint = OmniColors.Dim, modifier = Modifier.size(16.dp)) }
             }
             if (peer.modalities.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     peer.modalities.forEach { mod ->
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = OmniColors.Field,
-                            border = BorderStroke(0.5.dp, OmniColors.Line)
-                        ) {
-                            Text(localizedModalityChip(mod), color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                        Surface(shape = RoundedCornerShape(999.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line)) {
+                            Text(localizedModalityChip(mod), color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                         }
                     }
                 }
@@ -215,21 +163,9 @@ val LocalOpenComputeTargetSheet = compositionLocalOf<(() -> Unit)?> { null }
     }
 }
 
-@Composable private fun NearbyPeerRow(
-    peer: DiscoveredBakoPeer,
-    onConnect: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = OmniColors.Surface,
-        border = BorderStroke(0.5.dp, OmniColors.Line),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+@Composable private fun NearbyPeerRow(peer: DiscoveredBakoPeer, onConnect: () -> Unit) {
+    Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Outlined.Devices, null, tint = OmniColors.Accent, modifier = Modifier.size(18.dp))
             Column(Modifier.weight(1f)) {
                 Text(peer.deviceName, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
@@ -244,24 +180,10 @@ val LocalOpenComputeTargetSheet = compositionLocalOf<(() -> Unit)?> { null }
     }
 }
 
-@Composable private fun PairingStatusBanner(
-    busy: Boolean,
-    text: String,
-    positive: Boolean = false,
-    error: Boolean = false
-) {
+@Composable private fun PairingStatusBanner(busy: Boolean, text: String, positive: Boolean = false, error: Boolean = false) {
     val tint = when { error -> OmniColors.Danger; positive -> OmniColors.Success; else -> OmniColors.Accent }
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = OmniColors.Field,
-        border = BorderStroke(0.5.dp, tint.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+    Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, tint.copy(alpha = 0.5f)), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (busy) { CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = tint) }
             Text(text, color = tint, style = MaterialTheme.typography.bodySmall)
         }
@@ -289,47 +211,22 @@ val LocalOpenComputeTargetSheet = compositionLocalOf<(() -> Unit)?> { null }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionLabel(tr(R.string.peer_host_section_title))
         if (!status.running || !config.allowLan) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = OmniColors.Field,
-                border = BorderStroke(0.5.dp, OmniColors.Line),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                 Text(tr(R.string.peer_host_enable_lan_hint), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
             }
         } else {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = OmniColors.Surface,
-                border = BorderStroke(0.5.dp, OmniColors.Line),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+            Surface(shape = RoundedCornerShape(14.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Outlined.Nfc, null, tint = OmniColors.Success, modifier = Modifier.size(16.dp))
                         Text(tr(R.string.peer_host_ready_hint), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                     }
                     if (qrBitmap != null) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.White,
-                            border = BorderStroke(0.5.dp, OmniColors.Line)
-                        ) {
-                            Image(bitmap = qrBitmap, contentDescription = tr(R.string.peer_host_section_title), contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(188.dp).padding(10.dp))
+                        Surface(shape = RoundedCornerShape(12.dp), color = Color.White, border = BorderStroke(0.5.dp, OmniColors.Line)) {
+                            Image(bitmap = qrBitmap, contentDescription = tr(R.string.peer_host_section_title), contentScale = ContentScale.Fit, modifier = Modifier.size(188.dp).padding(10.dp))
                         }
                     }
-                    activeCode?.let { c ->
-                        Text(tr(R.string.peer_host_code_fmt, c.code), color = OmniColors.Ink, style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace))
-                    }
+                    activeCode?.let { c -> Text(tr(R.string.peer_host_code_fmt, c.code), color = OmniColors.Ink, style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace)) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { LocalApiServerController.refreshPairCode(context) }) {
                             Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(tr(R.string.peer_host_refresh_code))
@@ -347,16 +244,8 @@ val LocalOpenComputeTargetSheet = compositionLocalOf<(() -> Unit)?> { null }
         if (activeAuthorized.isNotEmpty()) {
             SectionLabel(tr(R.string.peer_host_authorized_list, activeAuthorized.size))
             activeAuthorized.forEach { peer ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = OmniColors.Field,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(peer.clientName, color = OmniColors.Ink, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                             Text("${peer.token.take(14)}••••", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace))
@@ -370,6 +259,5 @@ val LocalOpenComputeTargetSheet = compositionLocalOf<(() -> Unit)?> { null }
 }
 
 private fun localizedModalityChip(modality: String): String = when (modality.lowercase()) {
-    "chat" -> "对话"; "decision" -> "决策"; "image" -> "生图"; "upscaler" -> "4×超分"; "matting" -> "抠图"; "music" -> "做歌"; "video" -> "视频"; "tts" -> "语音"; "asr" -> "转写"; "ocr" -> "扫描"
-    "embedding" -> "向量"; else -> modality
+    "chat" -> "对话"; "decision" -> "决策"; "image" -> "生图"; "upscaler" -> "4×超分"; "matting" -> "抠图"; "music" -> "做歌"; "video" -> "视频"; "tts" -> "语音"; "asr" -> "转写"; "ocr" -> "扫描"; "embedding" -> "向量"; else -> modality
 }

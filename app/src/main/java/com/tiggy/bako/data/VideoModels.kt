@@ -33,8 +33,7 @@ data class VideoSettings(
             require(isValidH3FrameCount(numFrames, max = 56)) { "MiniMax-H3 视频帧数必须为 5–56 且满足 17k+5（如 5、22、39、56）" }
         } else { require(numFrames in 5..81 && (numFrames - 1) % 4 == 0) { "视频帧数必须为 5–81 且满足 4n+1（如 9、17、25、33）" } }
         require(steps in 1..20) { "视频步数必须为 1–20" }; require(fps in 8..30) { "帧率必须为 8–30 FPS" }; require(cfgScale.isFinite() && cfgScale in 0.5f..15.0f) { "视频 CFG 必须在 0.5 到 15 之间" }
-        require(shift.isFinite() && shift in 1.0f..20.0f) { "流偏移必须在 1 到 20 之间" }; require(threads in 2..8) { "视频线程数必须为 2–8" }
-        require(width > 0 && height > 0 && width % 32 == 0 && height % 32 == 0) { "视频尺寸必须为 32 的倍数" }
+        require(shift.isFinite() && shift in 1.0f..20.0f) { "流偏移必须在 1 到 20 之间" }; require(threads in 2..8) { "视频线程数必须为 2–8" }; require(width > 0 && height > 0 && width % 32 == 0 && height % 32 == 0) { "视频尺寸必须为 32 的倍数" }
     }
     fun validateOnDevice(isMiniMaxH3: Boolean = false) {
         validate(isMiniMaxH3)
@@ -53,8 +52,7 @@ data class VideoSettings(
         fun snapValidFrameCount(raw: Int, max: Int = 41): Int { val clamped = raw.coerceIn(5, max); val k = ((clamped - 1) + 2) / 4; return (k * 4 + 1).coerceIn(5, max) }
         fun snapValidH3FrameCount(raw: Int, max: Int = 56): Int { val clamped = raw.coerceIn(5, max); val k = ((clamped - 5) + 8) / 17; return (k * 17 + 5).coerceIn(5, max) }
         fun fromJson(o: JSONObject): VideoSettings {
-            val rawFrames = o.optInt("numFrames", 25)
-            val restoredFrames = if (isValidH3FrameCount(rawFrames) || isValidWanFrameCount(rawFrames)) { rawFrames } else { snapValidFrameCount(rawFrames) }
+            val rawFrames = o.optInt("numFrames", 25); val restoredFrames = if (isValidH3FrameCount(rawFrames) || isValidWanFrameCount(rawFrames)) { rawFrames } else { snapValidFrameCount(rawFrames) }
             return VideoSettings(prompt = o.optString("prompt", ""), negativePrompt = o.optString("negativePrompt", DEFAULT_VIDEO_NEGATIVE_PROMPT), seed = o.optLong("seed", 42L),
                 fps = o.optInt("fps", 16), numFrames = restoredFrames, width = o.optInt("width", 480), height = o.optInt("height", 832), steps = o.optInt("steps", 4).coerceIn(1, 12),
                 cfgScale = o.optDouble("cfgScale", 1.0).toFloat().coerceIn(0.5f, 15.0f), shift = o.optDouble("shift", 5.0).toFloat().coerceIn(1.0f, 20.0f),
@@ -69,19 +67,8 @@ typealias VideoBackend = GenerationBackend
 
 data class VideoRuntimeStatus(val localReady: Boolean, val missingComponents: List<String>)
 
-data class VideoItem(
-    val id: String = UUID.randomUUID().toString(),
-    val prompt: String,
-    val videoPath: String,
-    val thumbnailPath: String? = null,
-    val durationSec: Float = 0f,
-    val fps: Int = 0,
-    val resolution: String = "未知",
-    val steps: Int = 4,
-    val fileSizeBytes: Long = 0L,
-    val createdAt: Long = System.currentTimeMillis(),
-    val backend: VideoBackend = VideoBackend.LocalWan
-) {
+data class VideoItem(val id: String = UUID.randomUUID().toString(), val prompt: String, val videoPath: String, val thumbnailPath: String? = null, val durationSec: Float = 0f, val fps: Int = 0,
+    val resolution: String = "未知", val steps: Int = 4, val fileSizeBytes: Long = 0L, val createdAt: Long = System.currentTimeMillis(), val backend: VideoBackend = VideoBackend.LocalWan) {
     fun fileExists(): Boolean = File(videoPath).exists()
     fun mimeType(): String = when (File(videoPath).extension.lowercase()) { "webm" -> "video/webm"; "mp4" -> "video/mp4"; else -> "application/octet-stream" }
     fun toJson(): JSONObject = JSONObject().apply {

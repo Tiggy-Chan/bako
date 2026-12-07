@@ -72,22 +72,15 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
     val context = LocalContext.current; val clipboard = LocalClipboardManager.current; val updateState by AppUpdateManager.state.collectAsStateWithLifecycle()
     var copiedRepo by remember { mutableStateOf(false) }; var showThirdPartySheet by remember { mutableStateOf(false) }
     var activeLicenseDoc by remember { mutableStateOf<LicenseDocumentPreview?>(null) }; val version = remember(context) { AppUpdateManager.currentAppVersion(context) }
-    val openUrl: (String) -> Unit = { url ->
-        runCatching { val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); context.startActivity(intent) }
-    }
+    val openUrl: (String) -> Unit = { url -> runCatching { val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); context.startActivity(intent) } }
     WorkspaceScaffold(title = tr(R.string.nav_about), onMenu = onMenu) { padding ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxSize(),
+            LazyColumn(modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 32.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 // Brand Hero + Version & Self-Update entry
                 item(key = "hero") {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         OmniBrandMark(modifier = Modifier.size(68.dp), cornerRadius = 16.dp); Spacer(Modifier.height(12.dp))
                         Text(text = "Bako", color = OmniColors.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold); Spacer(Modifier.height(6.dp))
                         Surface(
@@ -105,13 +98,8 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                             color = if (BuildConfig.ENABLE_SELF_UPDATER && updateState.hasUpdate) OmniColors.AccentSoft else OmniColors.Field,
                             border = BorderStroke(0.5.dp, if (BuildConfig.ENABLE_SELF_UPDATER && updateState.hasUpdate) OmniColors.Accent.copy(alpha = 0.35f) else OmniColors.Line)
                         ) {
-                            Row(
-                                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(text = "${tr(R.string.about_version)} $version",
-                                    color = if (BuildConfig.ENABLE_SELF_UPDATER && updateState.hasUpdate) OmniColors.Accent else OmniColors.Muted,
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(text = "${tr(R.string.about_version)} $version", color = if (BuildConfig.ENABLE_SELF_UPDATER && updateState.hasUpdate) OmniColors.Accent else OmniColors.Muted,
                                     style = MaterialTheme.typography.labelMedium)
                                 if (BuildConfig.ENABLE_SELF_UPDATER) {
                                     if (updateState.checking) {
@@ -127,48 +115,27 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                         } else if (!updateState.error.isNullOrBlank() && !updateState.showDialog) {
                             Spacer(Modifier.height(4.dp)); Text(text = updateState.error.orEmpty(), color = OmniColors.Danger, style = MaterialTheme.typography.labelSmall)
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(text = tr(R.string.about_tagline), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(6.dp)); Text(text = tr(R.string.about_tagline), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                     }
                 }
                 // Author & Open Source Project
                 item(key = "project") {
                     SectionLabel(tr(R.string.about_section_project))
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = OmniColors.Surface,
-                        border = BorderStroke(0.5.dp, OmniColors.Line),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    Surface(shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                             SettingRow(title = tr(R.string.about_author), detail = "$AUTHOR_NAME · github.com/$AUTHOR_NAME", onClick = { openUrl(AUTHOR_GITHUB_URL) },
                                 trailing = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, tint = OmniColors.Muted, modifier = Modifier.size(18.dp)) })
                             HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(text = tr(R.string.about_repo_title), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                                 Text(text = tr(R.string.about_star_prompt), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Button(
-                                        onClick = { openUrl(OMNI_REPO_URL) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent),
-                                        modifier = Modifier.heightIn(min = 40.dp)
-                                    ) {
+                                Row(modifier = Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Button(onClick = { openUrl(OMNI_REPO_URL) }, shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent), modifier = Modifier.heightIn(min = 40.dp)) {
                                         Icon(Icons.Outlined.StarBorder, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)); Text(tr(R.string.about_star_button))
                                     }
-                                    OutlinedButton(
-                                        onClick = { clipboard.setText(AnnotatedString(OMNI_REPO_URL)); copiedRepo = true },
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(0.5.dp, OmniColors.Line),
-                                        modifier = Modifier.heightIn(min = 40.dp)
-                                    ) {
+                                    OutlinedButton(onClick = { clipboard.setText(AnnotatedString(OMNI_REPO_URL)); copiedRepo = true }, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.5.dp, OmniColors.Line),
+                                        modifier = Modifier.heightIn(min = 40.dp)) {
                                         Icon(Icons.Outlined.ContentCopy, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
                                         Text(if (copiedRepo) tr(R.string.common_copied) else tr(R.string.common_copy), color = OmniColors.Ink)
                                     }
@@ -180,12 +147,7 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                 // Licenses & Third-Party Notices
                 item(key = "licenses") {
                     val appLicenseTitle = tr(R.string.about_app_license); val appLicenseDetail = tr(R.string.about_app_license_detail); SectionLabel(tr(R.string.about_section_licenses))
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = OmniColors.Surface,
-                        border = BorderStroke(0.5.dp, OmniColors.Line),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    Surface(shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                             SettingRow(
                                 title = appLicenseTitle,
@@ -207,27 +169,18 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                 // Flavor-specific distribution section (Community QR vs Play Store edition)
                 item(key = "sponsor") { FlavorAboutSection() }
                 // Local-first privacy note
-                item(key = "local-note") {
-                    Text(text = tr(R.string.about_local_note), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp))
-                }
+                item(key = "local-note") { Text(text = tr(R.string.about_local_note), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp)) }
             }
         }
     }
     if (showThirdPartySheet) {
         val fullNoticeTitle = tr(R.string.about_third_party_notices)
-        OmniSheet(
-            title = fullNoticeTitle,
-            onDismiss = { showThirdPartySheet = false }
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+        OmniSheet(title = fullNoticeTitle, onDismiss = { showThirdPartySheet = false }) {
+            Column(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     onClick = {
                         showThirdPartySheet = false
-                        activeLicenseDoc = LicenseDocumentPreview(title = fullNoticeTitle, subtitle = "THIRD_PARTY_NOTICES.md", assetPath = "licenses/third-party-notices.txt",
-                            requiredNotice = REQUIRED_NOTICE_LINE)
+                        activeLicenseDoc = LicenseDocumentPreview(title = fullNoticeTitle, subtitle = "THIRD_PARTY_NOTICES.md", assetPath = "licenses/third-party-notices.txt", requiredNotice = REQUIRED_NOTICE_LINE)
                     },
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(0.5.dp, OmniColors.Line),
@@ -235,12 +188,7 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                 ) {
                     Text(tr(R.string.about_license_full_notice), color = OmniColors.Accent)
                 }
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = OmniColors.Field,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Surface(shape = RoundedCornerShape(14.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                         THIRD_PARTY_CREDITS.forEachIndexed { idx, credit ->
                             val hasViewer = credit.assetPath != null || credit.url != null
@@ -249,8 +197,7 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                                         if (hasViewer) Modifier.clickable {
                                             if (credit.assetPath != null) {
                                                 showThirdPartySheet = false
-                                                activeLicenseDoc = LicenseDocumentPreview(title = credit.name, subtitle = "${credit.license} · ${credit.copyright}",
-                                                    assetPath = credit.assetPath, externalUrl = credit.url)
+                                                activeLicenseDoc = LicenseDocumentPreview(title = credit.name, subtitle = "${credit.license} · ${credit.copyright}", assetPath = credit.assetPath, externalUrl = credit.url)
                                             } else if (credit.url != null) {
                                                 openUrl(credit.url)
                                             }
@@ -258,13 +205,8 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                                     ).padding(vertical = 10.dp),
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(text = credit.name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.weight(1f))
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(text = credit.name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                                     Text(text = credit.license, color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall)
                                 }
                                 Text(text = "${credit.copyright} · ${credit.role}", color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
@@ -274,61 +216,31 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                         }
                     }
                 }
-                Text(text = tr(R.string.about_license_upstream_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp))
+                Text(text = tr(R.string.about_license_upstream_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp))
             }
         }
     }
     activeLicenseDoc?.let { doc ->
         var licenseText by remember(doc.assetPath) { mutableStateOf<String?>(null) }
-        LaunchedEffect(doc.assetPath) {
-            licenseText = withContext(Dispatchers.IO) { runCatching { context.assets.open(doc.assetPath).bufferedReader().use { it.readText() } }.getOrDefault("") }
-        }
-        OmniSheet(
-            title = doc.title,
-            onDismiss = { activeLicenseDoc = null }
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+        LaunchedEffect(doc.assetPath) { licenseText = withContext(Dispatchers.IO) { runCatching { context.assets.open(doc.assetPath).bufferedReader().use { it.readText() } }.getOrDefault("") } }
+        OmniSheet(title = doc.title, onDismiss = { activeLicenseDoc = null }) {
+            Column(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(text = doc.subtitle, color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                    doc.externalUrl?.let { url ->
-                        TextButton(onClick = { openUrl(url) }) { Text(tr(R.string.about_license_open_url)) }
-                    }
+                    doc.externalUrl?.let { url -> TextButton(onClick = { openUrl(url) }) { Text(tr(R.string.about_license_open_url)) } }
                 }
                 doc.requiredNotice?.let { notice ->
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = OmniColors.Field,
-                        border = BorderStroke(0.5.dp, OmniColors.Line),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                         SelectionContainer {
                             Text(text = notice, color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                         }
                     }
                 }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = OmniColors.Field,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
-                ) {
+                Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
                     val body = licenseText
                     if (body == null) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = OmniColors.Accent)
-                        }
+                        Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = OmniColors.Accent) }
                     } else {
                         SelectionContainer {
                             Text(text = body, color = OmniColors.Ink, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), modifier = Modifier

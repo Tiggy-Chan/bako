@@ -22,20 +22,9 @@ enum class LiveImageTrack(val pathSuffix: String) { TextToImage("/image/leaderbo
 enum class LiveMusicTrack(val pathSuffix: String) { Vocals("/music/leaderboard/vocals"), Instrumental("/music/leaderboard/instrumental") }
 enum class LiveSpeechTrack(val pathSuffix: String) { ProviderVoice("/text-to-speech/leaderboard/provider-voice"), ControlledVoice("/text-to-speech/leaderboard/controlled-voice"), SpeechToSpeech("/speech-to-speech") }
 
-data class LiveLeaderboardEntry(
-    val rank: Int,
-    val name: String,
-    val creator: String,
-    val primaryMetricLabel: String,
-    val secondaryMetricLabel: String = "",
-    val openWeights: Boolean = false,
-    val paramsBillions: Double? = null,
-    val estimatedBytes: Long? = null,
-    val huggingFaceRepo: String? = null,
-    val searchQuery: String? = null,
-    val searchCategory: HubSearchCategory? = null,
-    val upstreamUrl: String? = null
-) {
+data class LiveLeaderboardEntry(val rank: Int, val name: String, val creator: String, val primaryMetricLabel: String, val secondaryMetricLabel: String = "", val openWeights: Boolean = false,
+    val paramsBillions: Double? = null, val estimatedBytes: Long? = null, val huggingFaceRepo: String? = null, val searchQuery: String? = null, val searchCategory: HubSearchCategory? = null,
+    val upstreamUrl: String? = null) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("rank", rank); put("name", name); put("creator", creator); put("primary", primaryMetricLabel); put("secondary", secondaryMetricLabel); put("openWeights", openWeights)
         paramsBillions?.let { put("paramsB", it) }
@@ -50,22 +39,13 @@ data class LiveLeaderboardEntry(
             primaryMetricLabel = o.optString("primary"), secondaryMetricLabel = o.optString("secondary"), openWeights = o.optBoolean("openWeights", false),
             paramsBillions = if (o.has("paramsB")) o.optDouble("paramsB").takeIf(Double::isFinite) else null,
             estimatedBytes = if (o.has("estBytes")) o.optLong("estBytes").takeIf { it > 0L } else null, huggingFaceRepo = o.optString("hfRepo").takeIf(String::isNotBlank),
-            searchQuery = o.optString("searchQuery").takeIf(String::isNotBlank),
-            searchCategory = o.optString("searchCat").takeIf(String::isNotBlank)?.let { runCatching { HubSearchCategory.valueOf(it) }.getOrNull() },
+            searchQuery = o.optString("searchQuery").takeIf(String::isNotBlank), searchCategory = o.optString("searchCat").takeIf(String::isNotBlank)?.let { runCatching { HubSearchCategory.valueOf(it) }.getOrNull() },
             upstreamUrl = o.optString("url").takeIf(String::isNotBlank))
     }
 }
 
-data class LiveLeaderboardSnapshot(
-    val boardId: String,
-    val source: LiveBoardSource,
-    val modality: BenchmarkModality,
-    val sourceUrl: String,
-    val fetchedAtMs: Long,
-    val entries: List<LiveLeaderboardEntry>,
-    val fromCache: Boolean = false,
-    val stale: Boolean = false
-) {
+data class LiveLeaderboardSnapshot(val boardId: String, val source: LiveBoardSource, val modality: BenchmarkModality, val sourceUrl: String, val fetchedAtMs: Long, val entries: List<LiveLeaderboardEntry>,
+    val fromCache: Boolean = false, val stale: Boolean = false) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("schemaVersion", 1); put("boardId", boardId); put("source", source.name); put("modality", modality.name); put("sourceUrl", sourceUrl); put("fetchedAtMs", fetchedAtMs)
         put("entries", JSONArray().apply { entries.forEach { put(it.toJson()) } })
@@ -91,11 +71,8 @@ object LiveLeaderboardClient {
     private val SAFE_CACHE_ID = Regex("[^a-z0-9_-]")
     private val PAREN_REGEX = Regex("""\s*\([^)]*\)""")
     private val PARAMS_REGEX = Regex("""(?i)\b(\d+(?:\.\d+)?)\s*B\b""")
-    fun boardId(
-        source: LiveBoardSource, modality: BenchmarkModality,
-        chatTier: LiveChatTier = LiveChatTier.Tiny, musicTrack: LiveMusicTrack = LiveMusicTrack.Vocals,
-        speechTrack: LiveSpeechTrack = LiveSpeechTrack.ControlledVoice, imageTrack: LiveImageTrack = LiveImageTrack.TextToImage
-    ): String = when (source) {
+    fun boardId(source: LiveBoardSource, modality: BenchmarkModality, chatTier: LiveChatTier = LiveChatTier.Tiny, musicTrack: LiveMusicTrack = LiveMusicTrack.Vocals,
+        speechTrack: LiveSpeechTrack = LiveSpeechTrack.ControlledVoice, imageTrack: LiveImageTrack = LiveImageTrack.TextToImage): String = when (source) {
         LiveBoardSource.ArtificialAnalysis -> when (modality) {
             BenchmarkModality.Chat -> "aa_chat_${chatTier.name.lowercase(Locale.ROOT)}"
             BenchmarkModality.Decision -> "aa_decision"
@@ -107,11 +84,8 @@ object LiveLeaderboardClient {
         }
         LiveBoardSource.JevDecisionIndex -> "jev_decision_v04"; LiveBoardSource.HfOpenLlm -> "hf_open_llm_10b"
     }
-    fun sourcePageUrl(
-        source: LiveBoardSource, modality: BenchmarkModality,
-        chatTier: LiveChatTier = LiveChatTier.Tiny, musicTrack: LiveMusicTrack = LiveMusicTrack.Vocals,
-        speechTrack: LiveSpeechTrack = LiveSpeechTrack.ControlledVoice, imageTrack: LiveImageTrack = LiveImageTrack.TextToImage
-    ): String = when (source) {
+    fun sourcePageUrl(source: LiveBoardSource, modality: BenchmarkModality, chatTier: LiveChatTier = LiveChatTier.Tiny, musicTrack: LiveMusicTrack = LiveMusicTrack.Vocals,
+        speechTrack: LiveSpeechTrack = LiveSpeechTrack.ControlledVoice, imageTrack: LiveImageTrack = LiveImageTrack.TextToImage): String = when (source) {
         LiveBoardSource.ArtificialAnalysis -> when (modality) {
             BenchmarkModality.Chat -> "$AA_BASE${chatTier.pathSuffix}"
             BenchmarkModality.Decision -> "$AA_BASE/evaluations/artificial-analysis-decision-index"
@@ -121,18 +95,14 @@ object LiveLeaderboardClient {
             BenchmarkModality.Speech -> "$AA_BASE${speechTrack.pathSuffix}"
             BenchmarkModality.Transcribe -> "$AA_BASE/speech-to-text"
         }
-        LiveBoardSource.JevDecisionIndex -> "https://huggingface.co/spaces/multimodalart/jev-decision-index"
-        LiveBoardSource.HfOpenLlm -> "https://huggingface.co/spaces/open-llm-leaderboard/open_llm_leaderboard"
+        LiveBoardSource.JevDecisionIndex -> "https://huggingface.co/spaces/multimodalart/jev-decision-index"; LiveBoardSource.HfOpenLlm -> "https://huggingface.co/spaces/open-llm-leaderboard/open_llm_leaderboard"
     }
     fun readCached(context: Context, boardId: String): LiveLeaderboardSnapshot? {
         val file = cacheFile(context, boardId); return if (file.isFile) runCatching { LiveLeaderboardSnapshot.fromJson(JSONObject(file.readText())) }.getOrNull() else null
     }
-    suspend fun loadBoard(
-        context: Context, source: LiveBoardSource, modality: BenchmarkModality, hubSettings: HubSettings,
-        chatTier: LiveChatTier = LiveChatTier.Tiny, musicTrack: LiveMusicTrack = LiveMusicTrack.Vocals,
-        speechTrack: LiveSpeechTrack = LiveSpeechTrack.ControlledVoice, imageTrack: LiveImageTrack = LiveImageTrack.TextToImage,
-        forceRefresh: Boolean = false
-    ): Result<LiveLeaderboardSnapshot> = withContext(Dispatchers.IO) {
+    suspend fun loadBoard(context: Context, source: LiveBoardSource, modality: BenchmarkModality, hubSettings: HubSettings, chatTier: LiveChatTier = LiveChatTier.Tiny, musicTrack: LiveMusicTrack = LiveMusicTrack.Vocals,
+        speechTrack: LiveSpeechTrack = LiveSpeechTrack.ControlledVoice, imageTrack: LiveImageTrack = LiveImageTrack.TextToImage, forceRefresh: Boolean = false
+        ): Result<LiveLeaderboardSnapshot> = withContext(Dispatchers.IO) {
         val id = boardId(source, modality, chatTier, musicTrack, speechTrack, imageTrack); val cached = readCached(context, id); val now = System.currentTimeMillis()
         if (!forceRefresh && cached != null && now - cached.fetchedAtMs in 0..CACHE_TTL_MS) { return@withContext Result.success(cached.copy(fromCache = true, stale = false)) }
         val fetched = runCatching {
@@ -183,8 +153,7 @@ object LiveLeaderboardClient {
         for (redirects in 0 until 5) {
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false; connectTimeout = 20_000; readTimeout = 25_000; requestMethod = "GET"; setRequestProperty("User-Agent", USER_AGENT)
-                setRequestProperty("Accept", "text/html,application/json;q=0.9,*/*;q=0.8"); setRequestProperty("Accept-Language", "en-US,en;q=0.9")
-                setRequestProperty("Connection", "close")
+                setRequestProperty("Accept", "text/html,application/json;q=0.9,*/*;q=0.8"); setRequestProperty("Accept-Language", "en-US,en;q=0.9"); setRequestProperty("Connection", "close")
             }
             try {
                 val code = conn.responseCode
@@ -243,8 +212,7 @@ object LiveLeaderboardClient {
             } else { pos = hit + needle.length }
         }
     }
-    private fun JSONObject.optFiniteDouble(key: String, positiveOnly: Boolean = false): Double? =
-        if (has(key) && !isNull(key)) optDouble(key, Double.NaN).takeIf { it.isFinite() && (!positiveOnly || it > 0.0) } else null
+    private fun JSONObject.optFiniteDouble(key: String, positiveOnly: Boolean = false): Double? = if (has(key) && !isNull(key)) optDouble(key, Double.NaN).takeIf { it.isFinite() && (!positiveOnly || it > 0.0) } else null
     private fun JSONObject.optNonNullString(key: String): String? = if (isNull(key)) null else optString(key).takeIf(String::isNotBlank)
     private fun fmtB(b: Double): String = String.format(Locale.US, if (b >= 10.0) "%.0fB" else "%.1fB", b)
     internal fun parseAaOpenSourceModels(html: String, tier: LiveChatTier): List<LiveLeaderboardEntry> {
@@ -253,16 +221,13 @@ object LiveLeaderboardClient {
         data class RawLlm(val slug: String, val name: String, val creator: String, val paramsB: Double?, val activeB: Double?, val ctxTokens: Long, val index: Double?, val score: Double?, val reasoning: Boolean, val weightsUrl: String?)
         val seen = HashSet<String>(); val items = ArrayList<RawLlm>()
         for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue; val slug = obj.optString("slug").ifBlank { obj.optString("id") }
-            val name = obj.optString("shortName").ifBlank { obj.optString("name") }
+            val obj = array.optJSONObject(i) ?: continue; val slug = obj.optString("slug").ifBlank { obj.optString("id") }; val name = obj.optString("shortName").ifBlank { obj.optString("name") }
             if (name.isBlank() || !seen.add(slug.ifBlank { name })) continue
             val creator = obj.optJSONObject("modelCreator")?.optString("name").orEmpty().ifBlank { obj.optJSONObject("creator")?.optString("name").orEmpty() }
             items += RawLlm(slug, name, creator, obj.optFiniteDouble("parameters", true), obj.optFiniteDouble("inferenceParametersActiveBillions", true), obj.optLong("contextWindowTokens", 0L), obj.optFiniteDouble("intelligenceIndex"), obj.optFiniteDouble("score"), obj.optBoolean("isReasoning", false), obj.optNonNullString("modelWeightsSourceUrl"))
         }
-        return items.sortedWith(
-            compareByDescending<RawLlm> { it.score != null }.thenByDescending { it.score ?: -1.0 }
-                .thenByDescending { it.index != null }.thenByDescending { it.index ?: -1.0 }
-        ).take(40).mapIndexed { pos, item ->
+        return items.sortedWith(compareByDescending<RawLlm> { it.score != null }.thenByDescending { it.score ?: -1.0 } .thenByDescending { it.index != null }.thenByDescending { it.index ?: -1.0 }
+            ).take(40).mapIndexed { pos, item ->
             val primary = when {
                 item.score != null && item.index != null -> String.format(Locale.US, "AA Score %.0f · Intel %.1f", item.score, item.index)
                 item.score != null -> String.format(Locale.US, "AA Score %.0f", item.score)
@@ -315,8 +280,7 @@ object LiveLeaderboardClient {
             BenchmarkModality.Music -> HubSearchCategory.MusicAudio; BenchmarkModality.Speech -> HubSearchCategory.SpeechTts; else -> HubSearchCategory.GgufChat
         }
         return rows.sortedWith(compareBy<RawArena> { it.rank }.thenByDescending { it.elo }).mapIndexed { idx, row ->
-            val isOpen = row.owFlag || row.owUrl != null
-            val matched = if (isOpen) ModelBenchmarkCatalog.matchRepoOrName(row.name) ?: row.owUrl?.let(ModelBenchmarkCatalog::matchRepoOrName) else null
+            val isOpen = row.owFlag || row.owUrl != null; val matched = if (isOpen) ModelBenchmarkCatalog.matchRepoOrName(row.name) ?: row.owUrl?.let(ModelBenchmarkCatalog::matchRepoOrName) else null
             val paramsB = parseParamsFromName(row.name); val sec = if (row.appearances > 0) String.format(Locale.US, "%,d votes", row.appearances) else ""
             LiveLeaderboardEntry(idx + 1, row.name, row.creator, String.format(Locale.US, "ELO %.0f", row.elo), sec, isOpen, paramsB, paramsB?.let { (it * 650_000_000.0).toLong() }, matched?.recommendedRepo, if (isOpen) cleanSearchQuery(row.name) else null, if (isOpen) (matched?.searchCategory ?: defaultCat) else null, row.modelUrl?.let { if (it.startsWith("http")) it else "$AA_BASE$it" } ?: sourcePageUrl(LiveBoardSource.ArtificialAnalysis, modality))
         }
@@ -385,22 +349,18 @@ object LiveLeaderboardClient {
             for (i in 0 until minOf(45, sorted.size)) add(i + 1 to sorted[i])
             for (i in 45 until sorted.size) {
                 val r = sorted[i]; val low = "${r.name} ${r.engine}".lowercase(Locale.ROOT)
-                if ((low.contains("onejev1.6-4b") || low.contains("onejev1.6-0.8b") || low.contains("onejev1.6-9b") || low.contains("elephant")) && topIds.add(r.engine)) {
-                    add(i + 1 to r)
-                }
+                if ((low.contains("onejev1.6-4b") || low.contains("onejev1.6-0.8b") || low.contains("onejev1.6-9b") || low.contains("elephant")) && topIds.add(r.engine)) { add(i + 1 to r) }
             }
         }
         return indexed.map { (fullRank, row) ->
             val low = "${row.name} ${row.engine}".lowercase(Locale.ROOT); val hfRepo = decisionRepoFor(low)
-            val isOpen = hfRepo != null || listOf("onejev", "glide", "qwen", "gemma", "llama", "mammoth", "bison").any { it in low }
-            val paramsB = parseParamsFromName(row.name) ?: parseParamsFromName(row.engine)
+            val isOpen = hfRepo != null || listOf("onejev", "glide", "qwen", "gemma", "llama", "mammoth", "bison").any { it in low }; val paramsB = parseParamsFromName(row.name) ?: parseParamsFromName(row.engine)
             val sec = listOfNotNull(row.pubScore?.let { String.format(Locale.US, "Public %.1f", it) }, paramsB?.let(::fmtB)).joinToString(" · ")
             LiveLeaderboardEntry(fullRank, row.name, if (row.rankTie > 0) "Rank #${row.rankTie} (tied)" else "", String.format(Locale.US, "DI v0.4 %.1f", row.score), sec, isOpen, paramsB, paramsB?.let { (it * 650_000_000.0).toLong() }, hfRepo, if (isOpen) cleanSearchQuery(row.name) else null, if (isOpen) HubSearchCategory.DecisionGguf else null, "https://huggingface.co/spaces/multimodalart/jev-decision-index")
         }
     }
     internal fun parseHfOpenLlmLeaderboard(jsonText: String): List<LiveLeaderboardEntry> {
-        val rows = runCatching { JSONObject(jsonText) }.getOrNull()?.optJSONArray("rows") ?: return emptyList()
-        val seen = HashSet<String>(); val results = ArrayList<LiveLeaderboardEntry>()
+        val rows = runCatching { JSONObject(jsonText) }.getOrNull()?.optJSONArray("rows") ?: return emptyList(); val seen = HashSet<String>(); val results = ArrayList<LiveLeaderboardEntry>()
         for (i in 0 until rows.length()) {
             val rowObj = rows.optJSONObject(i)?.optJSONObject("row") ?: continue
             if (!rowObj.optBoolean("Available on the hub", true)) continue

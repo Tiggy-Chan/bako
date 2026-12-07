@@ -251,9 +251,7 @@ bool DecisionLlm::load(std::string& error) {
             const auto digest = file.value("sha256", "");
             verified = verified && required.count(path) == 1 && paths.insert(path).second && file.value("size", 0LL) > 0 && digest.size() == 64 &&
                 digest.find_first_not_of("0123456789abcdef") == std::string::npos;
-            if (path == "elephant-1.Q4_K_M.gguf") {
-                verified = verified && digest == "764ef1834ffe7721f11ff7ed2ba42c3616140493b7505e2928eee057496c95a4" && file.value("size", 0LL) == 5629109376LL;
-            }
+            if (path == "elephant-1.Q4_K_M.gguf") { verified = verified && digest == "764ef1834ffe7721f11ff7ed2ba42c3616140493b7505e2928eee057496c95a4" && file.value("size", 0LL) == 5629109376LL; }
         }
         verified = verified && paths == required;
         if (!verified) { error = "缺少已校验的 Elephant GGUF 模型"; return false; }

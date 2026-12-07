@@ -12,15 +12,8 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-data class SavedRemotePeer(
-    val id: String,
-    val serverId: String,
-    val deviceName: String,
-    val baseUrl: String,
-    val soc: String = "",
-    val modalities: List<String> = emptyList(),
-    val addedAtMs: Long = System.currentTimeMillis()
-) {
+data class SavedRemotePeer(val id: String, val serverId: String, val deviceName: String, val baseUrl: String, val soc: String = "", val modalities: List<String> = emptyList(),
+    val addedAtMs: Long = System.currentTimeMillis()) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("serverId", serverId); put("deviceName", deviceName); put("baseUrl", baseUrl); put("soc", soc)
         put("modalities", JSONArray().apply { modalities.forEach { put(it) } }); put("addedAtMs", addedAtMs)
@@ -50,19 +43,9 @@ sealed interface PeerPairingPhase {
     data class Error(val message: String) : PeerPairingPhase
 }
 
-data class ComputeTargetUiState(
-    val target: ComputeTarget = ComputeTarget.Local,
-    val savedPeers: List<SavedRemotePeer> = emptyList(),
-    val discoveredPeers: List<DiscoveredBakoPeer> = emptyList(),
-    val scanningNearby: Boolean = false,
-    val activeRemoteModels: List<LocalApiModelInfo> = emptyList(),
-    val activeRemoteVoiceProfiles: List<SpeechVoiceProfile> = emptyList(),
-    val activeRemoteOnline: Boolean = false,
-    val activeRemoteLatencyMs: Long? = null,
-    val activeRemoteError: String? = null,
-    val pairingPhase: PeerPairingPhase = PeerPairingPhase.Idle,
-    val pendingConnectUri: BakoConnectUri? = null
-) {
+data class ComputeTargetUiState(val target: ComputeTarget = ComputeTarget.Local, val savedPeers: List<SavedRemotePeer> = emptyList(), val discoveredPeers: List<DiscoveredBakoPeer> = emptyList(),
+    val scanningNearby: Boolean = false, val activeRemoteModels: List<LocalApiModelInfo> = emptyList(), val activeRemoteVoiceProfiles: List<SpeechVoiceProfile> = emptyList(), val activeRemoteOnline: Boolean = false,
+    val activeRemoteLatencyMs: Long? = null, val activeRemoteError: String? = null, val pairingPhase: PeerPairingPhase = PeerPairingPhase.Idle, val pendingConnectUri: BakoConnectUri? = null) {
     val activeRemotePeer: SavedRemotePeer? get() = (target as? ComputeTarget.Remote)?.let { t -> savedPeers.firstOrNull { it.id == t.peerId } }
     val isRemoteActive: Boolean get() = activeRemotePeer != null; val remoteModalities: Set<String>
         get() = buildSet {
@@ -108,8 +91,7 @@ object ComputeTargetManager {
                     val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE); val saved = parseSavedPeers(prefs.getString(KEY_PEERS, null))
                     val activeId = prefs.getString(KEY_ACTIVE_PEER_ID, null)?.takeIf { id -> saved.any { it.id == id } }
                     val target = if (activeId != null) ComputeTarget.Remote(activeId) else ComputeTarget.Local; _state.update { it.copy(target = target, savedPeers = saved) }
-                    val nsd = NsdPeerDiscoverer(ctx, localServerIdProvider); discoverer = nsd
-                    discoveryCollector = scope.launch { nsd.peers.collect { list -> _state.update { it.copy(discoveredPeers = list) } } }
+                    val nsd = NsdPeerDiscoverer(ctx, localServerIdProvider); discoverer = nsd; discoveryCollector = scope.launch { nsd.peers.collect { list -> _state.update { it.copy(discoveredPeers = list) } } }
                     scanningCollector = scope.launch { nsd.scanning.collect { flag -> _state.update { it.copy(scanningNearby = flag) } } }; initialized = true
                     if (activeId != null) { refreshActivePeer(ctx) }
                 }
@@ -135,40 +117,31 @@ object ComputeTargetManager {
     }
     fun stopNearbyDiscovery() { discoverer?.stopDiscovery() }
     fun handleIncomingConnectUri(context: Context, rawUri: String): Boolean {
-        ensureInitialized(context); val parsed = BakoConnectUri.parse(rawUri) ?: return false
-        _state.update { it.copy(pendingConnectUri = parsed, pairingPhase = PeerPairingPhase.Idle) }; return true
+        ensureInitialized(context); val parsed = BakoConnectUri.parse(rawUri) ?: return false; _state.update { it.copy(pendingConnectUri = parsed, pairingPhase = PeerPairingPhase.Idle) }; return true
     }
     fun dismissPendingConnectUri() { _state.update { it.copy(pendingConnectUri = null) } }
     fun clearPairingStatus() { _state.update { it.copy(pairingPhase = PeerPairingPhase.Idle) } }
     fun selectLocal(context: Context) {
         ensureInitialized(context)
         activeClientInstance?.cancelCurrent()
-        activeClientInstance = null; activeClientPeerId = null; context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().remove(KEY_ACTIVE_PEER_ID).apply()
+        activeClientInstance = null; activeClientPeerId = null; context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove(KEY_ACTIVE_PEER_ID).apply()
         _state.update {
-            it.copy(target = ComputeTarget.Local, activeRemoteModels = emptyList(), activeRemoteVoiceProfiles = emptyList(), activeRemoteOnline = false, activeRemoteLatencyMs = null,
-                activeRemoteError = null)
+            it.copy(target = ComputeTarget.Local, activeRemoteModels = emptyList(), activeRemoteVoiceProfiles = emptyList(), activeRemoteOnline = false, activeRemoteLatencyMs = null, activeRemoteError = null)
         }
     }
     fun selectRemotePeer(context: Context, peerId: String) {
         ensureInitialized(context)
         if (_state.value.savedPeers.none { it.id == peerId }) return
-        activeClientInstance = null; activeClientPeerId = null; context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putString(KEY_ACTIVE_PEER_ID, peerId).apply()
+        activeClientInstance = null; activeClientPeerId = null; context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_ACTIVE_PEER_ID, peerId).apply()
         _state.update { it.copy(target = ComputeTarget.Remote(peerId), activeRemoteError = null) }; refreshActivePeer(context)
     }
     fun removeSavedPeer(context: Context, peerId: String) {
         ensureInitialized(context); val ctx = context.applicationContext; EncryptedSecretStore.deleteSecret(ctx, "$SECRET_PREFIX$peerId")
-        val remaining = _state.value.savedPeers.filterNot { it.id == peerId }; persistSavedPeers(ctx, remaining)
-        val wasActive = (_state.value.target as? ComputeTarget.Remote)?.peerId == peerId
+        val remaining = _state.value.savedPeers.filterNot { it.id == peerId }; persistSavedPeers(ctx, remaining); val wasActive = (_state.value.target as? ComputeTarget.Remote)?.peerId == peerId
         if (wasActive) { selectLocal(ctx) }
         _state.update { it.copy(savedPeers = remaining) }
     }
-    fun connectAndPair(
-        context: Context,
-        connectUri: BakoConnectUri,
-        manualApiToken: String? = null
-    ) {
+    fun connectAndPair(context: Context, connectUri: BakoConnectUri, manualApiToken: String? = null) {
         ensureInitialized(context); val ctx = context.applicationContext
         pairingJob?.cancel()
         pairingJob = scope.launch {
@@ -180,16 +153,14 @@ object ComputeTargetManager {
             }
             val resolvedToken: String; val resolvedPeerId: String; val resolvedName: String; val resolvedServerId: String
             if (!manualApiToken.isNullOrBlank()) {
-                resolvedToken = manualApiToken.trim(); resolvedPeerId = info.serverId.ifBlank { "peer_${UUID.randomUUID().toString().take(8)}" }; resolvedName = info.deviceName
-                resolvedServerId = info.serverId
+                resolvedToken = manualApiToken.trim(); resolvedPeerId = info.serverId.ifBlank { "peer_${UUID.randomUUID().toString().take(8)}" }; resolvedName = info.deviceName; resolvedServerId = info.serverId
             } else {
                 val pairRes = RemoteBakoClient.requestPairing(rawBaseUrl = connectUri.baseUrl, clientName = localDeviceDisplayName(), clientDeviceId = localDeviceId(ctx),
                     pairCode = connectUri.pairCode, onWaitingApproval = { _state.update { it.copy(pairingPhase = PeerPairingPhase.WaitingOwnerApproval(info.deviceName)) } })
                 val paired = pairRes.getOrElse { err ->
                     // Fallback when peer does not require auth and doesn't support pairing
                     if (!info.authRequired && !info.pairingEnabled) {
-                        RemotePairResult(peerId = info.serverId.ifBlank { "peer_${UUID.randomUUID().toString().take(8)}" }, token = "", deviceName = info.deviceName,
-                            serverId = info.serverId)
+                        RemotePairResult(peerId = info.serverId.ifBlank { "peer_${UUID.randomUUID().toString().take(8)}" }, token = "", deviceName = info.deviceName, serverId = info.serverId)
                     } else {
                         _state.update { it.copy(pairingPhase = PeerPairingPhase.Error(err.message ?: "配对失败")) }
                         return@launch
@@ -198,8 +169,7 @@ object ComputeTargetManager {
                 resolvedToken = paired.token; resolvedPeerId = paired.peerId.ifBlank { "peer_${UUID.randomUUID().toString().take(8)}" }
                 resolvedName = paired.deviceName.ifBlank { info.deviceName }; resolvedServerId = paired.serverId.ifBlank { info.serverId }
             }
-            val peer = SavedRemotePeer(id = resolvedPeerId, serverId = resolvedServerId, deviceName = resolvedName, baseUrl = connectUri.baseUrl, soc = info.soc,
-                modalities = info.modalities)
+            val peer = SavedRemotePeer(id = resolvedPeerId, serverId = resolvedServerId, deviceName = resolvedName, baseUrl = connectUri.baseUrl, soc = info.soc, modalities = info.modalities)
             if (resolvedToken.isNotBlank()) {
                 EncryptedSecretStore.putSecret(ctx, "$SECRET_PREFIX${peer.id}", resolvedToken)
             } else { EncryptedSecretStore.deleteSecret(ctx, "$SECRET_PREFIX${peer.id}") }
@@ -210,8 +180,7 @@ object ComputeTargetManager {
     fun refreshActivePeer(context: Context) {
         ensureInitialized(context); val ctx = context.applicationContext; val peer = _state.value.activeRemotePeer ?: return
         scope.launch {
-            val t0 = System.currentTimeMillis(); val infoRes = RemoteBakoClient.probePeerInfo(peer.baseUrl); val latency = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-            val info = infoRes.getOrNull()
+            val t0 = System.currentTimeMillis(); val infoRes = RemoteBakoClient.probePeerInfo(peer.baseUrl); val latency = (System.currentTimeMillis() - t0).coerceAtLeast(1L); val info = infoRes.getOrNull()
             if (info == null) {
                 _state.update { it.copy(activeRemoteOnline = false, activeRemoteLatencyMs = null, activeRemoteError = infoRes.exceptionOrNull()?.message ?: "远端设备离线") }
                 return@launch
@@ -221,32 +190,23 @@ object ComputeTargetManager {
                 _state.update { it.copy(activeRemoteOnline = false, activeRemoteLatencyMs = latency, activeRemoteError = err.message ?: "无法读取远端模型列表（Token 可能已撤销）") }
                 return@launch
             }
-            val updatedPeer = peer.copy(deviceName = info.deviceName.ifBlank { peer.deviceName }, soc = info.soc.ifBlank { peer.soc },
-                modalities = (models.map { it.modality } + info.modalities).distinct())
+            val updatedPeer = peer.copy(deviceName = info.deviceName.ifBlank { peer.deviceName }, soc = info.soc.ifBlank { peer.soc }, modalities = (models.map { it.modality } + info.modalities).distinct())
             val peers = _state.value.savedPeers.map { if (it.id == peer.id) updatedPeer else it }; persistSavedPeers(ctx, peers)
-            _state.update {
-                it.copy(savedPeers = peers, activeRemoteModels = models, activeRemoteVoiceProfiles = voices, activeRemoteOnline = true, activeRemoteLatencyMs = latency,
-                    activeRemoteError = null)
-            }
+            _state.update { it.copy(savedPeers = peers, activeRemoteModels = models, activeRemoteVoiceProfiles = voices, activeRemoteOnline = true, activeRemoteLatencyMs = latency, activeRemoteError = null) }
         }
     }
     fun activeClient(context: Context? = appContext): RemoteBakoClient? {
         val ctx = context?.applicationContext ?: appContext ?: return null; val peer = _state.value.activeRemotePeer ?: return null; val cached = activeClientInstance
         if (cached != null && activeClientPeerId == peer.id) return cached
         val token = EncryptedSecretStore.getSecret(ctx, "$SECRET_PREFIX${peer.id}").orEmpty()
-        val client = RemoteBakoClient(rawBaseUrl = peer.baseUrl, apiToken = token, cacheDir = File(ctx.cacheDir, "remote-peer-cache"))
-        activeClientInstance = client; activeClientPeerId = peer.id; return client
+        val client = RemoteBakoClient(rawBaseUrl = peer.baseUrl, apiToken = token, cacheDir = File(ctx.cacheDir, "remote-peer-cache")); activeClientInstance = client; activeClientPeerId = peer.id; return client
     }
     fun backendFor(context: Context): LocalApiBackend { return activeClient(context) ?: LocalMultimodalRuntime.get(context) }
     private fun persistSavedPeers(context: Context, peers: List<SavedRemotePeer>) {
-        val raw = JSONArray().apply { peers.forEach { put(it.toJson()) } }.toString(); context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putString(KEY_PEERS, raw).apply()
+        val raw = JSONArray().apply { peers.forEach { put(it.toJson()) } }.toString(); context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_PEERS, raw).apply()
     }
     private fun parseSavedPeers(raw: String?): List<SavedRemotePeer> {
         if (raw.isNullOrBlank()) return emptyList()
-        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-        return (0 until arr.length()).mapNotNull { i ->
-            arr.optJSONObject(i)?.let(SavedRemotePeer::fromJson)
-        }
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList(); return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(SavedRemotePeer::fromJson) }
     }
 }

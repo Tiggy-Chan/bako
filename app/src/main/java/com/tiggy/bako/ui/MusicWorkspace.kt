@@ -74,15 +74,8 @@ private sealed interface MusicBlock {
     }
 }
 
-@Composable fun MusicWorkspace(
-    state: QwenUiState,
-    viewModel: QwenViewModel,
-    onMenu: (() -> Unit)?,
-    onModels: () -> Unit,
-    onSwitchMode: (() -> Unit)? = null
-) {
-    val settings = state.musicSettings; val task = state.musicTask; val activeCustomModel = state.customMusicModels.firstOrNull { it.id == settings.modelId }
-    val modelLabel = activeCustomModel?.name ?: "YuE2-3B"
+@Composable fun MusicWorkspace(state: QwenUiState, viewModel: QwenViewModel, onMenu: (() -> Unit)?, onModels: () -> Unit, onSwitchMode: (() -> Unit)? = null) {
+    val settings = state.musicSettings; val task = state.musicTask; val activeCustomModel = state.customMusicModels.firstOrNull { it.id == settings.modelId }; val modelLabel = activeCustomModel?.name ?: "YuE2-3B"
     // Stats model files, so check once per visit and after each job or model change rather than on every recomposition.
     val missing = remember(task.running, state.yue2ModelStatus, settings.modelId, state.customMusicModels) { viewModel.musicMissingComponents() }
     val ready = missing.isEmpty(); var sheet by remember { mutableStateOf<MusicSheet?>(null) }; var scoreTrack by remember { mutableStateOf<MusicTrack?>(null) }
@@ -131,12 +124,8 @@ private sealed interface MusicBlock {
                 }
             }
         } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = inner.calculateTopPadding() + 12.dp, bottom = inner.calculateBottomPadding() + 12.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = inner.calculateTopPadding() + 12.dp, bottom = inner.calculateBottomPadding() + 12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 if (!ready) { item(key = "model-note") { ReadingColumn { MusicModelNote(modelLabel, missing, onModels) } } }
                 items(blocks, key = { it.key }) { block ->
                     ReadingColumn {
@@ -160,14 +149,7 @@ private sealed interface MusicBlock {
         }
     }
     when (sheet) {
-        MusicSheet.Model -> MusicModelSheet(
-            state = state,
-            onSelect = { modelId ->
-                viewModel.selectMusicModel(modelId); sheet = null
-            },
-            onManage = { sheet = null; onModels() },
-            onDismiss = { sheet = null }
-        )
+        MusicSheet.Model -> MusicModelSheet(state = state, onSelect = { modelId -> viewModel.selectMusicModel(modelId); sheet = null }, onManage = { sheet = null; onModels() }, onDismiss = { sheet = null })
         MusicSheet.Lyrics -> MusicLyricsSheet(settings, viewModel) { sheet = null }
         MusicSheet.Params -> MusicParamsSheet(settings, viewModel) { sheet = null }
         null -> Unit
@@ -202,30 +184,18 @@ private sealed interface MusicBlock {
     }
 }
 
-@Composable private fun MusicModelSheet(
-    state: QwenUiState,
-    onSelect: (String) -> Unit,
-    onManage: () -> Unit,
-    onDismiss: () -> Unit
-) {
+@Composable private fun MusicModelSheet(state: QwenUiState, onSelect: (String) -> Unit, onManage: () -> Unit, onDismiss: () -> Unit) {
     val currentLabel = tr(R.string.common_current)
     OmniSheet(tr(R.string.music_models_title), onDismiss) {
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-            SettingRow(
-                title = tr(R.string.common_builtin_tag, "YuE2-3B"),
-                detail = if (state.yue2ModelStatus?.ready == true) tr(R.string.music_builtin_ready) else tr(R.string.common_not_downloaded),
-                onClick = { onSelect("") }
-            ) {
+            SettingRow(title = tr(R.string.common_builtin_tag, "YuE2-3B"), detail = if (state.yue2ModelStatus?.ready == true) tr(R.string.music_builtin_ready) else tr(R.string.common_not_downloaded),
+                onClick = { onSelect("") }) {
                 if (state.musicSettings.modelId.isBlank()) { Icon(Icons.Outlined.Check, currentLabel, tint = OmniColors.Accent, modifier = Modifier.size(20.dp)) }
             }
             if (state.customMusicModels.isNotEmpty()) {
                 SectionLabel(tr(R.string.common_community_downloaded))
                 state.customMusicModels.forEach { model ->
-                    SettingRow(
-                        title = model.name,
-                        detail = "${model.repo} · ${formatBytesCompact(model.totalBytes)}",
-                        onClick = { onSelect(model.id) }
-                    ) {
+                    SettingRow(title = model.name, detail = "${model.repo} · ${formatBytesCompact(model.totalBytes)}", onClick = { onSelect(model.id) }) {
                         if (state.musicSettings.modelId == model.id) { Icon(Icons.Outlined.Check, currentLabel, tint = OmniColors.Accent, modifier = Modifier.size(20.dp)) }
                     }
                 }
@@ -235,18 +205,8 @@ private sealed interface MusicBlock {
     }
 }
 
-@Composable private fun MusicTrackBlock(
-    track: MusicTrack,
-    loaded: Boolean,
-    playing: Boolean,
-    positionMs: Int,
-    durationMs: Int,
-    onPlay: () -> Unit,
-    onSeek: (Int) -> Unit,
-    onScore: () -> Unit,
-    onReuse: () -> Unit,
-    onDelete: () -> Unit
-) {
+@Composable private fun MusicTrackBlock(track: MusicTrack, loaded: Boolean, playing: Boolean, positionMs: Int, durationMs: Int, onPlay: () -> Unit, onSeek: (Int) -> Unit, onScore: () -> Unit, onReuse: () -> Unit,
+    onDelete: () -> Unit) {
     val context = LocalContext.current; val scope = rememberCoroutineScope(); val untitled = tr(R.string.music_untitled); val shareTitle = tr(R.string.music_share_title)
     val exportingM4aToast = tr(R.string.export_converting_m4a); val exportFailedFmt = tr(R.string.export_failed_fmt, "%s")
     var showShareMenu by remember(track.id) { mutableStateOf(false) }; val isWav = track.audioPath.endsWith(".wav", ignoreCase = true); val pauseLabel = tr(R.string.common_pause)
@@ -257,17 +217,12 @@ private sealed interface MusicBlock {
             Text(title, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.End).padding(end = 4.dp))
         }
         RequestBubble(track.style.ifBlank { title })
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = OmniColors.Surface,
-            border = BorderStroke(0.5.dp, OmniColors.Line)
-        ) {
+        Surface(shape = RoundedCornerShape(14.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line)) {
             Column(Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(onClick = onPlay, shape = CircleShape, color = OmniColors.Accent, modifier = Modifier.size(44.dp)) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playing) "$pauseLabel $title" else "$playLabel $title", tint = OmniColors.OnAccent,
-                                modifier = Modifier.size(24.dp))
+                            Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playing) "$pauseLabel $title" else "$playLabel $title", tint = OmniColors.OnAccent, modifier = Modifier.size(24.dp))
                         }
                     }
                     Spacer(Modifier.width(12.dp))
@@ -276,18 +231,11 @@ private sealed interface MusicBlock {
                         Text(musicTrackMetadata(track), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (!track.abcScore.isNullOrBlank()) {
-                        IconButton(onClick = onScore, modifier = Modifier.size(44.dp)) {
-                            Icon(Icons.Outlined.Piano, "$scoreLabel · $title", tint = OmniColors.Muted, modifier = Modifier.size(20.dp))
-                        }
+                        IconButton(onClick = onScore, modifier = Modifier.size(44.dp)) { Icon(Icons.Outlined.Piano, "$scoreLabel · $title", tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
                     }
-                    IconButton(onClick = onReuse, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.Outlined.Replay, tr(R.string.music_reuse), tint = OmniColors.Muted, modifier = Modifier.size(20.dp))
-                    }
+                    IconButton(onClick = onReuse, modifier = Modifier.size(44.dp)) { Icon(Icons.Outlined.Replay, tr(R.string.music_reuse), tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
                     Box {
-                        IconButton(
-                            onClick = { if (isWav) showShareMenu = true else shareMusicTrack(context, track, shareTitle) },
-                            modifier = Modifier.size(44.dp)
-                        ) {
+                        IconButton(onClick = { if (isWav) showShareMenu = true else shareMusicTrack(context, track, shareTitle) }, modifier = Modifier.size(44.dp)) {
                             Icon(Icons.Outlined.Share, "$shareLabel $title", tint = OmniColors.Muted, modifier = Modifier.size(20.dp))
                         }
                         if (isWav) {
@@ -299,10 +247,8 @@ private sealed interface MusicBlock {
                                         scope.launch {
                                             Toast.makeText(context, exportingM4aToast, Toast.LENGTH_SHORT).show()
                                             runCatching {
-                                                val src = File(track.audioPath)
-                                                val cached = File(MediaExportBridge.exportDir(context), "${src.nameWithoutExtension}_${src.lastModified()}.m4a")
-                                                val m4a = if (cached.isFile && cached.length() > 0L) cached else MediaExportBridge.exportWavToM4a(src, cached)
-                                                shareMediaFile(context, m4a, "audio/mp4", shareTitle)
+                                                val src = File(track.audioPath); val cached = File(MediaExportBridge.exportDir(context), "${src.nameWithoutExtension}_${src.lastModified()}.m4a")
+                                                val m4a = if (cached.isFile && cached.length() > 0L) cached else MediaExportBridge.exportWavToM4a(src, cached); shareMediaFile(context, m4a, "audio/mp4", shareTitle)
                                             }.onFailure { err ->
                                                 Toast.makeText(context, String.format(exportFailedFmt, err.message ?: ""), Toast.LENGTH_LONG).show()
                                             }
@@ -314,9 +260,7 @@ private sealed interface MusicBlock {
                         }
                     }
                     if (!track.id.startsWith("preset_")) {
-                        IconButton(onClick = onDelete, modifier = Modifier.size(44.dp)) {
-                            Icon(Icons.Outlined.DeleteOutline, "$deleteLabel $title", tint = OmniColors.Muted, modifier = Modifier.size(20.dp))
-                        }
+                        IconButton(onClick = onDelete, modifier = Modifier.size(44.dp)) { Icon(Icons.Outlined.DeleteOutline, "$deleteLabel $title", tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
                     }
                 }
                 if (loaded) { MusicPlaybackBar(positionMs, durationMs, onSeek, Modifier.padding(end = 6.dp)) }
@@ -347,13 +291,7 @@ private sealed interface MusicBlock {
     }
 }
 
-@Composable private fun MusicJobBlock(
-    job: MusicJob,
-    active: Boolean,
-    latest: Boolean,
-    task: TaskUiState,
-    onCancel: () -> Unit
-) {
+@Composable private fun MusicJobBlock(job: MusicJob, active: Boolean, latest: Boolean, task: TaskUiState, onCancel: () -> Unit) {
     val failed = job.state == "failed"; val title = job.settings.title.trim()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (title.isNotEmpty()) { Text(title, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.End).padding(end = 4.dp)) }
@@ -369,21 +307,17 @@ private sealed interface MusicBlock {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(musicTemplates) { template ->
-                    ComposerChip(localized.getString(template.nameRes),
-                        onClick = { viewModel.setMusicStyle(template.style); viewModel.setMusicBpm(template.bpm); viewModel.setMusicLyrics(template.lyrics) },
+                    ComposerChip(localized.getString(template.nameRes), onClick = { viewModel.setMusicStyle(template.style); viewModel.setMusicBpm(template.bpm); viewModel.setMusicLyrics(template.lyrics) },
                         selected = settings.style == template.style)
                 }
             }
-            OmniTextField(value = settings.title, onValueChange = viewModel::setMusicTitle, label = tr(R.string.music_title_label), placeholder = tr(R.string.music_untitled),
-                modifier = Modifier.fillMaxWidth())
+            OmniTextField(value = settings.title, onValueChange = viewModel::setMusicTitle, label = tr(R.string.music_title_label), placeholder = tr(R.string.music_untitled), modifier = Modifier.fillMaxWidth())
             OmniTextField(value = settings.lyrics, onValueChange = viewModel::setMusicLyrics, label = tr(R.string.music_lyrics), placeholder = tr(R.string.music_lyrics_hint),
                 minLines = 8, maxLines = 14, modifier = Modifier.fillMaxWidth())
             LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 items(lyricSectionTags) { tag ->
-                    TextButton(
-                        onClick = { val lyrics = if (settings.lyrics.isBlank()) "$tag\n" else "${settings.lyrics.trimEnd()}\n\n$tag\n"; viewModel.setMusicLyrics(lyrics) },
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
+                    TextButton(onClick = { val lyrics = if (settings.lyrics.isBlank()) "$tag\n" else "${settings.lyrics.trimEnd()}\n\n$tag\n"; viewModel.setMusicLyrics(lyrics) }, modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
                         Text(tag, color = OmniColors.Accent, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                 }
@@ -393,10 +327,8 @@ private sealed interface MusicBlock {
 }
 
 @Composable private fun MusicParamsSheet(settings: MusicSettings, viewModel: QwenViewModel, onDismiss: () -> Unit) {
-    val localized = LocalLocalizedContext.current
-    val cotLabels = mapOf(CoTMode.Melody to CoTMode.Melody.localizedLabel(), CoTMode.Full to CoTMode.Full.localizedLabel(), CoTMode.Off to CoTMode.Off.localizedLabel())
-    var seedText by remember(settings.seed) { mutableStateOf(settings.seed.toString()) }
-    var guidanceText by remember(settings.guidanceScale) { mutableStateOf(settings.guidanceScale.toString()) }
+    val localized = LocalLocalizedContext.current; val cotLabels = mapOf(CoTMode.Melody to CoTMode.Melody.localizedLabel(), CoTMode.Full to CoTMode.Full.localizedLabel(), CoTMode.Off to CoTMode.Off.localizedLabel())
+    var seedText by remember(settings.seed) { mutableStateOf(settings.seed.toString()) }; var guidanceText by remember(settings.guidanceScale) { mutableStateOf(settings.guidanceScale.toString()) }
     OmniSheet(tr(R.string.common_parameters), onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             MusicSliderRow(tr(R.string.music_tempo), "${settings.bpm} BPM", settings.bpm, 50..220) { viewModel.setMusicBpm(it) }
@@ -406,35 +338,16 @@ private sealed interface MusicBlock {
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(tr(R.string.music_target_duration), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium)
-                OmniTabs(items = musicDurationChoices, selected = settings.targetDurationSec, label = { localized.getString(R.string.common_seconds_value, it) },
-                    onSelect = viewModel::setMusicTargetDuration)
+                OmniTabs(items = musicDurationChoices, selected = settings.targetDurationSec, label = { localized.getString(R.string.common_seconds_value, it) }, onSelect = viewModel::setMusicTargetDuration)
             }
             MusicSliderRow(tr(R.string.music_ode_steps), "${settings.odeSteps}", settings.odeSteps, 4..32) { viewModel.setMusicOdeSteps(it) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OmniTextField(
-                    value = seedText,
-                    onValueChange = { value ->
-                        seedText = value; value.toLongOrNull()?.let(viewModel::setMusicSeed)
-                    },
-                    label = tr(R.string.common_seed),
-                    modifier = Modifier.weight(1f)
-                )
+                OmniTextField(value = seedText, onValueChange = { value -> seedText = value; value.toLongOrNull()?.let(viewModel::setMusicSeed) }, label = tr(R.string.common_seed), modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
-                IconButton(
-                    onClick = { viewModel.setMusicSeed(Random.nextLong(100_000, 100_000_000)) },
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.Outlined.Refresh, tr(R.string.common_seed), tint = OmniColors.Muted)
-                }
+                IconButton(onClick = { viewModel.setMusicSeed(Random.nextLong(100_000, 100_000_000)) }, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Refresh, tr(R.string.common_seed), tint = OmniColors.Muted) }
             }
-            OmniTextField(
-                value = guidanceText,
-                onValueChange = { value ->
-                    guidanceText = value; value.toFloatOrNull()?.takeIf { it.isFinite() }?.let(viewModel::setMusicGuidanceScale)
-                },
-                label = tr(R.string.music_guidance),
-                modifier = Modifier.fillMaxWidth()
-            )
+            OmniTextField(value = guidanceText, onValueChange = { value -> guidanceText = value; value.toFloatOrNull()?.takeIf { it.isFinite() }?.let(viewModel::setMusicGuidanceScale) },
+                label = tr(R.string.music_guidance), modifier = Modifier.fillMaxWidth())
             SettingRow(title = tr(R.string.music_vulkan_gpu), detail = tr(R.string.music_vulkan_hint), onClick = { viewModel.setMusicUseVulkan(!settings.useVulkan) },
                 trailing = { Switch(checked = settings.useVulkan, onCheckedChange = null) })
         }
@@ -444,12 +357,10 @@ private sealed interface MusicBlock {
 @Composable private fun MusicSliderRow(label: String, valueLabel: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Text(valueLabel, color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
+            Text(label, color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f)); Text(valueLabel, color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
         }
         Slider(value = value.toFloat().coerceIn(range.first.toFloat(), range.last.toFloat()), onValueChange = { onChange(it.roundToInt()) },
-            valueRange = range.first.toFloat()..range.last.toFloat(), colors = musicSliderColors(),
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "$label $valueLabel" })
+            valueRange = range.first.toFloat()..range.last.toFloat(), colors = musicSliderColors(), modifier = Modifier.fillMaxWidth().semantics { contentDescription = "$label $valueLabel" })
     }
 }
 
@@ -471,10 +382,7 @@ private sealed interface MusicBlock {
                 Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(tr(R.string.common_copy))
             }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ComposerChip(
                 label = tr(R.string.music_export_abc),
                 onClick = {
@@ -503,9 +411,7 @@ private sealed interface MusicBlock {
                 icon = Icons.Outlined.Piano
             )
         }
-        Box(
-            Modifier.fillMaxWidth().heightIn(max = 400.dp).clip(RoundedCornerShape(10.dp)).background(OmniColors.Field).verticalScroll(rememberScrollState())
-        ) {
+        Box(Modifier.fillMaxWidth().heightIn(max = 400.dp).clip(RoundedCornerShape(10.dp)).background(OmniColors.Field).verticalScroll(rememberScrollState())) {
             SelectionContainer { Text(score, color = OmniColors.Ink, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(12.dp)) }
         }
     }
@@ -516,9 +422,7 @@ private sealed interface MusicBlock {
 
 private fun musicTrackDurationMs(track: MusicTrack): Int { val seconds = track.durationSec; return if (seconds.isFinite() && seconds > 0f) (seconds * 1000f).toInt() else 0 }
 
-private fun formatPlaybackTime(timeMs: Int): String {
-    val totalSeconds = timeMs.coerceAtLeast(0) / 1000; return String.format(Locale.getDefault(), "%02d:%02d", totalSeconds / 60, totalSeconds % 60)
-}
+private fun formatPlaybackTime(timeMs: Int): String { val totalSeconds = timeMs.coerceAtLeast(0) / 1000; return String.format(Locale.getDefault(), "%02d:%02d", totalSeconds / 60, totalSeconds % 60) }
 
 private fun abcHeaderValue(score: String, header: String): String? = score.lineSequence().map { it.trim() }
     .filter { it.startsWith("$header:") }

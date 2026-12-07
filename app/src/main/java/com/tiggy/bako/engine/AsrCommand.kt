@@ -6,16 +6,12 @@ import org.json.JSONObject
 import java.io.File
 
 internal data class AudioCppAsrOptions(val modelFile: File, val audioFile: File, val textOutFile: File, val segmentsOutFile: File? = null, val turnsOutFile: File? = null,
-    val family: AsrFamily, val language: AsrLanguage = AsrLanguage.Auto, val backend: SpeechComputeBackend = SpeechComputeBackend.Auto, val threads: Int = 6,
-    val enableItn: Boolean = true, val chunkSeconds: Int = 30)
+    val family: AsrFamily, val language: AsrLanguage = AsrLanguage.Auto, val backend: SpeechComputeBackend = SpeechComputeBackend.Auto, val threads: Int = 6, val enableItn: Boolean = true, val chunkSeconds: Int = 30)
 
 internal data class AudioCppS2sOptions(val modelFile: File, val audioFile: File, val replyWavFile: File, val replyTextFile: File, val family: AsrFamily,
     val backend: SpeechComputeBackend = SpeechComputeBackend.Auto, val threads: Int = 6, val voiceId: String = "")
 
-internal fun resolveEffectiveAsrBackend(
-    requested: SpeechComputeBackend,
-    family: AsrFamily
-): SpeechComputeBackend = when (requested) {
+internal fun resolveEffectiveAsrBackend(requested: SpeechComputeBackend, family: AsrFamily): SpeechComputeBackend = when (requested) {
     SpeechComputeBackend.Vulkan -> SpeechComputeBackend.Vulkan; SpeechComputeBackend.Cpu -> SpeechComputeBackend.Cpu
     SpeechComputeBackend.Auto -> when (family) {
         // SenseVoice, Parakeet-TDT, and LFM3-Audio are validated on ARM CPU NEON/dotprod;
@@ -37,8 +33,7 @@ internal fun buildAudioCppAsrCommand(options: AudioCppAsrOptions): List<String> 
             AsrFamily.SenseVoice -> {
                 // Use fixed chunking so SenseVoice never requires external silero_vad asset files on Android.
                 add("--request-option"); add("audio_chunk_mode=fixed"); add("--request-option"); add("audio_chunk_duration_sec=${options.chunkSeconds}")
-                add("--request-option"); add("enable_itn=${if (options.enableItn) "true" else "false"}"); add("--request-option"); add("keep_tags=false")
-                add("--request-option"); add("language=${options.language.code}")
+                add("--request-option"); add("enable_itn=${if (options.enableItn) "true" else "false"}"); add("--request-option"); add("keep_tags=false"); add("--request-option"); add("language=${options.language.code}")
             }
             AsrFamily.Qwen3Asr -> {
                 add("--text"); add(""); add("--audio-chunk-mode"); add("fixed"); add("--audio-chunk-seconds"); add(options.chunkSeconds.toString())
@@ -69,15 +64,12 @@ internal fun buildAudioCppAsrCommand(options: AudioCppAsrOptions): List<String> 
 
 internal fun buildAudioCppS2sCommand(options: AudioCppS2sOptions): List<String> {
     require(options.family == AsrFamily.Lfm3Audio || options.family == AsrFamily.Ming3Audio) { "当前模型不支持端到端语音对话（S2S）：${options.family.displayName}" }
-    require(options.threads in 2..8) { "线程数必须在 2–8 之间" }; val effBackend = resolveEffectiveAsrBackend(options.backend, options.family)
-    val backendArg = if (effBackend == SpeechComputeBackend.Vulkan) "vulkan" else "cpu"
+    require(options.threads in 2..8) { "线程数必须在 2–8 之间" }; val effBackend = resolveEffectiveAsrBackend(options.backend, options.family); val backendArg = if (effBackend == SpeechComputeBackend.Vulkan) "vulkan" else "cpu"
     return buildList {
         add("audiocpp-jni"); add("--task"); add("s2s"); add("--family"); add(options.family.wire); add("--model"); add(options.modelFile.absolutePath); add("--backend"); add(backendArg)
         add("--threads"); add(options.threads.toString()); add("--audio"); add(options.audioFile.absolutePath); add("--out"); add(options.replyWavFile.absolutePath)
         add("--text-out"); add(options.replyTextFile.absolutePath)
-        if (options.voiceId.isNotBlank()) {
-            if (options.family == AsrFamily.Ming3Audio) { add("--request-option"); add("voice_id=${options.voiceId}") } else { add("--voice-id"); add(options.voiceId) }
-        }
+        if (options.voiceId.isNotBlank()) { if (options.family == AsrFamily.Ming3Audio) { add("--request-option"); add("voice_id=${options.voiceId}") } else { add("--voice-id"); add(options.voiceId) } }
         add("--log")
     }
 }

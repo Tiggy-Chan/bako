@@ -38,10 +38,7 @@ import kotlin.math.roundToInt
  * Character picker modal sheet showing official Bako-chan, community AI-girls (community flavor only),
  * user-imported `.zip` packs, and a 1-tap local MOSS + BiRefNet DIY companion creator.
  */
-@Composable fun PetPickerSheet(
-    onDismiss: () -> Unit,
-    onOpenSettings: () -> Unit
-) {
+@Composable fun PetPickerSheet(onDismiss: () -> Unit, onOpenSettings: () -> Unit) {
     val context = LocalContext.current; val petState by PetRepository.state.collectAsStateWithLifecycle(); var showDiyDialog by remember { mutableStateOf(false) }
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -55,69 +52,32 @@ import kotlin.math.roundToInt
         }
     }
     OmniSheet(onDismiss = onDismiss, title = tr(R.string.pet_picker_title)) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    onClick = { zipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
-                    enabled = !petState.importing && !petState.diyRunning,
-                    shape = RoundedCornerShape(12.dp),
-                    color = OmniColors.Surface,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(onClick = { zipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }, enabled = !petState.importing && !petState.diyRunning, shape = RoundedCornerShape(12.dp),
+                    color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.weight(1f)) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                         Icon(Icons.Outlined.FolderZip, null, tint = OmniColors.Accent, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
                         Text(tr(R.string.pet_import_zip), color = OmniColors.Ink, style = MaterialTheme.typography.labelMedium)
                     }
                 }
-                Surface(
-                    onClick = { showDiyDialog = true },
-                    enabled = !petState.importing && !petState.diyRunning,
-                    shape = RoundedCornerShape(12.dp),
-                    color = OmniColors.Surface,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
+                Surface(onClick = { showDiyDialog = true }, enabled = !petState.importing && !petState.diyRunning, shape = RoundedCornerShape(12.dp), color = OmniColors.Surface,
+                    border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.weight(1f)) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                         Icon(Icons.Outlined.AutoFixHigh, null, tint = OmniColors.Accent, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
                         Text(tr(R.string.pet_diy_create), color = OmniColors.Ink, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
             if (petState.importing || petState.diyRunning) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = OmniColors.Field,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = OmniColors.Accent)
                         Text(if (petState.diyRunning) petState.diyStage.ifBlank { "正在自制桌宠…" } else "正在导入角色包…", color = OmniColors.Ink, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
-            petState.error?.let { err ->
-                Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall)
-            }
+            petState.error?.let { err -> Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) }
             petState.packs.forEach { pack ->
                 val selected = pack.id == petState.settings.activePetId
                 PetPackRow(pack = pack, selected = selected, onSelect = { PetRepository.selectPet(context, pack.id); onDismiss() },
@@ -139,37 +99,18 @@ import kotlin.math.roundToInt
         PetDiyCreatorDialog(
             onDismiss = { showDiyDialog = false },
             onCreate = { name, visual, persona ->
-                showDiyDialog = false
-                PetRepository.createDiyPet(context, name, visual, persona) { res ->
-                    res.onSuccess { pack ->
-                        Toast.makeText(context, "已生成并切换为「${pack.name}」", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                showDiyDialog = false; PetRepository.createDiyPet(context, name, visual, persona) { res -> res.onSuccess { pack -> Toast.makeText(context, "已生成并切换为「${pack.name}」", Toast.LENGTH_SHORT).show() } }
             }
         )
     }
 }
 
-@Composable private fun PetPackRow(
-    pack: PetPack,
-    selected: Boolean,
-    onSelect: () -> Unit,
-    onDelete: (() -> Unit)?
-) {
+@Composable private fun PetPackRow(pack: PetPack, selected: Boolean, onSelect: () -> Unit, onDelete: (() -> Unit)?) {
     val context = LocalContext.current; var thumb by remember(pack.id) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(pack.id) { thumb = PetBitmapCache.loadSpriteImage(context, pack, PetMood.Idle, maxSidePx = 192) }
-    Surface(
-        onClick = onSelect,
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) OmniColors.Selected else OmniColors.Surface,
-        border = BorderStroke(0.5.dp, if (selected) OmniColors.Accent else OmniColors.Line),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+    Surface(onClick = onSelect, shape = RoundedCornerShape(14.dp), color = if (selected) OmniColors.Selected else OmniColors.Surface, border = BorderStroke(0.5.dp, if (selected) OmniColors.Accent else OmniColors.Line),
+        modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
                 if (thumb != null) { Image(bitmap = thumb!!, contentDescription = pack.name, contentScale = ContentScale.Fit, modifier = Modifier.size(52.dp)) }
             }
@@ -177,23 +118,15 @@ import kotlin.math.roundToInt
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(pack.name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val tag = when (pack.packSource) { "official" -> "官方"; "community" -> "社区非商用"; "diy" -> "本地自制"; else -> "已导入" }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = OmniColors.Field,
-                        border = BorderStroke(0.5.dp, OmniColors.Line)
-                    ) {
+                    Surface(shape = RoundedCornerShape(999.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line)) {
                         Text(tag, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
                     }
                 }
-                if (pack.subtitle.isNotBlank()) {
-                    Text(pack.subtitle, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                if (pack.subtitle.isNotBlank()) { Text(pack.subtitle, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 Text("画师：${pack.artist}", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (onDelete != null) {
-                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.DeleteOutline, tr(R.string.common_delete), tint = OmniColors.Dim, modifier = Modifier.size(16.dp))
-                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.DeleteOutline, tr(R.string.common_delete), tint = OmniColors.Dim, modifier = Modifier.size(16.dp)) }
             }
             if (selected) { Icon(Icons.Outlined.Check, null, tint = OmniColors.Accent, modifier = Modifier.size(18.dp)) }
         }
@@ -205,35 +138,17 @@ import kotlin.math.roundToInt
  * editable per-character persona System Prompt, and Ming-3.0-tts voice / emotion / cloned voice binding.
  */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun PetSettingsSheet(
-    speechViewModel: SpeechViewModel? = null,
-    onDismiss: () -> Unit,
-    onOpenPicker: () -> Unit
-) {
+@Composable fun PetSettingsSheet(speechViewModel: SpeechViewModel? = null, onDismiss: () -> Unit, onOpenPicker: () -> Unit) {
     val context = LocalContext.current; val petState by PetRepository.state.collectAsStateWithLifecycle()
     val floatingConfig by FloatingPetController.config.collectAsStateWithLifecycle(); val speechState = speechViewModel?.state?.collectAsStateWithLifecycle()?.value
     val settings = petState.settings; val activePet = petState.activePet; var hasOverlayPermission by remember { mutableStateOf(OemBackgroundGuide.canDrawOverlays(context)) }
     var showRestrictedSteps by remember { mutableStateOf(false) }; val oemFamily = remember { OemBackgroundGuide.detectCurrentOem() }
     val overlayOemGuidance = remember(oemFamily) { OemBackgroundGuide.overlayRestrictedGuidanceFor(oemFamily) }
-    var personaDraft by remember(activePet?.id, petState.customizations[activePet?.id]) { mutableStateOf(petState.effectivePersonaPrompt(activePet)) }
-    val voiceBinding = petState.effectiveVoiceBinding(activePet)
+    var personaDraft by remember(activePet?.id, petState.customizations[activePet?.id]) { mutableStateOf(petState.effectivePersonaPrompt(activePet)) }; val voiceBinding = petState.effectiveVoiceBinding(activePet)
     OmniSheet(onDismiss = onDismiss, title = tr(R.string.pet_settings_title)) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(max = 580.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            SettingRow(
-                title = tr(R.string.pet_enable_in_app),
-                detail = tr(R.string.pet_enable_in_app_desc),
-                trailing = {
-                    Switch(
-                        checked = settings.enabledInApp,
-                        onCheckedChange = { enabled ->
-                            PetRepository.updateSettings(context) { it.copy(enabledInApp = enabled, snoozeUntilMs = 0L) }
-                        }
-                    )
-                }
-            )
+        Column(Modifier.fillMaxWidth().heightIn(max = 580.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SettingRow(title = tr(R.string.pet_enable_in_app), detail = tr(R.string.pet_enable_in_app_desc),
+                trailing = { Switch(checked = settings.enabledInApp, onCheckedChange = { enabled -> PetRepository.updateSettings(context) { it.copy(enabledInApp = enabled, snoozeUntilMs = 0L) } }) })
             if (settings.isSnoozed()) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(tr(R.string.pet_snoozed_notice), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
@@ -259,11 +174,9 @@ import kotlin.math.roundToInt
             val scalePct = (settings.scale * 100f).roundToInt()
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(tr(R.string.pet_scale_label), color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium)
-                    Text("$scalePct%", color = OmniColors.Accent, style = MaterialTheme.typography.labelMedium)
+                    Text(tr(R.string.pet_scale_label), color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium); Text("$scalePct%", color = OmniColors.Accent, style = MaterialTheme.typography.labelMedium)
                 }
-                Slider(value = settings.scale, onValueChange = { v -> PetRepository.updateSettings(context) { it.copy(scale = v) } },
-                    valueRange = PetSettings.MIN_SCALE..PetSettings.MAX_SCALE, steps = 24)
+                Slider(value = settings.scale, onValueChange = { v -> PetRepository.updateSettings(context) { it.copy(scale = v) } }, valueRange = PetSettings.MIN_SCALE..PetSettings.MAX_SCALE, steps = 24)
             }
             SettingRow(title = tr(R.string.pet_quiet_mode), detail = tr(R.string.pet_quiet_mode_desc),
                 trailing = { Switch(checked = settings.quietMode, onCheckedChange = { q -> PetRepository.updateSettings(context) { it.copy(quietMode = q) } }) })
@@ -286,12 +199,7 @@ import kotlin.math.roundToInt
                 }
             )
             if (!hasOverlayPermission) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = OmniColors.Field,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(overlayOemGuidance.title(isZh = true), color = OmniColors.Ink, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -303,11 +211,7 @@ import kotlin.math.roundToInt
                             TextButton(onClick = { OemBackgroundGuide.openAppDetails(context) }) { Text(tr(R.string.pet_overlay_app_info_btn)) }
                             TextButton(onClick = { showRestrictedSteps = !showRestrictedSteps }) { Text(if (showRestrictedSteps) "收起步骤" else "受限设置指引") }
                         }
-                        if (showRestrictedSteps) {
-                            overlayOemGuidance.steps(isZh = true).forEachIndexed { idx, step ->
-                                Text("${idx + 1}. $step", color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
+                        if (showRestrictedSteps) { overlayOemGuidance.steps(isZh = true).forEachIndexed { idx, step -> Text("${idx + 1}. $step", color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall) } }
                     }
                 }
             }
@@ -334,14 +238,12 @@ import kotlin.math.roundToInt
                     maxLines = 6, modifier = Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = {
-                        personaDraft = activePet.defaultPersonaPrompt; val prev = petState.customizationFor(activePet.id)
-                        PetRepository.updateCustomization(context, activePet.id, prev.copy(personaPromptOverride = null))
+                        personaDraft = activePet.defaultPersonaPrompt; val prev = petState.customizationFor(activePet.id); PetRepository.updateCustomization(context, activePet.id, prev.copy(personaPromptOverride = null))
                     }) {
                         Text(tr(R.string.pet_reset_default))
                     }
                     TextButton(onClick = {
-                        val prev = petState.customizationFor(activePet.id)
-                        PetRepository.updateCustomization(context, activePet.id, prev.copy(personaPromptOverride = personaDraft.trim()))
+                        val prev = petState.customizationFor(activePet.id); PetRepository.updateCustomization(context, activePet.id, prev.copy(personaPromptOverride = personaDraft.trim()))
                         Toast.makeText(context, "已保存角色人设", Toast.LENGTH_SHORT).show()
                     }) {
                         Text(tr(R.string.common_apply))
@@ -352,24 +254,13 @@ import kotlin.math.roundToInt
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SpeechFamily.Ming3Tts.builtInVoices.forEach { voice ->
                         val selected = voiceBinding.voiceProfileId.isBlank() && voiceBinding.voiceId == voice
-                        ComposerChip(
-                            label = voice,
-                            selected = selected,
-                            onClick = {
-                                val prev = petState.customizationFor(activePet.id)
-                                PetRepository.updateCustomization(context, activePet.id, prev.copy(voiceIdOverride = voice, voiceProfileId = ""))
-                            }
-                        )
+                        ComposerChip(label = voice, selected = selected,
+                            onClick = { val prev = petState.customizationFor(activePet.id); PetRepository.updateCustomization(context, activePet.id, prev.copy(voiceIdOverride = voice, voiceProfileId = "")) })
                     }
                     speechState?.savedProfiles?.forEach { profile ->
                         val selected = voiceBinding.voiceProfileId == profile.id
-                        ComposerChip(
-                            label = "克隆 · ${profile.name}",
-                            selected = selected,
-                            onClick = {
-                                val prev = petState.customizationFor(activePet.id); PetRepository.updateCustomization(context, activePet.id, prev.copy(voiceProfileId = profile.id))
-                            }
-                        )
+                        ComposerChip(label = "克隆 · ${profile.name}", selected = selected,
+                            onClick = { val prev = petState.customizationFor(activePet.id); PetRepository.updateCustomization(context, activePet.id, prev.copy(voiceProfileId = profile.id)) })
                     }
                 }
                 // Emotion presets
@@ -397,10 +288,7 @@ import kotlin.math.roundToInt
     }
 }
 
-@Composable private fun PetDiyCreatorDialog(
-    onDismiss: () -> Unit,
-    onCreate: (name: String, visualPrompt: String, personaPrompt: String) -> Unit
-) {
+@Composable private fun PetDiyCreatorDialog(onDismiss: () -> Unit, onCreate: (name: String, visualPrompt: String, personaPrompt: String) -> Unit) {
     var name by remember { mutableStateOf("") }; var visualPrompt by remember { mutableStateOf("") }; var personaPrompt by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -416,14 +304,7 @@ import kotlin.math.roundToInt
                     minLines = 2, maxLines = 3, modifier = Modifier.fillMaxWidth())
             }
         },
-        confirmButton = {
-            TextButton(
-                onClick = { onCreate(name, visualPrompt, personaPrompt) },
-                enabled = visualPrompt.isNotBlank()
-            ) {
-                Text(tr(R.string.pet_diy_start), color = OmniColors.Accent)
-            }
-        },
+        confirmButton = { TextButton(onClick = { onCreate(name, visualPrompt, personaPrompt) }, enabled = visualPrompt.isNotBlank()) { Text(tr(R.string.pet_diy_start), color = OmniColors.Accent) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr(R.string.common_cancel), color = OmniColors.Muted) } }
     )
 }

@@ -52,12 +52,7 @@ data class LocalApiServerStatus(val running: Boolean = false, val bindHost: Stri
  * Exposes OpenAI (`/v1/...`), Anthropic Messages (`/v1/messages` for Claude Code), Streamable HTTP MCP (`/mcp`),
  * and all 8 local Bako modalities + Embeddings + Knowledge Base RAG + sandboxed workspace tools.
  */
-class LocalApiServer(
-    private val backend: LocalApiBackend,
-    private val tempDir: File,
-    private val workspaceDirProvider: () -> File? = { null },
-    private val pairingManager: PeerPairingManager? = null
-) {
+class LocalApiServer(private val backend: LocalApiBackend, private val tempDir: File, private val workspaceDirProvider: () -> File? = { null }, private val pairingManager: PeerPairingManager? = null) {
     private val _status = MutableStateFlow(LocalApiServerStatus())
     val status: StateFlow<LocalApiServerStatus> = _status.asStateFlow()
     private val mcpHandler = McpServerHandler(backend, workspaceDirProvider)
@@ -72,11 +67,9 @@ class LocalApiServer(
     val boundPort: Int get() = serverSocket?.localPort ?: config.port
     fun updateRuntimeConfig(newConfig: LocalApiConfig) { config = newConfig }
     fun start(newConfig: LocalApiConfig): Result<Int> = runCatching {
-        stop(); tempDir.mkdirs(); config = newConfig; val addr = InetAddress.getByName(newConfig.bindHost)
-        val socket = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(addr, newConfig.port), 32) }
+        stop(); tempDir.mkdirs(); config = newConfig; val addr = InetAddress.getByName(newConfig.bindHost); val socket = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(addr, newConfig.port), 32) }
         serverSocket = socket; val actualPort = socket.localPort; val srvScope = CoroutineScope(SupervisorJob() + Dispatchers.IO); scope = srvScope
-        _status.value = LocalApiServerStatus(running = true, bindHost = newConfig.bindHost, port = actualPort, activeRequests = 0, totalRequests = totalCount.get(),
-            recentLogs = _status.value.recentLogs)
+        _status.value = LocalApiServerStatus(running = true, bindHost = newConfig.bindHost, port = actualPort, activeRequests = 0, totalRequests = totalCount.get(), recentLogs = _status.value.recentLogs)
         acceptJob = srvScope.launch {
             while (isActive && !socket.isClosed) {
                 val client = try {
@@ -113,10 +106,8 @@ class LocalApiServer(
             if (request.path == "/health" && request.method == "GET") {
                 statusCode = 200; val readyModels = backend.listReadyModels(); val meta = pairingManager?.metadata() ?: PeerHostMetadata()
                 val modalitiesArr = JSONArray().apply { readyModels.map { it.modality }.distinct().forEach { put(it) } }; val payload = JSONObject().put("status", "ok")
-                    .put("service", "bako").put("server_id", meta.serverId).put("device_name", meta.deviceName).put("soc", meta.soc)
-                    .put("app_version", meta.appVersion).put("auth_required", config.requireAuth)
-                    .put("default_reasoning_effort", config.defaultReasoningEffort.apiValue).put("active_requests", inFlightCount.get())
-                    .put("ready_models", readyModels.size).put("modalities", modalitiesArr)
+                    .put("service", "bako").put("server_id", meta.serverId).put("device_name", meta.deviceName).put("soc", meta.soc).put("app_version", meta.appVersion).put("auth_required", config.requireAuth)
+                    .put("default_reasoning_effort", config.defaultReasoningEffort.apiValue).put("active_requests", inFlightCount.get()).put("ready_models", readyModels.size).put("modalities", modalitiesArr)
                 writeJson(output, 200, payload)
                 return
             }
@@ -134,8 +125,7 @@ class LocalApiServer(
             }
             // Revocable peer-token check & optional master API key check
             val presentedToken = LocalApiProtocol.extractPresentedToken(request.headers); val revokedPeer = pairingManager?.isRevokedOrUnknownPeerToken(presentedToken) == true
-            val authorizedByMaster = LocalApiProtocol.isAuthorized(request.headers, config.apiToken)
-            val authorizedByPeer = pairingManager?.isAuthorizedPeerToken(presentedToken) == true
+            val authorizedByMaster = LocalApiProtocol.isAuthorized(request.headers, config.apiToken); val authorizedByPeer = pairingManager?.isAuthorizedPeerToken(presentedToken) == true
             if (revokedPeer || (config.requireAuth && !authorizedByMaster && !authorizedByPeer)) {
                 statusCode = 401; val isAnthropic = request.path == "/v1/messages"; val msg = if (revokedPeer) "Peer token has been revoked" else "Invalid or missing API token"
                 val err = if (isAnthropic) {
@@ -156,10 +146,7 @@ class LocalApiServer(
                         if (isAnthropic) {
                             writeSseRaw(output, LocalApiProtocol.formatAnthropicSseEvent("error", LocalApiProtocol.buildAnthropicError(msg, "api_error")))
                         } else { writeSseRaw(output, "data: ${LocalApiProtocol.buildOpenAiError(msg, "server_error")}\n\ndata: [DONE]\n\n") }
-                    } else {
-                        val body = if (isAnthropic) { LocalApiProtocol.buildAnthropicError(msg, "api_error") } else { LocalApiProtocol.buildOpenAiError(msg, "server_error") }
-                        writeJson(output, statusCode, body)
-                    }
+                    } else { val body = if (isAnthropic) { LocalApiProtocol.buildAnthropicError(msg, "api_error") } else { LocalApiProtocol.buildOpenAiError(msg, "server_error") }; writeJson(output, statusCode, body) }
                 }
             }
         } catch (err: Throwable) {
@@ -175,16 +162,10 @@ class LocalApiServer(
             runCatching { socket.close() }; val active = inFlightCount.decrementAndGet().coerceAtLeast(0); val total = totalCount.incrementAndGet()
             val entry = LocalApiRequestLog(id = UUID.randomUUID().toString().take(8), timestampMs = started, method = reqMethod, path = reqPath, statusCode = statusCode,
                 durationMs = (System.currentTimeMillis() - started).coerceAtLeast(0L), modelOrDetail = detail)
-            _status.update { cur ->
-                cur.copy(activeRequests = active, totalRequests = total, recentLogs = (listOf(entry) + cur.recentLogs).take(30))
-            }
+            _status.update { cur -> cur.copy(activeRequests = active, totalRequests = total, recentLogs = (listOf(entry) + cur.recentLogs).take(30)) }
         }
     }
-    private suspend fun dispatchAuthorized(
-        request: HttpRequest,
-        out: OutputStream,
-        onSseCommit: () -> Unit
-    ): Pair<Int, String> {
+    private suspend fun dispatchAuthorized(request: HttpRequest, out: OutputStream, onSseCommit: () -> Unit): Pair<Int, String> {
         return when {
             request.method == "GET" && request.path == "/v1/models" -> handleListModels(out)
             request.method == "POST" && request.path == "/v1/chat/completions" -> handleOpenAiChat(request, out, onSseCommit)
@@ -209,8 +190,7 @@ class LocalApiServer(
                 204 to "mcp:close"
             }
             request.method == "GET" && request.path == "/mcp" -> {
-                writeJson(out, 405, McpServerHandler.jsonRpcError(JSONObject.NULL, -32600, "Use POST /mcp for Streamable HTTP MCP requests"),
-                    extraHeaders = mapOf("Allow" to "POST, DELETE, OPTIONS"))
+                writeJson(out, 405, McpServerHandler.jsonRpcError(JSONObject.NULL, -32600, "Use POST /mcp for Streamable HTTP MCP requests"), extraHeaders = mapOf("Allow" to "POST, DELETE, OPTIONS"))
                 405 to "mcp:method_not_allowed"
             }
             else -> {
@@ -223,10 +203,7 @@ class LocalApiServer(
         val outcome = mcpHandler.handlePost(request)
         if (outcome.jsonBody == null) {
             writeEmptyResponse(out, outcome.statusCode, httpReason(outcome.statusCode), outcome.extraHeaders)
-        } else {
-            writeBinary(out = out, status = outcome.statusCode, contentType = "application/json; charset=utf-8", bytes = outcome.jsonBody.toByteArray(StandardCharsets.UTF_8),
-                extraHeaders = outcome.extraHeaders)
-        }
+        } else { writeBinary(out = out, status = outcome.statusCode, contentType = "application/json; charset=utf-8", bytes = outcome.jsonBody.toByteArray(StandardCharsets.UTF_8), extraHeaders = outcome.extraHeaders) }
         return outcome.statusCode to outcome.logDetail
     }
     private fun handleListModels(out: OutputStream): Pair<Int, String> {
@@ -240,11 +217,7 @@ class LocalApiServer(
                 put(obj)
             }
         }
-        val voiceArr = JSONArray().apply {
-            voices.forEach { vp ->
-                put(JSONObject().put("id", vp.id).put("name", vp.name).put("duration_sec", vp.durationSec.toDouble()))
-            }
-        }
+        val voiceArr = JSONArray().apply { voices.forEach { vp -> put(JSONObject().put("id", vp.id).put("name", vp.name).put("duration_sec", vp.durationSec.toDouble())) } }
         val payload = JSONObject().put("object", "list").put("data", data).put("voice_profiles", voiceArr); writeJson(out, 200, payload); return 200 to "${models.size} models"
     }
     private fun handleAnthropicCountTokens(request: HttpRequest, out: OutputStream): Pair<Int, String> {
@@ -255,20 +228,9 @@ class LocalApiServer(
      * Unified live streaming parser shared by both OpenAI `/v1/chat/completions` and Anthropic `/v1/messages` SSE:
      * handles `<think>...</think>` plus prose + JSON `<tool_call>` + wrapped XML + bare `<function=...>`.
      */
-    private class LiveSseTagParser(
-        thinkingEnabled: Boolean,
-        private val parseTools: Boolean,
-        private val allowedTools: Set<String>,
-        private val onThinkStart: () -> Unit = {},
-        private val onThinkDelta: (String) -> Unit,
-        private val onThinkClose: () -> Unit = {},
-        private val onProseDelta: (String) -> Unit,
-        private val onBeforeToolOpen: () -> Unit = {},
-        private val onToolOpen: (name: String, initialArgs: String) -> Unit,
-        private val onToolArgsDelta: (String) -> Unit,
-        private val onToolClose: () -> Unit,
-        private val onToolComplete: (name: String, argsJson: String) -> Unit
-    ) {
+    private class LiveSseTagParser(thinkingEnabled: Boolean, private val parseTools: Boolean, private val allowedTools: Set<String>, private val onThinkStart: () -> Unit = {}, private val onThinkDelta: (String) -> Unit,
+        private val onThinkClose: () -> Unit = {}, private val onProseDelta: (String) -> Unit, private val onBeforeToolOpen: () -> Unit = {}, private val onToolOpen: (name: String, initialArgs: String) -> Unit,
+        private val onToolArgsDelta: (String) -> Unit, private val onToolClose: () -> Unit, private val onToolComplete: (name: String, argsJson: String) -> Unit) {
         var thinkStarted = false; private set; var thinkClosed = !thinkingEnabled; private set; var emittedProse = false; private set; var emittedToolCalls = 0; private set
         private val thinkPending = StringBuilder()
         private var postState = 0 // 0=PROSE, 1=TOOL_HEADER, 2=XML_BETWEEN, 3=XML_VAL, 4=JSON_ARGS, 5=WAIT_CLOSE
@@ -291,8 +253,7 @@ class LocalApiServer(
                 if (thinkStarted && !thinkClosed) {
                     val cur = thinkPending.toString(); val closeIdx = cur.indexOf("</think>")
                     if (closeIdx >= 0) {
-                        onThinkDelta(cur.substring(0, closeIdx)); onThinkClose(); thinkClosed = true; val after = cur.substring(closeIdx + "</think>".length).trimStart('\n')
-                        thinkPending.setLength(0)
+                        onThinkDelta(cur.substring(0, closeIdx)); onThinkClose(); thinkClosed = true; val after = cur.substring(closeIdx + "</think>".length).trimStart('\n'); thinkPending.setLength(0)
                         if (after.isNotEmpty()) feedPostThink(after)
                     } else if (cur.length > 8) {
                         val safeLen = cur.length - 8; onThinkDelta(cur.substring(0, safeLen)); thinkPending.delete(0, safeLen)
@@ -353,8 +314,7 @@ class LocalApiServer(
                             } else postState = 5
                             progress = true
                         } else if (closeIdx >= 0 || eof) {
-                            val end = if (closeIdx >= 0) closeIdx else s.length
-                            val (_, parsedCalls) = LocalApiProtocol.extractToolCalls("<tool_call>${s.substring(0, end)}</tool_call>", allowedTools)
+                            val end = if (closeIdx >= 0) closeIdx else s.length; val (_, parsedCalls) = LocalApiProtocol.extractToolCalls("<tool_call>${s.substring(0, end)}</tool_call>", allowedTools)
                             parsedCalls.forEach { tc -> emittedToolCalls++; onToolComplete(tc.name, tc.arguments.toString()) }
                             postBuf.delete(0, if (closeIdx >= 0) closeIdx + "</tool_call>".length else s.length); postState = 0
                             if (postBuf.isNotEmpty() && !eof) progress = true
@@ -364,8 +324,7 @@ class LocalApiServer(
                         while (postBuf.isNotEmpty() && postBuf[0].isWhitespace()) postBuf.deleteCharAt(0)
                         val s = postBuf.toString(); val pm = SSE_XML_PARAM_START.find(s)
                         if (pm != null) {
-                            val key = pm.groupValues[1].trim(); postBuf.delete(0, pm.range.last + 1)
-                            onToolArgsDelta("${if (xmlParamCount > 0) "," else ""}\"${LocalApiProtocol.jsonEscapeFragment(key)}\":\"")
+                            val key = pm.groupValues[1].trim(); postBuf.delete(0, pm.range.last + 1); onToolArgsDelta("${if (xmlParamCount > 0) "," else ""}\"${LocalApiProtocol.jsonEscapeFragment(key)}\":\"")
                             xmlParamCount++; xmlLeadingNlStripped = false; postState = 3; progress = true
                         } else if (s.startsWith("</function>", ignoreCase = true)) {
                             postBuf.delete(0, "</function>".length); onToolArgsDelta("}"); onToolClose(); postState = 5; progress = true
@@ -436,15 +395,11 @@ class LocalApiServer(
                     onProseDelta = { c -> if (c.isNotEmpty()) { ensureStartedLocked(); writeSseRaw(out, LocalApiProtocol.formatOpenAiSseDelta(completionId, displayModel, c)) } },
                     onToolOpen = { name, initArgs -> activeToolIdx = nextToolIdx++; emitToolDeltaLocked(activeToolIdx, "call_${UUID.randomUUID().toString().replace("-", "").take(16)}", name, initArgs) },
                     onToolArgsDelta = { p -> if (p.isNotEmpty() && activeToolIdx >= 0) emitToolDeltaLocked(activeToolIdx, null, null, p) }, onToolClose = { activeToolIdx = -1 },
-                    onToolComplete = { name, args -> val idx = nextToolIdx++; emitToolDeltaLocked(idx, "call_${UUID.randomUUID().toString().replace("-", "").take(16)}", name, args); activeToolIdx = -1 }
-                    )
+                    onToolComplete = { name, args -> val idx = nextToolIdx++; emitToolDeltaLocked(idx, "call_${UUID.randomUUID().toString().replace("-", "").take(16)}", name, args); activeToolIdx = -1 })
                 val keepaliveJob: Job? = scope?.launch {
                     delay(3_000L)
                     while (isActive && !clientClosed) {
-                        synchronized(sseLock) {
-                            if (!clientClosed) runCatching { ensureStartedLocked(); writeSseRaw(out, ": keepalive\n\n") }.onFailure { clientClosed = true; backend.cancelCurrent() }
-                        }
-                        delay(8_000L)
+                        synchronized(sseLock) { if (!clientClosed) runCatching { ensureStartedLocked(); writeSseRaw(out, ": keepalive\n\n") }.onFailure { clientClosed = true; backend.cancelCurrent() } }; delay(8_000L)
                     }
                 }
                 val res = try {
@@ -466,8 +421,7 @@ class LocalApiServer(
             }
             val res = backend.chatCompletion(effectiveModel, messages, tempImages.map { it.absolutePath }, requestMaxTokens, config.maxContextTokens, parsed.temperature, parsed.topP, thinking = parsed.thinking, reasoningEffort = parsed.reasoningEffort, thinkingBudgetTokens = parsed.thinkingBudgetTokens)
             val (prose, toolCalls) = if (parsed.tools.isNotEmpty()) LocalApiProtocol.extractToolCalls(res.text, allowedTools) else res.text to emptyList()
-            writeJson(out, 200, LocalApiProtocol.buildOpenAiChatResponse(completionId, res.modelId, prose, res.reasoning, toolCalls, res.promptTokens, res.completionTokens))
-            return 200 to res.modelId
+            writeJson(out, 200, LocalApiProtocol.buildOpenAiChatResponse(completionId, res.modelId, prose, res.reasoning, toolCalls, res.promptTokens, res.completionTokens)); return 200 to res.modelId
         } finally { tempImages.forEach { it.delete() } }
     }
     private suspend fun handleAnthropicMessages(request: HttpRequest, out: OutputStream, onSseCommit: () -> Unit): Pair<Int, String> {
@@ -481,9 +435,7 @@ class LocalApiServer(
                 val displayModel = effectiveModel.ifBlank { cleanModel.ifBlank { "omni-local" } }
                 val sseLock = Any(); var sseStarted = false; var clientClosed = false; var blockIdx = 0; var thinkBlockOpen = false; var textStarted = false; var toolBlockOpen = false
                 fun sendEvt(ev: String, body: JSONObject) = writeSseRaw(out, LocalApiProtocol.formatAnthropicSseEvent(ev, body))
-                fun ensureStartedLocked(inputTokens: Int = 1) {
-                    if (!sseStarted) { sseStarted = true; onSseCommit(); writeSseHeaders(out); writeAnthropicMessageStart(out, msgId, displayModel, inputTokens) }
-                }
+                fun ensureStartedLocked(inputTokens: Int = 1) { if (!sseStarted) { sseStarted = true; onSseCommit(); writeSseHeaders(out); writeAnthropicMessageStart(out, msgId, displayModel, inputTokens) } }
                 fun openThinkLocked() {
                     if (!thinkBlockOpen) {
                         ensureStartedLocked(); thinkBlockOpen = true
@@ -492,8 +444,7 @@ class LocalApiServer(
                 }
                 fun emitThinkLocked(c: String) {
                     if (c.isEmpty()) return
-                    openThinkLocked()
-                    sendEvt("content_block_delta", JSONObject().put("type", "content_block_delta").put("index", blockIdx).put("delta", JSONObject().put("type", "thinking_delta").put("thinking", c)))
+                    openThinkLocked(); sendEvt("content_block_delta", JSONObject().put("type", "content_block_delta").put("index", blockIdx).put("delta", JSONObject().put("type", "thinking_delta").put("thinking", c)))
                 }
                 fun closeThinkLocked() {
                     if (thinkBlockOpen) {
@@ -506,14 +457,11 @@ class LocalApiServer(
                     if (c.isEmpty()) return
                     ensureStartedLocked()
                     if (!textStarted) {
-                        textStarted = true
-                        sendEvt("content_block_start", JSONObject().put("type", "content_block_start").put("index", blockIdx).put("content_block", JSONObject().put("type", "text").put("text", "")))
+                        textStarted = true; sendEvt("content_block_start", JSONObject().put("type", "content_block_start").put("index", blockIdx).put("content_block", JSONObject().put("type", "text").put("text", "")))
                     }
                     sendEvt("content_block_delta", JSONObject().put("type", "content_block_delta").put("index", blockIdx).put("delta", JSONObject().put("type", "text_delta").put("text", c)))
                 }
-                fun closeTextLocked() {
-                    if (textStarted) { sendEvt("content_block_stop", JSONObject().put("type", "content_block_stop").put("index", blockIdx)); textStarted = false; blockIdx++ }
-                }
+                fun closeTextLocked() { if (textStarted) { sendEvt("content_block_stop", JSONObject().put("type", "content_block_stop").put("index", blockIdx)); textStarted = false; blockIdx++ } }
                 fun openToolLocked(name: String, initArgs: String) {
                     closeTextLocked(); ensureStartedLocked(); val toolId = "toolu_${UUID.randomUUID().toString().replace("-", "").take(16)}"
                     sendEvt("content_block_start", JSONObject().put("type", "content_block_start").put("index", blockIdx).put("content_block", JSONObject().put("type", "tool_use").put("id", toolId).put("name", name).put("input", JSONObject())))
@@ -523,25 +471,19 @@ class LocalApiServer(
                 fun emitToolArgsLocked(p: String) {
                     if (p.isNotEmpty() && toolBlockOpen) sendEvt("content_block_delta", JSONObject().put("type", "content_block_delta").put("index", blockIdx).put("delta", JSONObject().put("type", "input_json_delta").put("partial_json", p)))
                 }
-                fun closeToolLocked() {
-                    if (toolBlockOpen) { sendEvt("content_block_stop", JSONObject().put("type", "content_block_stop").put("index", blockIdx)); toolBlockOpen = false; blockIdx++ }
-                }
+                fun closeToolLocked() { if (toolBlockOpen) { sendEvt("content_block_stop", JSONObject().put("type", "content_block_stop").put("index", blockIdx)); toolBlockOpen = false; blockIdx++ } }
                 fun finishAnthropicSse(stopReason: String, outputTokens: Int) {
                     sendEvt("message_delta", JSONObject().put("type", "message_delta").put("delta", JSONObject().put("stop_reason", stopReason).put("stop_sequence", JSONObject.NULL)).put("usage", JSONObject().put("output_tokens", outputTokens)))
                     sendEvt("message_stop", JSONObject().put("type", "message_stop"))
                 }
                 val router = LiveSseTagParser(thinkingEnabled = parsed.thinking, parseTools = parsed.tools.isNotEmpty(), allowedTools = allowedTools,
-                    onThinkStart = ::openThinkLocked, onThinkDelta = ::emitThinkLocked, onThinkClose = ::closeThinkLocked,
-                    onProseDelta = ::emitTextLocked, onBeforeToolOpen = ::closeTextLocked,
-                    onToolOpen = ::openToolLocked, onToolArgsDelta = ::emitToolArgsLocked, onToolClose = ::closeToolLocked,
-                    onToolComplete = { name, args -> openToolLocked(name, args); closeToolLocked() })
+                    onThinkStart = ::openThinkLocked, onThinkDelta = ::emitThinkLocked, onThinkClose = ::closeThinkLocked, onProseDelta = ::emitTextLocked, onBeforeToolOpen = ::closeTextLocked,
+                    onToolOpen = ::openToolLocked, onToolArgsDelta = ::emitToolArgsLocked, onToolClose = ::closeToolLocked, onToolComplete = { name, args -> openToolLocked(name, args); closeToolLocked() })
                 val keepaliveJob: Job? = scope?.launch {
                     delay(3_000L)
                     while (isActive && !clientClosed) {
                         synchronized(sseLock) {
-                            if (!clientClosed) runCatching {
-                                if (!sseStarted) ensureStartedLocked() else sendEvt("ping", JSONObject().put("type", "ping"))
-                            }.onFailure { clientClosed = true; backend.cancelCurrent() }
+                            if (!clientClosed) runCatching { if (!sseStarted) ensureStartedLocked() else sendEvt("ping", JSONObject().put("type", "ping")) }.onFailure { clientClosed = true; backend.cancelCurrent() }
                         }
                         delay(8_000L)
                     }
@@ -581,28 +523,15 @@ class LocalApiServer(
             }
             val res = backend.chatCompletion(effectiveModel, messages, tempImages.map { it.absolutePath }, parsed.maxTokens, config.maxContextTokens, parsed.temperature, parsed.topP, thinking = parsed.thinking, reasoningEffort = parsed.reasoningEffort, thinkingBudgetTokens = parsed.thinkingBudgetTokens)
             val (prose, toolCalls) = if (parsed.tools.isNotEmpty()) LocalApiProtocol.extractToolCalls(res.text, allowedTools) else res.text to emptyList()
-            writeJson(out, 200, LocalApiProtocol.buildAnthropicMessageResponse(msgId, res.modelId, prose, res.reasoning, toolCalls, res.promptTokens, res.completionTokens))
-            return 200 to res.modelId
+            writeJson(out, 200, LocalApiProtocol.buildAnthropicMessageResponse(msgId, res.modelId, prose, res.reasoning, toolCalls, res.promptTokens, res.completionTokens)); return 200 to res.modelId
         } finally { tempImages.forEach { it.delete() } }
     }
-    private fun writeAnthropicMessageStart(
-        out: OutputStream,
-        msgId: String,
-        model: String,
-        inputTokens: Int
-    ) {
+    private fun writeAnthropicMessageStart(out: OutputStream, msgId: String, model: String, inputTokens: Int) {
         writeSseRaw(out, LocalApiProtocol.formatAnthropicSseEvent("message_start", JSONObject().put("type", "message_start").put("message", JSONObject() .put("id", msgId)
             .put("type", "message") .put("role", "assistant") .put("content", JSONArray()) .put("model", model) .put("stop_reason", JSONObject.NULL)
             .put("stop_sequence", JSONObject.NULL) .put("usage", JSONObject().put("input_tokens", inputTokens).put("output_tokens", 0)))))
     }
-    private fun writeAnthropicPostThinkSseBody(
-        out: OutputStream,
-        startBlockIdx: Int,
-        text: String,
-        toolCalls: List<ParsedToolCall>,
-        outputTokens: Int,
-        maxTokens: Int = Int.MAX_VALUE
-    ) {
+    private fun writeAnthropicPostThinkSseBody(out: OutputStream, startBlockIdx: Int, text: String, toolCalls: List<ParsedToolCall>, outputTokens: Int, maxTokens: Int = Int.MAX_VALUE) {
         var blockIdx = startBlockIdx
         if (text.isNotBlank() || toolCalls.isEmpty()) {
             writeSseRaw(out, LocalApiProtocol.formatAnthropicSseEvent("content_block_start", JSONObject().put("type", "content_block_start").put("index", blockIdx)
@@ -640,9 +569,7 @@ class LocalApiServer(
         }
         require(inputs.isNotEmpty()) { "Missing 'input' string or string array" }; val (usedModel, vectors) = backend.embedTexts(model, inputs)
         val data = JSONArray().apply {
-            vectors.forEachIndexed { idx, vec ->
-                val arr = JSONArray().apply { vec.forEach { put(it.toDouble()) } }; put(JSONObject().put("object", "embedding").put("index", idx).put("embedding", arr))
-            }
+            vectors.forEachIndexed { idx, vec -> val arr = JSONArray().apply { vec.forEach { put(it.toDouble()) } }; put(JSONObject().put("object", "embedding").put("index", idx).put("embedding", arr)) }
         }
         val resp = JSONObject().put("object", "list").put("model", usedModel).put("data", data)
             .put("usage", JSONObject().put("prompt_tokens", inputs.sumOf { it.length / 4 + 1 }).put("total_tokens", inputs.sumOf { it.length / 4 + 1 }))
@@ -654,8 +581,7 @@ class LocalApiServer(
         val language = json.optString("language", "auto").trim(); val voiceProfileId = json.optString("voice_profile_id").trim(); val refText = json.optString("reference_text").trim()
         val refB64 = json.optString("reference_audio_base64").trim(); val tempRef = if (refB64.isNotEmpty()) writeTempBase64(refB64, "ref", ".wav") else null
         try {
-            val artifact = backend.synthesizeSpeech(text = text, requestedModelId = model, voiceId = voice, language = language, referenceAudioFile = tempRef, referenceText = refText,
-                voiceProfileId = voiceProfileId)
+            val artifact = backend.synthesizeSpeech(text = text, requestedModelId = model, voiceId = voice, language = language, referenceAudioFile = tempRef, referenceText = refText, voiceProfileId = voiceProfileId)
             writeBinary(out, 200, artifact.mimeType, artifact.file.readBytes()); return 200 to artifact.modelId
         } finally {
             tempRef?.delete()
@@ -672,18 +598,14 @@ class LocalApiServer(
             tempAudio = File(tempDir, "asr_${UUID.randomUUID().toString().take(8)}.$ext").apply { writeBytes(filePart.data) }
         } else {
             val json = JSONObject(request.bodyUtf8()); model = json.optString("model").trim(); language = json.optString("language", "auto").trim()
-            val b64 = json.optString("audio_base64").trim(); require(b64.isNotEmpty()) { "Send multipart 'file' or JSON 'audio_base64'" }
-            tempAudio = writeTempBase64(b64, "asr", ".wav")
+            val b64 = json.optString("audio_base64").trim(); require(b64.isNotEmpty()) { "Send multipart 'file' or JSON 'audio_base64'" }; tempAudio = writeTempBase64(b64, "asr", ".wav")
         }
         try {
             val record = backend.transcribeAudio(tempAudio, model, language)
             val segs = JSONArray().apply {
-                record.segments.forEach { s ->
-                    put(JSONObject().put("start", s.startSec.toDouble()).put("end", s.endSec.toDouble()).put("speaker", s.speaker ?: JSONObject.NULL).put("text", s.text))
-                }
+                record.segments.forEach { s -> put(JSONObject().put("start", s.startSec.toDouble()).put("end", s.endSec.toDouble()).put("speaker", s.speaker ?: JSONObject.NULL).put("text", s.text)) }
             }
-            val resp = JSONObject().put("text", record.text).put("model", record.modelName).put("duration", record.durationSec.toDouble()).put("segments", segs)
-            writeJson(out, 200, resp); return 200 to record.modelId
+            val resp = JSONObject().put("text", record.text).put("model", record.modelName).put("duration", record.durationSec.toDouble()).put("segments", segs); writeJson(out, 200, resp); return 200 to record.modelId
         } finally {
             tempAudio.delete()
         }
@@ -694,10 +616,7 @@ class LocalApiServer(
         val width = json.optInt("width", dims.getOrNull(0)?.toIntOrNull() ?: 512); val height = json.optInt("height", dims.getOrNull(1)?.toIntOrNull() ?: 512)
         val steps = json.optInt("steps", 4); val seed = json.optLong("seed", 0L)
         if (json.optBoolean("async", false)) {
-            val job = submitAsyncJob("image") { onProg ->
-                backend.generateImage(prompt, model, width, height, steps, seed, onProg)
-            }
-            writeJson(out, 202, job.toJson()); return 202 to "async:image"
+            val job = submitAsyncJob("image") { onProg -> backend.generateImage(prompt, model, width, height, steps, seed, onProg) }; writeJson(out, 202, job.toJson()); return 202 to "async:image"
         }
         val artifact = backend.generateImage(prompt, model, width, height, steps, seed); val b64 = Base64.getEncoder().encodeToString(artifact.file.readBytes()); val resp = JSONObject()
             .put("created", System.currentTimeMillis() / 1000L).put("model", artifact.modelId).put("data", JSONArray().put(JSONObject().put("b64_json", b64)))
@@ -744,19 +663,14 @@ class LocalApiServer(
         require(style.isNotEmpty()) { "Missing 'style' or 'prompt'" }; val lyrics = json.optString("lyrics").trim(); val title = json.optString("title").trim()
         val durationSec = json.optInt("duration_sec", 30); val bpm = json.optInt("bpm", 110); val model = json.optString("model").trim()
         if (json.optBoolean("async", true)) {
-            val job = submitAsyncJob("music") { onProg ->
-                backend.generateMusic(style, lyrics, title, durationSec, bpm, model, onProg)
-            }
-            writeJson(out, 202, job.toJson()); return 202 to "async:music"
+            val job = submitAsyncJob("music") { onProg -> backend.generateMusic(style, lyrics, title, durationSec, bpm, model, onProg) }; writeJson(out, 202, job.toJson()); return 202 to "async:music"
         }
-        val artifact = backend.generateMusic(style, lyrics, title, durationSec, bpm, model); writeBinary(out, 200, artifact.mimeType, artifact.file.readBytes())
-        return 200 to artifact.modelId
+        val artifact = backend.generateMusic(style, lyrics, title, durationSec, bpm, model); writeBinary(out, 200, artifact.mimeType, artifact.file.readBytes()); return 200 to artifact.modelId
     }
     private suspend fun handleVideoGeneration(request: HttpRequest, out: OutputStream): Pair<Int, String> {
         val json = JSONObject(request.bodyUtf8()); val prompt = json.optString("prompt").trim(); require(prompt.isNotEmpty()) { "Missing 'prompt'" }
         val model = json.optString("model").trim(); val width = json.optInt("width", 480); val height = json.optInt("height", 832); val numFrames = json.optInt("num_frames", 17)
-        val steps = json.optInt("steps", 4); val imgB64 = json.optString("image_base64").trim()
-        val tempImg = if (imgB64.isNotEmpty()) writeTempBase64(imgB64, "vid_in", ".png") else null
+        val steps = json.optInt("steps", 4); val imgB64 = json.optString("image_base64").trim(); val tempImg = if (imgB64.isNotEmpty()) writeTempBase64(imgB64, "vid_in", ".png") else null
         val job = submitAsyncJob("video") { onProg ->
             try {
                 backend.generateVideo(prompt, tempImg, width, height, numFrames, steps, model, onProg)
@@ -773,20 +687,14 @@ class LocalApiServer(
             val q = qArr.getJSONObject(idx); val id = q.optString("id", "q${idx + 1}")
             val kind = when (q.optString("kind", "noul").lowercase()) { "choice" -> DecisionKind.Choice; "score" -> DecisionKind.Score; else -> DecisionKind.Noul }
             val opts = (q.optJSONArray("options") ?: JSONArray()).let { arr ->
-                (0 until arr.length()).map { j ->
-                    val o = arr.getJSONObject(j); DecisionOption(name = o.optString("name"), description = o.optString("description"))
-                }
+                (0 until arr.length()).map { j -> val o = arr.getJSONObject(j); DecisionOption(name = o.optString("name"), description = o.optString("description")) }
             }
             DecisionQuestion(id = id, kind = kind, instructions = q.optString("instructions"), options = opts)
         }
         val (usedModel, res) = backend.runDecision(stateText, questions, model)
         val answers = JSONArray().apply {
             res.answers.forEach { a ->
-                val opts = JSONArray().apply {
-                    a.options.forEach { o ->
-                        put(JSONObject().put("name", o.name).put("description", o.description).put("probability", o.probability))
-                    }
-                }
+                val opts = JSONArray().apply { a.options.forEach { o -> put(JSONObject().put("name", o.name).put("description", o.description).put("probability", o.probability)) } }
                 put(JSONObject() .put("question_id", a.questionId) .put("kind", a.kind.json) .put("best_index", a.bestIndex) .put("score", a.score ?: JSONObject.NULL)
                     .put("yes_probability", a.yesProbability ?: JSONObject.NULL) .put("options", opts))
             }
@@ -796,11 +704,7 @@ class LocalApiServer(
     private suspend fun handleKnowledgeSearch(request: HttpRequest, out: OutputStream): Pair<Int, String> {
         val json = JSONObject(request.bodyUtf8()); val query = json.optString("query").trim(); require(query.isNotEmpty()) { "Missing 'query'" }
         val kbId = json.optString("knowledge_base_id").takeIf { it.isNotBlank() }; val topK = json.optInt("top_k", 5); val hits = backend.searchKnowledgeBases(query, kbId, topK)
-        val arr = JSONArray().apply {
-            hits.forEach { h ->
-                put(JSONObject().put("doc_name", h.docName).put("chunk_index", h.chunkIndex).put("score", h.score.toDouble()).put("text", h.text))
-            }
-        }
+        val arr = JSONArray().apply { hits.forEach { h -> put(JSONObject().put("doc_name", h.docName).put("chunk_index", h.chunkIndex).put("score", h.score.toDouble()).put("text", h.text)) } }
         writeJson(out, 200, JSONObject().put("query", query).put("hits", arr)); return 200 to "${hits.size} hits"
     }
     private fun handlePeerInfo(out: OutputStream): Pair<Int, String> {
@@ -816,8 +720,7 @@ class LocalApiServer(
         val clientDeviceId = json.optString("client_device_id"); val pairCode = json.optString("pair_code").takeIf { it.isNotBlank() }
         return when (val outcome = mgr.handlePairPost(clientName, clientDeviceId, pairCode, remoteIp)) {
             is PairPostOutcome.Approved -> {
-                val resp = JSONObject().put("status", "approved").put("peer_id", outcome.peerToken.peerId).put("token", outcome.peerToken.token)
-                    .put("device_name", outcome.deviceName).put("server_id", outcome.serverId)
+                val resp = JSONObject().put("status", "approved").put("peer_id", outcome.peerToken.peerId).put("token", outcome.peerToken.token).put("device_name", outcome.deviceName).put("server_id", outcome.serverId)
                 writeJson(out, 200, resp)
                 200 to "peer:paired:${outcome.peerToken.clientName}"
             }
@@ -842,8 +745,7 @@ class LocalApiServer(
                 202 to "peer:pending"
             }
             is PairPollOutcome.Approved -> {
-                val resp = JSONObject().put("status", "approved").put("peer_id", outcome.peerToken.peerId).put("token", outcome.peerToken.token)
-                    .put("device_name", outcome.deviceName).put("server_id", outcome.serverId)
+                val resp = JSONObject().put("status", "approved").put("peer_id", outcome.peerToken.peerId).put("token", outcome.peerToken.token).put("device_name", outcome.deviceName).put("server_id", outcome.serverId)
                 writeJson(out, 200, resp)
                 200 to "peer:approved:${outcome.peerToken.clientName}"
             }
@@ -866,14 +768,12 @@ class LocalApiServer(
         if (job == null) { writeJson(out, 404, LocalApiProtocol.buildOpenAiError("Job not found: $jobId", "not_found")); return 404 to jobId }
         activeJobHandles.remove(jobId)?.cancel()
         if (job.status == "queued" || job.status == "running") {
-            backend.cancelCurrent(); val updated = job.copy(status = "cancelled", progressText = "Cancelled", error = "Cancelled by client"); jobs[jobId] = updated
-            writeJson(out, 200, updated.toJson())
+            backend.cancelCurrent(); val updated = job.copy(status = "cancelled", progressText = "Cancelled", error = "Cancelled by client"); jobs[jobId] = updated; writeJson(out, 200, updated.toJson())
         } else { writeJson(out, 200, job.toJson()) }
         return 200 to "cancel:$jobId"
     }
     private fun handleJobs(request: HttpRequest, out: OutputStream): Pair<Int, String> {
-        val rest = request.path.removePrefix("/v1/jobs/"); val isArtifact = rest.endsWith("/artifact"); val jobId = if (isArtifact) rest.removeSuffix("/artifact") else rest
-        val job = jobs[jobId]
+        val rest = request.path.removePrefix("/v1/jobs/"); val isArtifact = rest.endsWith("/artifact"); val jobId = if (isArtifact) rest.removeSuffix("/artifact") else rest; val job = jobs[jobId]
         if (job == null) { writeJson(out, 404, LocalApiProtocol.buildOpenAiError("Job not found: $jobId", "not_found")); return 404 to jobId }
         if (isArtifact) {
             val f = job.artifactPath?.let(::File)?.takeIf { it.isFile }
@@ -882,10 +782,7 @@ class LocalApiServer(
         }
         writeJson(out, 200, job.toJson()); return 200 to "${job.modality}:${job.status}"
     }
-    private fun submitAsyncJob(
-        modality: String,
-        block: suspend (onProgress: (String) -> Unit) -> LocalArtifactOutput
-    ): LocalApiAsyncJob {
+    private fun submitAsyncJob(modality: String, block: suspend (onProgress: (String) -> Unit) -> LocalArtifactOutput): LocalApiAsyncJob {
         pruneOldJobs(); val id = "job_${UUID.randomUUID().toString().replace("-", "").take(12)}"
         val initial = LocalApiAsyncJob(id = id, modality = modality, status = "queued", progressText = "Queued", progressFraction = 0.02f); jobs[id] = initial
         val handle = scope?.launch {
@@ -893,9 +790,7 @@ class LocalApiServer(
             runCatching {
                 block { stage ->
                     val frac = RemoteBakoClient.extractFractionFromStage(stage)
-                    jobs[id]?.let { cur ->
-                        if (cur.status != "cancelled") { jobs[id] = cur.copy(progressText = stage, progressFraction = frac ?: cur.progressFraction) }
-                    }
+                    jobs[id]?.let { cur -> if (cur.status != "cancelled") { jobs[id] = cur.copy(progressText = stage, progressFraction = frac ?: cur.progressFraction) } }
                 }
             }.onSuccess { artifact ->
                 jobs[id] = (jobs[id] ?: initial).copy(status = "completed", progressText = "Completed", progressFraction = 1f, artifactPath = artifact.file.absolutePath,
@@ -933,17 +828,13 @@ class LocalApiServer(
         val bytes = artifact.file.readBytes()
         if (wantRaw) {
             writeBinary(out, 200, artifact.mimeType, bytes)
-        } else {
-            val b64 = Base64.getEncoder().encodeToString(bytes); writeJson(out, 200, JSONObject().put("model", artifact.modelId).put("summary", artifact.summary).put("b64_json", b64))
-        }
+        } else { val b64 = Base64.getEncoder().encodeToString(bytes); writeJson(out, 200, JSONObject().put("model", artifact.modelId).put("summary", artifact.summary).put("b64_json", b64)) }
         return 200 to artifact.modelId
     }
     private fun materializeMessages(parsed: ParsedChatRequest): Pair<List<Pair<String, String>>, List<File>> {
         val system = LocalApiProtocol.buildSystemPromptWithTools(parsed.systemPrompt, parsed.tools); val out = mutableListOf("system" to system); val tempImages = mutableListOf<File>()
         parsed.messages.forEach { msg ->
-            msg.base64Images.forEach { (mime, b64) ->
-                val ext = if (mime.contains("jpeg") || mime.contains("jpg")) ".jpg" else ".png"; tempImages += writeTempBase64(b64, "chat_img", ext)
-            }
+            msg.base64Images.forEach { (mime, b64) -> val ext = if (mime.contains("jpeg") || mime.contains("jpg")) ".jpg" else ".png"; tempImages += writeTempBase64(b64, "chat_img", ext) }
             out += msg.role to msg.text.ifBlank { if (msg.base64Images.isNotEmpty()) "请描述这张图片。" else "" }
         }
         return out to tempImages
@@ -955,22 +846,10 @@ class LocalApiServer(
             writeBytes(bytes)
         }
     }
-    private fun writeJson(
-        out: OutputStream,
-        status: Int,
-        json: JSONObject,
-        extraHeaders: Map<String, String> = emptyMap()
-    ) {
-        writeBinary(out = out, status = status, contentType = "application/json; charset=utf-8", bytes = json.toString().toByteArray(StandardCharsets.UTF_8), extraHeaders = extraHeaders
-            )
+    private fun writeJson(out: OutputStream, status: Int, json: JSONObject, extraHeaders: Map<String, String> = emptyMap()) {
+        writeBinary(out = out, status = status, contentType = "application/json; charset=utf-8", bytes = json.toString().toByteArray(StandardCharsets.UTF_8), extraHeaders = extraHeaders)
     }
-    private fun writeBinary(
-        out: OutputStream,
-        status: Int,
-        contentType: String,
-        bytes: ByteArray,
-        extraHeaders: Map<String, String> = emptyMap()
-    ) {
+    private fun writeBinary(out: OutputStream, status: Int, contentType: String, bytes: ByteArray, extraHeaders: Map<String, String> = emptyMap()) {
         val reason = httpReason(status)
         val header = buildString {
             append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n"); append("Content-Type: ").append(contentType).append("\r\n")
@@ -981,12 +860,7 @@ class LocalApiServer(
         }
         out.write(header.toByteArray(StandardCharsets.ISO_8859_1)); out.write(bytes); out.flush()
     }
-    private fun writeEmptyResponse(
-        out: OutputStream,
-        status: Int,
-        reason: String,
-        extraHeaders: Map<String, String> = emptyMap()
-    ) {
+    private fun writeEmptyResponse(out: OutputStream, status: Int, reason: String, extraHeaders: Map<String, String> = emptyMap()) {
         val header = buildString {
             append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n"); append("Access-Control-Allow-Origin: *\r\n")
             append("Access-Control-Allow-Headers: Authorization, Content-Type, x-api-key, anthropic-version, Mcp-Session-Id, MCP-Protocol-Version\r\n")
@@ -1004,8 +878,7 @@ class LocalApiServer(
     }
     private fun writeSseRaw(out: OutputStream, chunk: String) { out.write(chunk.toByteArray(StandardCharsets.UTF_8)); out.flush() }
     private fun httpReason(code: Int): String = when (code) {
-        200 -> "OK"; 202 -> "Accepted"; 204 -> "No Content"; 400 -> "Bad Request"; 401 -> "Unauthorized"
-        404 -> "Not Found"; 405 -> "Method Not Allowed"; 409 -> "Conflict"; else -> "Internal Server Error"
+        200 -> "OK"; 202 -> "Accepted"; 204 -> "No Content"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 404 -> "Not Found"; 405 -> "Method Not Allowed"; 409 -> "Conflict"; else -> "Internal Server Error"
     }
     private companion object {
         val SSE_XML_FN_HEADER = Regex("""^<function=([^>\s]+)>""", RegexOption.IGNORE_CASE)

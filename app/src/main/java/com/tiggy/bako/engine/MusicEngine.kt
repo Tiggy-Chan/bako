@@ -15,10 +15,7 @@ import java.io.IOException
 import java.util.Locale
 import java.util.UUID
 
-class MusicEngine(
-    private val context: Context,
-    private val hubModels: InstalledHubModelsRepository = InstalledHubModelsRepository.get(context)
-) : AutoCloseable {
+class MusicEngine(private val context: Context, private val hubModels: InstalledHubModelsRepository = InstalledHubModelsRepository.get(context)) : AutoCloseable {
     private var mediaPlayer: MediaPlayer? = null
     private var preparing = false
     private val handler = Handler(Looper.getMainLooper())
@@ -68,15 +65,12 @@ class MusicEngine(
         }
         releasePlayer(); _activeTrack.value = track; _currentPositionMs.value = 0; _durationMs.value = (track.durationSec * 1000).toInt()
         try {
-            val player = MediaPlayer(); mediaPlayer = player
-            player.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).setUsage(AudioAttributes.USAGE_MEDIA).build())
+            val player = MediaPlayer(); mediaPlayer = player; player.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).setUsage(AudioAttributes.USAGE_MEDIA).build())
             player.setDataSource(file.absolutePath)
             player.setOnPreparedListener { prepared ->
                 if (mediaPlayer !== prepared) return@setOnPreparedListener
                 preparing = false; prepared.start(); _isPlaying.value = true; _durationMs.value = prepared.duration; handler.post(progressUpdater)
-                onCompletion?.let { completion ->
-                    prepared.setOnCompletionListener { _isPlaying.value = false; _currentPositionMs.value = 0; handler.removeCallbacks(progressUpdater); completion() }
-                }
+                onCompletion?.let { completion -> prepared.setOnCompletionListener { _isPlaying.value = false; _currentPositionMs.value = 0; handler.removeCallbacks(progressUpdater); completion() } }
             }
             player.setOnCompletionListener { _isPlaying.value = false; _currentPositionMs.value = 0; handler.removeCallbacks(progressUpdater) }
             player.setOnErrorListener { failed, _, _ ->
@@ -137,15 +131,11 @@ class MusicEngine(
         cancelRequested = true
         activeWorker?.cancel()
     }
-    suspend fun executeGeneration(
-        job: MusicJob,
-        onUpdate: (EngineUpdate) -> Unit
-    ): MusicTrack = withContext(Dispatchers.IO) {
+    suspend fun executeGeneration(job: MusicJob, onUpdate: (EngineUpdate) -> Unit): MusicTrack = withContext(Dispatchers.IO) {
         cancelRequested = false; currentCoroutineContext().ensureActive(); job.settings.validate(); val settings = job.settings; val missing = missingComponents(settings.modelId)
         if (missing.isNotEmpty()) throw IOException("本机音乐模型缺少：${missing.joinToString("、")}")
         val resolved = resolveMusicTarget(settings.modelId); val trackId = "${resolved.family.wire}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
-        val outputFile = File(musicDir, "$trackId.wav"); val partialFile = File(musicDir, "$trackId.part.wav"); val workDir = File(context.cacheDir, "music-$trackId")
-        val worker = InferenceWorkerClient(context)
+        val outputFile = File(musicDir, "$trackId.wav"); val partialFile = File(musicDir, "$trackId.part.wav"); val workDir = File(context.cacheDir, "music-$trackId"); val worker = InferenceWorkerClient(context)
         try {
             if (!workDir.mkdirs()) throw IOException("无法创建音乐临时目录")
             val command = buildAudioCppMusicCommand(AudioCppMusicOptions(family = resolved.family, modelPath = resolved.modelPath, output = partialFile, outputDir = workDir,
@@ -153,16 +143,10 @@ class MusicEngine(
                 odeSteps = settings.odeSteps, guidanceScale = settings.guidanceScale.takeIf { it != DEFAULT_GUIDANCE }, threads = settings.threads, useVulkan = settings.useVulkan,
                 yueModelFile = resolved.yueModelFile, yueVaeFile = resolved.yueVaeFile, aceStepDitVariant = resolved.aceStepDitVariant))
             val accelLabel = if (settings.useVulkan) "Vulkan GPU" else "CPU"
-            onUpdate(EngineUpdate(0f, "正在加载 ${resolved.label}", "${resolved.label} · $accelLabel · seed=${settings.seed} · ${settings.targetDurationSec} 秒 · ${settings.odeSteps} 步"))
-            activeWorker = worker
+            onUpdate(EngineUpdate(0f, "正在加载 ${resolved.label}", "${resolved.label} · $accelLabel · seed=${settings.seed} · ${settings.targetDurationSec} 秒 · ${settings.odeSteps} 步")); activeWorker = worker
             if (cancelRequested) throw CancellationException("已取消音乐生成")
             val parser = Yue2ProgressParser(); val tailLock = Any(); var outputTail = ""
-            val exitCode = worker.run(
-                jobId = trackId,
-                engine = InferenceWorkerProtocol.ENGINE_YUE2,
-                args = command,
-                workDir = workDir.absolutePath
-            ) { chunk ->
+            val exitCode = worker.run(jobId = trackId, engine = InferenceWorkerProtocol.ENGINE_YUE2, args = command, workDir = workDir.absolutePath) { chunk ->
                 synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); parser.feed(chunk).forEach { dispatchYue2Event(it, settings.cotMode, onUpdate) } }
             }
             synchronized(tailLock) { parser.finish().forEach { dispatchYue2Event(it, settings.cotMode, onUpdate) } }; currentCoroutineContext().ensureActive()
@@ -173,11 +157,9 @@ class MusicEngine(
                 throw IOException("本机音乐生成失败（退出码 $exitCode）${if (detail.isEmpty()) "" else "\n$detail"}")
             }
             if (outputFile.exists() || !partialFile.renameTo(outputFile)) throw IOException("无法保存生成的音频")
-            val info = readAudioInfo(outputFile); require(info.valid) { "生成结果不是可识别的音频" }
-            val score = File(workDir, "score.abc").takeIf { it.isFile }?.readText()?.takeIf { it.isNotBlank() }
+            val info = readAudioInfo(outputFile); require(info.valid) { "生成结果不是可识别的音频" }; val score = File(workDir, "score.abc").takeIf { it.isFile }?.readText()?.takeIf { it.isNotBlank() }
             val track = MusicTrack(id = trackId, title = settings.title.ifBlank { "未命名曲目" }, style = settings.style, lyrics = settings.lyrics, cotMode = settings.cotMode,
-                abcScore = score, audioPath = outputFile.absolutePath, durationSec = info.durationSec, sampleRate = info.sampleRate, bpm = settings.bpm,
-                createdAt = System.currentTimeMillis())
+                abcScore = score, audioPath = outputFile.absolutePath, durationSec = info.durationSec, sampleRate = info.sampleRate, bpm = settings.bpm, createdAt = System.currentTimeMillis())
             saveMetadata(track); onUpdate(EngineUpdate(1f, "音频已保存", "${outputFile.name} · ${String.format(Locale.US, "%.1f", info.durationSec)} 秒"))
             track
         } catch (error: Throwable) {
@@ -192,16 +174,14 @@ class MusicEngine(
         if (modelId.isBlank()) { return ResolvedMusicTarget(family = AudioCppFamily.Yue2, modelPath = modelDir, label = "YuE2-3B Q4_0") }
         val hubModel = hubModels.find(modelId)?.takeIf { it.type == HubModelType.MusicAudio }
             ?: throw IOException("所选音乐模型不存在，请重新下载")
-        val family = AudioCppFamily.fromWire(hubModel.metadata["family"])
-        val path = if (family == AudioCppFamily.Yue2) { hubModels.modelDir(hubModel.id) } else { hubModels.entryFile(hubModel) }
+        val family = AudioCppFamily.fromWire(hubModel.metadata["family"]); val path = if (family == AudioCppFamily.Yue2) { hubModels.modelDir(hubModel.id) } else { hubModels.entryFile(hubModel) }
         return ResolvedMusicTarget(family = family, modelPath = path, label = hubModel.name, yueModelFile = hubModel.metadata["modelGguf"] ?: hubModel.entryFile,
             yueVaeFile = hubModel.metadata["vaeGguf"] ?: YUE2_VAE_FILE, aceStepDitVariant = hubModel.metadata["ditVariant"])
     }
     private fun dispatchYue2Event(event: Yue2Event, cot: CoTMode, onUpdate: (EngineUpdate) -> Unit) {
         val seconds = event.seconds?.let { " · ${String.format(Locale.US, "%.1f", it)} 秒" }.orEmpty()
         when (event.stage) {
-            Yue2Stage.Loading -> Unit; Yue2Stage.Planning -> onUpdate(EngineUpdate(0.05f, if (cot == CoTMode.Off) "正在生成语义" else "正在规划乐谱", "模型已加载$seconds"))
-            Yue2Stage.Semantic -> onUpdate(EngineUpdate(0.1f, "正在生成语义"))
+            Yue2Stage.Loading -> Unit; Yue2Stage.Planning -> onUpdate(EngineUpdate(0.05f, if (cot == CoTMode.Off) "正在生成语义" else "正在规划乐谱", "模型已加载$seconds")); Yue2Stage.Semantic -> onUpdate(EngineUpdate(0.1f, "正在生成语义"))
             Yue2Stage.Acoustic -> onUpdate(EngineUpdate(0.45f, "正在合成声学", "语义 ${event.tokens ?: 0} 帧 · 约 ${(event.tokens ?: 0) / YUE2_FRAMES_PER_SECOND} 秒"))
             Yue2Stage.Decoding -> onUpdate(EngineUpdate(0.85f, "正在解码音频", "声学合成完成$seconds")); Yue2Stage.Done -> onUpdate(EngineUpdate(0.97f, "正在保存音频", "解码完成$seconds"))
         }
@@ -223,24 +203,15 @@ class MusicEngine(
         }
     }.getOrDefault(AudioInfo())
     private fun saveMetadata(track: MusicTrack) {
-        val audio = File(track.audioPath); val target = metadataFile(audio); val partial = File(audio.parentFile, "${audio.nameWithoutExtension}.json.part")
-        partial.writeText(track.toJson().toString())
+        val audio = File(track.audioPath); val target = metadataFile(audio); val partial = File(audio.parentFile, "${audio.nameWithoutExtension}.json.part"); partial.writeText(track.toJson().toString())
         if (target.exists() && !target.delete()) throw IOException("无法更新音频元数据")
         if (!partial.renameTo(target)) throw IOException("无法保存音频元数据")
     }
     private fun metadataFile(audio: File) = File(audio.parentFile, "${audio.nameWithoutExtension}.json")
     /** Imports an audio artifact produced by a remote Bako peer into local persistent music storage. */
-    fun importRemoteTrack(
-        sourceFile: File,
-        title: String,
-        style: String,
-        lyrics: String,
-        bpm: Int,
-        cotMode: CoTMode = CoTMode.Off
-    ): MusicTrack {
+    fun importRemoteTrack(sourceFile: File, title: String, style: String, lyrics: String, bpm: Int, cotMode: CoTMode = CoTMode.Off): MusicTrack {
         musicDir.mkdirs(); val id = "track_${UUID.randomUUID().toString().replace("-", "").take(10)}"
-        val ext = sourceFile.extension.lowercase().takeIf { it in AUDIO_EXTENSIONS } ?: "wav"; val dest = File(musicDir, "$id.$ext"); sourceFile.copyTo(dest, overwrite = true)
-        val info = readAudioInfo(dest)
+        val ext = sourceFile.extension.lowercase().takeIf { it in AUDIO_EXTENSIONS } ?: "wav"; val dest = File(musicDir, "$id.$ext"); sourceFile.copyTo(dest, overwrite = true); val info = readAudioInfo(dest)
         val track = MusicTrack(id = id, title = title.ifBlank { "未命名曲目" }, style = style, lyrics = lyrics, cotMode = cotMode, audioPath = dest.absolutePath,
             durationSec = info.durationSec, sampleRate = info.sampleRate, bpm = bpm)
         runCatching { saveMetadata(track) }; return track

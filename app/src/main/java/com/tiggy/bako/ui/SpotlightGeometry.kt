@@ -6,12 +6,7 @@ import kotlin.math.abs
  * Pure geometry and navigation helpers for the interactive on-screen spotlight walkthrough.
  * Kept free of Android/Compose framework dependencies for deterministic JVM unit testing.
  */
-data class SpotlightBox(
-    val left: Float,
-    val top: Float,
-    val right: Float,
-    val bottom: Float
-) {
+data class SpotlightBox(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val width: Float get() = right - left; val height: Float get() = bottom - top; val centerX: Float get() = (left + right) * 0.5f; val centerY: Float get() = (top + bottom) * 0.5f
 }
 
@@ -77,33 +72,15 @@ object SpotlightGeometry {
         val visibleW = (minOf(box.right, viewW) - maxOf(box.left, 0f)).coerceAtLeast(0f); val visibleH = (minOf(box.bottom, viewH) - maxOf(box.top, 0f)).coerceAtLeast(0f)
         val totalArea = box.width * box.height; return totalArea > 0f && (visibleW * visibleH) >= 0.35f * totalArea
     }
-    fun expandCutout(
-        box: SpotlightBox,
-        padPx: Float,
-        viewW: Float,
-        viewH: Float,
-        maxHeightPx: Float? = null,
-        edgeInsetPx: Float = 0f
-    ): SpotlightBox {
+    fun expandCutout(box: SpotlightBox, padPx: Float, viewW: Float, viewH: Float, maxHeightPx: Float? = null, edgeInsetPx: Float = 0f): SpotlightBox {
         val inset = edgeInsetPx.coerceIn(0f, minOf(viewW, viewH) * 0.25f); val minX = inset; val minY = inset; val maxX = (viewW - inset).coerceAtLeast(minX)
         val maxY = (viewH - inset).coerceAtLeast(minY); val left = (box.left - padPx).coerceIn(minX, maxX); val top = (box.top - padPx).coerceIn(minY, maxY)
         val right = (box.right + padPx).coerceIn(left, maxX); val rawBottom = (box.bottom + padPx).coerceIn(top, maxY)
-        val bottom = if (maxHeightPx != null && maxHeightPx > 0f) { minOf(rawBottom, (top + maxHeightPx).coerceAtMost(maxY)) } else { rawBottom }
-        return SpotlightBox(left, top, right, bottom)
+        val bottom = if (maxHeightPx != null && maxHeightPx > 0f) { minOf(rawBottom, (top + maxHeightPx).coerceAtMost(maxY)) } else { rawBottom }; return SpotlightBox(left, top, right, bottom)
     }
     fun hasSettled(a: SpotlightBox, b: SpotlightBox, tolerancePx: Float = 2f): Boolean = abs(a.left - b.left) <= tolerancePx &&
             abs(a.top - b.top) <= tolerancePx && abs(a.right - b.right) <= tolerancePx && abs(a.bottom - b.bottom) <= tolerancePx
-    fun placeCard(
-        cutout: SpotlightBox,
-        cardW: Float,
-        cardH: Float,
-        safeLeft: Float,
-        safeTop: Float,
-        safeRight: Float,
-        safeBottom: Float,
-        gapPx: Float,
-        centerHorizontally: Boolean = false
-    ): SpotlightCardPosition {
+    fun placeCard(cutout: SpotlightBox, cardW: Float, cardH: Float, safeLeft: Float, safeTop: Float, safeRight: Float, safeBottom: Float, gapPx: Float, centerHorizontally: Boolean = false): SpotlightCardPosition {
         val maxX = (safeRight - cardW).coerceAtLeast(safeLeft); val desiredX = if (centerHorizontally) { (safeLeft + safeRight - cardW) * 0.5f } else { cutout.centerX - cardW * 0.5f }
         val x = desiredX.coerceIn(safeLeft, maxX); val belowY = cutout.bottom + gapPx; val aboveY = cutout.top - gapPx - cardH; val fitsBelow = belowY + cardH <= safeBottom
         val fitsAbove = aboveY >= safeTop; val inUpperHalf = cutout.centerY < (safeTop + safeBottom) * 0.5f
@@ -112,8 +89,7 @@ object SpotlightGeometry {
             !inUpperHalf && fitsAbove -> false
             fitsBelow -> true; fitsAbove -> false; else -> (safeBottom - cutout.bottom) >= (cutout.top - safeTop)
         }
-        val rawY = if (placeBelow) belowY else aboveY; val maxY = (safeBottom - cardH).coerceAtLeast(safeTop); val y = rawY.coerceIn(safeTop, maxY)
-        return SpotlightCardPosition(x = x, y = y, placedBelow = placeBelow)
+        val rawY = if (placeBelow) belowY else aboveY; val maxY = (safeBottom - cardH).coerceAtLeast(safeTop); val y = rawY.coerceIn(safeTop, maxY); return SpotlightCardPosition(x = x, y = y, placedBelow = placeBelow)
     }
     fun nextIndex(current: Int, count: Int): Int? = if (current + 1 < count) (current + 1).coerceAtLeast(0) else null
     fun prevIndex(current: Int): Int? = if (current > 0) current - 1 else null

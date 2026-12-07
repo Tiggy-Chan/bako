@@ -16,8 +16,7 @@ internal enum class AudioCppFamily(val wire: String, val displayName: String) {
 }
 
 internal data class Yue2Options(val modelDir: File, val output: File, val outputDir: File, val style: String, val bpm: Int, val lyrics: String, val cot: CoTMode, val seed: Long,
-    val durationSec: Int, val odeSteps: Int, val guidanceScale: Float?, val threads: Int = 6, val useVulkan: Boolean = false, val modelFileName: String = YUE2_MODEL_FILE,
-    val vaeFileName: String = YUE2_VAE_FILE)
+    val durationSec: Int, val odeSteps: Int, val guidanceScale: Float?, val threads: Int = 6, val useVulkan: Boolean = false, val modelFileName: String = YUE2_MODEL_FILE, val vaeFileName: String = YUE2_VAE_FILE)
 
 internal data class AudioCppMusicOptions(val family: AudioCppFamily, val modelPath: File, val output: File, val outputDir: File, val style: String, val bpm: Int, val lyrics: String,
     val cot: CoTMode, val seed: Long, val durationSec: Int, val odeSteps: Int, val guidanceScale: Float?, val threads: Int = 6, val useVulkan: Boolean = false,
@@ -25,8 +24,7 @@ internal data class AudioCppMusicOptions(val family: AudioCppFamily, val modelPa
 
 internal fun buildYue2Command(options: Yue2Options): List<String> {
     require(options.style.isNotBlank()) { "音乐风格不能为空" }; require(options.durationSec in 10..240) { "时长必须为 10–240 秒" }; require(options.odeSteps in 4..64) { "ODE 步数必须为 4–64" }
-    require(options.seed >= 0) { "seed 不能为负数" }; require(options.bpm in 50..220) { "BPM 必须为 50–220" }; require(options.threads in 2..8)
-    require(options.output.extension.equals("wav", ignoreCase = true))
+    require(options.seed >= 0) { "seed 不能为负数" }; require(options.bpm in 50..220) { "BPM 必须为 50–220" }; require(options.threads in 2..8); require(options.output.extension.equals("wav", ignoreCase = true))
     options.guidanceScale?.let { require(it.isFinite() && it in 0f..20f) { "引导强度必须在 0 到 20 之间" } }
     // The target length bounds the semantic stream; the model may stop earlier at its own end token.
     val maxTokens = options.durationSec * YUE2_FRAMES_PER_SECOND; val minTokens = (maxTokens * 3 / 4).coerceAtMost(maxTokens); val backend = if (options.useVulkan) "vulkan" else "cpu"
@@ -39,8 +37,7 @@ internal fun buildYue2Command(options: Yue2Options): List<String> {
         addAll(listOf("--request-option", "num_inference_steps=${options.odeSteps}")); addAll(listOf("--request-option", "semantic_min_tokens=$minTokens"))
         addAll(listOf("--request-option", "semantic_max_tokens=$maxTokens"))
         options.guidanceScale?.let { addAll(listOf("--request-option", "guidance_scale=$it")) }
-        addAll(listOf("--seed", options.seed.toString())); addAll(listOf("--out", options.output.absolutePath)); addAll(listOf("--out-dir", options.outputDir.absolutePath))
-        add("--log")
+        addAll(listOf("--seed", options.seed.toString())); addAll(listOf("--out", options.output.absolutePath)); addAll(listOf("--out-dir", options.outputDir.absolutePath)); add("--log")
     }
 }
 
@@ -51,8 +48,7 @@ internal fun buildAudioCppMusicCommand(options: AudioCppMusicOptions): List<Stri
             threads = options.threads, useVulkan = options.useVulkan, modelFileName = options.yueModelFile, vaeFileName = options.yueVaeFile))
     }
     require(options.style.isNotBlank()) { "音乐风格不能为空" }; require(options.durationSec in 10..240) { "时长必须为 10–240 秒" }; require(options.odeSteps in 4..64) { "步数必须为 4–64" }
-    require(options.seed >= 0) { "seed 不能为负数" }; require(options.bpm in 50..220) { "BPM 必须为 50–220" }; require(options.threads in 2..8)
-    require(options.output.extension.equals("wav", ignoreCase = true))
+    require(options.seed >= 0) { "seed 不能为负数" }; require(options.bpm in 50..220) { "BPM 必须为 50–220" }; require(options.threads in 2..8); require(options.output.extension.equals("wav", ignoreCase = true))
     options.guidanceScale?.let { require(it.isFinite() && it in 0f..20f) { "引导强度必须在 0 到 20 之间" } }
     val backend = if (options.useVulkan) "vulkan" else "cpu"
     return buildList {
@@ -74,14 +70,12 @@ internal fun buildAudioCppMusicCommand(options: AudioCppMusicOptions): List<Stri
                 addAll(listOf("--request-option", "duration_sec=${options.durationSec}"))
             }
             AudioCppFamily.StableAudio -> {
-                addAll(listOf("--text", options.style.trim())); addAll(listOf("--duration-seconds", options.durationSec.toString()))
-                addAll(listOf("--num-inference-steps", options.odeSteps.toString()))
+                addAll(listOf("--text", options.style.trim())); addAll(listOf("--duration-seconds", options.durationSec.toString())); addAll(listOf("--num-inference-steps", options.odeSteps.toString()))
                 options.guidanceScale?.let { addAll(listOf("--guidance-scale", String.format(Locale.US, "%.2f", it))) }
             }
             AudioCppFamily.Yue2 -> Unit
         }
-        addAll(listOf("--seed", options.seed.toString())); addAll(listOf("--out", options.output.absolutePath)); addAll(listOf("--out-dir", options.outputDir.absolutePath))
-        add("--log")
+        addAll(listOf("--seed", options.seed.toString())); addAll(listOf("--out", options.output.absolutePath)); addAll(listOf("--out-dir", options.outputDir.absolutePath)); add("--log")
     }
 }
 

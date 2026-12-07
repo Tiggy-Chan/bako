@@ -10,17 +10,9 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 
-enum class HubMirrorMode(val label: String, val defaultBaseUrl: String) {
-    Official("Hugging Face", "https://huggingface.co"),
-    HfMirror("HF-Mirror 国内镜像", "https://hf-mirror.com"),
-    Custom("自定义镜像", "")
-}
+enum class HubMirrorMode(val label: String, val defaultBaseUrl: String) { Official("Hugging Face", "https://huggingface.co"), HfMirror("HF-Mirror 国内镜像", "https://hf-mirror.com"), Custom("自定义镜像", "") }
 
-data class HubSettings(
-    val mode: HubMirrorMode = defaultMirrorMode(),
-    val customBaseUrl: String = "",
-    val token: String = ""
-) {
+data class HubSettings(val mode: HubMirrorMode = defaultMirrorMode(), val customBaseUrl: String = "", val token: String = "") {
     val effectiveBaseUrl: String
         get() = HubUrlRewriter.effectiveBaseUrl(this)
     val displayName: String
@@ -28,10 +20,7 @@ data class HubSettings(
             HubMirrorMode.Official -> "Hugging Face"; HubMirrorMode.HfMirror -> "HF-Mirror"
             HubMirrorMode.Custom -> customBaseUrl.removePrefix("https://").removePrefix("http://").trimEnd('/').ifBlank { "自定义镜像" }
         }
-    companion object {
-        fun defaultMirrorMode(locale: Locale = Locale.getDefault()): HubMirrorMode =
-            if (locale.country.equals("CN", ignoreCase = true)) HubMirrorMode.HfMirror else HubMirrorMode.Official
-    }
+    companion object { fun defaultMirrorMode(locale: Locale = Locale.getDefault()): HubMirrorMode = if (locale.country.equals("CN", ignoreCase = true)) HubMirrorMode.HfMirror else HubMirrorMode.Official }
 }
 
 object HubUrlRewriter {
@@ -58,12 +47,10 @@ object HubUrlRewriter {
     }
     fun resolveFileUrl(repo: String, revision: String, path: String, settings: HubSettings): String {
         require(repo.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))) { "无效仓库名：$repo" }; require(revision.isNotBlank() && !revision.contains("..")) { "无效版本：$revision" }
-        val encodedRev = encodeSegment(revision); val encodedPath = path.split('/').joinToString("/") { encodeSegment(it) }
-        return "${effectiveBaseUrl(settings)}/$repo/resolve/$encodedRev/$encodedPath"
+        val encodedRev = encodeSegment(revision); val encodedPath = path.split('/').joinToString("/") { encodeSegment(it) }; return "${effectiveBaseUrl(settings)}/$repo/resolve/$encodedRev/$encodedPath"
     }
     fun canonicalFileUrl(repo: String, revision: String, path: String): String {
-        val encodedRev = encodeSegment(revision); val encodedPath = path.split('/').joinToString("/") { encodeSegment(it) }
-        return "$OFFICIAL_BASE/$repo/resolve/$encodedRev/$encodedPath"
+        val encodedRev = encodeSegment(revision); val encodedPath = path.split('/').joinToString("/") { encodeSegment(it) }; return "$OFFICIAL_BASE/$repo/resolve/$encodedRev/$encodedPath"
     }
     fun apiHostMatches(url: String, settings: HubSettings): Boolean {
         val targetHost = runCatching { URI(url).host?.lowercase(Locale.ROOT) }.getOrNull() ?: return false
@@ -85,8 +72,7 @@ object HubConnectivityChecker {
             val code = connection.responseCode; val latency = (System.currentTimeMillis() - start).coerceAtLeast(1L)
             if (code in 200..299) { HubProbeResult(true, latency, "已连接 · ${latency} ms", httpCode = code) } else { HubProbeResult(false, latency, "响应 HTTP $code", httpCode = code) }
         } catch (error: Throwable) {
-            val latency = System.currentTimeMillis() - start; val detail = error.message ?: error.javaClass.simpleName
-            HubProbeResult(false, latency, "连接失败：$detail", errorDetail = detail)
+            val latency = System.currentTimeMillis() - start; val detail = error.message ?: error.javaClass.simpleName; HubProbeResult(false, latency, "连接失败：$detail", errorDetail = detail)
         } finally {
             connection?.disconnect()
         }
@@ -101,13 +87,10 @@ class HubPreferences(context: Context) {
     fun update(transform: (HubSettings) -> HubSettings): HubSettings {
         val next = transform(_settings.value)
         if (next.mode == HubMirrorMode.Custom && next.customBaseUrl.isNotBlank()) { HubUrlRewriter.normalizeBaseUrl(next.customBaseUrl) }
-        prefs.edit().putString("mode", next.mode.name).putString("customBaseUrl", next.customBaseUrl.trim()).putString("token", next.token.trim()).apply()
-        _settings.value = next; return next
+        prefs.edit().putString("mode", next.mode.name).putString("customBaseUrl", next.customBaseUrl.trim()).putString("token", next.token.trim()).apply(); _settings.value = next; return next
     }
     private fun read(): HubSettings {
-        val mode = prefs.getString("mode", null)?.let { name ->
-            runCatching { HubMirrorMode.valueOf(name) }.getOrNull()
-        } ?: HubSettings.defaultMirrorMode()
+        val mode = prefs.getString("mode", null)?.let { name -> runCatching { HubMirrorMode.valueOf(name) }.getOrNull() } ?: HubSettings.defaultMirrorMode()
         return HubSettings(mode = mode, customBaseUrl = prefs.getString("customBaseUrl", "").orEmpty(), token = prefs.getString("token", "").orEmpty())
     }
     companion object {

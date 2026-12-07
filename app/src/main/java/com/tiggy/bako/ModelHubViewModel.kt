@@ -62,24 +62,13 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
     private var inspectJob: Job? = null
     private val liveJobs = mutableMapOf<String, Job>()
     init {
-        viewModelScope.launch {
-            hubPreferences.settings.collect { settings ->
-                _state.update { it.copy(hubSettings = settings) }
-            }
-        }
+        viewModelScope.launch { hubPreferences.settings.collect { settings -> _state.update { it.copy(hubSettings = settings) } } }
         viewModelScope.launch {
             storageConfig.settings.collect { st ->
-                _state.update {
-                    it.copy(storageSettings = st, activeStoragePath = storageConfig.activeRootDisplayPath(), hasExternalStoragePermission = storageConfig.hasExternalStoragePermission())
-                }
-                refreshStorage()
+                _state.update { it.copy(storageSettings = st, activeStoragePath = storageConfig.activeRootDisplayPath(), hasExternalStoragePermission = storageConfig.hasExternalStoragePermission()) }; refreshStorage()
             }
         }
-        viewModelScope.launch {
-            installedRepo.models.collect { models ->
-                _state.update { it.copy(installedModels = models) }; refreshStorage()
-            }
-        }
+        viewModelScope.launch { installedRepo.models.collect { models -> _state.update { it.copy(installedModels = models) }; refreshStorage() } }
         viewModelScope.launch {
             ModelDownloadManager.state.collect { dl ->
                 val prevRev = _state.value.downloads.revision; _state.update { it.copy(downloads = dl) }
@@ -168,15 +157,8 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
             }
         }
     }
-    fun loadLiveLeaderboard(
-        source: LiveBoardSource,
-        modality: BenchmarkModality,
-        chatTier: LiveChatTier = LiveChatTier.Tiny,
-        musicTrack: LiveMusicTrack = LiveMusicTrack.Vocals,
-        speechTrack: LiveSpeechTrack = LiveSpeechTrack.ControlledVoice,
-        imageTrack: LiveImageTrack = LiveImageTrack.TextToImage,
-        forceRefresh: Boolean = false
-    ) {
+    fun loadLiveLeaderboard(source: LiveBoardSource, modality: BenchmarkModality, chatTier: LiveChatTier = LiveChatTier.Tiny, musicTrack: LiveMusicTrack = LiveMusicTrack.Vocals,
+        speechTrack: LiveSpeechTrack = LiveSpeechTrack.ControlledVoice, imageTrack: LiveImageTrack = LiveImageTrack.TextToImage, forceRefresh: Boolean = false) {
         val boardId = LiveLeaderboardClient.boardId(source, modality, chatTier, musicTrack, speechTrack, imageTrack)
         if (!forceRefresh && _state.value.liveBoards[boardId] != null && boardId !in _state.value.liveLoading) { return }
         liveJobs[boardId]?.cancel(); _state.update { it.copy(liveLoading = it.liveLoading + boardId, liveErrors = it.liveErrors - boardId) }
@@ -223,9 +205,7 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
                         opt.id to bytes
                     }
                 }
-                _state.update {
-                    it.copy(loadingRepo = false, repoOptions = options, inspectedReusedBytes = reused, repoError = null, repoEmptyCategory = if (options.isEmpty()) category else null)
-                }
+                _state.update { it.copy(loadingRepo = false, repoOptions = options, inspectedReusedBytes = reused, repoError = null, repoEmptyCategory = if (options.isEmpty()) category else null) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -239,12 +219,7 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
     }
     fun downloadOption(option: HfRepoOption) {
         val settings = hubPreferences.current()
-        ModelDownloadManager.enqueue(
-            context = getApplication(),
-            id = "hub:${option.id}",
-            title = option.label,
-            onSuccess = { refreshStorage() }
-        ) { onProgress ->
+        ModelDownloadManager.enqueue(context = getApplication(), id = "hub:${option.id}", title = option.label, onSuccess = { refreshStorage() }) { onProgress ->
             installedRepo.downloadOption(option, settings, onProgress)
         }
         closeRepoSheet()
@@ -281,8 +256,7 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
                 LocalModelImporter.inspectMmprojFile(getApplication(), uri)
             }.onSuccess { (mmUri, mmName, mmSize) ->
                 _state.update {
-                    val prev = it.localImportPreview ?: return@update it
-                    it.copy(localImportPreview = prev.copy(pairedMmprojUri = mmUri, pairedMmprojName = mmName, pairedMmprojBytes = mmSize), localImportError = null)
+                    val prev = it.localImportPreview ?: return@update it; it.copy(localImportPreview = prev.copy(pairedMmprojUri = mmUri, pairedMmprojName = mmName, pairedMmprojBytes = mmSize), localImportError = null)
                 }
             }.onFailure { err ->
                 _state.update { it.copy(localImportError = err.message ?: err.javaClass.simpleName) }
@@ -290,47 +264,24 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
         }
     }
     fun clearPairedMmprojFromPreview() {
-        _state.update {
-            val prev = it.localImportPreview ?: return@update it; it.copy(localImportPreview = prev.copy(pairedMmprojUri = null, pairedMmprojName = null, pairedMmprojBytes = 0L))
-        }
+        _state.update { val prev = it.localImportPreview ?: return@update it; it.copy(localImportPreview = prev.copy(pairedMmprojUri = null, pairedMmprojName = null, pairedMmprojBytes = 0L)) }
     }
-    fun bindMmprojToInstalledModel(
-        targetModelId: String,
-        mmprojUri: Uri,
-        onBound: () -> Unit = {}
-    ) {
-        val app = getApplication<Application>(); val targetName = installedRepo.find(targetModelId)?.name ?: targetModelId
-        val jobId = "local-mmproj:$targetModelId:${System.currentTimeMillis()}"
-        ModelDownloadManager.enqueue(
-            context = app,
-            id = jobId,
-            title = "$targetName · mmproj",
-            onSuccess = { refreshStorage(); onBound() }
-        ) { onProgress ->
+    fun bindMmprojToInstalledModel(targetModelId: String, mmprojUri: Uri, onBound: () -> Unit = {}) {
+        val app = getApplication<Application>(); val targetName = installedRepo.find(targetModelId)?.name ?: targetModelId; val jobId = "local-mmproj:$targetModelId:${System.currentTimeMillis()}"
+        ModelDownloadManager.enqueue(context = app, id = jobId, title = "$targetName · mmproj", onSuccess = { refreshStorage(); onBound() }) { onProgress ->
             LocalModelImporter.bindLocalMmproj(context = app, targetModelId = targetModelId, mmprojUri = mmprojUri, repo = installedRepo, onProgress = onProgress)
         }
         clearLocalImport()
     }
-    fun confirmLocalImport(
-        selectedType: HubModelType,
-        importAsCompanion: Boolean = false,
-        mmprojTargetModelId: String? = null,
-        onImported: () -> Unit = {}
-    ) {
+    fun confirmLocalImport(selectedType: HubModelType, importAsCompanion: Boolean = false, mmprojTargetModelId: String? = null, onImported: () -> Unit = {}) {
         val preview = _state.value.localImportPreview ?: return
         if (preview.kind == com.tiggy.bako.data.LocalImportKind.MmprojProjector) {
             val targetId = mmprojTargetModelId ?: return; bindMmprojToInstalledModel(targetId, preview.uri, onBound = onImported)
             return
         }
         val app = getApplication<Application>(); val jobId = "local-import:${preview.fileName}:${System.currentTimeMillis()}"
-        ModelDownloadManager.enqueue(
-            context = app,
-            id = jobId,
-            title = preview.displayName,
-            onSuccess = { refreshStorage(); onImported() }
-        ) { onProgress ->
-            LocalModelImporter.executeImport(context = app, preview = preview, selectedType = selectedType, importAsCompanion = importAsCompanion, repo = installedRepo,
-                onProgress = onProgress)
+        ModelDownloadManager.enqueue(context = app, id = jobId, title = preview.displayName, onSuccess = { refreshStorage(); onImported() }) { onProgress ->
+            LocalModelImporter.executeImport(context = app, preview = preview, selectedType = selectedType, importAsCompanion = importAsCompanion, repo = installedRepo, onProgress = onProgress)
         }
         clearLocalImport()
     }
@@ -344,8 +295,7 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
     fun cancelQueuedDownload(id: String) = ModelDownloadManager.cancelQueued(id)
     fun clearDownloadError() = ModelDownloadManager.clearError()
     fun refreshStoragePermission() {
-        val granted = storageConfig.hasExternalStoragePermission()
-        _state.update { it.copy(hasExternalStoragePermission = granted, activeStoragePath = storageConfig.activeRootDisplayPath(), storageError = null) }
+        val granted = storageConfig.hasExternalStoragePermission(); _state.update { it.copy(hasExternalStoragePermission = granted, activeStoragePath = storageConfig.activeRootDisplayPath(), storageError = null) }
         viewModelScope.launch(Dispatchers.IO) { installedRepo.refresh(); refreshStorage() }
     }
     fun setStorageMode(mode: ModelStorageMode) {
@@ -354,11 +304,9 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
             return
         }
         runCatching {
-            storageConfig.update { it.copy(mode = mode) }; val active = storageConfig.activeModelsRoot()
-            check(active.isDirectory || active.mkdirs()) { "无法创建目标目录：${active.absolutePath}" }
+            storageConfig.update { it.copy(mode = mode) }; val active = storageConfig.activeModelsRoot(); check(active.isDirectory || active.mkdirs()) { "无法创建目标目录：${active.absolutePath}" }
         }.onSuccess {
-            _state.update { it.copy(activeStoragePath = storageConfig.activeRootDisplayPath(), storageError = null) }
-            viewModelScope.launch(Dispatchers.IO) { installedRepo.refresh(); refreshStorage() }
+            _state.update { it.copy(activeStoragePath = storageConfig.activeRootDisplayPath(), storageError = null) }; viewModelScope.launch(Dispatchers.IO) { installedRepo.refresh(); refreshStorage() }
         }.onFailure { err ->
             _state.update { it.copy(storageError = err.message ?: "无法切换模型存储目录") }
         }
@@ -378,8 +326,7 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
             _state.update { it.copy(storageError = "所选目录不可写：$path") }
             return
         }
-        storageConfig.update { it.copy(mode = ModelStorageMode.Custom, customPath = path) }
-        _state.update { it.copy(activeStoragePath = storageConfig.activeRootDisplayPath(), storageError = null) }
+        storageConfig.update { it.copy(mode = ModelStorageMode.Custom, customPath = path) }; _state.update { it.copy(activeStoragePath = storageConfig.activeRootDisplayPath(), storageError = null) }
         viewModelScope.launch(Dispatchers.IO) { installedRepo.refresh(); refreshStorage() }
     }
     fun addLinkedDirectory(treeUri: Uri, onScanned: () -> Unit = {}) {
@@ -397,16 +344,11 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
             _state.update { it.copy(storageError = "所选目录不可读取：$path") }
             return
         }
-        storageConfig.update { current ->
-            if (path in current.linkedDirs) current else current.copy(linkedDirs = current.linkedDirs + path)
-        }
+        storageConfig.update { current -> if (path in current.linkedDirs) current else current.copy(linkedDirs = current.linkedDirs + path) }
         _state.update { it.copy(storageError = null) }; rescanLinkedDirectories(onScanned)
     }
     fun removeLinkedDirectory(path: String, onScanned: () -> Unit = {}) {
-        storageConfig.update { current ->
-            current.copy(linkedDirs = current.linkedDirs.filterNot { it == path })
-        }
-        _state.update { it.copy(storageError = null) }; rescanLinkedDirectories(onScanned)
+        storageConfig.update { current -> current.copy(linkedDirs = current.linkedDirs.filterNot { it == path }) }; _state.update { it.copy(storageError = null) }; rescanLinkedDirectories(onScanned)
     }
     fun rescanLinkedDirectories(onScanned: () -> Unit = {}) {
         if (_state.value.scanningExternalDirs) return
@@ -415,8 +357,7 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
             runCatching {
                 installedRepo.scanAndMountLinkedDirectories()
             }.onSuccess { res: ExternalScanResult ->
-                _state.update { it.copy(scanningExternalDirs = false, externalScanSummary = "已扫描 ${res.scannedDirs} 个共享目录，挂载 ${res.mountedModels} 个模型（新增 ${res.newlyAdded}）") }
-                refreshStorage(); onScanned()
+                _state.update { it.copy(scanningExternalDirs = false, externalScanSummary = "已扫描 ${res.scannedDirs} 个共享目录，挂载 ${res.mountedModels} 个模型（新增 ${res.newlyAdded}）") }; refreshStorage(); onScanned()
             }.onFailure { err ->
                 _state.update { it.copy(scanningExternalDirs = false, storageError = err.message ?: "扫描外部共享目录失败") }
             }
@@ -425,12 +366,8 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
     fun refreshStorage() {
         viewModelScope.launch(Dispatchers.IO) {
             val activeRoot = storageConfig.activeModelsRoot(); val allRoots = storageConfig.allManagedModelsRoots(); val used = allRoots.sumOf { directorySize(it) }
-            val probeDir = if (activeRoot.exists()) activeRoot else (activeRoot.parentFile ?: getApplication<Application>().filesDir)
-            val available = runCatching { StatFs(probeDir.path).availableBytes }.getOrDefault(0L)
-            _state.update {
-                it.copy(storage = StorageSummary(used, available), activeStoragePath = storageConfig.activeRootDisplayPath(),
-                    hasExternalStoragePermission = storageConfig.hasExternalStoragePermission())
-            }
+            val probeDir = if (activeRoot.exists()) activeRoot else (activeRoot.parentFile ?: getApplication<Application>().filesDir); val available = runCatching { StatFs(probeDir.path).availableBytes }.getOrDefault(0L)
+            _state.update { it.copy(storage = StorageSummary(used, available), activeStoragePath = storageConfig.activeRootDisplayPath(), hasExternalStoragePermission = storageConfig.hasExternalStoragePermission()) }
         }
     }
     private fun directorySize(file: File): Long {

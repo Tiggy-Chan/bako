@@ -120,9 +120,7 @@ PerfCoreTopology DetectPerfCoreTopology() {
 #elif defined(__APPLE__)
     int32_t perfCores = 0;
     size_t perfSize = sizeof(perfCores);
-    if (sysctlbyname("hw.perflevel0.physicalcpu", &perfCores, &perfSize, nullptr, 0) == 0 && perfCores > 0) {
-        topo.perfCoreCount = std::clamp(static_cast<int>(perfCores), 2, 16); return topo;
-    }
+    if (sysctlbyname("hw.perflevel0.physicalcpu", &perfCores, &perfSize, nullptr, 0) == 0 && perfCores > 0) { topo.perfCoreCount = std::clamp(static_cast<int>(perfCores), 2, 16); return topo; }
 #endif
     const unsigned int hw = std::thread::hardware_concurrency();
     topo.perfCoreCount = hw >= 8 ? 6 : (hw >= 4 ? 4 : std::max(2u, hw)); return topo;
@@ -161,9 +159,7 @@ uint64_t SumHexagonSupportedBytes(const gguf_context* ctx) {
     }
     return sum;
 }
-bool IsDedicatedLazyPleShard(const gguf_context* ctx) {
-    return ctx != nullptr && gguf_get_n_tensors(ctx) == 1 && std::strcmp(gguf_get_tensor_name(ctx, 0), "per_layer_token_embd.weight") == 0;
-}
+bool IsDedicatedLazyPleShard(const gguf_context* ctx) { return ctx != nullptr && gguf_get_n_tensors(ctx) == 1 && std::strcmp(gguf_get_tensor_name(ctx, 0), "per_layer_token_embd.weight") == 0; }
 ModelPreloadInfo InspectModelPreloadInfo(const std::string& modelPath, std::error_code& ec) {
     ModelPreloadInfo info;
     auto inspectShard = [&](const std::string& path, bool readMeta) {
@@ -181,8 +177,7 @@ ModelPreloadInfo InspectModelPreloadInfo(const std::string& modelPath, std::erro
             const int64_t archKey = gguf_find_key(ctx, "general.architecture");
             if (archKey >= 0 && gguf_get_kv_type(ctx, archKey) == GGUF_TYPE_STRING) {
                 if (const char* s = gguf_get_val_str(ctx, archKey)) {
-                    info.arch = s; info.blockCount = ReadGgufIntMeta(ctx, (info.arch + ".block_count").c_str());
-                    info.expertCount = ReadGgufIntMeta(ctx, (info.arch + ".expert_count").c_str());
+                    info.arch = s; info.blockCount = ReadGgufIntMeta(ctx, (info.arch + ".block_count").c_str()); info.expertCount = ReadGgufIntMeta(ctx, (info.arch + ".expert_count").c_str());
                 }
             }
         }
@@ -494,8 +489,7 @@ struct LlamaChatSession::Impl {
         SafeRelease(context, [](llama_context* c) { llama_detach_threadpool(c); llama_free(c); }, "llama_free");
         if (batchThreadpool == decodeThreadpool) batchThreadpool = nullptr;
         SafeRelease(batchThreadpool, ggml_threadpool_free, "batch_tp_free"); SafeRelease(decodeThreadpool, ggml_threadpool_free, "decode_tp_free");
-        SafeRelease(model, llama_model_free, "model_free"); vocab = nullptr; mtpEmbdDim = 0; mtpKvSynced = false; mtpPendingH.clear(); modelArch.clear(); conversationId.clear();
-        kvTokens.clear();
+        SafeRelease(model, llama_model_free, "model_free"); vocab = nullptr; mtpEmbdDim = 0; mtpKvSynced = false; mtpPendingH.clear(); modelArch.clear(); conversationId.clear(); kvTokens.clear();
     }
     bool IsInklingModel() const {
         const char* raw = model ? llama_model_chat_template(model, nullptr) : nullptr;
@@ -567,8 +561,7 @@ struct LlamaChatSession::Impl {
         int32_t n = llama_token_to_piece(vocab, tok, stackBuf, sizeof(stackBuf), 0, special);
         if (n >= 0) return std::string(stackBuf, static_cast<size_t>(n));
         std::string heapBuf(static_cast<size_t>(-n), '\0');
-        n = llama_token_to_piece(vocab, tok, heapBuf.data(), static_cast<int32_t>(heapBuf.size()), 0, special);
-        return (n < 0) ? std::string() : heapBuf.substr(0, static_cast<size_t>(n));
+        n = llama_token_to_piece(vocab, tok, heapBuf.data(), static_cast<int32_t>(heapBuf.size()), 0, special); return (n < 0) ? std::string() : heapBuf.substr(0, static_cast<size_t>(n));
     }
     // Unified NextN/MTP batch executor used by both prefill sync and speculative draft steps.
     bool ProcessMtpTokens(llama_batch_ext* ext, const llama_token* tokens, const float* hStates,
@@ -750,8 +743,7 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
                 ? (" · " + std::to_string(hexPlan.nGpuLayers) + "/" + std::to_string(preload.blockCount) + "层") : "";
             backendLabel = openClDev
                 ? ("三端协同 · HTP×" + std::to_string(hexPlan.neededSessions) + (hexPlan.spillDenseToOpenCl ? " + OpenCL" : " + OpenCL(视觉)") + " + CPU" + layerTag)
-                : ("Hexagon HTP · " + DeviceDisplayLabel(htpDevs.front(), "Hexagon") +
-                   (hexPlan.neededSessions > 1 ? (" (" + std::to_string(hexPlan.neededSessions) + "×会话)") : "") + layerTag);
+                : ("Hexagon HTP · " + DeviceDisplayLabel(htpDevs.front(), "Hexagon") + (hexPlan.neededSessions > 1 ? (" (" + std::to_string(hexPlan.neededSessions) + "×会话)") : "") + layerTag);
             BAKO_LOGI(kLogTag, "Hexagon plan: sessions=%zu ngl=%d batch=%d/%d hexBytes=%.2f GiB trunk=%.2f GiB pleLazy=%d",
                 hexPlan.neededSessions, hexPlan.nGpuLayers, hexPlan.nBatch, hexPlan.nUbatch, static_cast<double>(preload.hexagonSupportedBytes) / kGiB,
                 static_cast<double>(preload.activeTrunkBytes) / kGiB, preload.hasLazyPleShard ? 1 : 0);
@@ -921,8 +913,7 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
                 if (!impl_->visionBackendKeepAlive) visionDev = nullptr;
             }
             auto mp = mtmd_context_params_default();
-            mp.use_gpu = (visionDev != nullptr); mp.device = visionDev; mp.n_threads = batThreads; mp.print_timings = false; mp.warmup = false;
-            mp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
+            mp.use_gpu = (visionDev != nullptr); mp.device = visionDev; mp.n_threads = batThreads; mp.print_timings = false; mp.warmup = false; mp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
             impl_->mtmdCtx = mtmd_init_from_file(mmprojPath.c_str(), impl_->model, mp);
             if (!impl_->mtmdCtx && visionDev) {
                 mp.use_gpu = false; mp.device = nullptr;
@@ -938,8 +929,7 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
         (void)mmprojPath;
 #endif
         BAKO_LOGI(kLogTag, "Loaded GGUF model arch=%s on [%s] n_ctx=%d kv=%d batch=%d/%d threads=%d vision=%d mtp=%d",
-            impl_->modelArch.c_str(), backendLabel.c_str(), effectiveCtx, actualKv, actualBatch, actualUbatch, decThreads, impl_->hasVision.load() ? 1 : 0,
-            impl_->mtpContext != nullptr ? 1 : 0);
+            impl_->modelArch.c_str(), backendLabel.c_str(), effectiveCtx, actualKv, actualBatch, actualUbatch, decThreads, impl_->hasVision.load() ? 1 : 0, impl_->mtpContext != nullptr ? 1 : 0);
         return true;
     } catch (const std::exception& e) {
         impl_->Clear();

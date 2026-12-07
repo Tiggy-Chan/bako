@@ -5,10 +5,7 @@ import org.json.JSONObject
 
 data class MossModelArtifact(val path: String, val size: Long, val sha256: String, val url: String)
 
-data class MossModelManifest(
-    val modelId: String,
-    val artifacts: List<MossModelArtifact>
-) {
+data class MossModelManifest(val modelId: String, val artifacts: List<MossModelArtifact>) {
     fun toJson() = JSONObject().apply {
         put("schemaVersion", SCHEMA_VERSION); put("modelId", modelId)
         put("files", JSONArray().apply {
@@ -25,8 +22,7 @@ data class MossModelManifest(
             "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae_small.safetensors"), MossModelArtifact("tokenizer.json", 19_989_325L,
             "06b9509352d2af50381ab2247e083b80d32d5c0aba91c272ca9ff729b6a0e523", "https://huggingface.co/OpenMOSS-Team/MOSS-Image-Base/resolve/main/tokenizer/tokenizer.json"))
         fun contains(path: String) = FILES.any { it.path == path }
-        fun validPath(path: String) = path.isNotBlank() && !path.startsWith('/') && !path.contains('\\') &&
-            path.split('/').all { it.isNotBlank() && it != "." && it != ".." } && path.none { it.code < 32 }
+        fun validPath(path: String) = path.isNotBlank() && !path.startsWith('/') && !path.contains('\\') && path.split('/').all { it.isNotBlank() && it != "." && it != ".." } && path.none { it.code < 32 }
         fun fromJson(json: JSONObject): MossModelManifest {
             require(json.getInt("schemaVersion") == SCHEMA_VERSION) { "不支持的 MOSS 模型清单版本" }; val modelId = json.getString("modelId"); require(modelId == MODEL_ID) { "模型清单不是 $MODEL_ID" }
             val files = json.getJSONArray("files"); require(files.length() == FILES.size) { "MOSS 模型清单必须包含四个文件" }

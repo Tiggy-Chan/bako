@@ -214,9 +214,7 @@ McpHttpResponse McpHandler::HandlePost(const std::string& rawBody) {
             } else if (toolName == "write_file") {
                 if (!args.contains("content") || !args["content"].is_string()) {
                     op = {"Missing required string argument: content", {}, true};
-                } else {
-                    op = WorkspaceOps::WriteFile(runtimeInfo_.workspaceRoot, args.value("path", std::string()), args["content"].get<std::string>(), args.value("overwrite", true));
-                }
+                } else { op = WorkspaceOps::WriteFile(runtimeInfo_.workspaceRoot, args.value("path", std::string()), args["content"].get<std::string>(), args.value("overwrite", true)); }
             } else if (toolName == "edit_file") {
                 if (!args.contains("target") || !args["target"].is_string() ||
                     !args.contains("replacement") || !args["replacement"].is_string()) {

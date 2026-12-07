@@ -4,12 +4,10 @@ import java.io.File
 import java.util.Locale
 
 internal data class SdCliMossOptions(val diffusionModel: File, val textEncoder: File, val vae: File, val tokenizer: File, val output: File, val prompt: String,
-    val negativePrompt: String, val width: Int, val height: Int, val steps: Int, val seed: Long, val cfg: Double, val shift: Double, val threads: Int = 6,
-    val useOpenCl: Boolean = false, val vaeTiling: Boolean = true)
+    val negativePrompt: String, val width: Int, val height: Int, val steps: Int, val seed: Long, val cfg: Double, val shift: Double, val threads: Int = 6, val useOpenCl: Boolean = false, val vaeTiling: Boolean = true)
 
 internal fun buildSdCliMossCommand(options: SdCliMossOptions): List<String> {
-    require(options.prompt.isNotBlank()) { "MOSS 提示词不能为空" }
-    require(options.width > 0 && options.height > 0 && options.width % 16 == 0 && options.height % 16 == 0) { "MOSS 宽高必须为 16 的倍数" }
+    require(options.prompt.isNotBlank()) { "MOSS 提示词不能为空" }; require(options.width > 0 && options.height > 0 && options.width % 16 == 0 && options.height % 16 == 0) { "MOSS 宽高必须为 16 的倍数" }
     require(options.steps in 1..100) { "本机 MOSS 步数必须为 1–100" }; require(options.seed >= 0) { "seed 不能为负数" }
     require(options.cfg.isFinite() && options.cfg in 0.0..20.0) { "CFG 必须位于 0 到 20" }; require(options.shift.isFinite() && options.shift in 0.0..100.0) { "shift 必须位于 0 到 100" }
     require(options.threads in 2..8); require(options.output.extension.equals("png", ignoreCase = true))

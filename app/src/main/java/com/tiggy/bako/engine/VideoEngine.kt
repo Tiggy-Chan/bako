@@ -11,10 +11,7 @@ import java.io.*
 import java.util.Locale
 import java.util.UUID
 
-class VideoEngine(
-    private val context: Context,
-    private val hubModels: InstalledHubModelsRepository = InstalledHubModelsRepository.get(context)
-) : AutoCloseable {
+class VideoEngine(private val context: Context, private val hubModels: InstalledHubModelsRepository = InstalledHubModelsRepository.get(context)) : AutoCloseable {
     private val videoDir = File(context.filesDir, "omni_video").apply { mkdirs() }
     private val thumbDir = File(context.filesDir, "omni_video_thumbs").apply { mkdirs() }
     private val externalFilesDir = context.getExternalFilesDir(null)
@@ -45,9 +42,7 @@ class VideoEngine(
             return VideoRuntimeStatus(missing.isEmpty(), missing)
         }
         // Exact sizes catch half-pushed files, which would otherwise fail only once sd-jni starts.
-        val missing = requiredLocalFiles().filter { (name, file) ->
-            !file.isFile || file.length() != EXPECTED_SIZES.getValue(name)
-        }.keys.toList()
+        val missing = requiredLocalFiles().filter { (name, file) -> !file.isFile || file.length() != EXPECTED_SIZES.getValue(name) }.keys.toList()
         val allMissing = if (!sdReady) missing + NativeEngineBridge.SD_LIBRARY_FILE else missing; return VideoRuntimeStatus(allMissing.isEmpty(), allMissing)
     }
     fun preloadInitialVideos(): List<VideoItem> {
@@ -60,8 +55,7 @@ class VideoEngine(
                 ?.forEach { file ->
                     val id = file.nameWithoutExtension
                     if (!seenIds.add(id)) return@forEach
-                    val saved = runCatching { VideoItem.fromJson(JSONObject(metadataFile(file).readText())) }.getOrNull()
-                    val thumbnail = ensureThumbnail(file); val info = readMediaInfo(file)
+                    val saved = runCatching { VideoItem.fromJson(JSONObject(metadataFile(file).readText())) }.getOrNull(); val thumbnail = ensureThumbnail(file); val info = readMediaInfo(file)
                     items += if (saved == null) {
                         VideoItem(id = id, prompt = file.name, videoPath = file.absolutePath, thumbnailPath = thumbnail, durationSec = info.durationSec, fps = info.fps,
                             resolution = info.resolution, fileSizeBytes = file.length(), createdAt = file.lastModified())
@@ -74,10 +68,7 @@ class VideoEngine(
         }
         return items.sortedByDescending { it.createdAt }
     }
-    suspend fun executeGeneration(
-        job: VideoJob,
-        onUpdate: (EngineUpdate) -> Unit
-    ): VideoItem = withContext(Dispatchers.IO) {
+    suspend fun executeGeneration(job: VideoJob, onUpdate: (EngineUpdate) -> Unit): VideoItem = withContext(Dispatchers.IO) {
         cancelRequested = false
         try {
             currentCoroutineContext().ensureActive(); val isMiniMaxH3 = isMiniMaxH3(job.settings.modelId); job.settings.validate(isMiniMaxH3)
@@ -98,10 +89,7 @@ class VideoEngine(
         activeWorker?.cancel()
     }
     override fun close() = cancelGeneration()
-    private suspend fun executeOnDevice(
-        job: VideoJob,
-        onUpdate: (EngineUpdate) -> Unit
-    ): VideoItem {
+    private suspend fun executeOnDevice(job: VideoJob, onUpdate: (EngineUpdate) -> Unit): VideoItem {
         val settings = job.settings; val weights = resolveVideoWeights(settings.modelId); val isMiniMaxH3 = weights.arch == VideoModelArch.MINIMAX_H3
         settings.validateOnDevice(isMiniMaxH3); val hwRamGb = runCatching { DeviceHardwareProbe.read(context).totalRamGb }.getOrDefault(12.0)
         // Enable disk streaming for ALL video architectures (MiniMax-H3 and Wan2.2/Wan2.1) whenever
@@ -119,8 +107,7 @@ class VideoEngine(
             initImageFile = settings.inputImageUri?.let { copyReferenceImage(it, videoId) }; val effectiveFps = if (isMiniMaxH3) 24 else settings.fps
             val piH3Adapter: File?; val scheduler: String?; val extraSampleArgs: String?
             if (isMiniMaxH3) {
-                val useTwoStep = settings.steps <= 2
-                piH3Adapter = if (useTwoStep) { weights.piH3Adapter2Step ?: weights.piH3Adapter4Step } else { weights.piH3Adapter4Step ?: weights.piH3Adapter2Step }
+                val useTwoStep = settings.steps <= 2; piH3Adapter = if (useTwoStep) { weights.piH3Adapter2Step ?: weights.piH3Adapter4Step } else { weights.piH3Adapter4Step ?: weights.piH3Adapter2Step }
                 if (piH3Adapter != null) {
                     scheduler = "piflow"; val maxRawT = if (useTwoStep) "0.93" else "0.96"; extraSampleArgs = "min_raw_t=0,max_raw_t=$maxRawT,final_step_size_scale=0.6"
                 } else { scheduler = null; extraSampleArgs = null }
@@ -144,12 +131,7 @@ class VideoEngine(
             activeWorker = worker
             if (cancelRequested) throw CancellationException("已取消视频生成")
             val parser = SdCliProgressParser(); val tailLock = Any(); var outputTail = ""; val openClCacheDir = File(context.cacheDir, "opencl-kernels").apply { mkdirs() }.absolutePath
-            val exitCode = worker.run(
-                jobId = videoId,
-                engine = InferenceWorkerProtocol.ENGINE_SD,
-                args = command,
-                openClCacheDir = openClCacheDir
-            ) { chunk ->
+            val exitCode = worker.run(jobId = videoId, engine = InferenceWorkerProtocol.ENGINE_SD, args = command, openClCacheDir = openClCacheDir) { chunk ->
                 synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); parser.feed(chunk).forEach { event -> dispatchEvent(event, onUpdate) } }
             }
             synchronized(tailLock) { parser.finish().forEach { event -> dispatchEvent(event, onUpdate) } }; currentCoroutineContext().ensureActive()
@@ -159,8 +141,7 @@ class VideoEngine(
                 throw IOException(MemoryGuardrails.diagnoseNativeFailure(exitCode, detail, context))
             }
             if (outputFile.exists() || !partialFile.renameTo(outputFile)) throw IOException("无法保存生成的视频")
-            val item = createItem(file = outputFile, settings = settings, backend = VideoBackend.LocalWan, fallbackDuration = settings.numFrames.toFloat() / effectiveFps,
-                fallbackFps = effectiveFps)
+            val item = createItem(file = outputFile, settings = settings, backend = VideoBackend.LocalWan, fallbackDuration = settings.numFrames.toFloat() / effectiveFps, fallbackFps = effectiveFps)
             saveMetadata(item); onUpdate(EngineUpdate(1f, "视频已保存", "${outputFile.name} · ${item.durationSec.formatSeconds()} · ${outputFile.length() / 1024} KB")); return item
         } finally {
             activeWorker = null
@@ -179,14 +160,12 @@ class VideoEngine(
                 val llm = hubModels.resolveCompanionByMeta(hubModel, "llmCompanion") ?: throw IOException("缺少共享 Qwen3-VL-32B 文本编码器，请在模型页重新下载")
                 val vae = hubModels.resolveCompanionByMeta(hubModel, "vaeCompanion") ?: throw IOException("缺少共享 MiniMax-H3 视频 VAE，请在模型页重新下载")
                 val audioVae = hubModels.resolveCompanionByMeta(hubModel, "audioVaeCompanion"); val adapter2 = hubModels.resolveCompanionByMeta(hubModel, "piH3Adapter2Step")
-                val adapter4 = hubModels.resolveCompanionByMeta(hubModel, "piH3Adapter4Step")
-                val isRef2Va = hubModel.metadata["h3Mode"] == "ref2va" || hubModel.entryFile.contains("ref2va", ignoreCase = true)
+                val adapter4 = hubModels.resolveCompanionByMeta(hubModel, "piH3Adapter4Step"); val isRef2Va = hubModel.metadata["h3Mode"] == "ref2va" || hubModel.entryFile.contains("ref2va", ignoreCase = true)
                 return ResolvedVideoWeights(dit = dit, textEncoder = llm, vae = vae, label = hubModel.name, arch = VideoModelArch.MINIMAX_H3, audioVae = audioVae,
                     piH3Adapter2Step = adapter2, piH3Adapter4Step = adapter4, isRef2Va = isRef2Va)
             }
             val t5 = hubModels.resolveCompanionByMeta(hubModel, "t5Companion") ?: throw IOException("缺少共享 UMT5 文本编码器，请在模型页重新下载")
-            val tae = hubModels.resolveCompanionByMeta(hubModel, "taeCompanion") ?: throw IOException("缺少共享 TAE 视频解码器，请在模型页重新下载")
-            return ResolvedVideoWeights(dit, t5, tae, hubModel.name)
+            val tae = hubModels.resolveCompanionByMeta(hubModel, "taeCompanion") ?: throw IOException("缺少共享 TAE 视频解码器，请在模型页重新下载"); return ResolvedVideoWeights(dit, t5, tae, hubModel.name)
         }
         val files = requiredLocalFiles(); return ResolvedVideoWeights(files.getValue(DIT), files.getValue(T5), files.getValue(VAE), "Wan2.2 Turbo")
     }
@@ -202,25 +181,17 @@ class VideoEngine(
             SdCliStage.Saving -> onUpdate(EngineUpdate(if (event.completed) 0.99f else 0.96f, "正在保存视频", if (event.completed) "推理完成$seconds" else "解码完成$seconds"))
         }
     }
-    private fun createItem(
-        file: File,
-        settings: VideoSettings,
-        backend: VideoBackend,
-        fallbackDuration: Float,
-        fallbackFps: Int = settings.fps,
-        fallbackResolution: String = "${settings.width}×${settings.height}"
-    ): VideoItem {
+    private fun createItem(file: File, settings: VideoSettings, backend: VideoBackend, fallbackDuration: Float, fallbackFps: Int = settings.fps, fallbackResolution: String = "${settings.width}×${settings.height}"
+        ): VideoItem {
         val info = readMediaInfo(file); val thumbnail = ensureThumbnail(file)
         return VideoItem(id = file.nameWithoutExtension, prompt = settings.prompt, videoPath = file.absolutePath, thumbnailPath = thumbnail,
             durationSec = info.durationSec.takeIf { it > 0 } ?: fallbackDuration, fps = info.fps.takeIf { it > 0 } ?: fallbackFps,
-            resolution = info.resolution.takeIf { it != "未知" } ?: fallbackResolution, steps = settings.steps, fileSizeBytes = file.length(), createdAt = System.currentTimeMillis(),
-            backend = backend)
+            resolution = info.resolution.takeIf { it != "未知" } ?: fallbackResolution, steps = settings.steps, fileSizeBytes = file.length(), createdAt = System.currentTimeMillis(), backend = backend)
     }
     private fun requiredLocalFiles(): Map<String, File> = mapOf(DIT to File(localModelDir, "Wan2_2-TI2V-5B-Turbo-Q4_0.gguf"), T5 to File(localModelDir, "umt5-xxl-encoder-Q3_K_S.gguf"),
         VAE to File(localModelDir, "taew2_2.safetensors"))
     private fun copyReferenceImage(uri: Uri, videoId: String): File {
-        val extension = context.contentResolver.getType(uri)?.substringAfter('/')?.takeIf { it.matches(Regex("[A-Za-z0-9]+")) } ?: "img"
-        val target = File(context.cacheDir, "video-init-$videoId.$extension")
+        val extension = context.contentResolver.getType(uri)?.substringAfter('/')?.takeIf { it.matches(Regex("[A-Za-z0-9]+")) } ?: "img"; val target = File(context.cacheDir, "video-init-$videoId.$extension")
         context.contentResolver.openInputStream(uri).use { input ->
             if (input == null) throw IOException("无法读取所选参考图")
             FileOutputStream(target).use { output ->
@@ -263,25 +234,19 @@ class VideoEngine(
             val frameCount = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toFloatOrNull()
             val fps = captureFps?.toInt() ?: if (durationMs > 0 && frameCount != null) (frameCount * 1000 / durationMs).toInt() else 0
             val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
-            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-            MediaInfo(duration, fps, if (width > 0 && height > 0) "$width×$height" else "未知")
+            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0; MediaInfo(duration, fps, if (width > 0 && height > 0) "$width×$height" else "未知")
         } finally {
             retriever.release()
         }
     }.getOrDefault(MediaInfo())
     private fun saveMetadata(item: VideoItem) {
-        val file = File(item.videoPath); val target = metadataFile(file); val partial = File(file.parentFile, "${file.nameWithoutExtension}.json.part")
-        partial.writeText(item.toJson().toString())
+        val file = File(item.videoPath); val target = metadataFile(file); val partial = File(file.parentFile, "${file.nameWithoutExtension}.json.part"); partial.writeText(item.toJson().toString())
         if (target.exists() && !target.delete()) throw IOException("无法更新视频元数据")
         if (!partial.renameTo(target)) throw IOException("无法保存视频元数据")
     }
     private fun metadataFile(video: File) = File(video.parentFile, "${video.nameWithoutExtension}.json")
     /** Imports a video artifact produced by a remote Bako peer into local persistent gallery with thumbnail. */
-    fun importRemoteVideo(
-        sourceFile: File,
-        prompt: String,
-        steps: Int
-    ): VideoItem {
+    fun importRemoteVideo(sourceFile: File, prompt: String, steps: Int): VideoItem {
         videoDir.mkdirs(); thumbDir.mkdirs(); val id = "vid_${UUID.randomUUID().toString().replace("-", "").take(10)}"
         val ext = sourceFile.extension.lowercase().takeIf { it in VIDEO_EXTENSIONS } ?: "webm"; val dest = File(videoDir, "$id.$ext"); sourceFile.copyTo(dest, overwrite = true)
         val thumb = ensureThumbnail(dest); val info = readMediaInfo(dest)
@@ -299,13 +264,10 @@ class VideoEngine(
         const val H3_AUDIO_VAE = "MiniMax-H3 Audio VAE"
         const val H3_PI_2STEP = "pi-H3 2-step"
         const val H3_PI_4STEP = "pi-H3 4-step"
-        val EXPECTED_SIZES = mapOf(DIT to 3_033_897_696L, T5 to 2_858_489_696L, VAE to 22_848_048L)
-        val VIDEO_EXTENSIONS = setOf("mp4", "webm"); val ANSI = Regex("\u001B\\[[0-9;]*[A-Za-z]")
+        val EXPECTED_SIZES = mapOf(DIT to 3_033_897_696L, T5 to 2_858_489_696L, VAE to 22_848_048L); val VIDEO_EXTENSIONS = setOf("mp4", "webm"); val ANSI = Regex("\u001B\\[[0-9;]*[A-Za-z]")
     }
 }
 
-private fun Bitmap.toJpeg(): ByteArray = java.io.ByteArrayOutputStream().also { stream ->
-    compress(Bitmap.CompressFormat.JPEG, 85, stream)
-}.toByteArray()
+private fun Bitmap.toJpeg(): ByteArray = java.io.ByteArrayOutputStream().also { stream -> compress(Bitmap.CompressFormat.JPEG, 85, stream) }.toByteArray()
 
 private fun Float.formatSeconds(): String = if (this > 0) String.format(Locale.US, "%.2fs", this) else "时长未知"

@@ -30,11 +30,7 @@ public struct ChatView: View {
                     .accessibilityLabel("新建对话").disabled(store.messages.isEmpty && !store.isGenerating)
                 }
             }
-            .fileImporter(
-                isPresented: $showModelImporter,
-                allowedContentTypes: [UTType(filenameExtension: "gguf") ?? .data],
-                allowsMultipleSelection: false
-            ) { result in
+            .fileImporter(isPresented: $showModelImporter, allowedContentTypes: [UTType(filenameExtension: "gguf") ?? .data], allowsMultipleSelection: false) { result in
                 if case .success(let urls) = result, let url = urls.first { store.importModel(from: url) }
             }
         }
@@ -92,8 +88,7 @@ public struct ChatView: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Text("思考：\(store.reasoningEffort.title)").font(.footnote).foregroundStyle(.secondary)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.secondary)
+                    Text("思考：\(store.reasoningEffort.title)").font(.footnote).foregroundStyle(.secondary); Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 10).padding(.vertical, 6).background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }

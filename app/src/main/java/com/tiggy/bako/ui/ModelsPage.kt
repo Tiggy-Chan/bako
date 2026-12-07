@@ -59,11 +59,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class ModelsPageTab(@StringRes val labelRes: Int) {
-    Installed(R.string.models_tab_local),
-    Discover(R.string.models_tab_discover),
-    Reference(R.string.models_tab_benchmarks)
-}
+private enum class ModelsPageTab(@StringRes val labelRes: Int) { Installed(R.string.models_tab_local), Discover(R.string.models_tab_discover), Reference(R.string.models_tab_benchmarks) }
 
 private enum class LocalModelFilter(@StringRes val labelRes: Int) {
     All(R.string.models_filter_all),
@@ -115,19 +111,8 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
 }
 
 /** Unified model management, Hugging Face / hf-mirror discovery, and live leaderboards page. */
-@Composable fun ModelsPage(
-    state: QwenUiState,
-    viewModel: QwenViewModel,
-    llmViewModel: LlmViewModel,
-    decisionViewModel: DecisionViewModel,
-    hubViewModel: ModelHubViewModel,
-    speechViewModel: SpeechViewModel,
-    transcribeViewModel: TranscribeViewModel,
-    ocrViewModel: OcrViewModel,
-    imageEnhanceViewModel: ImageEnhanceViewModel,
-    onMenu: (() -> Unit)?,
-    onUseHubModel: (InstalledHubModel) -> Unit
-) {
+@Composable fun ModelsPage(state: QwenUiState, viewModel: QwenViewModel, llmViewModel: LlmViewModel, decisionViewModel: DecisionViewModel, hubViewModel: ModelHubViewModel, speechViewModel: SpeechViewModel,
+    transcribeViewModel: TranscribeViewModel, ocrViewModel: OcrViewModel, imageEnhanceViewModel: ImageEnhanceViewModel, onMenu: (() -> Unit)?, onUseHubModel: (InstalledHubModel) -> Unit) {
     val context = LocalContext.current; val localized = LocalLocalizedContext.current; val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current; val llmState by llmViewModel.state.collectAsStateWithLifecycle()
     val decisionState by decisionViewModel.state.collectAsStateWithLifecycle(); val hubState by hubViewModel.state.collectAsStateWithLifecycle()
@@ -135,17 +120,12 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
     val ocrState by ocrViewModel.state.collectAsStateWithLifecycle(); val enhanceState by imageEnhanceViewModel.state.collectAsStateWithLifecycle()
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val requestNotificationPermissionIfNeeded = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-    val openUrl: (String) -> Unit = { url ->
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    }
-    var tab by rememberSaveable { mutableStateOf(ModelsPageTab.Installed) }; val modelsListState = rememberLazyListState()
-    val spotlightAnchorNow = LocalSpotlightController.current?.currentStep?.anchor
+    val openUrl: (String) -> Unit = { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    var tab by rememberSaveable { mutableStateOf(ModelsPageTab.Installed) }; val modelsListState = rememberLazyListState(); val spotlightAnchorNow = LocalSpotlightController.current?.currentStep?.anchor
     LaunchedEffect(spotlightAnchorNow) { if (spotlightAnchorNow == SpotlightAnchor.ModelsOverview) { tab = ModelsPageTab.Installed; modelsListState.scrollToItem(0) } }
     var localFilter by rememberSaveable { mutableStateOf(LocalModelFilter.All) }; var benchmarkModality by rememberSaveable { mutableStateOf(BenchmarkModality.Chat) }
     var refSource by rememberSaveable { mutableStateOf(ReferenceSourceTab.ArtificialAnalysis) }; var chatTier by rememberSaveable { mutableStateOf(LiveChatTier.Tiny) }
@@ -154,26 +134,14 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
     var deleteChat by remember { mutableStateOf<LlmModelStatus?>(null) }; var deleteHubModel by remember { mutableStateOf<InstalledHubModel?>(null) }
     var deleteBuiltIn by remember { mutableStateOf<BuiltInDeleteTarget?>(null) }; var showMirrorSheet by remember { mutableStateOf(false) }
     var showStorageSheet by remember { mutableStateOf(false) }; var showLocalImportSheet by remember { mutableStateOf(false) }
-    var bindMmprojTargetModel by remember { mutableStateOf<InstalledHubModel?>(null) }; var sourceOpen by rememberSaveable { mutableStateOf(false) }
-    var elephantManualOpen by rememberSaveable { mutableStateOf(false) }
+    var bindMmprojTargetModel by remember { mutableStateOf<InstalledHubModel?>(null) }; var sourceOpen by rememberSaveable { mutableStateOf(false) }; var elephantManualOpen by rememberSaveable { mutableStateOf(false) }
     // Keep refSource valid when switching modalities.
-    val validSources = remember(benchmarkModality) { availableReferenceSources(benchmarkModality) }
-    val activeRefSource = if (refSource in validSources) refSource else validSources.first()
-    val qwenFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) viewModel.importModels(uri)
-    }
-    val mossFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) viewModel.importMossModels(uri)
-    }
-    val localFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { showLocalImportSheet = true; hubViewModel.inspectLocalFile(uri) }
-    }
-    val localFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) { showLocalImportSheet = true; hubViewModel.inspectLocalFolder(uri) }
-    }
-    val pairedMmprojPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) hubViewModel.attachPairedMmprojToPreview(uri)
-    }
+    val validSources = remember(benchmarkModality) { availableReferenceSources(benchmarkModality) }; val activeRefSource = if (refSource in validSources) refSource else validSources.first()
+    val qwenFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) viewModel.importModels(uri) }
+    val mossFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) viewModel.importMossModels(uri) }
+    val localFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) { showLocalImportSheet = true; hubViewModel.inspectLocalFile(uri) } }
+    val localFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) { showLocalImportSheet = true; hubViewModel.inspectLocalFolder(uri) } }
+    val pairedMmprojPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) hubViewModel.attachPairedMmprojToPreview(uri) }
     val bindMmprojPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val target = bindMmprojTargetModel; bindMmprojTargetModel = null
         if (uri != null && target != null) { requestNotificationPermissionIfNeeded(); hubViewModel.bindMmprojToInstalledModel(target.id, uri) { llmViewModel.refreshModels() } }
@@ -189,12 +157,10 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                 ReferenceSourceTab.ArtificialAnalysis -> LiveBoardSource.ArtificialAnalysis; ReferenceSourceTab.JevDecisionIndex -> LiveBoardSource.JevDecisionIndex
                 ReferenceSourceTab.HfOpenLlm -> LiveBoardSource.HfOpenLlm; ReferenceSourceTab.OnDeviceGuide -> return@LaunchedEffect
             }
-            hubViewModel.loadLiveLeaderboard(source = liveSource, modality = benchmarkModality, chatTier = chatTier, musicTrack = musicTrack, speechTrack = speechTrack,
-                imageTrack = imageTrack)
+            hubViewModel.loadLiveLeaderboard(source = liveSource, modality = benchmarkModality, chatTier = chatTier, musicTrack = musicTrack, speechTrack = speechTrack, imageTrack = imageTrack)
         }
     }
-    val downloads = hubState.downloads; val modelTask = state.modelTask; val modelBusy = modelTask.running
-    val hubDeleteBusy = llmState.busy || decisionState.busy || speechState.running || state.activeTask != null
+    val downloads = hubState.downloads; val modelTask = state.modelTask; val modelBusy = modelTask.running; val hubDeleteBusy = llmState.busy || decisionState.busy || speechState.running || state.activeTask != null
     val activeModelBackend = state.activeTask?.takeIf { it.domain == com.tiggy.bako.data.TaskDomain.Model }?.backend
     val mossTaskActive = activeModelBackend == GenerationBackend.LocalMoss; val yue2TaskActive = activeModelBackend == GenerationBackend.LocalYue2
     val wanTaskActive = activeModelBackend == GenerationBackend.LocalWan; val qwenTaskActive = activeModelBackend == null || activeModelBackend == GenerationBackend.LocalQwen
@@ -207,52 +173,31 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
         actionsAnchor = SpotlightAnchor.ModelsMirrorAction,
         actions = {
             TextButton(onClick = { showMirrorSheet = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Icon(Icons.Outlined.Language, null, tint = OmniColors.Accent, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
-                Text(tr(R.string.models_switch_source), color = OmniColors.Accent)
+                Icon(Icons.Outlined.Language, null, tint = OmniColors.Accent, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr(R.string.models_switch_source), color = OmniColors.Accent)
             }
         }
     ) { padding ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                state = modelsListState,
-                modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 24.dp)
-            ) {
+            LazyColumn(state = modelsListState, modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 24.dp)) {
                 item(key = "page-tabs") {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().spotlightAnchor(SpotlightAnchor.ModelsOverview),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth().spotlightAnchor(SpotlightAnchor.ModelsOverview), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OmniTabs(items = ModelsPageTab.entries, selected = tab, label = { localized.getString(it.labelRes) }, onSelect = { tab = it })
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (hubState.storage.availableBytes > 0L) {
                                 Text(tr(R.string.models_storage_line, formatBytesCompact(hubState.storage.modelsUsedBytes), formatBytesCompact(hubState.storage.availableBytes)),
                                     color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
                             } else { Spacer(Modifier.weight(1f)) }
                             if (tab == ModelsPageTab.Installed) {
-                                OutlinedButton(
-                                    onClick = { hubViewModel.refreshStoragePermission(); showStorageSheet = true },
-                                    modifier = Modifier.heightIn(min = 34.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Muted),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
+                                OutlinedButton(onClick = { hubViewModel.refreshStoragePermission(); showStorageSheet = true }, modifier = Modifier.heightIn(min = 34.dp), shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(0.5.dp, OmniColors.Line), colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Muted),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                                     Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(4.dp))
                                     Text(tr(R.string.models_storage_dir_short), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                 }
-                                OutlinedButton(
-                                    onClick = { hubViewModel.clearLocalImport(); showLocalImportSheet = true },
-                                    modifier = Modifier.heightIn(min = 34.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
+                                OutlinedButton(onClick = { hubViewModel.clearLocalImport(); showLocalImportSheet = true }, modifier = Modifier.heightIn(min = 34.dp), shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(0.5.dp, OmniColors.Line), colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                                     Icon(Icons.Outlined.FileOpen, null, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(5.dp))
                                     Text(tr(R.string.models_import_local), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                 }
@@ -278,12 +223,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                     else -> R.string.models_ram_guide_low
                                 }
                                 val starterPicks = remember(ramGb) { ModelBenchmarkCatalog.starterRecommendationsForRam(ramGb) }
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = OmniColors.Field,
-                                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
-                                ) {
+                                Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
                                     Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(tr(R.string.models_ram_guide_title, String.format(Locale.US, "%.0f", ramGb)), color = OmniColors.Ink,
                                             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
@@ -312,13 +252,8 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             }
                         }
                         item(key = "local-modality-filter") {
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(LocalModelFilter.entries) { filter ->
-                                    ComposerChip(label = localized.getString(filter.labelRes), onClick = { localFilter = filter }, selected = localFilter == filter)
-                                }
+                            LazyRow(modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(LocalModelFilter.entries) { filter -> ComposerChip(label = localized.getString(filter.labelRes), onClick = { localFilter = filter }, selected = localFilter == filter) }
                             }
                         }
                         val filteredHub = hubState.installedModels.filter { it.type.matchesFilter(localFilter) }
@@ -330,8 +265,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                     model.repo == LocalModelImporter.LOCAL_REPO_TAG -> tr(R.string.models_source_local)
                                     else -> model.repo
                                 }
-                                val hasMmproj = model.type == HubModelType.GgufChat && !model.metadata["mmprojFile"].isNullOrBlank()
-                                val visionSuffix = if (hasMmproj) " · ${tr(R.string.models_vision_badge)}" else ""
+                                val hasMmproj = model.type == HubModelType.GgufChat && !model.metadata["mmprojFile"].isNullOrBlank(); val visionSuffix = if (hasMmproj) " · ${tr(R.string.models_vision_badge)}" else ""
                                 ModelRow(
                                     name = model.name,
                                     status = "${model.type.localizedLabel()}$visionSuffix · ${formatBytesCompact(model.totalBytes)} · $sourceLabel",
@@ -374,8 +308,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             item(key = "decision") {
                                 val model = decisionState.model; val dlId = "builtin-decision:elephant-1"; val queued = downloads.isPendingOrActive(dlId)
                                 if (model == null) {
-                                    Text(tr(R.string.models_reading_status), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.padding(vertical = 16.dp))
+                                    Text(tr(R.string.models_reading_status), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 16.dp))
                                 } else {
                                     val complete = model.present == model.spec.artifacts.size
                                     ModelRow(
@@ -385,8 +318,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                         trailing = {
                                             when {
                                                 queued -> ModelButton(tr(R.string.common_cancel), { hubViewModel.cancelQueuedDownload(dlId) })
-                                                model.ready -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Decision }, enabled = !decisionState.busy,
-                                                    danger = true)
+                                                model.ready -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Decision }, enabled = !decisionState.busy, danger = true)
                                                 complete -> ModelButton(tr(R.string.common_verify), decisionViewModel::verifyModel, enabled = !decisionState.busy)
                                                 else -> ModelButton(tr(R.string.common_download), {
                                                     requestNotificationPermissionIfNeeded(); decisionViewModel.downloadModel()
@@ -405,9 +337,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                                     modifier = Modifier.padding(bottom = 6.dp)
                                                 )
                                             }
-                                            decisionState.error?.let {
-                                                Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp))
-                                            }
+                                            decisionState.error?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp)) }
                                             if (!model.ready) {
                                                 TextButton(onClick = { elephantManualOpen = !elephantManualOpen }) {
                                                     Text(if (elephantManualOpen) tr(R.string.models_usb_hide) else tr(R.string.models_usb_import_hint), color = OmniColors.Dim,
@@ -437,8 +367,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                     trailing = {
                                         when {
                                             queued -> ModelButton(tr(R.string.common_cancel), { hubViewModel.cancelQueuedDownload(dlId) })
-                                            mossStatus?.ready == true -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Moss }, enabled = !modelBusy,
-                                                danger = true)
+                                            mossStatus?.ready == true -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Moss }, enabled = !modelBusy, danger = true)
                                             else -> ModelButton(tr(R.string.common_download), {
                                                 requestNotificationPermissionIfNeeded(); viewModel.downloadMossModels()
                                             })
@@ -460,11 +389,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                     name = "Qwen-Image 2.1",
                                     status = qwenStatus?.localizedStatus() ?: tr(R.string.common_not_downloaded),
                                     ready = qwenStatus?.ready == true,
-                                    trailing = {
-                                        if (qwenStatus?.ready == true) {
-                                            ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Qwen }, enabled = !modelBusy, danger = true)
-                                        }
-                                    },
+                                    trailing = { if (qwenStatus?.ready == true) { ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Qwen }, enabled = !modelBusy, danger = true) } },
                                     below = {
                                         if (showModelTask && qwenTaskActive) TaskLine(modelTask, modifier = Modifier.padding(bottom = 4.dp))
                                         if (qwenStatus?.ready == true) { ModelButton(tr(R.string.models_check_engine), viewModel::checkRuntime, enabled = !modelBusy) }
@@ -481,8 +406,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                             Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                                 OmniTextField(value = state.repo, onValueChange = viewModel::setRepo, label = tr(R.string.models_repo_label),
                                                     placeholder = tr(R.string.models_repo_placeholder), modifier = Modifier.fillMaxWidth())
-                                                OmniTextField(value = state.revision, onValueChange = viewModel::setRevision, label = tr(R.string.models_revision_label),
-                                                    modifier = Modifier.fillMaxWidth())
+                                                OmniTextField(value = state.revision, onValueChange = viewModel::setRevision, label = tr(R.string.models_revision_label), modifier = Modifier.fillMaxWidth())
                                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     if (queued) {
                                                         ModelButton(tr(R.string.models_cancel_download), { hubViewModel.cancelQueuedDownload(dlId) }, modifier = Modifier.weight(1f))
@@ -490,8 +414,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                                         ModelButton(tr(R.string.common_download), { requestNotificationPermissionIfNeeded(); viewModel.downloadModels() },
                                                             enabled = state.repo.isNotBlank(), modifier = Modifier.weight(1f))
                                                     }
-                                                    ModelButton(tr(R.string.models_import_short), { qwenFolderPicker.launch(null) }, enabled = !modelBusy, modifier = Modifier.weight(1f)
-                                                        )
+                                                    ModelButton(tr(R.string.models_import_short), { qwenFolderPicker.launch(null) }, enabled = !modelBusy, modifier = Modifier.weight(1f))
                                                 }
                                             }
                                         }
@@ -511,9 +434,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                             else -> ModelButton(tr(R.string.common_download), imageEnhanceViewModel::downloadUpscaler)
                                         }
                                     },
-                                    below = {
-                                        Text(tr(R.string.models_esrgan_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp))
-                                    }
+                                    below = { Text(tr(R.string.models_esrgan_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp)) }
                                 )
                             }
                             item(key = "birefnet-lite") {
@@ -529,9 +450,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                             else -> ModelButton(tr(R.string.common_download), imageEnhanceViewModel::downloadMatting)
                                         }
                                     },
-                                    below = {
-                                        Text(tr(R.string.models_birefnet_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp))
-                                    }
+                                    below = { Text(tr(R.string.models_birefnet_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp)) }
                                 )
                             }
                         }
@@ -557,8 +476,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                     },
                                     below = {
                                         if (showModelTask && yue2TaskActive) TaskLine(modelTask, modifier = Modifier.padding(bottom = 4.dp))
-                                        Text(tr(R.string.models_cc_by_nc_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall,
-                                            modifier = Modifier.padding(bottom = 8.dp))
+                                        Text(tr(R.string.models_cc_by_nc_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp))
                                     }
                                 )
                             }
@@ -585,8 +503,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                     },
                                     below = {
                                         if (showModelTask && wanTaskActive) TaskLine(modelTask, modifier = Modifier.padding(bottom = 4.dp))
-                                        Text(tr(R.string.models_wan_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall,
-                                            modifier = Modifier.padding(bottom = 8.dp))
+                                        Text(tr(R.string.models_wan_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp))
                                     }
                                 )
                             }
@@ -613,11 +530,8 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                         }
                                     },
                                     below = {
-                                        speechState.modelProgressMessage?.let { msg ->
-                                            Text(msg, color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 4.dp))
-                                        }
-                                        Text(tr(R.string.models_ming_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall,
-                                            modifier = Modifier.padding(bottom = 8.dp))
+                                        speechState.modelProgressMessage?.let { msg -> Text(msg, color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 4.dp)) }
+                                        Text(tr(R.string.models_ming_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp))
                                     }
                                 )
                             }
@@ -634,9 +548,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                             else -> ModelButton(tr(R.string.common_download), transcribeViewModel::downloadBuiltInS2s)
                                         }
                                     },
-                                    below = {
-                                        Text(tr(R.string.models_lfm3_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp))
-                                    }
+                                    below = { Text(tr(R.string.models_lfm3_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp)) }
                                 )
                             }
                         }
@@ -655,9 +567,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                             else -> ModelButton(tr(R.string.common_download), transcribeViewModel::downloadBuiltInAsr)
                                         }
                                     },
-                                    below = {
-                                        Text(tr(R.string.models_sensevoice_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp))
-                                    }
+                                    below = { Text(tr(R.string.models_sensevoice_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp)) }
                                 )
                             }
                         }
@@ -676,27 +586,19 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                             else -> ModelButton(tr(R.string.common_download), ocrViewModel::downloadBuiltInOcr)
                                         }
                                     },
-                                    below = {
-                                        Text(tr(R.string.models_paddleocr_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp))
-                                    }
+                                    below = { Text(tr(R.string.models_paddleocr_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp)) }
                                 )
                             }
                         }
                     }
                     ModelsPageTab.Discover -> {
                         item(key = "hub-search-controls") {
-                            Column(
-                                Modifier.padding(top = 12.dp, bottom = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
+                            Column(Modifier.padding(top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(HubSearchCategory.entries) { cat ->
-                                        ComposerChip(label = cat.localizedLabel(), onClick = { hubViewModel.selectCategory(cat) }, selected = hubState.category == cat)
-                                    }
+                                    items(HubSearchCategory.entries) { cat -> ComposerChip(label = cat.localizedLabel(), onClick = { hubViewModel.selectCategory(cat) }, selected = hubState.category == cat) }
                                 }
                                 if (hubState.category == HubSearchCategory.DecisionGguf) {
-                                    Text(tr(R.string.decision_discover_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier.padding(horizontal = 2.dp))
+                                    Text(tr(R.string.decision_discover_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 2.dp))
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     val submitSearch = {
@@ -713,9 +615,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                         keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
                                         trailingIcon = if (hubState.query.isNotEmpty()) ({
-                                            IconButton(onClick = { hubViewModel.updateQuery("") }) {
-                                                Icon(Icons.Outlined.Close, tr(R.string.common_clear), tint = OmniColors.Dim, modifier = Modifier.size(18.dp))
-                                            }
+                                            IconButton(onClick = { hubViewModel.updateQuery("") }) { Icon(Icons.Outlined.Close, tr(R.string.common_clear), tint = OmniColors.Dim, modifier = Modifier.size(18.dp)) }
                                         }) else null,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -740,14 +640,11 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                 if (!hubState.showingRecommendations) {
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         items(HubSearchSort.entries) { sortOption ->
-                                            ComposerChip(label = sortOption.localizedLabel(), onClick = { hubViewModel.setSearchSort(sortOption) },
-                                                selected = hubState.searchSort == sortOption)
+                                            ComposerChip(label = sortOption.localizedLabel(), onClick = { hubViewModel.setSearchSort(sortOption) }, selected = hubState.searchSort == sortOption)
                                         }
                                     }
                                 }
-                                hubState.searchErrorDetail?.let { detail ->
-                                    Text(tr(R.string.hub_search_failed_fmt, detail), color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall)
-                                }
+                                hubState.searchErrorDetail?.let { detail -> Text(tr(R.string.hub_search_failed_fmt, detail), color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) }
                                 SectionLabel(if (hubState.showingRecommendations) tr(R.string.models_starter_header) else tr(R.string.models_search_results, sourceDisplayName))
                             }
                         }
@@ -759,11 +656,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             }
                         } else if (hubState.searchResults.isEmpty()) {
                             item(key = "hub-empty") { OmniEmptyState(Icons.Outlined.Search, tr(R.string.models_empty_search), tr(R.string.models_empty_search_hint)) }
-                        } else {
-                            items(hubState.searchResults, key = { "repo-${it.id}" }) { repo ->
-                                HubRepoRow(repo) { hubViewModel.inspectRepo(repo.id) }
-                            }
-                        }
+                        } else { items(hubState.searchResults, key = { "repo-${it.id}" }) { repo -> HubRepoRow(repo) { hubViewModel.inspectRepo(repo.id) } } }
                     }
                     ModelsPageTab.Reference -> {
                         val liveSourceEnum = when (activeRefSource) {
@@ -774,30 +667,20 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                         val liveSnap = activeBoardId?.let { hubState.liveBoards[it] }; val liveLoading = activeBoardId != null && activeBoardId in hubState.liveLoading
                         val liveError = activeBoardId?.let { hubState.liveErrors[it] }
                         item(key = "ref-header") {
-                            Column(
-                                Modifier.padding(top = 12.dp, bottom = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
+                            Column(Modifier.padding(top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 // Modality row
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(BenchmarkModality.entries) { modality ->
-                                        ComposerChip(label = modality.localizedLabel(), onClick = { benchmarkModality = modality }, selected = benchmarkModality == modality)
-                                    }
+                                    items(BenchmarkModality.entries) { modality -> ComposerChip(label = modality.localizedLabel(), onClick = { benchmarkModality = modality }, selected = benchmarkModality == modality) }
                                 }
                                 // Source selector row (Artificial Analysis live / secondary live boards / On-Device Guide)
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(validSources) { src ->
-                                        ComposerChip(label = localized.getString(src.labelRes), onClick = { refSource = src }, selected = activeRefSource == src)
-                                    }
+                                    items(validSources) { src -> ComposerChip(label = localized.getString(src.labelRes), onClick = { refSource = src }, selected = activeRefSource == src) }
                                 }
                                 // Contextual sub-filters for live boards
                                 if (activeRefSource == ReferenceSourceTab.ArtificialAnalysis && benchmarkModality == BenchmarkModality.Chat) {
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(LiveChatTier.entries) { tier ->
-                                            val labelRes = when (tier) {
-                                                LiveChatTier.Tiny -> R.string.ref_tier_tiny; LiveChatTier.Small -> R.string.ref_tier_small
-                                                LiveChatTier.AllOpen -> R.string.ref_tier_all_open
-                                            }
+                                            val labelRes = when (tier) { LiveChatTier.Tiny -> R.string.ref_tier_tiny; LiveChatTier.Small -> R.string.ref_tier_small; LiveChatTier.AllOpen -> R.string.ref_tier_all_open }
                                             ComposerChip(label = localized.getString(labelRes), onClick = { chatTier = tier }, selected = chatTier == tier)
                                         }
                                     }
@@ -811,9 +694,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                 } else if (activeRefSource == ReferenceSourceTab.ArtificialAnalysis && benchmarkModality == BenchmarkModality.Image) {
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(LiveImageTrack.entries) { track ->
-                                            val labelRes = when (track) {
-                                                LiveImageTrack.TextToImage -> R.string.ref_image_t2i; LiveImageTrack.ImageEditing -> R.string.ref_image_editing
-                                            }
+                                            val labelRes = when (track) { LiveImageTrack.TextToImage -> R.string.ref_image_t2i; LiveImageTrack.ImageEditing -> R.string.ref_image_editing }
                                             ComposerChip(label = localized.getString(labelRes), onClick = { imageTrack = track }, selected = imageTrack == track)
                                         }
                                         item { ComposerChip(label = tr(R.string.ref_filter_open_only), onClick = { openWeightsOnly = !openWeightsOnly }, selected = openWeightsOnly) }
@@ -840,8 +721,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                 if (liveSourceEnum != null) {
                                     LiveBoardAttributionCard(
                                         source = liveSourceEnum,
-                                        sourceUrl = liveSnap?.sourceUrl ?: LiveLeaderboardClient.sourcePageUrl(
-                                            liveSourceEnum, benchmarkModality, chatTier, musicTrack, speechTrack, imageTrack),
+                                        sourceUrl = liveSnap?.sourceUrl ?: LiveLeaderboardClient.sourcePageUrl(liveSourceEnum, benchmarkModality, chatTier, musicTrack, speechTrack, imageTrack),
                                         snapshot = liveSnap,
                                         loading = liveLoading,
                                         device = hubState.deviceHardware,
@@ -863,11 +743,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             when {
                                 liveLoading && liveSnap == null -> {
                                     item(key = "live-loading") {
-                                        Row(
-                                            Modifier.fillMaxWidth().padding(vertical = 32.dp),
-                                            horizontalArrangement = Arrangement.Center,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
+                                        Row(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                                             CircularProgressIndicator(Modifier.size(20.dp), color = OmniColors.Accent, strokeWidth = 2.dp); Spacer(Modifier.width(10.dp))
                                             Text(tr(R.string.ref_loading), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium)
                                         }
@@ -878,10 +754,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                         benchmarkModality == BenchmarkModality.Video || benchmarkModality == BenchmarkModality.Decision ||
                                         benchmarkModality == BenchmarkModality.Speech)) || activeRefSource == ReferenceSourceTab.JevDecisionIndex
                                     val displayed = if (showOpenToggle && openWeightsOnly) { liveSnap.entries.filter { it.openWeights } } else { liveSnap.entries }
-                                    itemsIndexed(
-                                        displayed,
-                                        key = { idx, item -> "live-${liveSnap.boardId}-$idx-${item.name}" }
-                                    ) { idx, entry ->
+                                    itemsIndexed(displayed, key = { idx, item -> "live-${liveSnap.boardId}-$idx-${item.name}" }) { idx, entry ->
                                         LiveLeaderboardRow(
                                             displayRank = if (showOpenToggle && openWeightsOnly) idx + 1 else entry.rank,
                                             entry = entry,
@@ -889,8 +762,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                             onDownloadRepo = if (entry.huggingFaceRepo != null && entry.searchCategory != null) {
                                                 { hubViewModel.openRepoInCategory(entry.huggingFaceRepo, entry.searchCategory) }
                                             } else null,
-                                            onSearchHf = if (entry.huggingFaceRepo == null && entry.openWeights && entry.searchQuery != null && entry.searchCategory != null
-                                            ) {
+                                            onSearchHf = if (entry.huggingFaceRepo == null && entry.openWeights && entry.searchQuery != null && entry.searchCategory != null) {
                                                 { hubViewModel.searchInCategory(entry.searchQuery, entry.searchCategory); tab = ModelsPageTab.Discover }
                                             } else null
                                         )
@@ -899,8 +771,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                 else -> {
                                     if (liveError != null) {
                                         item(key = "live-error") {
-                                            Text(tr(R.string.ref_error_fallback, liveError), color = OmniColors.Warning, style = MaterialTheme.typography.bodySmall,
-                                                modifier = Modifier.padding(vertical = 8.dp))
+                                            Text(tr(R.string.ref_error_fallback, liveError), color = OmniColors.Warning, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
                                         }
                                     }
                                     // Graceful offline fallback to curated on-device catalog
@@ -938,8 +809,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
     if (showMirrorSheet) { MirrorSourceSheet(hubState, hubViewModel) { showMirrorSheet = false } }
     if (showStorageSheet) {
         ModelStorageSheet(state = hubState, hubViewModel = hubViewModel,
-            onModelsChanged = { viewModel.refreshAllModelStatuses(); llmViewModel.refreshModels(); decisionViewModel.refreshModel(); speechViewModel.refreshBuiltInStatus() },
-            onDismiss = { showStorageSheet = false })
+            onModelsChanged = { viewModel.refreshAllModelStatuses(); llmViewModel.refreshModels(); decisionViewModel.refreshModel(); speechViewModel.refreshBuiltInStatus() }, onDismiss = { showStorageSheet = false })
     }
     if (showLocalImportSheet) {
         LocalModelImportSheet(
@@ -959,14 +829,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
         )
     }
     hubState.inspectedRepo?.let { repo ->
-        HubRepoFilesSheet(
-            repo = repo,
-            state = hubState,
-            onDownload = { option ->
-                requestNotificationPermissionIfNeeded(); hubViewModel.downloadOption(option)
-            },
-            onDismiss = hubViewModel::closeRepoSheet
-        )
+        HubRepoFilesSheet(repo = repo, state = hubState, onDownload = { option -> requestNotificationPermissionIfNeeded(); hubViewModel.downloadOption(option) }, onDismiss = hubViewModel::closeRepoSheet)
     }
     deleteChat?.let { status ->
         ConfirmModelDelete(status.spec.name, tr(R.string.models_free_space_keep_chats, formatBytesCompact(status.spec.totalBytes)),
@@ -998,20 +861,9 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
     }
 }
 
-@Composable private fun LiveBoardAttributionCard(
-    source: LiveBoardSource,
-    sourceUrl: String,
-    snapshot: LiveLeaderboardSnapshot?,
-    loading: Boolean,
-    device: DeviceHardwareSnapshot?,
-    onRefresh: () -> Unit,
-    onOpenSite: (String) -> Unit
-) {
-    val timeLabel = remember(snapshot?.fetchedAtMs) {
-        snapshot?.fetchedAtMs?.takeIf { it > 0L }?.let { ts ->
-            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ts))
-        }
-    }
+@Composable private fun LiveBoardAttributionCard(source: LiveBoardSource, sourceUrl: String, snapshot: LiveLeaderboardSnapshot?, loading: Boolean, device: DeviceHardwareSnapshot?, onRefresh: () -> Unit,
+    onOpenSite: (String) -> Unit) {
+    val timeLabel = remember(snapshot?.fetchedAtMs) { snapshot?.fetchedAtMs?.takeIf { it > 0L }?.let { ts -> SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ts)) } }
     val statusText = when {
         snapshot == null -> ""
         snapshot.stale && timeLabel != null -> tr(R.string.ref_stale_cache, timeLabel)
@@ -1044,35 +896,22 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
     }
 }
 
-@Composable private fun LiveLeaderboardRow(
-    displayRank: Int,
-    entry: LiveLeaderboardEntry,
-    device: DeviceHardwareSnapshot?,
-    onDownloadRepo: (() -> Unit)?,
-    onSearchHf: (() -> Unit)?
-) {
+@Composable private fun LiveLeaderboardRow(displayRank: Int, entry: LiveLeaderboardEntry, device: DeviceHardwareSnapshot?, onDownloadRepo: (() -> Unit)?, onSearchHf: (() -> Unit)?) {
     val fit = remember(entry.estimatedBytes, entry.openWeights, device) {
         if (entry.openWeights && entry.estimatedBytes != null && device != null) {
             ModelBenchmarkCatalog.evaluateDeviceFit(entry.estimatedBytes, device)
         } else null
     }
     Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 11.dp),
-            verticalAlignment = Alignment.Top
-        ) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), verticalAlignment = Alignment.Top) {
             Text("$displayRank", color = OmniColors.Dim, style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(26.dp).padding(top = 2.dp))
             Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(entry.name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false))
                     if (entry.openWeights) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = OmniColors.AccentSoft
-                        ) {
-                            Text(tr(R.string.ref_open_weights_badge), color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                        Surface(shape = RoundedCornerShape(6.dp), color = OmniColors.AccentSoft) {
+                            Text(tr(R.string.ref_open_weights_badge), color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                         }
                     }
                 }
@@ -1082,9 +921,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                     if (entry.creator.isNotBlank()) add(entry.creator)
                     fit?.let { add(it.localizedLabel()) }
                 }
-                if (metaParts.isNotEmpty()) {
-                    Text(metaParts.joinToString(" · "), color = if (fit != null) deviceFitColor(fit) else OmniColors.Muted, style = MaterialTheme.typography.labelSmall)
-                }
+                if (metaParts.isNotEmpty()) { Text(metaParts.joinToString(" · "), color = if (fit != null) deviceFitColor(fit) else OmniColors.Muted, style = MaterialTheme.typography.labelSmall) }
             }
             when {
                 onDownloadRepo != null -> ModelButton(tr(R.string.models_view_downloads), onDownloadRepo)
@@ -1095,38 +932,25 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
     }
 }
 
-@Composable private fun DownloadStatusCard(
-    active: ActiveDownloadState?,
-    queueSize: Int,
-    error: String?,
-    onCancel: () -> Unit,
-    onDismissError: () -> Unit
-) {
+@Composable private fun DownloadStatusCard(active: ActiveDownloadState?, queueSize: Int, error: String?, onCancel: () -> Unit, onDismissError: () -> Unit) {
     ContentCard(
         title = active?.let { tr(R.string.models_downloading_title, it.title) } ?: tr(R.string.models_download_notice),
         trailing = {
             if (active != null) {
                 TextButton(onClick = onCancel) { Text(tr(R.string.common_cancel), color = OmniColors.Danger) }
             } else if (error != null) {
-                IconButton(onClick = onDismissError, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Outlined.Close, tr(R.string.common_close), tint = OmniColors.Dim, modifier = Modifier.size(18.dp))
-                }
+                IconButton(onClick = onDismissError, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.Close, tr(R.string.common_close), tint = OmniColors.Dim, modifier = Modifier.size(18.dp)) }
             }
         }
     ) {
         if (active != null) {
             if (active.totalBytes > 0L) {
-                LinearProgressIndicator(progress = { active.fraction }, modifier = Modifier.fillMaxWidth().height(3.dp), color = OmniColors.Accent, trackColor = OmniColors.Line,
-                    drawStopIndicator = {})
+                LinearProgressIndicator(progress = { active.fraction }, modifier = Modifier.fillMaxWidth().height(3.dp), color = OmniColors.Accent, trackColor = OmniColors.Line, drawStopIndicator = {})
             } else { LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp), color = OmniColors.Accent, trackColor = OmniColors.Line) }
             val speed = if (active.bytesPerSecond > 0L) " · ${formatBytesCompact(active.bytesPerSecond)}/s" else ""
-            val totalLabel = if (active.totalBytes > 0L) formatBytesCompact(active.totalBytes) else tr(R.string.models_calculating)
-            val queueLabel = if (queueSize > 0) tr(R.string.models_queue_more, queueSize) else ""
-            if (active.file.isNotBlank() && active.file != active.title) {
-                Text(active.file, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Text("${formatBytesCompact(active.downloadedBytes)} / $totalLabel$speed$queueLabel", color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
+            val totalLabel = if (active.totalBytes > 0L) formatBytesCompact(active.totalBytes) else tr(R.string.models_calculating); val queueLabel = if (queueSize > 0) tr(R.string.models_queue_more, queueSize) else ""
+            if (active.file.isNotBlank() && active.file != active.title) { Text(active.file, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Text("${formatBytesCompact(active.downloadedBytes)} / $totalLabel$speed$queueLabel", color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         error?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) }
     }
@@ -1137,10 +961,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
     val authorText = if (trusted) tr(R.string.models_trusted_packager, repo.author) else repo.author
     val downloadsText = if (repo.downloads > 0L) tr(R.string.models_downloads_count, formatCount(repo.downloads)) else null; val summaryText = repo.localizedSummary()
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(repo.name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -1164,12 +985,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
     }
 }
 
-@Composable private fun BenchmarkReferenceRow(
-    rank: Int,
-    entry: ModelBenchmarkEntry,
-    device: DeviceHardwareSnapshot?,
-    onInspect: (() -> Unit)?
-) {
+@Composable private fun BenchmarkReferenceRow(rank: Int, entry: ModelBenchmarkEntry, device: DeviceHardwareSnapshot?, onInspect: (() -> Unit)?) {
     val ramFit = remember(entry.minRamGb, device) {
         if (device == null || device.totalRamGb <= 0.0) null
         else when {
@@ -1180,16 +996,12 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
         }
     }
     Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 12.dp),
-            verticalAlignment = Alignment.Top
-        ) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.Top) {
             Text("$rank", color = OmniColors.Dim, style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(24.dp).padding(top = 2.dp))
             Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("${entry.familyName} · ${entry.paramScale}", color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                 val scores = listOf(entry.primaryScoreLabel, entry.secondaryScoreLabel).filter { it.isNotBlank() }.joinToString(" · ")
-                Text(scores, color = OmniColors.Accent, style = MaterialTheme.typography.labelMedium)
-                Text(entry.localizedStrengths(), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
+                Text(scores, color = OmniColors.Accent, style = MaterialTheme.typography.labelMedium); Text(entry.localizedStrengths(), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
                 val fitText = ramFit?.let { " · ${it.localizedLabel()}" }.orEmpty()
                 Text(tr(R.string.bench_rec_line, entry.recommendedQuant, entry.minRamGb, fitText), color = deviceFitColor(ramFit), style = MaterialTheme.typography.labelSmall)
                 Text(tr(R.string.bench_source_line, entry.source, entry.evidenceTier.localizedLabel()), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
@@ -1201,16 +1013,10 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
 }
 
 @Composable private fun deviceFitColor(level: DeviceFitLevel?) = when (level) {
-    DeviceFitLevel.Smooth -> OmniColors.Success; DeviceFitLevel.Usable, null -> OmniColors.Muted; DeviceFitLevel.Tight -> OmniColors.Warning
-    DeviceFitLevel.LikelyOom -> OmniColors.Danger
+    DeviceFitLevel.Smooth -> OmniColors.Success; DeviceFitLevel.Usable, null -> OmniColors.Muted; DeviceFitLevel.Tight -> OmniColors.Warning; DeviceFitLevel.LikelyOom -> OmniColors.Danger
 }
 
-@Composable private fun HubRepoFilesSheet(
-    repo: String,
-    state: ModelHubUiState,
-    onDownload: (HfRepoOption) -> Unit,
-    onDismiss: () -> Unit
-) {
+@Composable private fun HubRepoFilesSheet(repo: String, state: ModelHubUiState, onDownload: (HfRepoOption) -> Unit, onDismiss: () -> Unit) {
     val installedIds = remember(state.installedModels) { state.installedModels.map { it.id }.toSet() }; val benchmark = remember(repo) { ModelBenchmarkCatalog.matchRepoOrName(repo) }
     OmniSheet(repo, onDismiss) {
         if (benchmark != null) {
@@ -1219,11 +1025,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
         }
         when {
             state.loadingRepo -> {
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), color = OmniColors.Accent, strokeWidth = 2.dp); Spacer(Modifier.width(10.dp))
                     Text(tr(R.string.models_loading_files), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium)
                 }
@@ -1236,8 +1038,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                         val installed = option.id in installedIds; val queued = state.downloads.isPendingOrActive("hub:${option.id}")
                         val quantHint = remember(option.quantTag) { ModelBenchmarkCatalog.quantQualityHint(option.quantTag) }
                         val fit = remember(option.runtimeBytesForFit, state.deviceHardware) { ModelBenchmarkCatalog.evaluateDeviceFit(option.runtimeBytesForFit, state.deviceHardware) }
-                        val recRamText = tr(R.string.models_rec_ram, option.recommendedRamGb)
-                        val filesCountText = if (option.files.size > 1) tr(R.string.models_files_count, option.files.size) else null
+                        val recRamText = tr(R.string.models_rec_ram, option.recommendedRamGb); val filesCountText = if (option.files.size > 1) tr(R.string.models_files_count, option.files.size) else null
                         val detail = buildList {
                             option.quantTag?.let(::add)
                             add(formatBytesCompact(option.totalBytes)); add(recRamText)
@@ -1246,14 +1047,10 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                         val fitLabel = fit.localizedLabel(); val quantText = quantHint?.let { tr(R.string.models_quant_retention, it.retentionPercent, it.localizedNote()) }
                         val companionNote = option.localizedCompanionSummary(); val splitWarn = option.localizedSplitWarning()
                         Column(Modifier.fillMaxWidth()) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(option.localizedLabel(), color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(detail, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall)
-                                    val fitLine = listOfNotNull(fitLabel, quantText).joinToString(" · ")
+                                    Text(detail, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall); val fitLine = listOfNotNull(fitLabel, quantText).joinToString(" · ")
                                     Text(fitLine, color = deviceFitColor(fit), style = MaterialTheme.typography.labelSmall)
                                     companionNote?.let { Text(it, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall) }
                                     val reusedBytes = state.inspectedReusedBytes[option.id] ?: 0L
@@ -1264,8 +1061,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                     }
                                     splitWarn?.let { Text(it, color = OmniColors.Warning, style = MaterialTheme.typography.labelSmall) }
                                 }
-                                ModelButton(
-                                    text = when { installed -> tr(R.string.models_installed_badge); queued -> tr(R.string.image_status_queued); else -> tr(R.string.common_download) },
+                                ModelButton(text = when { installed -> tr(R.string.models_installed_badge); queued -> tr(R.string.image_status_queued); else -> tr(R.string.common_download) },
                                     onClick = { onDownload(option) }, enabled = !installed && !queued && option.splitWarning == null)
                             }
                             HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
@@ -1277,69 +1073,34 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
     }
 }
 
-@Composable private fun LocalModelImportSheet(
-    state: ModelHubUiState,
-    onPickFile: () -> Unit,
-    onPickFolder: () -> Unit,
-    onPickPairedMmproj: () -> Unit,
-    onClearPairedMmproj: () -> Unit,
-    onConfirm: (HubModelType, Boolean, String?) -> Unit,
-    onDismiss: () -> Unit
-) {
+@Composable private fun LocalModelImportSheet(state: ModelHubUiState, onPickFile: () -> Unit, onPickFolder: () -> Unit, onPickPairedMmproj: () -> Unit, onClearPairedMmproj: () -> Unit,
+    onConfirm: (HubModelType, Boolean, String?) -> Unit, onDismiss: () -> Unit) {
     val preview = state.localImportPreview; var selectedType by remember(preview?.uri, preview?.suggestedType) { mutableStateOf(preview?.suggestedType ?: HubModelType.GgufChat) }
     var importAsCompanion by remember(preview?.uri, preview?.kind) { mutableStateOf(preview?.kind == LocalImportKind.Companion) }
     val installedGgufChats = remember(state.installedModels) { state.installedModels.filter { it.type == HubModelType.GgufChat } }
     var selectedMmprojTargetId by remember(preview?.uri, installedGgufChats) { mutableStateOf(installedGgufChats.firstOrNull()?.id) }
     OmniSheet(tr(R.string.models_import_title), onDismiss) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(tr(R.string.models_import_desc), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onPickFile,
-                    enabled = !state.localImportInspecting,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent)
-                ) {
-                    Icon(Icons.Outlined.FileOpen, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp))
-                    Text(tr(R.string.models_import_pick_file), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                OutlinedButton(onClick = onPickFile, enabled = !state.localImportInspecting, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp), shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(0.5.dp, OmniColors.Line), colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent)) {
+                    Icon(Icons.Outlined.FileOpen, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text(tr(R.string.models_import_pick_file), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                OutlinedButton(
-                    onClick = onPickFolder,
-                    enabled = !state.localImportInspecting,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent)
-                ) {
-                    Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp))
-                    Text(tr(R.string.models_import_pick_folder), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                OutlinedButton(onClick = onPickFolder, enabled = !state.localImportInspecting, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp), shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(0.5.dp, OmniColors.Line), colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent)) {
+                    Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text(tr(R.string.models_import_pick_folder), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (state.localImportInspecting) {
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = OmniColors.Accent)
                     Text(tr(R.string.models_import_inspecting), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            state.localImportError?.let { err ->
-                Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall)
-            }
+            state.localImportError?.let { err -> Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) }
             if (preview != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = OmniColors.Field,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(preview.displayName, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         val metaLine = buildList {
@@ -1367,8 +1128,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             Text(tr(R.string.models_import_companions_cached, preview.cachedCompanions.size), color = OmniColors.Success, style = MaterialTheme.typography.labelSmall)
                         }
                         if (preview.missingCompanions.isNotEmpty()) {
-                            Text(tr(R.string.models_import_companions_missing, preview.missingCompanions.joinToString(", ")), color = OmniColors.Warning,
-                                style = MaterialTheme.typography.labelSmall)
+                            Text(tr(R.string.models_import_companions_missing, preview.missingCompanions.joinToString(", ")), color = OmniColors.Warning, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -1385,30 +1145,20 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                     }
                 } else {
                     if (!preview.companionSharedKey.isNullOrBlank()) {
-                        ComposerChip(label = tr(R.string.models_import_as_companion, preview.companionSharedKey), onClick = { importAsCompanion = !importAsCompanion },
-                            selected = importAsCompanion)
+                        ComposerChip(label = tr(R.string.models_import_as_companion, preview.companionSharedKey), onClick = { importAsCompanion = !importAsCompanion }, selected = importAsCompanion)
                     }
                     if (!importAsCompanion && preview.kind != LocalImportKind.MnnFolder) {
                         Text(tr(R.string.models_import_target_label), color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium)
                         val choices = listOf(HubModelType.GgufChat, HubModelType.Embedding, HubModelType.DecisionGguf, HubModelType.SdImage, HubModelType.VideoWan,
-                            HubModelType.MusicAudio, HubModelType.SpeechTts, HubModelType.SpeechAsr, HubModelType.SpeechS2S, HubModelType.DocumentOcr, HubModelType.ImageUpscaler,
-                            HubModelType.ImageMatting)
+                            HubModelType.MusicAudio, HubModelType.SpeechTts, HubModelType.SpeechAsr, HubModelType.SpeechS2S, HubModelType.DocumentOcr, HubModelType.ImageUpscaler, HubModelType.ImageMatting)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(choices) { choice ->
-                                ComposerChip(label = choice.localizedLabel(), onClick = { selectedType = choice }, selected = selectedType == choice)
-                            }
+                            items(choices) { choice -> ComposerChip(label = choice.localizedLabel(), onClick = { selectedType = choice }, selected = selectedType == choice) }
                         }
                     }
                     if (!importAsCompanion && selectedType == HubModelType.GgufChat && preview.kind == LocalImportKind.SingleFile) {
-                        OutlinedButton(
-                            onClick = onPickPairedMmproj,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(0.5.dp, OmniColors.Line),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent)
-                        ) {
-                            Text(if (preview.pairedMmprojUri == null) tr(R.string.models_import_add_mmproj) else tr(R.string.models_replace_mmproj),
-                                style = MaterialTheme.typography.labelMedium)
+                        OutlinedButton(onClick = onPickPairedMmproj, modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp), shape = RoundedCornerShape(10.dp), border = BorderStroke(0.5.dp, OmniColors.Line),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent)) {
+                            Text(if (preview.pairedMmprojUri == null) tr(R.string.models_import_add_mmproj) else tr(R.string.models_replace_mmproj), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -1421,44 +1171,18 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
     }
 }
 
-@Composable fun ModelStorageSheet(
-    state: ModelHubUiState,
-    hubViewModel: ModelHubViewModel,
-    onModelsChanged: () -> Unit = {},
-    onDismiss: () -> Unit
-) {
+@Composable fun ModelStorageSheet(state: ModelHubUiState, hubViewModel: ModelHubViewModel, onModelsChanged: () -> Unit = {}, onDismiss: () -> Unit) {
     val context = LocalContext.current; val settings = state.storageSettings
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        hubViewModel.refreshStoragePermission(); onModelsChanged()
-    }
-    val customRootPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) { hubViewModel.setCustomStorageDirectory(uri); onModelsChanged() }
-    }
-    val linkedDirPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) { hubViewModel.addLinkedDirectory(uri, onModelsChanged) }
-    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { hubViewModel.refreshStoragePermission(); onModelsChanged() }
+    val customRootPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) { hubViewModel.setCustomStorageDirectory(uri); onModelsChanged() } }
+    val linkedDirPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) { hubViewModel.addLinkedDirectory(uri, onModelsChanged) } }
     val privateLabel = tr(R.string.storage_mode_private); val sharedLabel = tr(R.string.storage_mode_shared_download); val customLabel = tr(R.string.common_custom)
     OmniSheet(tr(R.string.storage_sheet_title), onDismiss) {
-        Column(
-            Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = OmniColors.Field,
-                border = BorderStroke(0.5.dp, OmniColors.Line),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(tr(R.string.storage_active_dir_label), color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall)
-                    Text(state.activeStoragePath.ifBlank { tr(R.string.storage_mode_private) }, color = OmniColors.Ink, style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace)
+                    Text(state.activeStoragePath.ifBlank { tr(R.string.storage_mode_private) }, color = OmniColors.Ink, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                     if (state.storage.availableBytes > 0L) {
                         Text(tr(R.string.models_storage_line, formatBytesCompact(state.storage.modelsUsedBytes), formatBytesCompact(state.storage.availableBytes)),
                             color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
@@ -1466,17 +1190,11 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                 }
             }
             if (!state.hasExternalStoragePermission) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = OmniColors.Field,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(tr(R.string.storage_perm_desc), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ModelButton(text = tr(R.string.storage_grant_perm),
-                                onClick = { runCatching { permissionLauncher.launch(ModelStorageConfig.buildAllFilesPermissionIntent(context)) } })
+                            ModelButton(text = tr(R.string.storage_grant_perm), onClick = { runCatching { permissionLauncher.launch(ModelStorageConfig.buildAllFilesPermissionIntent(context)) } })
                             ModelButton(text = tr(R.string.storage_refresh_perm), onClick = { hubViewModel.refreshStoragePermission(); onModelsChanged() })
                         }
                     }
@@ -1486,9 +1204,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
             OmniTabs(
                 items = ModelStorageMode.entries,
                 selected = settings.mode,
-                label = { mode ->
-                    when (mode) { ModelStorageMode.Private -> privateLabel; ModelStorageMode.SharedDownload -> sharedLabel; ModelStorageMode.Custom -> customLabel }
-                },
+                label = { mode -> when (mode) { ModelStorageMode.Private -> privateLabel; ModelStorageMode.SharedDownload -> sharedLabel; ModelStorageMode.Custom -> customLabel } },
                 onSelect = { mode ->
                     if (mode == ModelStorageMode.Custom && settings.customPath.isBlank()) {
                         if (state.hasExternalStoragePermission) { customRootPicker.launch(null) } else { hubViewModel.setStorageMode(mode) }
@@ -1498,45 +1214,26 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
             Text(
                 tr(
                     when (settings.mode) {
-                        ModelStorageMode.Private -> R.string.storage_mode_private_desc; ModelStorageMode.SharedDownload -> R.string.storage_mode_shared_desc
-                        ModelStorageMode.Custom -> R.string.storage_mode_custom_desc
+                        ModelStorageMode.Private -> R.string.storage_mode_private_desc; ModelStorageMode.SharedDownload -> R.string.storage_mode_shared_desc; ModelStorageMode.Custom -> R.string.storage_mode_custom_desc
                     }
                 ),
                 color = OmniColors.Muted,
                 style = MaterialTheme.typography.bodySmall
             )
             if (settings.mode == ModelStorageMode.Custom || settings.customPath.isNotBlank()) {
-                OutlinedButton(
-                    onClick = { customRootPicker.launch(null) },
-                    enabled = state.hasExternalStoragePermission,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent)
-                ) {
+                OutlinedButton(onClick = { customRootPicker.launch(null) }, enabled = state.hasExternalStoragePermission, modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp), shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(0.5.dp, OmniColors.Line), colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent)) {
                     Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(tr(R.string.storage_pick_custom_dir), maxLines = 1)
                 }
             }
             HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line); Text(tr(R.string.storage_linked_title), color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
             Text(tr(R.string.storage_linked_desc), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
             settings.linkedDirs.forEach { dirPath ->
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = OmniColors.Field,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(ModelStorageConfig.compactDisplayPath(dirPath), color = OmniColors.Ink, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
                             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        IconButton(
-                            onClick = { hubViewModel.removeLinkedDirectory(dirPath, onModelsChanged) },
-                            modifier = Modifier.size(32.dp)
-                        ) {
+                        IconButton(onClick = { hubViewModel.removeLinkedDirectory(dirPath, onModelsChanged) }, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.Outlined.Close, tr(R.string.common_delete), tint = OmniColors.Muted, modifier = Modifier.size(16.dp))
                         }
                     }
@@ -1550,28 +1247,19 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                         onClick = { hubViewModel.rescanLinkedDirectories(onModelsChanged) }, enabled = state.hasExternalStoragePermission && !state.scanningExternalDirs)
                 }
             }
-            state.externalScanSummary?.let { summary ->
-                Text(summary, color = OmniColors.Success, style = MaterialTheme.typography.bodySmall)
-            }
-            state.storageError?.let { err ->
-                Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall)
-            }
+            state.externalScanSummary?.let { summary -> Text(summary, color = OmniColors.Success, style = MaterialTheme.typography.bodySmall) }
+            state.storageError?.let { err -> Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }
 
-@Composable fun MirrorSourceSheet(
-    state: ModelHubUiState,
-    hubViewModel: ModelHubViewModel,
-    onDismiss: () -> Unit
-) {
+@Composable fun MirrorSourceSheet(state: ModelHubUiState, hubViewModel: ModelHubViewModel, onDismiss: () -> Unit) {
     val settings = state.hubSettings; val customLabel = tr(R.string.common_custom); var customUrl by remember(settings.customBaseUrl) { mutableStateOf(settings.customBaseUrl) }
     var token by remember(settings.token) { mutableStateOf(settings.token) }
     OmniSheet(tr(R.string.models_mirror_title), onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OmniTabs(items = HubMirrorMode.entries, selected = settings.mode,
-                label = { when (it) { HubMirrorMode.Official -> "Hugging Face"; HubMirrorMode.HfMirror -> "HF-Mirror"; HubMirrorMode.Custom -> customLabel } },
-                onSelect = hubViewModel::setMirrorMode)
+                label = { when (it) { HubMirrorMode.Official -> "Hugging Face"; HubMirrorMode.HfMirror -> "HF-Mirror"; HubMirrorMode.Custom -> customLabel } }, onSelect = hubViewModel::setMirrorMode)
             Text(tr(R.string.models_mirror_desc, settings.effectiveBaseUrl), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
             if (settings.mode == HubMirrorMode.Custom) {
                 OmniTextField(value = customUrl, onValueChange = { customUrl = it; hubViewModel.setCustomMirrorUrl(it) }, label = tr(R.string.models_mirror_custom_url),
@@ -1598,29 +1286,18 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ModelButton(text = if (state.probing) tr(R.string.models_testing) else tr(R.string.models_test_conn), onClick = hubViewModel::probeHub, enabled = !state.probing)
                 state.probeResult?.let { result ->
-                    Text(result.localizedMessage(), color = if (result.reachable) OmniColors.Success else OmniColors.Danger, style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f))
+                    Text(result.localizedMessage(), color = if (result.reachable) OmniColors.Success else OmniColors.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 }
             }
         }
     }
 }
 
-@Composable private fun ModelRow(
-    name: String,
-    status: String,
-    ready: Boolean,
-    trailing: (@Composable RowScope.() -> Unit)? = null,
-    below: (@Composable () -> Unit)? = null
-) {
+@Composable private fun ModelRow(name: String, status: String, ready: Boolean, trailing: (@Composable RowScope.() -> Unit)? = null, below: (@Composable () -> Unit)? = null) {
     Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge)
-                Text(status, color = if (ready) OmniColors.Success else OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
+                Text(name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge); Text(status, color = if (ready) OmniColors.Success else OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
             }
             if (trailing != null) { Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically, content = trailing) }
         }
@@ -1629,13 +1306,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
     }
 }
 
-@Composable private fun ModelButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    danger: Boolean = false
-) {
+@Composable private fun ModelButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false) {
     OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(12.dp), border = BorderStroke(0.5.dp, OmniColors.Line),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = if (danger) OmniColors.Danger else OmniColors.Accent, disabledContentColor = OmniColors.Dim),
         contentPadding = PaddingValues(horizontal = 14.dp)) { Text(text, maxLines = 1) }

@@ -44,10 +44,7 @@ import java.util.Locale
  * - Zero external navigation: `shouldOverrideUrlLoading` intercepts all links.
  */
 @SuppressLint("SetJavaScriptEnabled")
-@Composable fun OfflineArtifactPreviewSheet(
-    artifact: AgentArtifact,
-    onDismiss: () -> Unit
-) {
+@Composable fun OfflineArtifactPreviewSheet(artifact: AgentArtifact, onDismiss: () -> Unit) {
     val context = LocalContext.current; var showSource by remember(artifact.filePath) { mutableStateOf(false) }; var reloadNonce by remember(artifact.filePath) { mutableIntStateOf(0) }
     val sourceText = remember(artifact.filePath, reloadNonce) {
         runCatching {
@@ -58,11 +55,9 @@ import java.util.Locale
     val htmlDocument = remember(sourceText, artifact.mimeType, artifact.filePath) { buildSandboxedHtml(sourceText, artifact.mimeType, artifact.filePath) }
     fun exportArtifact() {
         runCatching {
-            val file = File(artifact.filePath); require(file.isFile) { "Artifact file missing" }
-            val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val file = File(artifact.filePath); require(file.isFile) { "Artifact file missing" }; val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             val intent = Intent(Intent.ACTION_SEND).apply {
-                type = artifact.mimeType.ifBlank { "text/plain" }; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_SUBJECT, artifact.label)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                type = artifact.mimeType.ifBlank { "text/plain" }; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_SUBJECT, artifact.label); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(intent, artifact.label))
         }.onFailure { err ->
@@ -71,43 +66,23 @@ import java.util.Locale
     }
     OmniSheet(title = artifact.label, onDismiss = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(text = "Offline Sandbox · ${artifact.mimeType}", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(text = "Offline Sandbox · ${artifact.mimeType}", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { showSource = !showSource }, modifier = Modifier.size(36.dp)) {
-                        Icon(if (showSource) Icons.Outlined.Visibility else Icons.Outlined.Code, contentDescription = if (showSource) "Preview" else "Source", tint = OmniColors.Ink,
-                            modifier = Modifier.size(18.dp))
+                        Icon(if (showSource) Icons.Outlined.Visibility else Icons.Outlined.Code, contentDescription = if (showSource) "Preview" else "Source", tint = OmniColors.Ink, modifier = Modifier.size(18.dp))
                     }
-                    IconButton(onClick = { reloadNonce++ }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Reload", tint = OmniColors.Ink, modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(onClick = { exportArtifact() }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Outlined.IosShare, contentDescription = "Export", tint = OmniColors.Accent, modifier = Modifier.size(18.dp))
-                    }
+                    IconButton(onClick = { reloadNonce++ }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.Refresh, contentDescription = "Reload", tint = OmniColors.Ink, modifier = Modifier.size(18.dp)) }
+                    IconButton(onClick = { exportArtifact() }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.IosShare, contentDescription = "Export", tint = OmniColors.Accent, modifier = Modifier.size(18.dp)) }
                 }
             }
             if (showSource) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = OmniColors.Field,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.fillMaxWidth().height(420.dp)
-                ) {
+                Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth().height(420.dp)) {
                     Text(text = sourceText.take(32_000), color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), modifier = Modifier
                         .verticalScroll(rememberScrollState()) .horizontalScroll(rememberScrollState()) .padding(12.dp))
                 }
             } else {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = OmniColors.Surface,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.fillMaxWidth().height(420.dp).clip(RoundedCornerShape(14.dp))
-                ) {
+                Surface(shape = RoundedCornerShape(14.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth().height(420.dp).clip(RoundedCornerShape(14.dp))) {
                     AndroidView(
                         factory = { ctx ->
                             WebView(ctx).apply {
@@ -120,10 +95,7 @@ import java.util.Locale
                                     builtInZoomControls = true; displayZoomControls = false; useWideViewPort = true; loadWithOverviewMode = true
                                 }
                                 webViewClient = object : WebViewClient() {
-                                    override fun shouldInterceptRequest(
-                                        view: WebView?,
-                                        request: WebResourceRequest?
-                                    ): WebResourceResponse? {
+                                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                                         val host = request?.url?.host?.lowercase(Locale.US).orEmpty()
                                         if (host == "bako.local") return null
                                         return WebResourceResponse("text/plain", "utf-8", 403, "Offline Sandbox Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
@@ -132,9 +104,7 @@ import java.util.Locale
                                 }
                             }
                         },
-                        update = { webView ->
-                            webView.loadDataWithBaseURL("https://bako.local/", htmlDocument, "text/html", "UTF-8", null)
-                        },
+                        update = { webView -> webView.loadDataWithBaseURL("https://bako.local/", htmlDocument, "text/html", "UTF-8", null) },
                         modifier = Modifier.fillMaxWidth().height(420.dp)
                     )
                 }

@@ -22,8 +22,7 @@ object XiaomiFocusHelper {
     private const val BASE_INFO_TYPE_STANDARD = 1
     /** Pure-JVM brand detector covering Xiaomi, Redmi, POCO, and Black Shark devices. */
     fun isXiaomiBrand(manufacturer: String?, brand: String?): Boolean {
-        val combined = "${manufacturer.orEmpty()} ${brand.orEmpty()}".lowercase(Locale.US)
-        return combined.contains("xiaomi") || combined.contains("redmi") || combined.contains("poco") || combined.contains("blackshark")
+        val combined = "${manufacturer.orEmpty()} ${brand.orEmpty()}".lowercase(Locale.US); return combined.contains("xiaomi") || combined.contains("redmi") || combined.contains("poco") || combined.contains("blackshark")
     }
     /**
      * Pure-JVM HyperOS version check from system properties:
@@ -50,16 +49,8 @@ object XiaomiFocusHelper {
      * Builds the `miui.focus.param` JSON string following the HyperOS `param_v2` protocol.
      * Pure-JVM testable without Android framework dependencies.
      */
-    fun buildFocusParamJson(
-        title: String,
-        content: String,
-        ticker: String = title,
-        business: String = DEFAULT_BUSINESS,
-        progressPercent: Int? = null,
-        islandText: String? = null,
-        enableFloat: Boolean = false,
-        updatable: Boolean = true
-    ): String {
+    fun buildFocusParamJson(title: String, content: String, ticker: String = title, business: String = DEFAULT_BUSINESS, progressPercent: Int? = null, islandText: String? = null, enableFloat: Boolean = false,
+        updatable: Boolean = true): String {
         val cleanTitle = title.trim().ifBlank { "Bako" }.take(64); val cleanContent = content.trim().take(120); val cleanTicker = ticker.trim().ifBlank { cleanTitle }.take(48)
         val cleanBusiness = business.trim().ifBlank { DEFAULT_BUSINESS }.take(40); val clampedProgress = progressPercent?.coerceIn(0, 100); val resolvedIslandText = islandText
             ?.trim()?.take(16)?.takeIf { it.isNotEmpty() }
@@ -71,8 +62,7 @@ object XiaomiFocusHelper {
             if (clampedProgress != null) { put("progress", clampedProgress) }
         }
         val paramV2 = JSONObject().apply {
-            put("protocol", PROTOCOL_VERSION); put("business", cleanBusiness); put("ticker", cleanTicker); put("enableFloat", enableFloat); put("updatable", updatable)
-            put("baseInfo", baseInfo); put("island", island)
+            put("protocol", PROTOCOL_VERSION); put("business", cleanBusiness); put("ticker", cleanTicker); put("enableFloat", enableFloat); put("updatable", updatable); put("baseInfo", baseInfo); put("island", island)
             if (clampedProgress != null) { put("progressInfo", JSONObject().put("progress", clampedProgress)) }
         }
         return JSONObject().put("param_v2", paramV2).toString()
@@ -81,22 +71,13 @@ object XiaomiFocusHelper {
      * Attaches `miui.focus.param` and `miui.focus.ticker` extras onto [builder] when running on
      * Xiaomi HyperOS (or when [forceApply] is true). Leaves existing extras intact.
      */
-    fun applyToBuilder(
-        builder: Notification.Builder,
-        title: String,
-        content: String,
-        fraction: Float? = null,
-        shortChipText: String? = null,
-        business: String = DEFAULT_BUSINESS,
-        enableFloat: Boolean = false,
-        forceApply: Boolean = false
-    ): Boolean {
+    fun applyToBuilder(builder: Notification.Builder, title: String, content: String, fraction: Float? = null, shortChipText: String? = null, business: String = DEFAULT_BUSINESS, enableFloat: Boolean = false,
+        forceApply: Boolean = false): Boolean {
         if (!forceApply && !isHyperOsDevice()) return false
         return runCatching {
             val pct = fraction?.takeIf { it.isFinite() }?.let { (it * 100f).roundToInt().coerceIn(0, 100) }; val ticker = shortChipText?.trim()?.take(48)?.takeIf { it.isNotEmpty() }
                 ?: title.trim().ifBlank { "Bako" }.take(48)
-            val focusJson = buildFocusParamJson(title = title, content = content, ticker = ticker, business = business, progressPercent = pct, islandText = shortChipText,
-                enableFloat = enableFloat, updatable = true)
+            val focusJson = buildFocusParamJson(title = title, content = content, ticker = ticker, business = business, progressPercent = pct, islandText = shortChipText, enableFloat = enableFloat, updatable = true)
             builder.addExtras(Bundle(2).apply { putString(EXTRA_FOCUS_PARAM, focusJson); putString(EXTRA_FOCUS_TICKER, ticker) })
             true
         }.getOrDefault(false)

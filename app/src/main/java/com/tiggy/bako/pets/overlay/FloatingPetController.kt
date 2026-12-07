@@ -22,8 +22,7 @@ object FloatingPetController {
         if (!initialized) {
             synchronized(this) {
                 if (!initialized) {
-                    val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    _config.value = FloatingPetConfig.fromJson(prefs.getString(KEY_CONFIG, null)); initialized = true
+                    val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE); _config.value = FloatingPetConfig.fromJson(prefs.getString(KEY_CONFIG, null)); initialized = true
                 }
             }
         }
@@ -46,8 +45,7 @@ object FloatingPetController {
     fun hideForToday(context: Context) { updateConfig(context) { it.copy(hiddenUntilMidnightMs = FloatingPetGeometry.nextLocalMidnightMs()) } }
     fun clearHideToday(context: Context) { updateConfig(context) { it.copy(hiddenUntilMidnightMs = 0L) } }
     fun syncServiceState(context: Context) {
-        ensureInitialized(context); val ctx = context.applicationContext; val cfg = _config.value; val canDraw = OemBackgroundGuide.canDrawOverlays(ctx)
-        val intent = Intent(ctx, FloatingPetService::class.java)
+        ensureInitialized(context); val ctx = context.applicationContext; val cfg = _config.value; val canDraw = OemBackgroundGuide.canDrawOverlays(ctx); val intent = Intent(ctx, FloatingPetService::class.java)
         if (cfg.enabled && canDraw && !cfg.isHiddenToday()) { runCatching { ctx.startService(intent) } } else { runCatching { ctx.stopService(intent) } }
     }
 }

@@ -44,8 +44,7 @@ class InferenceWorkerService : Service() {
     override fun onUnbind(intent: Intent?): Boolean {
         // Reclaim all native mmap / OpenCL / Vulkan memory and static C++ CLI state once the
         // client disconnects so each inference job runs inside a clean :engine process.
-        mainHandler.removeCallbacks(shutdownRunnable); mainHandler.postDelayed(shutdownRunnable, if (completedOnce.get()) RECYCLE_SHUTDOWN_DELAY_MS else IDLE_SHUTDOWN_DELAY_MS)
-        return true
+        mainHandler.removeCallbacks(shutdownRunnable); mainHandler.postDelayed(shutdownRunnable, if (completedOnce.get()) RECYCLE_SHUTDOWN_DELAY_MS else IDLE_SHUTDOWN_DELAY_MS); return true
     }
     override fun onDestroy() {
         if (::ipcThread.isInitialized) { ipcThread.quitSafely() }
@@ -75,19 +74,14 @@ class InferenceWorkerService : Service() {
             try {
                 val callback = LogByteCallback { chunk ->
                     if (chunk.isEmpty()) return@LogByteCallback
-                    val outMsg = Message.obtain(null, InferenceWorkerProtocol.MSG_OUTPUT).apply {
-                        this.data = Bundle(1).apply { putByteArray(InferenceWorkerProtocol.KEY_CHUNK, chunk) }
-                    }
+                    val outMsg = Message.obtain(null, InferenceWorkerProtocol.MSG_OUTPUT).apply { this.data = Bundle(1).apply { putByteArray(InferenceWorkerProtocol.KEY_CHUNK, chunk) } }
                     runCatching { replyTo.send(outMsg) }
                 }
                 val exitCode = when (engine) {
                     InferenceWorkerProtocol.ENGINE_SD -> NativeEngineBridge.runSd(args, openClCacheDir, callback)
                     InferenceWorkerProtocol.ENGINE_YUE2 -> NativeEngineBridge.runYue2(args, workDir, callback); else -> throw IllegalArgumentException("未知推理引擎：$engine")
                 }
-                completedOnce.set(true)
-                val doneMsg = Message.obtain(null, InferenceWorkerProtocol.MSG_COMPLETED).apply {
-                    this.data = Bundle(1).apply { putInt(InferenceWorkerProtocol.KEY_EXIT_CODE, exitCode) }
-                }
+                completedOnce.set(true); val doneMsg = Message.obtain(null, InferenceWorkerProtocol.MSG_COMPLETED).apply { this.data = Bundle(1).apply { putInt(InferenceWorkerProtocol.KEY_EXIT_CODE, exitCode) } }
                 runCatching { replyTo.send(doneMsg) }
             } catch (error: Throwable) {
                 completedOnce.set(true); Log.e(TAG, "Inference failed in :engine ($engine)", error); sendFailure(replyTo, error.message ?: error.javaClass.simpleName)
@@ -97,8 +91,7 @@ class InferenceWorkerService : Service() {
         }, "omni-engine-$jobId").start()
     }
     private fun sendFailure(replyTo: Messenger, detail: String) {
-        val failMsg = Message.obtain(null, InferenceWorkerProtocol.MSG_FAILED).apply { data = Bundle(1).apply { putString(InferenceWorkerProtocol.KEY_ERROR, detail) } }
-        runCatching { replyTo.send(failMsg) }
+        val failMsg = Message.obtain(null, InferenceWorkerProtocol.MSG_FAILED).apply { data = Bundle(1).apply { putString(InferenceWorkerProtocol.KEY_ERROR, detail) } }; runCatching { replyTo.send(failMsg) }
     }
     private companion object {
         const val TAG = "OmniEngineWorker"

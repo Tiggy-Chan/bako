@@ -17,17 +17,9 @@ object ResumableHttpDownloader {
     private const val BUFFER_SIZE = 1 shl 20
     private const val USER_AGENT = "Bako/0.1"
     private val CONTENT_RANGE_REGEX = Regex("bytes (\\d+)-(\\d+)/(\\d+|\\*)")
-    fun download(
-        url: String,
-        part: File,
-        expectedSize: Long?,
-        operation: CoroutineContext,
-        hubSettings: HubSettings = HubSettings(mode = HubMirrorMode.Official),
-        maxAttempts: Int = 5,
-        progress: (downloaded: Long, total: Long) -> Unit
-    ): Long {
-        val rewrittenUrl = HubUrlRewriter.rewriteDownloadUrl(url, hubSettings); var lastError: Throwable? = null; var consecutiveFailures = 0; var totalSegments = 0
-        val maxTotalSegments = 48
+    fun download(url: String, part: File, expectedSize: Long?, operation: CoroutineContext, hubSettings: HubSettings = HubSettings(mode = HubMirrorMode.Official), maxAttempts: Int = 5,
+        progress: (downloaded: Long, total: Long) -> Unit): Long {
+        val rewrittenUrl = HubUrlRewriter.rewriteDownloadUrl(url, hubSettings); var lastError: Throwable? = null; var consecutiveFailures = 0; var totalSegments = 0; val maxTotalSegments = 48
         while (consecutiveFailures < maxAttempts && totalSegments < maxTotalSegments) {
             operation.ensureActive()
             totalSegments++
@@ -52,14 +44,7 @@ object ResumableHttpDownloader {
         }
         throw lastError ?: IOException("下载失败")
     }
-    private fun downloadOnce(
-        url: String,
-        part: File,
-        expectedSize: Long?,
-        operation: CoroutineContext,
-        hubSettings: HubSettings,
-        progress: (Long, Long) -> Unit
-    ): Long {
+    private fun downloadOnce(url: String, part: File, expectedSize: Long?, operation: CoroutineContext, hubSettings: HubSettings, progress: (Long, Long) -> Unit): Long {
         var have = if (part.isFile) part.length() else 0L
         if (expectedSize != null && have > expectedSize) {
             if (!part.delete()) throw IOException("无法清理超长的续传文件")
@@ -114,19 +99,11 @@ object ResumableHttpDownloader {
             connection.disconnect()
         }
     }
-    fun fetchText(
-        url: String,
-        hubSettings: HubSettings,
-        maxBytes: Int = 2 * 1024 * 1024,
-        connectTimeoutMs: Int = 15_000,
-        readTimeoutMs: Int = 30_000,
-        maxAttempts: Int = 3
-    ): String {
+    fun fetchText(url: String, hubSettings: HubSettings, maxBytes: Int = 2 * 1024 * 1024, connectTimeoutMs: Int = 15_000, readTimeoutMs: Int = 30_000, maxAttempts: Int = 3): String {
         val rewritten = HubUrlRewriter.rewriteDownloadUrl(url, hubSettings); var lastError: IOException? = null
         for (attempt in 1..maxAttempts) {
             val connection = try {
-                openWithRedirects(url = rewritten, hubSettings = hubSettings, rangeStart = null, connectTimeoutMs = connectTimeoutMs, readTimeoutMs = readTimeoutMs,
-                    accept = "application/json")
+                openWithRedirects(url = rewritten, hubSettings = hubSettings, rangeStart = null, connectTimeoutMs = connectTimeoutMs, readTimeoutMs = readTimeoutMs, accept = "application/json")
             } catch (e: IOException) {
                 lastError = e
                 if (attempt < maxAttempts) runCatching { Thread.sleep(450L * attempt) }
@@ -153,21 +130,13 @@ object ResumableHttpDownloader {
         }
         throw lastError ?: IOException("网络请求失败")
     }
-    internal fun openWithRedirects(
-        url: String,
-        hubSettings: HubSettings,
-        rangeStart: Long?,
-        connectTimeoutMs: Int,
-        readTimeoutMs: Int,
-        accept: String? = null
-    ): HttpURLConnection {
+    internal fun openWithRedirects(url: String, hubSettings: HubSettings, rangeStart: Long?, connectTimeoutMs: Int, readTimeoutMs: Int, accept: String? = null): HttpURLConnection {
         var current = url; val token = hubSettings.token.trim()
         for (hop in 0..MAX_REDIRECTS) {
             val parsedUrl = URL(current); val proto = parsedUrl.protocol.lowercase()
             if (proto != "http" && proto != "https") { throw NonRetryableHttpException("不支持的重定向协议：$proto") }
             val conn = (parsedUrl.openConnection() as HttpURLConnection).apply {
-                connectTimeout = connectTimeoutMs; readTimeout = readTimeoutMs; instanceFollowRedirects = false; setRequestProperty("User-Agent", USER_AGENT)
-                setRequestProperty("Accept-Encoding", "identity")
+                connectTimeout = connectTimeoutMs; readTimeout = readTimeoutMs; instanceFollowRedirects = false; setRequestProperty("User-Agent", USER_AGENT); setRequestProperty("Accept-Encoding", "identity")
                 if (accept != null) setRequestProperty("Accept", accept)
                 if (rangeStart != null && rangeStart > 0) { setRequestProperty("Range", "bytes=$rangeStart-") }
                 if (token.isNotEmpty() && HubUrlRewriter.apiHostMatches(current, hubSettings)) { setRequestProperty("Authorization", "Bearer $token") }

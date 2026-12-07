@@ -55,21 +55,9 @@ val ContentMaxWidth: Dp = 760.dp
  * Standard workspace layout: a flat top bar, scrolling content and an optional floating composer.
  * [content] receives padding that clears both bars; the composer floats over content with glass.
  */
-@Composable fun WorkspaceScaffold(
-    title: String,
-    subtitle: String? = null,
-    onMenu: (() -> Unit)? = null,
-    onTitleClick: (() -> Unit)? = null,
-    titleDropdownCue: Boolean = false,
-    onSubtitleClick: (() -> Unit)? = null,
-    subtitleDropdownCue: Boolean = false,
-    menuAnchor: SpotlightAnchor? = null,
-    headerAnchor: SpotlightAnchor? = null,
-    actionsAnchor: SpotlightAnchor? = null,
-    actions: @Composable RowScope.() -> Unit = {},
-    composer: (@Composable (HazeState) -> Unit)? = null,
-    content: @Composable (PaddingValues) -> Unit
-) {
+@Composable fun WorkspaceScaffold(title: String, subtitle: String? = null, onMenu: (() -> Unit)? = null, onTitleClick: (() -> Unit)? = null, titleDropdownCue: Boolean = false, onSubtitleClick: (() -> Unit)? = null,
+    subtitleDropdownCue: Boolean = false, menuAnchor: SpotlightAnchor? = null, headerAnchor: SpotlightAnchor? = null, actionsAnchor: SpotlightAnchor? = null, actions: @Composable RowScope.() -> Unit = {},
+    composer: (@Composable (HazeState) -> Unit)? = null, content: @Composable (PaddingValues) -> Unit) {
     val haze = remember { HazeState() }; val density = LocalDensity.current; var topHeight by remember { mutableIntStateOf(0) }; var bottomHeight by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize().background(OmniColors.Background)) {
         Box(Modifier.fillMaxSize().haze(haze)) {
@@ -83,34 +71,16 @@ val ContentMaxWidth: Dp = 760.dp
             WorkspaceTopBar(title = title, subtitle = subtitle, onMenu = onMenu, onTitleClick = onTitleClick, titleDropdownCue = titleDropdownCue, onSubtitleClick = onSubtitleClick,
                 subtitleDropdownCue = subtitleDropdownCue, menuAnchor = menuAnchor, headerAnchor = headerAnchor, actionsAnchor = actionsAnchor, actions = actions)
         }
-        Box(
-            Modifier.fillMaxWidth().align(Alignment.BottomCenter).onSizeChanged { bottomHeight = it.height }
-                .imePadding().navigationBarsPadding(),
-            contentAlignment = Alignment.BottomCenter
-        ) {
+        Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter).onSizeChanged { bottomHeight = it.height }.imePadding().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
             if (composer != null) { Box(Modifier.widthIn(max = ContentMaxWidth + 32.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) { composer(haze) } }
         }
     }
 }
 
-@Composable fun WorkspaceTopBar(
-    title: String,
-    subtitle: String? = null,
-    onMenu: (() -> Unit)? = null,
-    onTitleClick: (() -> Unit)? = null,
-    titleDropdownCue: Boolean = false,
-    onSubtitleClick: (() -> Unit)? = null,
-    subtitleDropdownCue: Boolean = false,
-    menuAnchor: SpotlightAnchor? = null,
-    headerAnchor: SpotlightAnchor? = null,
-    actionsAnchor: SpotlightAnchor? = null,
-    actions: @Composable RowScope.() -> Unit = {}
-) {
+@Composable fun WorkspaceTopBar(title: String, subtitle: String? = null, onMenu: (() -> Unit)? = null, onTitleClick: (() -> Unit)? = null, titleDropdownCue: Boolean = false, onSubtitleClick: (() -> Unit)? = null,
+    subtitleDropdownCue: Boolean = false, menuAnchor: SpotlightAnchor? = null, headerAnchor: SpotlightAnchor? = null, actionsAnchor: SpotlightAnchor? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Column(Modifier.fillMaxWidth().background(OmniColors.Background).statusBarsPadding()) {
-        Row(
-            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onMenu != null) {
                 val menuMod = if (menuAnchor != null) Modifier.size(48.dp).spotlightAnchor(menuAnchor) else Modifier.size(48.dp)
                 IconButton(onClick = onMenu, modifier = menuMod) { Icon(Icons.Outlined.Menu, tr(R.string.cd_open_sidebar), tint = OmniColors.Muted) }
@@ -119,44 +89,25 @@ val ContentMaxWidth: Dp = 760.dp
                 .then(if (wholeHeaderClickable) Modifier.clickable(onClick = onTitleClick!!) else Modifier)
                 .then(if (headerAnchor != null) Modifier.spotlightAnchor(headerAnchor) else Modifier).padding(horizontal = 4.dp, vertical = 4.dp)
             Column(headerMod) {
-                Row(
-                    modifier = if (!wholeHeaderClickable && onTitleClick != null) { Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onTitleClick) } else { Modifier },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
+                Row(modifier = if (!wholeHeaderClickable && onTitleClick != null) { Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onTitleClick) } else { Modifier },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(title, color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false))
                     if (titleDropdownCue) { Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim, modifier = Modifier.size(16.dp)) }
                 }
                 if (!subtitle.isNullOrBlank()) {
-                    Row(
-                        modifier = if (onSubtitleClick != null) { Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onSubtitleClick) } else { Modifier },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(subtitle, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false))
+                    Row(modifier = if (onSubtitleClick != null) { Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onSubtitleClick) } else { Modifier }, verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(subtitle, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         if (subtitleDropdownCue) { Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim, modifier = Modifier.size(13.dp)) }
                     }
                 }
             }
-            val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle(); val openComputeSheet = LocalOpenComputeTargetSheet.current
-            val activePeer = computeState.activeRemotePeer
+            val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle(); val openComputeSheet = LocalOpenComputeTargetSheet.current; val activePeer = computeState.activeRemotePeer
             if (activePeer != null && openComputeSheet != null) {
-                Surface(
-                    onClick = openComputeSheet,
-                    shape = RoundedCornerShape(999.dp),
-                    color = OmniColors.Field,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.padding(end = 4.dp)
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Box(Modifier .size(6.dp) .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(if (computeState.activeRemoteOnline) OmniColors.Success else OmniColors.Warning))
+                Surface(onClick = openComputeSheet, shape = RoundedCornerShape(999.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.padding(end = 4.dp)) {
+                    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(Modifier .size(6.dp) .clip(androidx.compose.foundation.shape.CircleShape).background(if (computeState.activeRemoteOnline) OmniColors.Success else OmniColors.Warning))
                         Text(activePeer.deviceName.take(12), color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -176,21 +127,8 @@ val ContentMaxWidth: Dp = 760.dp
  * Glass composer: a multi-line field above a tool row. [tools] sits on the left of the tool row;
  * the round button on the right sends, or stops while [running].
  */
-@Composable fun OmniComposer(
-    hazeState: HazeState,
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    onSend: () -> Unit,
-    modifier: Modifier = Modifier,
-    sendEnabled: Boolean = value.isNotBlank(),
-    running: Boolean = false,
-    onStop: (() -> Unit)? = null,
-    enabled: Boolean = true,
-    maxLines: Int = 6,
-    status: (@Composable () -> Unit)? = null,
-    tools: @Composable RowScope.() -> Unit = {}
-) {
+@Composable fun OmniComposer(hazeState: HazeState, value: String, onValueChange: (String) -> Unit, placeholder: String, onSend: () -> Unit, modifier: Modifier = Modifier, sendEnabled: Boolean = value.isNotBlank(),
+    running: Boolean = false, onStop: (() -> Unit)? = null, enabled: Boolean = true, maxLines: Int = 6, status: (@Composable () -> Unit)? = null, tools: @Composable RowScope.() -> Unit = {}) {
     OverlayGlass(hazeState, modifier.fillMaxWidth(), radius = 24.dp) {
         Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 6.dp)) {
             status?.let { Box(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp)) { it() } }
@@ -200,8 +138,7 @@ val ContentMaxWidth: Dp = 760.dp
                 onValueChange = onValueChange,
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter) && !event.isShiftPressed && canSubmit
-                        ) {
+                        if (event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter) && !event.isShiftPressed && canSubmit) {
                             onSend()
                             true
                         } else { false }
@@ -224,13 +161,7 @@ val ContentMaxWidth: Dp = 760.dp
 
 @Composable fun SendButton(running: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val active = enabled || running
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.padding(end = 4.dp).size(40.dp),
-        shape = CircleShape,
-        color = if (active) OmniColors.Accent else OmniColors.Selected
-    ) {
+    Surface(onClick = onClick, enabled = enabled, modifier = Modifier.padding(end = 4.dp).size(40.dp), shape = CircleShape, color = if (active) OmniColors.Accent else OmniColors.Selected) {
         Box(contentAlignment = Alignment.Center) {
             Icon(if (running) Icons.Outlined.Stop else Icons.Outlined.ArrowUpward, if (running) tr(R.string.common_stop) else tr(R.string.common_send),
                 tint = if (active) OmniColors.OnAccent else OmniColors.Dim, modifier = Modifier.size(20.dp))
@@ -239,22 +170,9 @@ val ContentMaxWidth: Dp = 760.dp
 }
 
 /** Small text button for composer tool rows, e.g. a mode or model picker. */
-@Composable fun ComposerChip(
-    label: String,
-    onClick: () -> Unit,
-    icon: ImageVector? = null,
-    enabled: Boolean = true,
-    selected: Boolean = false,
-    contentDescription: String? = null
-) {
+@Composable fun ComposerChip(label: String, onClick: () -> Unit, icon: ImageVector? = null, enabled: Boolean = true, selected: Boolean = false, contentDescription: String? = null) {
     val baseContentColor = if (selected) OmniColors.Accent else OmniColors.Muted; val contentColor = if (enabled) baseContentColor else baseContentColor.copy(alpha = 0.38f)
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) OmniColors.AccentSoft else Color.Transparent,
-        modifier = Modifier.heightIn(min = 40.dp)
-    ) {
+    Surface(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(10.dp), color = if (selected) OmniColors.AccentSoft else Color.Transparent, modifier = Modifier.heightIn(min = 40.dp)) {
         Row(Modifier.padding(horizontal = 8.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
                 Icon(icon, contentDescription ?: label, tint = contentColor, modifier = Modifier.size(18.dp))
@@ -268,13 +186,8 @@ val ContentMaxWidth: Dp = 760.dp
 /** Bottom sheet with the app palette and a plain title. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun OmniSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = OmniColors.Surface,
-        contentColor = OmniColors.Ink,
-        scrimColor = LocalOmniPalette.current.scrim
-    ) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = OmniColors.Surface, contentColor = OmniColors.Ink,
+        scrimColor = LocalOmniPalette.current.scrim) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold); content()
@@ -283,22 +196,12 @@ val ContentMaxWidth: Dp = 760.dp
 }
 
 /** Uppercase-free section label for grouped settings and lists. */
-@Composable fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, color = OmniColors.Dim, style = MaterialTheme.typography.labelMedium, modifier = modifier.padding(top = 8.dp, bottom = 4.dp))
-}
+@Composable fun SectionLabel(text: String, modifier: Modifier = Modifier) { Text(text, color = OmniColors.Dim, style = MaterialTheme.typography.labelMedium, modifier = modifier.padding(top = 8.dp, bottom = 4.dp)) }
 
 /** One row in a settings-style list: title, optional detail, trailing control. */
-@Composable fun SettingRow(
-    title: String,
-    modifier: Modifier = Modifier,
-    detail: String? = null,
-    onClick: (() -> Unit)? = null,
-    trailing: @Composable RowScope.() -> Unit = {}
-) {
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 52.dp).then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+@Composable fun SettingRow(title: String, modifier: Modifier = Modifier, detail: String? = null, onClick: (() -> Unit)? = null, trailing: @Composable RowScope.() -> Unit = {}) {
+    Row(modifier.fillMaxWidth().heightIn(min = 52.dp).then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge)
             if (!detail.isNullOrBlank()) { Text(detail, color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall) }
@@ -324,36 +227,20 @@ val ContentMaxWidth: Dp = 760.dp
             Text(task.status, color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (task.running && task.progress != null) { Text("${task.progress}%", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall) }
             if (task.running && onCancel != null) {
-                IconButton(onClick = onCancel, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Outlined.Stop, tr(R.string.common_stop), tint = OmniColors.Muted, modifier = Modifier.size(18.dp))
-                }
+                IconButton(onClick = onCancel, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.Stop, tr(R.string.common_stop), tint = OmniColors.Muted, modifier = Modifier.size(18.dp)) }
             }
         }
         if (task.running) {
             if (task.progress == null) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = OmniColors.Accent, trackColor = OmniColors.Line)
-            } else {
-                LinearProgressIndicator(progress = { task.progress / 100f }, modifier = Modifier.fillMaxWidth().height(2.dp),
-                    color = OmniColors.Accent, trackColor = OmniColors.Line, drawStopIndicator = {})
-            }
+            } else { LinearProgressIndicator(progress = { task.progress / 100f }, modifier = Modifier.fillMaxWidth().height(2.dp), color = OmniColors.Accent, trackColor = OmniColors.Line, drawStopIndicator = {}) }
         }
         task.error?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
     }
 }
 
-@Composable fun ContentCard(
-    modifier: Modifier = Modifier,
-    title: String? = null,
-    trailing: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = OmniColors.Surface,
-        border = androidx.compose.foundation.BorderStroke(0.5.dp, OmniColors.Line),
-        tonalElevation = 0.dp
-    ) {
+@Composable fun ContentCard(modifier: Modifier = Modifier, title: String? = null, trailing: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    Surface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = androidx.compose.foundation.BorderStroke(0.5.dp, OmniColors.Line), tonalElevation = 0.dp) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (title != null || trailing != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -366,20 +253,9 @@ val ContentMaxWidth: Dp = 760.dp
     }
 }
 
-@Composable fun OmniTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    modifier: Modifier = Modifier,
-    placeholder: String? = null,
-    minLines: Int = 1,
-    maxLines: Int = if (minLines == 1) 1 else 8,
-    enabled: Boolean = true,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    keyboardActions: KeyboardActions = KeyboardActions.Default,
-    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
-    trailingIcon: (@Composable () -> Unit)? = null
-) {
+@Composable fun OmniTextField(value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, placeholder: String? = null, minLines: Int = 1, maxLines: Int = if (minLines == 1) 1 else 8,
+    enabled: Boolean = true, keyboardOptions: KeyboardOptions = KeyboardOptions.Default, keyboardActions: KeyboardActions = KeyboardActions.Default,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None, trailingIcon: (@Composable () -> Unit)? = null) {
     OutlinedTextField(value = value, onValueChange = onValueChange, modifier = modifier, enabled = enabled, singleLine = minLines == 1 && maxLines == 1, minLines = minLines,
         maxLines = maxLines, keyboardOptions = keyboardOptions, keyboardActions = keyboardActions, visualTransformation = visualTransformation, label = { Text(label) },
         placeholder = placeholder?.let { { Text(it, color = OmniColors.Dim) } }, trailingIcon = trailingIcon, shape = RoundedCornerShape(12.dp),
@@ -390,25 +266,12 @@ val ContentMaxWidth: Dp = 760.dp
 }
 
 /** Segmented single choice. [accent] is kept for older call sites and ignored. */
-@Composable fun <T> OmniTabs(
-    items: List<T>,
-    selected: T,
-    @Suppress("UNUSED_PARAMETER") accent: Color = Color.Unspecified,
-    label: (T) -> String,
-    enabled: Boolean = true,
-    onSelect: (T) -> Unit
-) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(OmniColors.Field).padding(3.dp).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
+@Composable fun <T> OmniTabs(items: List<T>, selected: T, @Suppress("UNUSED_PARAMETER") accent: Color = Color.Unspecified, label: (T) -> String, enabled: Boolean = true, onSelect: (T) -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(OmniColors.Field).padding(3.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         items.forEach { item ->
             val isSelected = item == selected
-            Box(
-                Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(9.dp)).background(if (isSelected) OmniColors.Raised else Color.Transparent)
-                    .selectable(selected = isSelected, enabled = enabled, role = Role.Tab, onClick = { onSelect(item) }).padding(horizontal = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
+            Box(Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(9.dp)).background(if (isSelected) OmniColors.Raised else Color.Transparent)
+                .selectable(selected = isSelected, enabled = enabled, role = Role.Tab, onClick = { onSelect(item) }).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
                 Text(label(item), color = if (isSelected) OmniColors.Ink else OmniColors.Muted, style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -416,22 +279,9 @@ val ContentMaxWidth: Dp = 760.dp
     }
 }
 
-@Composable fun OmniPrimaryButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    busy: Boolean = false,
-    @Suppress("UNUSED_PARAMETER") accent: Color = Color.Unspecified
-) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.fillMaxWidth().height(48.dp),
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent, disabledContainerColor = OmniColors.Selected,
-            disabledContentColor = OmniColors.Dim)
-    ) {
+@Composable fun OmniPrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false, @Suppress("UNUSED_PARAMETER") accent: Color = Color.Unspecified) {
+    Button(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent, disabledContainerColor = OmniColors.Selected, disabledContentColor = OmniColors.Dim)) {
         if (busy) { CircularProgressIndicator(modifier = Modifier.size(16.dp), color = OmniColors.OnAccent, strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
         Text(text, fontWeight = FontWeight.SemiBold)
     }
@@ -446,42 +296,27 @@ val ContentMaxWidth: Dp = 760.dp
             Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = OmniColors.Dim, modifier = Modifier.size(16.dp))
         }
         if (expanded) {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(OmniColors.Field).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                logs.takeLast(30).forEach { line ->
-                    Text(line, color = OmniColors.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp)
-                }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(OmniColors.Field).padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                logs.takeLast(30).forEach { line -> Text(line, color = OmniColors.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp) }
             }
         }
     }
 }
 
-@Composable fun OmniAsyncImage(
-    path: String,
-    contentDescription: String?,
-    modifier: Modifier = Modifier,
-    maxDimension: Int = 1024,
-    contentScale: ContentScale = ContentScale.Fit
-) {
+@Composable fun OmniAsyncImage(path: String, contentDescription: String?, modifier: Modifier = Modifier, maxDimension: Int = 1024, contentScale: ContentScale = ContentScale.Fit) {
     val bitmap = rememberImageBitmap(path, maxDimension)
     if (bitmap == null) {
-        Box(modifier.background(OmniColors.Field), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.Image, contentDescription, tint = OmniColors.Dim, modifier = Modifier.size(28.dp))
-        }
+        Box(modifier.background(OmniColors.Field), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Image, contentDescription, tint = OmniColors.Dim, modifier = Modifier.size(28.dp)) }
     } else { Image(bitmap.asImageBitmap(), contentDescription, modifier = modifier, contentScale = contentScale) }
 }
 
 @Composable fun rememberImageBitmap(path: String?, maxDimension: Int = 1024): Bitmap? {
-    val result = produceState<Bitmap?>(initialValue = null, path, maxDimension) { value = path?.let { withContext(Dispatchers.IO) { decodeSampledBitmap(it, maxDimension) } } }
-    return result.value
+    val result = produceState<Bitmap?>(initialValue = null, path, maxDimension) { value = path?.let { withContext(Dispatchers.IO) { decodeSampledBitmap(it, maxDimension) } } }; return result.value
 }
 
 @Composable fun rememberUriBitmap(uri: Uri?, maxDimension: Int = 1024): Bitmap? {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val result = produceState<Bitmap?>(initialValue = null, uri, maxDimension) { value = uri?.let { withContext(Dispatchers.IO) { decodeSampledBitmap(context, it, maxDimension) } } }
-    return result.value
+    val result = produceState<Bitmap?>(initialValue = null, uri, maxDimension) { value = uri?.let { withContext(Dispatchers.IO) { decodeSampledBitmap(context, it, maxDimension) } } }; return result.value
 }
 
 @Composable fun OmniEmptyState(icon: ImageVector, title: String, subtitle: String = "") {
@@ -493,8 +328,7 @@ val ContentMaxWidth: Dp = 760.dp
 
 fun shareMediaFile(context: Context, file: File, mimeType: String, title: String) {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    val intent = Intent(Intent.ACTION_SEND).apply { type = mimeType; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-    context.startActivity(Intent.createChooser(intent, title))
+    val intent = Intent(Intent.ACTION_SEND).apply { type = mimeType; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }; context.startActivity(Intent.createChooser(intent, title))
 }
 
 fun formatMediaDuration(seconds: Float): String {

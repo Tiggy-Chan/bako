@@ -25,23 +25,15 @@ data class PackagedModelManifest(val modelId: String, val artifacts: List<Packag
     }
 }
 
-data class PackagedModelStatus(val modelId: String, val directory: File, val present: Int, val total: Int,
-    val totalBytes: Long, val ready: Boolean, val verified: Boolean, val missing: List<String>, val message: String)
+data class PackagedModelStatus(val modelId: String, val directory: File, val present: Int, val total: Int, val totalBytes: Long, val ready: Boolean, val verified: Boolean, val missing: List<String>, val message: String)
 
 /** Generic pinned-manifest repository for bundled modalities (Wan2.2 video, YuE2 music, TTS/ASR/OCR/Enhance). */
-class PackagedModelRepository(
-    private val context: Context,
-    private val assetName: String,
-    dirRelativePath: String,
-    private val displayName: String,
-    private val hubPreferences: HubPreferences = HubPreferences.get(context)
-) {
+class PackagedModelRepository(private val context: Context, private val assetName: String, dirRelativePath: String, private val displayName: String,
+    private val hubPreferences: HubPreferences = HubPreferences.get(context)) {
     private val storageConfig: ModelStorageConfig = ModelStorageConfig.get(context)
     private val subPath: String = dirRelativePath.removePrefix("models/").trim('/')
     val modelDir: File get() = storageConfig.resolveModalityDirForRead(subPath)
-    val manifest: PackagedModelManifest by lazy {
-        PackagedModelManifest.fromJson(JSONObject(context.assets.open(assetName).use { ResumableHttpDownloader.readLimited(it, ModelRepoUtils.MAX_MANIFEST_BYTES) }))
-    }
+    val manifest: PackagedModelManifest by lazy { PackagedModelManifest.fromJson(JSONObject(context.assets.open(assetName).use { ResumableHttpDownloader.readLimited(it, ModelRepoUtils.MAX_MANIFEST_BYTES) })) }
     private fun backupDir() = File(modelDir.parentFile, "${modelDir.name}.backup")
     private fun items() = manifest.artifacts.map { Triple(it.path, it.size, it.sha256) }
     fun status(): PackagedModelStatus {
@@ -52,10 +44,8 @@ class PackagedModelRepository(
         return PackagedModelStatus(manifest.modelId, modelDir, present, manifest.artifacts.size, manifest.totalBytes, ready, verified, missing, msg)
     }
     suspend fun download(onProgress: (file: String, done: Long, total: Long) -> Unit) = withContext(Dispatchers.IO) {
-        ModelRepoUtils.recoverBackup(modelDir, backupDir())
-        val staging = File(modelDir.parentFile, "${modelDir.name}.downloading").apply { check(isDirectory || mkdirs()) { "无法创建 $displayName 暂存目录" } }
-        val op = coroutineContext; val hub = hubPreferences.current(); onProgress("检查本地已有文件…", 0L, manifest.totalBytes)
-        val validPaths = mutableSetOf<String>(); val reusable = mutableListOf<PackagedModelArtifact>()
+        ModelRepoUtils.recoverBackup(modelDir, backupDir()); val staging = File(modelDir.parentFile, "${modelDir.name}.downloading").apply { check(isDirectory || mkdirs()) { "无法创建 $displayName 暂存目录" } }
+        val op = coroutineContext; val hub = hubPreferences.current(); onProgress("检查本地已有文件…", 0L, manifest.totalBytes); val validPaths = mutableSetOf<String>(); val reusable = mutableListOf<PackagedModelArtifact>()
         val remaining = manifest.artifacts.sumOf { a ->
             val staged = ModelRepoUtils.safeChild(staging, a.path); val existing = ModelRepoUtils.safeChild(modelDir, a.path)
             when {
@@ -66,16 +56,13 @@ class PackagedModelRepository(
         }
         ModelRepoUtils.ensureSpace(staging, remaining)
         for (a in reusable) {
-            op.ensureActive(); val dst = ModelRepoUtils.safeChild(staging, a.path).apply { parentFile?.mkdirs() }
-            ModelRepoUtils.safeChild(modelDir, a.path).copyTo(dst, overwrite = true); validPaths += a.path
+            op.ensureActive(); val dst = ModelRepoUtils.safeChild(staging, a.path).apply { parentFile?.mkdirs() }; ModelRepoUtils.safeChild(modelDir, a.path).copyTo(dst, overwrite = true); validPaths += a.path
         }
         val total = manifest.totalBytes; var completed = 0L
         for (a in manifest.artifacts) {
             op.ensureActive()
             if (a.path !in validPaths) {
-                ModelRepoUtils.downloadVerifiedArtifact(a.url, ModelRepoUtils.safeChild(staging, a.path), a.size, a.sha256, a.path, hub, op) { done ->
-                    onProgress(a.path.substringAfterLast('/'), completed + done, total)
-                }
+                ModelRepoUtils.downloadVerifiedArtifact(a.url, ModelRepoUtils.safeChild(staging, a.path), a.size, a.sha256, a.path, hub, op) { done -> onProgress(a.path.substringAfterLast('/'), completed + done, total) }
             }
             completed += a.size; onProgress(a.path.substringAfterLast('/'), completed, total)
         }

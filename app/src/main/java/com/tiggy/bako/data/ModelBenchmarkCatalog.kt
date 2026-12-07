@@ -7,14 +7,7 @@ import android.os.Build
 import java.io.File
 import java.util.Locale
 
-data class DeviceHardwareSnapshot(
-    val totalRamBytes: Long,
-    val availableRamBytes: Long,
-    val cpuCores: Int,
-    val hasVulkan: Boolean,
-    val hasOpenCl: Boolean,
-    val socLabel: String
-) {
+data class DeviceHardwareSnapshot(val totalRamBytes: Long, val availableRamBytes: Long, val cpuCores: Int, val hasVulkan: Boolean, val hasOpenCl: Boolean, val socLabel: String) {
     val totalRamGb: Double get() = totalRamBytes / 1_073_741_824.0; val availableRamGb: Double get() = availableRamBytes / 1_073_741_824.0
     fun summaryLine(): String {
         val ram = String.format(Locale.getDefault(), "%.0f GB 内存", totalRamGb)
@@ -146,9 +139,7 @@ object ModelBenchmarkCatalog {
     fun byModality(modality: BenchmarkModality): List<ModelBenchmarkEntry> = entries.filter { it.modality == modality }
     private val sortedAliases: List<Pair<String, ModelBenchmarkEntry>> by lazy { entries.flatMap { e -> e.aliases.map { it to e } }.sortedByDescending { it.first.length } }
     /** Maps a community HF repo slug or model name back to its canonical upstream base model benchmark entry. */
-    fun matchRepoOrName(repoOrName: String): ModelBenchmarkEntry? {
-        val norm = repoOrName.lowercase(Locale.ROOT); return sortedAliases.firstOrNull { (alias, _) -> norm.contains(alias) }?.second
-    }
+    fun matchRepoOrName(repoOrName: String): ModelBenchmarkEntry? { val norm = repoOrName.lowercase(Locale.ROOT); return sortedAliases.firstOrNull { (alias, _) -> norm.contains(alias) }?.second }
     fun isTrustedPackager(author: String): Boolean = author.lowercase(Locale.ROOT) in TRUSTED_PACKAGERS
     /** Empirical perplexity/quality retention reference for GGUF quant levels. */
     fun quantQualityHint(quantTag: String?): QuantQualityHint? {

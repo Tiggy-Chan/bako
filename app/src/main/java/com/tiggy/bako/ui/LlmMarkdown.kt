@@ -60,10 +60,7 @@ private fun inlineMarkdown(text: String, codeBackground: Color, linkColor: Color
         builder.append(text.substring(cursor, match.range.first)); val bold = match.groups[1]; val code = match.groups[2]; val link = match.groups[3]; val url = match.groups[4]
         when {
             bold != null -> { val start = builder.length; builder.append(bold.value); builder.addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), start, builder.length) }
-            code != null -> {
-                val start = builder.length; builder.append(code.value)
-                builder.addStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBackground), start, builder.length)
-            }
+            code != null -> { val start = builder.length; builder.append(code.value); builder.addStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBackground), start, builder.length) }
             link != null && url != null -> { builder.withLink(LinkAnnotation.Url(url.value)) { withStyle(SpanStyle(color = linkColor)) { append(link.value) } } }
         }
         cursor = match.range.last + 1

@@ -35,8 +35,7 @@ object OcrPromptBuilder {
             OcrTaskMode.ChartParse -> "Chart Recognition:"; OcrTaskMode.PlainText -> "OCR:"
         }
         OcrModelFlavor.DeepSeekOcr -> when (mode) {
-            OcrTaskMode.DocumentMarkdown -> "<|grounding|>Convert the document to markdown."
-            OcrTaskMode.TableExtract -> "<|grounding|>Extract all tables in this image as Markdown tables."
+            OcrTaskMode.DocumentMarkdown -> "<|grounding|>Convert the document to markdown."; OcrTaskMode.TableExtract -> "<|grounding|>Extract all tables in this image as Markdown tables."
             OcrTaskMode.FormulaLatex -> "Extract all mathematical formulas in LaTeX format."; OcrTaskMode.ChartParse -> "Parse the figure and convert its data to structured Markdown."
             OcrTaskMode.PlainText -> "Free OCR."
         }
@@ -48,17 +47,8 @@ object OcrPromptBuilder {
     }
 }
 
-data class OcrRecord(
-    val id: String,
-    val title: String,
-    val sourceImagePath: String,
-    val mode: OcrTaskMode,
-    val modelId: String,
-    val modelName: String,
-    val content: String,
-    val elapsedSec: Float = 0f,
-    val createdAtMs: Long = System.currentTimeMillis()
-) {
+data class OcrRecord(val id: String, val title: String, val sourceImagePath: String, val mode: OcrTaskMode, val modelId: String, val modelName: String, val content: String, val elapsedSec: Float = 0f,
+    val createdAtMs: Long = System.currentTimeMillis()) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("title", title); put("sourceImagePath", sourceImagePath); put("mode", mode.wire); put("modelId", modelId); put("modelName", modelName)
         put("content", content); put("elapsedSec", elapsedSec.toDouble()); put("createdAtMs", createdAtMs)

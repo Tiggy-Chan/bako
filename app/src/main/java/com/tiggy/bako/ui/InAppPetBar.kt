@@ -44,39 +44,22 @@ import kotlin.math.roundToInt
  * tap quotes, long-press quick menu, 50%–300% scaling, and quiet mode.
  */
 @OptIn(ExperimentalFoundationApi::class)
-@Composable fun InAppPetBar(
-    llmState: LlmUiState,
-    speechViewModel: SpeechViewModel? = null,
-    onOpenPicker: () -> Unit,
-    onOpenSettings: () -> Unit
-) {
+@Composable fun InAppPetBar(llmState: LlmUiState, speechViewModel: SpeechViewModel? = null, onOpenPicker: () -> Unit, onOpenSettings: () -> Unit) {
     val context = LocalContext.current; val petState by PetRepository.state.collectAsStateWithLifecycle(); val bgTask by InferenceKeepAliveManager.state.collectAsStateWithLifecycle()
     val settings = petState.settings; val pet = petState.activePet; var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(settings.snoozeUntilMs) {
-        if (settings.snoozeUntilMs > System.currentTimeMillis()) {
-            delay((settings.snoozeUntilMs - System.currentTimeMillis()).coerceAtMost(60_000L) + 100L); nowMs = System.currentTimeMillis()
-        }
+        if (settings.snoozeUntilMs > System.currentTimeMillis()) { delay((settings.snoozeUntilMs - System.currentTimeMillis()).coerceAtMost(60_000L) + 100L); nowMs = System.currentTimeMillis() }
     }
     if (!settings.enabledInApp || pet == null || settings.isSnoozed(nowMs)) return
     // Derive real companion mood + truthful status text from live Bako engine state
-    val lastMsg = llmState.conversation?.messages?.lastOrNull(); var recentlyCompletedUntilMs by remember { mutableLongStateOf(0L) }
-    var prevPhase by remember { mutableStateOf(llmState.phase) }
+    val lastMsg = llmState.conversation?.messages?.lastOrNull(); var recentlyCompletedUntilMs by remember { mutableLongStateOf(0L) }; var prevPhase by remember { mutableStateOf(llmState.phase) }
     LaunchedEffect(llmState.phase, lastMsg?.status) {
         if (prevPhase != LlmPhase.Idle && llmState.phase == LlmPhase.Idle && lastMsg?.status == LlmMessageStatus.Complete) {
             recentlyCompletedUntilMs = System.currentTimeMillis() + 6_000L; delay(6_100L); nowMs = System.currentTimeMillis()
         }
         prevPhase = llmState.phase
     }
-    val activeMood = remember(
-        llmState.phase,
-        llmState.pendingApproval,
-        llmState.error,
-        lastMsg?.reasoning,
-        lastMsg?.toolTraces,
-        bgTask,
-        recentlyCompletedUntilMs,
-        nowMs
-    ) {
+    val activeMood = remember(llmState.phase, llmState.pendingApproval, llmState.error, lastMsg?.reasoning, lastMsg?.toolTraces, bgTask, recentlyCompletedUntilMs, nowMs) {
         when {
             llmState.pendingApproval != null -> PetMood.Approval
             !llmState.error.isNullOrBlank() -> PetMood.Error
@@ -99,11 +82,9 @@ import kotlin.math.roundToInt
             PetMood.Happy -> pet.quotes.pick(pet.quotes.happy, "完成啦！"); PetMood.Sleepy, PetMood.Idle -> null
         }
     }
-    var tapBubble by remember { mutableStateOf<String?>(null) }; var menuExpanded by remember { mutableStateOf(false) }; val bounceScale = remember { Animatable(1f) }
-    val scope = rememberCoroutineScope()
+    var tapBubble by remember { mutableStateOf<String?>(null) }; var menuExpanded by remember { mutableStateOf(false) }; val bounceScale = remember { Animatable(1f) }; val scope = rememberCoroutineScope()
     val reducedMotion = remember(context) { runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
-    var spriteBitmap by remember(pet.id, activeMood) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(pet.id, activeMood) { spriteBitmap = PetBitmapCache.loadSpriteImage(context, pet, activeMood, maxSidePx = 384) }
+    var spriteBitmap by remember(pet.id, activeMood) { mutableStateOf<ImageBitmap?>(null) }; LaunchedEffect(pet.id, activeMood) { spriteBitmap = PetBitmapCache.loadSpriteImage(context, pet, activeMood, maxSidePx = 384) }
     // Quiet mode hides ambient/tap bubbles but preserves critical tool-approval cues
     val visibleBubble = when {
         activeMood == PetMood.Approval -> statusBubbleText
@@ -111,30 +92,16 @@ import kotlin.math.roundToInt
         !tapBubble.isNullOrBlank() -> tapBubble
         else -> statusBubbleText
     }
-    val petSizeDp = (58f * settings.scale.coerceIn(0.5f, 3.0f)).dp; val density = LocalDensity.current
-    var dragBias by remember(settings.horizontalBias) { mutableFloatStateOf(settings.horizontalBias) }
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
-    ) {
+    val petSizeDp = (58f * settings.scale.coerceIn(0.5f, 3.0f)).dp; val density = LocalDensity.current; var dragBias by remember(settings.horizontalBias) { mutableFloatStateOf(settings.horizontalBias) }
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         val maxWidthPx = with(density) { maxWidth.toPx() }; val petWidthPx = with(density) { petSizeDp.toPx() }; val travelPx = (maxWidthPx - petWidthPx).coerceAtLeast(1f)
         val xOffsetPx = (dragBias * travelPx).roundToInt().coerceIn(0, travelPx.roundToInt())
-        Column(
-            horizontalAlignment = if (dragBias > 0.55f) Alignment.End else Alignment.Start,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            AnimatedVisibility(
-                visible = !visibleBubble.isNullOrBlank(),
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
+        Column(horizontalAlignment = if (dragBias > 0.55f) Alignment.End else Alignment.Start, modifier = Modifier.fillMaxWidth()) {
+            AnimatedVisibility(visible = !visibleBubble.isNullOrBlank(), enter = fadeIn(), exit = fadeOut()) {
                 if (!visibleBubble.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = OmniColors.Raised,
-                        border = BorderStroke(0.5.dp, if (activeMood == PetMood.Approval) OmniColors.Accent else if (activeMood == PetMood.Error) OmniColors.Danger else OmniColors.Line
-                            ),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp).widthIn(max = 220.dp)
-                    ) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Raised,
+                        border = BorderStroke(0.5.dp, if (activeMood == PetMood.Approval) OmniColors.Accent else if (activeMood == PetMood.Error) OmniColors.Danger else OmniColors.Line),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp).widthIn(max = 220.dp)) {
                         Text(text = visibleBubble, color = if (activeMood == PetMood.Error) OmniColors.Danger else OmniColors.Ink, style = MaterialTheme.typography.labelSmall,
                             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                     }
@@ -145,26 +112,16 @@ import kotlin.math.roundToInt
                     modifier = Modifier.offset { IntOffset(xOffsetPx, 0) }
                         .size(petSizeDp).graphicsLayer { scaleX = bounceScale.value; scaleY = bounceScale.value }
                         .pointerInput(travelPx) {
-                            detectHorizontalDragGestures(
-                                onDragEnd = { PetRepository.updateSettings(context) { it.copy(horizontalBias = dragBias) } },
-                                onHorizontalDrag = { change, dragAmount ->
-                                    change.consume(); dragBias = (dragBias + dragAmount / travelPx).coerceIn(0.02f, 0.98f)
-                                }
-                            )
+                            detectHorizontalDragGestures(onDragEnd = { PetRepository.updateSettings(context) { it.copy(horizontalBias = dragBias) } },
+                                onHorizontalDrag = { change, dragAmount -> change.consume(); dragBias = (dragBias + dragAmount / travelPx).coerceIn(0.02f, 0.98f) })
                         }
                         .combinedClickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {
                                 scope.launch {
-                                    if (!reducedMotion) {
-                                        bounceScale.snapTo(0.88f)
-                                        bounceScale.animateTo(1f, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
-                                    }
-                                    if (!settings.quietMode) {
-                                        val pool = (pet.quotes.tapHead + pet.quotes.tapBody + pet.quotes.idle); tapBubble = pool.randomOrNull() ?: pet.name; delay(3_200L)
-                                        tapBubble = null
-                                    }
+                                    if (!reducedMotion) { bounceScale.snapTo(0.88f); bounceScale.animateTo(1f, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) }
+                                    if (!settings.quietMode) { val pool = (pet.quotes.tapHead + pet.quotes.tapBody + pet.quotes.idle); tapBubble = pool.randomOrNull() ?: pet.name; delay(3_200L); tapBubble = null }
                                 }
                             },
                             onLongClick = { menuExpanded = true }
@@ -172,14 +129,9 @@ import kotlin.math.roundToInt
                 ) {
                     val bmp = spriteBitmap
                     if (bmp != null) { Image(bitmap = bmp, contentDescription = pet.name, contentScale = ContentScale.Fit, modifier = Modifier.size(petSizeDp)) }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        containerColor = OmniColors.Raised
-                    ) {
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }, containerColor = OmniColors.Raised) {
                         DropdownMenuItem(text = { Text(tr(R.string.pet_menu_switch), color = OmniColors.Ink) }, onClick = { menuExpanded = false; onOpenPicker() })
-                        DropdownMenuItem(text = { Text(tr(R.string.pet_menu_snooze_1h), color = OmniColors.Ink) },
-                            onClick = { menuExpanded = false; PetRepository.snoozeOneHour(context) })
+                        DropdownMenuItem(text = { Text(tr(R.string.pet_menu_snooze_1h), color = OmniColors.Ink) }, onClick = { menuExpanded = false; PetRepository.snoozeOneHour(context) })
                         DropdownMenuItem(text = { Text(tr(R.string.pet_menu_settings), color = OmniColors.Ink) }, onClick = { menuExpanded = false; onOpenSettings() })
                     }
                 }

@@ -188,8 +188,7 @@ int RunChat(int argc, char** argv) {
         std::fprintf(stderr, "[bako-desktop] Failed to load model: %s\n", error.c_str());
         return 1;
     }
-    std::fprintf(stderr, "[bako-desktop] Loaded %s on [%s] (ctx=%d)\n", std::filesystem::path(modelPath).filename().c_str(), session.ActiveBackendLabel().c_str(),
-        session.EffectiveContextTokens());
+    std::fprintf(stderr, "[bako-desktop] Loaded %s on [%s] (ctx=%d)\n", std::filesystem::path(modelPath).filename().c_str(), session.ActiveBackendLabel().c_str(), session.EffectiveContextTokens());
     omni::LlamaChatRequest req;
     req.conversationId = "cli-session"; req.messages = {{"system", systemPrompt}, {"user", prompt}};
     req.maxNewTokens = std::clamp(maxNewTokens, 1, std::max(1, session.EffectiveContextTokens() - 64)); req.reasoningEffort = effort; req.temperature = temperature;

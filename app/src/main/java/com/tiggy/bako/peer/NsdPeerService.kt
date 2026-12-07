@@ -51,10 +51,7 @@ class NsdPeerAdvertiser(context: Context) {
  * Discovers nearby `_bako._tcp.` devices on the LAN using Android [NsdManager], resolves IPv4/port,
  * and probes `GET /v1/peer/info` so users see live device name, SoC, and ready modalities.
  */
-class NsdPeerDiscoverer(
-    context: Context,
-    private val localServerIdProvider: () -> String
-) {
+class NsdPeerDiscoverer(context: Context, private val localServerIdProvider: () -> String) {
     private val appContext = context.applicationContext
     private val nsdManager: NsdManager? = appContext.getSystemService(NsdManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -131,20 +128,14 @@ class NsdPeerDiscoverer(
             }
         }
     }
-    private fun onResolved(
-        serviceName: String,
-        host: String,
-        port: Int,
-        attributes: Map<String, ByteArray?>?
-    ) {
+    private fun onResolved(serviceName: String, host: String, port: Int, attributes: Map<String, ByteArray?>?) {
         if (!BakoConnectUri.isAllowedPeerHost(host, "http")) return
         val txtId = attributes?.get("id")?.let { String(it, Charsets.UTF_8) }.orEmpty(); val selfId = localServerIdProvider()
         if (txtId.isNotEmpty() && txtId == selfId) return
         val txtName = attributes?.get("name")?.let { String(it, Charsets.UTF_8) }.orEmpty(); val txtMods = attributes?.get("mods")?.let { String(it, Charsets.UTF_8) }
             ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
         scope.launch {
-            val probed = RemoteBakoClient.probePeerInfo("http://$host:$port").getOrNull()
-            val resolvedServerId = probed?.serverId?.takeIf { it.isNotBlank() } ?: txtId.ifBlank { "$host:$port" }
+            val probed = RemoteBakoClient.probePeerInfo("http://$host:$port").getOrNull(); val resolvedServerId = probed?.serverId?.takeIf { it.isNotBlank() } ?: txtId.ifBlank { "$host:$port" }
             if (resolvedServerId == selfId) return@launch
             val peer = DiscoveredBakoPeer(serviceName = serviceName, host = host, port = port, serverId = resolvedServerId, deviceName = probed?.deviceName?.takeIf { it.isNotBlank() }
                 ?: txtName.ifBlank { serviceName.removePrefix("Bako-") }, soc = probed?.soc.orEmpty(), readyModelsCount = probed?.readyModelsCount ?: 0,
@@ -155,8 +146,7 @@ class NsdPeerDiscoverer(
     private fun publish() { _peers.value = peersByKey.values.sortedByDescending { it.discoveredAtMs } }
     private fun acquireMulticastLock() {
         runCatching {
-            val wifi = appContext.getSystemService(WifiManager::class.java) ?: return
-            val lock = multicastLock ?: wifi.createMulticastLock("Bako:NsdDiscovery").apply { setReferenceCounted(false); multicastLock = this }
+            val wifi = appContext.getSystemService(WifiManager::class.java) ?: return; val lock = multicastLock ?: wifi.createMulticastLock("Bako:NsdDiscovery").apply { setReferenceCounted(false); multicastLock = this }
             if (!lock.isHeld) lock.acquire()
         }
     }

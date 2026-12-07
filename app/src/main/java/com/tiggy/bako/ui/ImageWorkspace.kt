@@ -64,24 +64,14 @@ private const val ImagePickerMime = "image/*"
  * Image workspace: a transcript of image jobs (oldest first, the queue is the transcript itself)
  * and a composer for the active backend. Backend, layout and parameters live in sheets.
  */
-@Composable fun ImageWorkspace(
-    state: QwenUiState,
-    viewModel: QwenViewModel,
-    enhanceViewModel: ImageEnhanceViewModel,
-    onMenu: (() -> Unit)?,
-    onPreview: (String) -> Unit,
-    onModels: () -> Unit,
-    onSwitchMode: (() -> Unit)? = null
-) {
+@Composable fun ImageWorkspace(state: QwenUiState, viewModel: QwenViewModel, enhanceViewModel: ImageEnhanceViewModel, onMenu: (() -> Unit)?, onPreview: (String) -> Unit, onModels: () -> Unit,
+    onSwitchMode: (() -> Unit)? = null) {
     val enhanceState by enhanceViewModel.state.collectAsStateWithLifecycle(); val backend = state.imageBackend; val settings = state.settings; val moss = state.mossSettings
     val customSd = state.customSdSettings; val selectedCustomModel = state.customImageModels.firstOrNull { it.id == customSd.modelId }
     val isQwen = backend == ImageGenerationBackend.QwenLocal; val isCustomSd = backend == ImageGenerationBackend.CustomSd
     val customSdSupportsEdit = isCustomSd && selectedCustomModel?.metadata?.get("supportsEdit") == "true"; val customSdCanAttachImage = isCustomSd && selectedCustomModel != null
-    val features = state.modelStatus?.manifest?.features.orEmpty(); val editAvailable = "image-edit" in features
-    val layoutMode = backend.isMoss && moss.inputMode == MossInputMode.Layout
-    val prompt = when (backend) {
-        ImageGenerationBackend.QwenLocal -> settings.prompt; ImageGenerationBackend.MossLocal -> moss.prompt; ImageGenerationBackend.CustomSd -> customSd.prompt
-    }
+    val features = state.modelStatus?.manifest?.features.orEmpty(); val editAvailable = "image-edit" in features; val layoutMode = backend.isMoss && moss.inputMode == MossInputMode.Layout
+    val prompt = when (backend) { ImageGenerationBackend.QwenLocal -> settings.prompt; ImageGenerationBackend.MossLocal -> moss.prompt; ImageGenerationBackend.CustomSd -> customSd.prompt }
     val backendLabel = if (isCustomSd) (selectedCustomModel?.name ?: backend.localizedDisplayName()) else backend.localizedDisplayName(); val backendReady = backendReady(state, backend)
     val needsReference = isQwen && settings.mode == GenerationMode.ImageEdit && settings.inputUri == null; val sendEnabled = prompt.isNotBlank() && backendReady && !needsReference
     var sheet by remember { mutableStateOf<ImageSheet?>(null) }
@@ -91,9 +81,7 @@ private const val ImagePickerMime = "image/*"
             else viewModel.setInput(uri)
         }
     }
-    val secondPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.setInput(uri, second = true)
-    }
+    val secondPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.setInput(uri, second = true) }
     LaunchedEffect(Unit) {
         if (state.modelStatus == null) viewModel.refreshModelStatus()
         if (state.mossModelStatus == null) viewModel.refreshMossModelStatus()
@@ -142,17 +130,13 @@ private const val ImagePickerMime = "image/*"
                             viewModel.setInput(null, second = true); viewModel.setInput(second)
                         } else { viewModel.setInput(null); viewModel.setMode(GenerationMode.TextToImage) }
                     }
-                    settings.inputUri2?.let { uri ->
-                        ComposerReference(uri, 2) { viewModel.setInput(null, second = true) }
-                    }
+                    settings.inputUri2?.let { uri -> ComposerReference(uri, 2) { viewModel.setInput(null, second = true) } }
                 }
             }
             if (customSdCanAttachImage && customSd.inputImageUri != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     ComposerReference(customSd.inputImageUri, 1) { viewModel.setCustomSdInputImage(null) }
-                    if (customSd.maskFilePath != null) {
-                        ComposerChip(label = tr(R.string.image_enhance_mask_attached), onClick = { viewModel.setCustomSdMaskFile(null) }, icon = Icons.Outlined.Close, selected = true)
-                    }
+                    if (customSd.maskFilePath != null) { ComposerChip(label = tr(R.string.image_enhance_mask_attached), onClick = { viewModel.setCustomSdMaskFile(null) }, icon = Icons.Outlined.Close, selected = true) }
                 }
             }
         }
@@ -212,30 +196,13 @@ private const val ImagePickerMime = "image/*"
         } else { ImageTranscript(state, viewModel, enhanceViewModel, padding, "image-edit" in features, onPreview) }
     }
     when (sheet) {
-        ImageSheet.Enhance -> ImageEnhanceSheet(
-            enhanceViewModel = enhanceViewModel,
-            currentImageUri = if (isCustomSd) customSd.inputImageUri else settings.inputUri,
-            onApplyInpaintMask = { maskFile ->
-                viewModel.setCustomSdMaskFile(maskFile.absolutePath)
-            },
-            onEnhancedSaved = { res ->
-                viewModel.appendEnhancedImageResult(outputFile = res.outputFile, width = res.width, height = res.height, promptLabel = res.summary,
-                    elapsedMs = (res.elapsedSec * 1000f).toLong())
-            },
-            onModels = onModels,
-            onDismiss = { sheet = null }
-        )
+        ImageSheet.Enhance -> ImageEnhanceSheet(enhanceViewModel = enhanceViewModel, currentImageUri = if (isCustomSd) customSd.inputImageUri else settings.inputUri,
+            onApplyInpaintMask = { maskFile -> viewModel.setCustomSdMaskFile(maskFile.absolutePath) },
+            onEnhancedSaved = { res -> viewModel.appendEnhancedImageResult(outputFile = res.outputFile, width = res.width, height = res.height, promptLabel = res.summary, elapsedMs = (res.elapsedSec * 1000f).toLong()) },
+            onModels = onModels, onDismiss = { sheet = null })
         ImageSheet.Backend -> OmniSheet(tr(R.string.image_engine_sheet_title), onDismiss = { sheet = null }) {
-            ImageBackendOptions(
-                state = state,
-                onSelectBuiltIn = { target ->
-                    viewModel.setImageBackend(target); sheet = null
-                },
-                onSelectCustom = { modelId ->
-                    viewModel.selectCustomImageModel(modelId); sheet = null
-                },
-                onManageModels = { sheet = null; onModels() }
-            )
+            ImageBackendOptions(state = state, onSelectBuiltIn = { target -> viewModel.setImageBackend(target); sheet = null }, onSelectCustom = { modelId -> viewModel.selectCustomImageModel(modelId); sheet = null },
+                onManageModels = { sheet = null; onModels() })
         }
         ImageSheet.Layout -> {
             val promptTabLabel = tr(R.string.image_prompt_tab); val layoutTabLabel = tr(R.string.image_layout)
@@ -250,8 +217,7 @@ private const val ImagePickerMime = "image/*"
         ImageSheet.Params -> OmniSheet(tr(R.string.common_parameters), onDismiss = { sheet = null }) {
             SheetScroll {
                 when (backend) {
-                    ImageGenerationBackend.QwenLocal -> QwenParams(state, viewModel); ImageGenerationBackend.MossLocal -> MossParams(state, viewModel)
-                    ImageGenerationBackend.CustomSd -> CustomSdParams(state, viewModel)
+                    ImageGenerationBackend.QwenLocal -> QwenParams(state, viewModel); ImageGenerationBackend.MossLocal -> MossParams(state, viewModel); ImageGenerationBackend.CustomSd -> CustomSdParams(state, viewModel)
                 }
             }
         }
@@ -268,10 +234,7 @@ private fun backendReady(state: QwenUiState, backend: ImageGenerationBackend): B
 }
 
 @Composable private fun ImageEmptyState(padding: PaddingValues, backendReady: Boolean, onModels: () -> Unit) {
-    Box(
-        Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()),
-        contentAlignment = Alignment.Center
-    ) {
+    Box(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(tr(R.string.image_empty_title), color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             if (!backendReady) {
@@ -282,49 +245,26 @@ private fun backendReady(state: QwenUiState, backend: ImageGenerationBackend): B
     }
 }
 
-@Composable private fun ImageTranscript(
-    state: QwenUiState,
-    viewModel: QwenViewModel,
-    enhanceViewModel: ImageEnhanceViewModel,
-    padding: PaddingValues,
-    editAvailable: Boolean,
-    onPreview: (String) -> Unit
-) {
+@Composable private fun ImageTranscript(state: QwenUiState, viewModel: QwenViewModel, enhanceViewModel: ImageEnhanceViewModel, padding: PaddingValues, editAvailable: Boolean, onPreview: (String) -> Unit) {
     val jobs = state.jobs; val listState = rememberLazyListState(); LaunchedEffect(jobs.size) { if (jobs.isNotEmpty()) listState.animateScrollToItem(0) }
     ReadingColumn(Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            state = listState,
-            reverseLayout = true,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 12.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
+        LazyColumn(modifier = Modifier.fillMaxSize(), state = listState, reverseLayout = true,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 12.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
             items(jobs.asReversed(), key = { it.id }) { job ->
-                ImageJobEntry(job = job, state = state, latest = job.id == jobs.lastOrNull()?.id, editAvailable = editAvailable, viewModel = viewModel,
-                    enhanceViewModel = enhanceViewModel, onPreview = onPreview)
+                ImageJobEntry(job = job, state = state, latest = job.id == jobs.lastOrNull()?.id, editAvailable = editAvailable, viewModel = viewModel, enhanceViewModel = enhanceViewModel, onPreview = onPreview)
             }
         }
     }
 }
 
-@Composable private fun ImageJobEntry(
-    job: GenerationJob,
-    state: QwenUiState,
-    latest: Boolean,
-    editAvailable: Boolean,
-    viewModel: QwenViewModel,
-    enhanceViewModel: ImageEnhanceViewModel,
-    onPreview: (String) -> Unit
-) {
+@Composable private fun ImageJobEntry(job: GenerationJob, state: QwenUiState, latest: Boolean, editAvailable: Boolean, viewModel: QwenViewModel, enhanceViewModel: ImageEnhanceViewModel, onPreview: (String) -> Unit) {
     val active = state.activeTask?.id == job.id
     val references = if (job.backend == ImageGenerationBackend.QwenLocal && job.settings.mode == GenerationMode.ImageEdit) {
         listOfNotNull(job.settings.inputUri, job.settings.inputUri2)
     } else { emptyList() }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         RequestBubble(job.settings.prompt)
-        if (references.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) { references.forEach { ReferenceThumb(it, 36.dp) } }
-        }
+        if (references.isNotEmpty()) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) { references.forEach { ReferenceThumb(it, 36.dp) } } }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(jobCaption(job), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
             when (job.state) {
@@ -339,9 +279,7 @@ private fun backendReady(state: QwenUiState, backend: ImageGenerationBackend): B
                     TextButton(onClick = { viewModel.cancelJob(job.id) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr(R.string.common_cancel), color = OmniColors.Muted) }
                 }
                 else -> {
-                    val label = when (job.state) {
-                        "cancelled" -> tr(R.string.image_status_cancelled); "interrupted" -> tr(R.string.chat_interrupted); else -> tr(R.string.image_status_failed)
-                    }
+                    val label = when (job.state) { "cancelled" -> tr(R.string.image_status_cancelled); "interrupted" -> tr(R.string.chat_interrupted); else -> tr(R.string.image_status_failed) }
                     Text(label, color = if (job.state == "cancelled") OmniColors.Muted else OmniColors.Danger, style = MaterialTheme.typography.bodySmall)
                     job.error?.takeIf { it.isNotBlank() && job.state != "cancelled" }?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) }
                     ImageActions { ImageAction(Icons.Outlined.Replay, tr(R.string.image_reuse_params)) { viewModel.reuseJob(job) } }
@@ -352,13 +290,7 @@ private fun backendReady(state: QwenUiState, backend: ImageGenerationBackend): B
     }
 }
 
-@Composable private fun ImageResult(
-    job: GenerationJob,
-    editAvailable: Boolean,
-    viewModel: QwenViewModel,
-    enhanceViewModel: ImageEnhanceViewModel,
-    onPreview: (String) -> Unit
-) {
+@Composable private fun ImageResult(job: GenerationJob, editAvailable: Boolean, viewModel: QwenViewModel, enhanceViewModel: ImageEnhanceViewModel, onPreview: (String) -> Unit) {
     val context = LocalContext.current; val shareTitle = tr(R.string.image_share_title); val zoomLabel = tr(R.string.image_zoom); val path = job.outputPath
     val exists = remember(path) { path != null && File(path).isFile }
     if (path == null || !exists) {
@@ -373,17 +305,12 @@ private fun backendReady(state: QwenUiState, backend: ImageGenerationBackend): B
     ImageActions {
         if (editAvailable) ImageAction(Icons.Outlined.Brush, tr(R.string.common_continue_edit)) { viewModel.editImage(path) }
         ImageAction(Icons.Outlined.Hd, tr(R.string.image_enhance_upscale_title)) {
-            enhanceViewModel.upscaleImageFile(File(path)) { res ->
-                viewModel.appendEnhancedImageResult(res.outputFile, res.width, res.height, res.summary, (res.elapsedSec * 1000f).toLong())
-            }
+            enhanceViewModel.upscaleImageFile(File(path)) { res -> viewModel.appendEnhancedImageResult(res.outputFile, res.width, res.height, res.summary, (res.elapsedSec * 1000f).toLong()) }
         }
         ImageAction(Icons.Outlined.ContentCut, tr(R.string.image_enhance_cutout_title)) {
-            enhanceViewModel.removeBackgroundFile(File(path)) { res ->
-                viewModel.appendEnhancedImageResult(res.outputFile, res.width, res.height, res.summary, (res.elapsedSec * 1000f).toLong())
-            }
+            enhanceViewModel.removeBackgroundFile(File(path)) { res -> viewModel.appendEnhancedImageResult(res.outputFile, res.width, res.height, res.summary, (res.elapsedSec * 1000f).toLong()) }
         }
-        ImageAction(Icons.Outlined.Videocam, tr(R.string.common_make_video)) { viewModel.useImageAsVideoFirstFrame(path) }
-        ImageAction(Icons.Outlined.Replay, tr(R.string.image_reuse_params)) { viewModel.reuseJob(job) }
+        ImageAction(Icons.Outlined.Videocam, tr(R.string.common_make_video)) { viewModel.useImageAsVideoFirstFrame(path) }; ImageAction(Icons.Outlined.Replay, tr(R.string.image_reuse_params)) { viewModel.reuseJob(job) }
         ImageAction(Icons.Outlined.Share, tr(R.string.common_share)) { runCatching { shareMediaFile(context, File(path), "image/png", shareTitle) } }
     }
 }
@@ -395,26 +322,19 @@ private fun backendReady(state: QwenUiState, backend: ImageGenerationBackend): B
 }
 
 @Composable private fun jobCaption(job: GenerationJob): String {
-    val width = job.outputWidth.takeIf { it > 0 } ?: job.settings.width; val height = job.outputHeight.takeIf { it > 0 } ?: job.settings.height
-    val stepsText = tr(R.string.common_steps_value, job.settings.steps)
+    val width = job.outputWidth.takeIf { it > 0 } ?: job.settings.width; val height = job.outputHeight.takeIf { it > 0 } ?: job.settings.height; val stepsText = tr(R.string.common_steps_value, job.settings.steps)
     val elapsedText = if (job.state == "done" && job.elapsedMs > 0) tr(R.string.common_seconds_value, (job.elapsedMs / 1000).toInt()) else null
     return buildList {
-        add(if (job.backend == ImageGenerationBackend.CustomSd) job.customModelName ?: job.backend.localizedDisplayName() else job.backend.localizedDisplayName())
-        add("${width}×${height}"); add(stepsText)
+        add(if (job.backend == ImageGenerationBackend.CustomSd) job.customModelName ?: job.backend.localizedDisplayName() else job.backend.localizedDisplayName()); add("${width}×${height}"); add(stepsText)
         elapsedText?.let(::add)
     }.joinToString(" · ")
 }
 
 @Composable private fun ComposerReference(uri: Uri, index: Int, onRemove: () -> Unit) {
     val removeLabel = tr(R.string.image_remove_ref, index)
-    Box(
-        Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClickLabel = removeLabel, onClick = onRemove)
-    ) {
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClickLabel = removeLabel, onClick = onRemove)) {
         ReferenceThumb(uri, 44.dp)
-        Box(
-            Modifier.align(Alignment.TopEnd).padding(3.dp).size(16.dp).clip(CircleShape).background(OmniColors.Ink.copy(alpha = 0.6f)),
-            contentAlignment = Alignment.Center
-        ) {
+        Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(16.dp).clip(CircleShape).background(OmniColors.Ink.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.Close, null, tint = OmniColors.Background, modifier = Modifier.size(11.dp))
         }
     }
@@ -422,32 +342,22 @@ private fun backendReady(state: QwenUiState, backend: ImageGenerationBackend): B
 
 @Composable private fun ReferenceThumb(uri: Uri, size: Dp) {
     val bitmap = rememberReferenceBitmap(uri, 256); val refCd = tr(R.string.image_ref_label)
-    Box(Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(OmniColors.Field)) {
-        if (bitmap != null) { Image(bitmap.asImageBitmap(), refCd, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-    }
+    Box(Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(OmniColors.Field)) { if (bitmap != null) { Image(bitmap.asImageBitmap(), refCd, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
 }
 
 /** Decodes a reference image; a missing or revoked URI yields null instead of throwing. */
 @Composable private fun rememberReferenceBitmap(uri: Uri, maxDimension: Int): Bitmap? {
     val context = LocalContext.current
-    return produceState<Bitmap?>(initialValue = null, uri, maxDimension) {
-        value = withContext(Dispatchers.IO) { runCatching { decodeReference(context, uri, maxDimension) }.getOrNull() }
-    }.value
+    return produceState<Bitmap?>(initialValue = null, uri, maxDimension) { value = withContext(Dispatchers.IO) { runCatching { decodeReference(context, uri, maxDimension) }.getOrNull() } }.value
 }
 
 private fun decodeReference(context: Context, uri: Uri, maxDimension: Int): Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }; context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    var sample = 1
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }; context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }; var sample = 1
     while (bounds.outWidth / (sample * 2) >= maxDimension && bounds.outHeight / (sample * 2) >= maxDimension) sample *= 2
     val options = BitmapFactory.Options().apply { inSampleSize = sample }; return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
 }
 
-@Composable private fun ImageBackendOptions(
-    state: QwenUiState,
-    onSelectBuiltIn: (ImageGenerationBackend) -> Unit,
-    onSelectCustom: (String) -> Unit,
-    onManageModels: () -> Unit
-) {
+@Composable private fun ImageBackendOptions(state: QwenUiState, onSelectBuiltIn: (ImageGenerationBackend) -> Unit, onSelectCustom: (String) -> Unit, onManageModels: () -> Unit) {
     val readyText = tr(R.string.common_ready); val notReadyText = tr(R.string.image_not_ready_short); val currentText = tr(R.string.common_current)
     Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
         listOf(ImageGenerationBackend.QwenLocal, ImageGenerationBackend.MossLocal).forEach { target ->
@@ -455,11 +365,7 @@ private fun decodeReference(context: Context, uri: Uri, maxDimension: Int): Bitm
                 ImageGenerationBackend.QwenLocal -> if (state.modelStatus?.ready == true) readyText else notReadyText
                 ImageGenerationBackend.MossLocal -> if (state.mossModelStatus?.ready == true) readyText else notReadyText; ImageGenerationBackend.CustomSd -> ""
             }
-            SettingRow(
-                title = target.localizedDisplayName(),
-                detail = detail,
-                onClick = { onSelectBuiltIn(target) }
-            ) {
+            SettingRow(title = target.localizedDisplayName(), detail = detail, onClick = { onSelectBuiltIn(target) }) {
                 if (state.imageBackend == target) { Icon(Icons.Outlined.Check, currentText, tint = OmniColors.Accent, modifier = Modifier.size(20.dp)) }
             }
         }
@@ -467,11 +373,7 @@ private fun decodeReference(context: Context, uri: Uri, maxDimension: Int): Bitm
             SectionLabel(tr(R.string.common_community_downloaded))
             state.customImageModels.forEach { model ->
                 val selected = state.imageBackend == ImageGenerationBackend.CustomSd && state.customSdSettings.modelId == model.id
-                SettingRow(
-                    title = model.name,
-                    detail = "${model.repo} · ${formatBytesCompact(model.totalBytes)}",
-                    onClick = { onSelectCustom(model.id) }
-                ) {
+                SettingRow(title = model.name, detail = "${model.repo} · ${formatBytesCompact(model.totalBytes)}", onClick = { onSelectCustom(model.id) }) {
                     if (selected) { Icon(Icons.Outlined.Check, currentText, tint = OmniColors.Accent, modifier = Modifier.size(20.dp)) }
                 }
             }
@@ -491,8 +393,7 @@ private fun decodeReference(context: Context, uri: Uri, maxDimension: Int): Bitm
     NumberField(label = tr(R.string.common_steps), value = if (settings.officialTurbo) "8" else if (settings.turbo) "6" else settings.steps.toString(), enabled = !fixedSteps
         ) { text -> text.toIntOrNull()?.let(viewModel::setSteps) }
     NumberField(tr(R.string.common_seed), settings.seed.toString()) { text -> text.toIntOrNull()?.let(viewModel::setSeed) }
-    OmniTextField(value = settings.negativePrompt, onValueChange = viewModel::setNegativePrompt, label = tr(R.string.image_negative_prompt), minLines = 2,
-        modifier = Modifier.fillMaxWidth())
+    OmniTextField(value = settings.negativePrompt, onValueChange = viewModel::setNegativePrompt, label = tr(R.string.image_negative_prompt), minLines = 2, modifier = Modifier.fillMaxWidth())
     SwitchRow(tr(R.string.image_official_turbo), settings.officialTurbo, enabled = "official-turbo" in features, onChange = viewModel::setOfficialTurbo)
     SwitchRow("Tiny VAE", settings.useTinyVae, enabled = if (settings.useTinyVae) realAvailable else tinyAvailable, onChange = viewModel::setTinyVae)
     SwitchRow(tr(R.string.image_transparent), settings.transparent, onChange = viewModel::setTransparent)
@@ -505,26 +406,13 @@ private fun decodeReference(context: Context, uri: Uri, maxDimension: Int): Bitm
     OmniTabs(items = MossSizePresets, selected = MossSizePresets.firstOrNull { it.width == local.width && it.height == local.height }
         ?: SizePreset(local.width, local.height, fixedLabel = ""), label = { it.fixedLabel ?: localized.getString(it.labelRes) },
         onSelect = { preset -> update { s -> s.copy(local = s.local.copy(width = preset.width, height = preset.height)) } })
-    NumberField(tr(R.string.common_seed), moss.seed.toString()) { text ->
-        text.toLongOrNull()?.let { seed -> update { it.copy(seed = seed) } }
-    }
-    NumberField(tr(R.string.common_steps), local.steps.toString()) { text ->
-        text.toIntOrNull()?.let { steps -> update { it.copy(local = it.local.copy(steps = steps)) } }
-    }
-    NumberField("CFG", local.cfg.toString()) { text ->
-        text.toDoubleOrNull()?.let { cfg -> update { it.copy(local = it.local.copy(cfg = cfg)) } }
-    }
-    NumberField("Shift", moss.shift.toString()) { text ->
-        text.toDoubleOrNull()?.let { shift -> update { it.copy(shift = shift) } }
-    }
-    OmniTextField(value = moss.negativePrompt, onValueChange = { value -> update { it.copy(negativePrompt = value) } }, label = tr(R.string.image_negative_prompt), minLines = 2,
-        modifier = Modifier.fillMaxWidth())
-    SwitchRow(tr(R.string.image_opencl_gpu), local.useOpenCl) { enabled ->
-        update { it.copy(local = it.local.copy(useOpenCl = enabled)) }
-    }
-    SwitchRow(tr(R.string.image_vae_tiling), local.vaeTiling) { enabled ->
-        update { it.copy(local = it.local.copy(vaeTiling = enabled)) }
-    }
+    NumberField(tr(R.string.common_seed), moss.seed.toString()) { text -> text.toLongOrNull()?.let { seed -> update { it.copy(seed = seed) } } }
+    NumberField(tr(R.string.common_steps), local.steps.toString()) { text -> text.toIntOrNull()?.let { steps -> update { it.copy(local = it.local.copy(steps = steps)) } } }
+    NumberField("CFG", local.cfg.toString()) { text -> text.toDoubleOrNull()?.let { cfg -> update { it.copy(local = it.local.copy(cfg = cfg)) } } }
+    NumberField("Shift", moss.shift.toString()) { text -> text.toDoubleOrNull()?.let { shift -> update { it.copy(shift = shift) } } }
+    OmniTextField(value = moss.negativePrompt, onValueChange = { value -> update { it.copy(negativePrompt = value) } }, label = tr(R.string.image_negative_prompt), minLines = 2, modifier = Modifier.fillMaxWidth())
+    SwitchRow(tr(R.string.image_opencl_gpu), local.useOpenCl) { enabled -> update { it.copy(local = it.local.copy(useOpenCl = enabled)) } }
+    SwitchRow(tr(R.string.image_vae_tiling), local.vaeTiling) { enabled -> update { it.copy(local = it.local.copy(vaeTiling = enabled)) } }
 }
 
 @Composable private fun CustomSdParams(state: QwenUiState, viewModel: QwenViewModel) {
@@ -532,55 +420,28 @@ private fun decodeReference(context: Context, uri: Uri, maxDimension: Int): Bitm
     val update: ((CustomSdSettings) -> CustomSdSettings) -> Unit = viewModel::updateCustomSdSettings
     SectionLabel(tr(R.string.image_size_val, sd.width, sd.height))
     OmniTabs(items = CustomSdSizePresets, selected = CustomSdSizePresets.firstOrNull { it.width == sd.width && it.height == sd.height }
-        ?: SizePreset(sd.width, sd.height, fixedLabel = ""), label = { it.fixedLabel ?: localized.getString(it.labelRes) },
-        onSelect = { preset -> update { it.copy(width = preset.width, height = preset.height) } })
+        ?: SizePreset(sd.width, sd.height, fixedLabel = ""), label = { it.fixedLabel ?: localized.getString(it.labelRes) }, onSelect = { preset -> update { it.copy(width = preset.width, height = preset.height) } })
     SectionLabel(tr(R.string.image_sampler))
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(SUPPORTED_SD_SAMPLERS) { sampler ->
-            ComposerChip(label = samplerDisplayLabel(sampler), onClick = { update { it.copy(sampler = sampler) } }, selected = sd.sampler == sampler)
-        }
+        items(SUPPORTED_SD_SAMPLERS) { sampler -> ComposerChip(label = samplerDisplayLabel(sampler), onClick = { update { it.copy(sampler = sampler) } }, selected = sd.sampler == sampler) }
     }
-    NumberField(tr(R.string.common_seed), sd.seed.toString()) { text ->
-        text.toLongOrNull()?.takeIf { it >= 0L }?.let { seed -> update { it.copy(seed = seed) } }
-    }
-    NumberField(tr(R.string.common_steps), sd.steps.toString()) { text ->
-        text.toIntOrNull()?.let { steps -> update { it.copy(steps = steps.coerceIn(1, 60)) } }
-    }
-    NumberField("CFG", sd.cfg.toString()) { text ->
-        text.toDoubleOrNull()?.let { cfg -> update { it.copy(cfg = cfg) } }
-    }
+    NumberField(tr(R.string.common_seed), sd.seed.toString()) { text -> text.toLongOrNull()?.takeIf { it >= 0L }?.let { seed -> update { it.copy(seed = seed) } } }
+    NumberField(tr(R.string.common_steps), sd.steps.toString()) { text -> text.toIntOrNull()?.let { steps -> update { it.copy(steps = steps.coerceIn(1, 60)) } } }
+    NumberField("CFG", sd.cfg.toString()) { text -> text.toDoubleOrNull()?.let { cfg -> update { it.copy(cfg = cfg) } } }
     if (sd.inputImageUri != null) {
-        NumberField(tr(R.string.image_img2img_strength), String.format(java.util.Locale.US, "%.2f", sd.strength)) { text ->
-            text.toDoubleOrNull()?.let { s -> update { it.copy(strength = s.coerceIn(0.05, 1.0)) } }
-        }
+        NumberField(tr(R.string.image_img2img_strength), String.format(java.util.Locale.US, "%.2f", sd.strength)) { text -> text.toDoubleOrNull()?.let { s -> update { it.copy(strength = s.coerceIn(0.05, 1.0)) } } }
     }
-    OmniTextField(value = sd.negativePrompt, onValueChange = { value -> update { it.copy(negativePrompt = value) } }, label = tr(R.string.image_negative_prompt), minLines = 2,
-        modifier = Modifier.fillMaxWidth())
+    OmniTextField(value = sd.negativePrompt, onValueChange = { value -> update { it.copy(negativePrompt = value) } }, label = tr(R.string.image_negative_prompt), minLines = 2, modifier = Modifier.fillMaxWidth())
     SwitchRow(tr(R.string.image_opencl_gpu), sd.useOpenCl) { enabled -> update { it.copy(useOpenCl = enabled) } }
     SwitchRow(tr(R.string.image_vae_tiling), sd.vaeTiling) { enabled -> update { it.copy(vaeTiling = enabled) } }
 }
 
-@Composable private fun SwitchRow(
-    title: String,
-    checked: Boolean,
-    enabled: Boolean = true,
-    onChange: (Boolean) -> Unit
-) {
-    SettingRow(
-        title = title,
-        modifier = Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-    ) {
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
-    }
+@Composable private fun SwitchRow(title: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    SettingRow(title = title, modifier = Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)) { Switch(checked = checked, onCheckedChange = null, enabled = enabled) }
 }
 
 /** Numeric field that keeps what the user types until the parsed value actually differs. */
-@Composable private fun NumberField(
-    label: String,
-    value: String,
-    enabled: Boolean = true,
-    onValue: (String) -> Unit
-) {
+@Composable private fun NumberField(label: String, value: String, enabled: Boolean = true, onValue: (String) -> Unit) {
     var text by remember { mutableStateOf(value) }; LaunchedEffect(value) { if (text.toDoubleOrNull() != value.toDoubleOrNull()) text = value }
     OmniTextField(value = text, onValueChange = { text = it; onValue(it) }, label = label, enabled = enabled, modifier = Modifier.fillMaxWidth())
 }

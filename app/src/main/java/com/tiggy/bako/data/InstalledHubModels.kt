@@ -83,8 +83,7 @@ data class InstalledHubModel(
             }
             return InstalledHubModel(id = o.getString("id"), name = o.getString("name"), repo = o.getString("repo"), revision = o.optString("revision", "main"), type = type,
                 entryFile = o.getString("entryFile"), files = files, totalBytes = o.optLong("totalBytes", files.sumOf { it.size }),
-                quantTag = o.optString("quantTag").takeIf { it.isNotBlank() }, installedAt = o.optLong("installedAt"), metadata = metadata,
-                externalRoot = o.optString("externalRoot").takeIf { it.isNotBlank() })
+                quantTag = o.optString("quantTag").takeIf { it.isNotBlank() }, installedAt = o.optLong("installedAt"), metadata = metadata, externalRoot = o.optString("externalRoot").takeIf { it.isNotBlank() })
         }
     }
 }
@@ -161,11 +160,9 @@ class InstalledHubModelsRepository(private val context: Context) {
     fun bindMmprojToModel(modelId: String, mmprojFileName: String, fileSize: Long): InstalledHubModel = synchronized(lock) {
         val existing = readAllRegistries(); val current = existing.firstOrNull { it.id == modelId }
             ?: error("目标对话模型不存在")
-        require(ModelManifest.validPath(mmprojFileName)) { "非法 mmproj 文件名：$mmprojFileName" }
-        val filteredFiles = current.files.filterNot { it.path == mmprojFileName || it.path == current.metadata["mmprojFile"] }
+        require(ModelManifest.validPath(mmprojFileName)) { "非法 mmproj 文件名：$mmprojFileName" }; val filteredFiles = current.files.filterNot { it.path == mmprojFileName || it.path == current.metadata["mmprojFile"] }
         val nextFiles = filteredFiles + InstalledHubFile(path = mmprojFileName, size = fileSize, sha256 = null)
-        val updated = current.copy(files = nextFiles, totalBytes = nextFiles.sumOf { it.size }, installedAt = System.currentTimeMillis(),
-            metadata = current.metadata + ("mmprojFile" to mmprojFileName))
+        val updated = current.copy(files = nextFiles, totalBytes = nextFiles.sumOf { it.size }, installedAt = System.currentTimeMillis(), metadata = current.metadata + ("mmprojFile" to mmprojFileName))
         val nextActive = readRegistryFrom(registryFile).filterNot { it.id == modelId } + updated; writeRegistryTo(registryFile, nextActive)
         if (!sameFilePath(registryFile, legacyRegistryFile)) {
             val legacy = readRegistryFrom(legacyRegistryFile)
@@ -196,19 +193,13 @@ class InstalledHubModelsRepository(private val context: Context) {
         }
         return null
     }
-    suspend fun downloadOption(
-        option: HfRepoOption,
-        hubSettings: HubSettings,
-        onProgress: (file: String, downloaded: Long, total: Long) -> Unit
-    ): InstalledHubModel = withContext(Dispatchers.IO) {
+    suspend fun downloadOption(option: HfRepoOption, hubSettings: HubSettings, onProgress: (file: String, downloaded: Long, total: Long) -> Unit): InstalledHubModel = withContext(Dispatchers.IO) {
         require(option.splitWarning == null) { option.splitWarning ?: "暂不支持该文件" }; require(option.files.isNotEmpty()) { "没有可下载的文件" }
         check(root.isDirectory || root.mkdirs()) { "无法创建模型目录" }; check(companionsDir.isDirectory || companionsDir.mkdirs()) { "无法创建共享组件目录" }
         val staging = File(root, ".${option.id}.downloading"); check(staging.isDirectory || staging.mkdirs()) { "无法创建暂存目录" }; val opContext = coroutineContext
         onProgress("检查本地已有文件…", 0L, option.totalBytes.coerceAtLeast(1L))
         val remaining = option.files.sumOf { file ->
-            val existingCompanion = file.sharedCompanionKey?.let { key ->
-                companionFile(key).takeIf { it.isFile && (file.size <= 0L || it.length() == file.size) }
-            }
+            val existingCompanion = file.sharedCompanionKey?.let { key -> companionFile(key).takeIf { it.isFile && (file.size <= 0L || it.length() == file.size) } }
             if (existingCompanion != null) return@sumOf 0L
             val target = if (file.sharedCompanionKey != null) safeChild(companionsDir, file.sharedCompanionKey)
             else safeChild(staging, file.path)
@@ -225,8 +216,7 @@ class InstalledHubModelsRepository(private val context: Context) {
         for (file in option.files) {
             opContext.ensureActive(); val sharedKey = file.sharedCompanionKey; val expectedSize = file.size.takeIf { it > 0L }
             if (sharedKey != null) {
-                val reused = builtInCompanionFallback(sharedKey)?.takeIf { it.isFile && (expectedSize == null || it.length() == expectedSize) }
-                val companionTarget = safeChild(companionsDir, sharedKey)
+                val reused = builtInCompanionFallback(sharedKey)?.takeIf { it.isFile && (expectedSize == null || it.length() == expectedSize) }; val companionTarget = safeChild(companionsDir, sharedKey)
                 val readyFile = when {
                     reused != null -> reused
                     companionTarget.isFile && (expectedSize == null || companionTarget.length() == expectedSize) -> companionTarget
@@ -239,13 +229,7 @@ class InstalledHubModelsRepository(private val context: Context) {
                 companionTarget.parentFile?.let { check(it.isDirectory || it.mkdirs()) { "无法创建组件子目录" } }
                 val part = File(companionTarget.path + ".part"); val srcRepo = file.sourceRepo ?: option.repo; val srcRev = file.sourceRevision ?: option.revision
                 val url = HubUrlRewriter.resolveFileUrl(srcRepo, srcRev, file.path, hubSettings)
-                val finalBytes = ResumableHttpDownloader.download(
-                    url = url,
-                    part = part,
-                    expectedSize = expectedSize,
-                    operation = opContext,
-                    hubSettings = hubSettings
-                ) { done, _ ->
+                val finalBytes = ResumableHttpDownloader.download(url = url, part = part, expectedSize = expectedSize, operation = opContext, hubSettings = hubSettings) { done, _ ->
                     onProgress(sharedKey.substringAfterLast('/'), completed + done, total)
                 }
                 if (file.sha256 != null) {
@@ -259,18 +243,11 @@ class InstalledHubModelsRepository(private val context: Context) {
             }
             val target = safeChild(staging, file.path)
             target.parentFile?.let { check(it.isDirectory || it.mkdirs()) { "无法创建子目录" } }
-            val alreadyGood = target.isFile && (expectedSize == null || target.length() == expectedSize) &&
-                (file.sha256 == null || ResumableHttpDownloader.sha256(target, opContext) == file.sha256)
+            val alreadyGood = target.isFile && (expectedSize == null || target.length() == expectedSize) && (file.sha256 == null || ResumableHttpDownloader.sha256(target, opContext) == file.sha256)
             if (!alreadyGood) {
                 val part = File(target.path + ".part"); val srcRepo = file.sourceRepo ?: option.repo; val srcRev = file.sourceRevision ?: option.revision
                 val url = HubUrlRewriter.resolveFileUrl(srcRepo, srcRev, file.path, hubSettings)
-                val finalBytes = ResumableHttpDownloader.download(
-                    url = url,
-                    part = part,
-                    expectedSize = expectedSize,
-                    operation = opContext,
-                    hubSettings = hubSettings
-                ) { done, _ ->
+                val finalBytes = ResumableHttpDownloader.download(url = url, part = part, expectedSize = expectedSize, operation = opContext, hubSettings = hubSettings) { done, _ ->
                     onProgress(file.path.substringAfterLast('/'), completed + done, total)
                 }
                 if (file.sha256 != null) {
@@ -300,10 +277,7 @@ class InstalledHubModelsRepository(private val context: Context) {
             error("无法启用已导入/下载的模型")
         }
         backupDir.deleteRecursively()
-        synchronized(lock) {
-            val next = readRegistryFrom(registryFile).filterNot { it.id == record.id } + record; writeRegistryTo(registryFile, next)
-            _models.value = readAllRegistries().filter { isPresent(it) }
-        }
+        synchronized(lock) { val next = readRegistryFrom(registryFile).filterNot { it.id == record.id } + record; writeRegistryTo(registryFile, next); _models.value = readAllRegistries().filter { isPresent(it) } }
         return record
     }
     /**
@@ -311,30 +285,21 @@ class InstalledHubModelsRepository(private val context: Context) {
      * `.ckpt` / MNN directories zero-copy (without duplicating gigabytes of weights).
      */
     suspend fun scanAndMountLinkedDirectories(): ExternalScanResult = withContext(Dispatchers.IO) {
-        val linkedDirs = storageConfig.activeLinkedDirectories()
-        val managedCanonicals = storageConfig.allManagedModelsRoots().mapNotNull { runCatching { it.canonicalPath }.getOrNull() }
+        val linkedDirs = storageConfig.activeLinkedDirectories(); val managedCanonicals = storageConfig.allManagedModelsRoots().mapNotNull { runCatching { it.canonicalPath }.getOrNull() }
         val discovered = mutableListOf<InstalledHubModel>(); val seenIds = mutableSetOf<String>()
         for (dir in linkedDirs) { coroutineContext.ensureActive(); scanExternalDir(dir, managedCanonicals, discovered, seenIds, depth = 0) }
         synchronized(lock) {
             val existing = readRegistryFrom(registryFile); val kept = existing.filterNot { it.isLinkedExternal }
             val prevLinkedIds = existing.filter { it.isLinkedExternal }.map { it.id }.toSet(); val nextLinkedIds = discovered.map { it.id }.toSet()
-            val newlyAdded = (nextLinkedIds - prevLinkedIds).size; val removedStale = (prevLinkedIds - nextLinkedIds).size; val next = kept + discovered
-            writeRegistryTo(registryFile, next)
+            val newlyAdded = (nextLinkedIds - prevLinkedIds).size; val removedStale = (prevLinkedIds - nextLinkedIds).size; val next = kept + discovered; writeRegistryTo(registryFile, next)
             if (!sameFilePath(registryFile, legacyRegistryFile)) {
                 val legacy = readRegistryFrom(legacyRegistryFile)
                 if (legacy.any { it.isLinkedExternal }) { writeRegistryTo(legacyRegistryFile, legacy.filterNot { it.isLinkedExternal }) }
             }
-            _models.value = readAllRegistries().filter { isPresent(it) }
-            ExternalScanResult(scannedDirs = linkedDirs.size, mountedModels = discovered.size, newlyAdded = newlyAdded, removedStale = removedStale)
+            _models.value = readAllRegistries().filter { isPresent(it) }; ExternalScanResult(scannedDirs = linkedDirs.size, mountedModels = discovered.size, newlyAdded = newlyAdded, removedStale = removedStale)
         }
     }
-    private fun scanExternalDir(
-        dir: File,
-        managedCanonicals: List<String>,
-        out: MutableList<InstalledHubModel>,
-        seenIds: MutableSet<String>,
-        depth: Int
-    ) {
+    private fun scanExternalDir(dir: File, managedCanonicals: List<String>, out: MutableList<InstalledHubModel>, seenIds: MutableSet<String>, depth: Int) {
         if (depth > 3 || !dir.isDirectory || !dir.canRead()) return
         val canonical = runCatching { dir.canonicalPath }.getOrNull() ?: return
         if (managedCanonicals.any { canonical == it || canonical.startsWith("$it${File.separator}") }) return
@@ -371,24 +336,18 @@ class InstalledHubModelsRepository(private val context: Context) {
             val id = makeExternalModelId(classified.suggestedType.wire, file.canonicalPath)
             if (!seenIds.add(id)) continue
             val pairMmproj = if (classified.suggestedType in setOf(HubModelType.GgufChat, HubModelType.DocumentOcr, HubModelType.SpeechS2S)) siblingMmproj else null
-            val pairPhononVoice = if (classified.suggestedType == HubModelType.SpeechTts && classified.metadata["family"] == SpeechFamily.GradiumPhonon.wire
-            ) {
+            val pairPhononVoice = if (classified.suggestedType == HubModelType.SpeechTts && classified.metadata["family"] == SpeechFamily.GradiumPhonon.wire) {
                 namesLower["default-voice.safetensors"]
             } else null
             val siblingShards = if (ext == "gguf") {
                 val shardMatch = Regex("""^(.+)-00001-of-(\d{5})\.gguf$""", RegexOption.IGNORE_CASE).matchEntire(file.name)
                 if (shardMatch != null) {
                     val prefix = shardMatch.groupValues[1]; val total = shardMatch.groupValues[2].toIntOrNull() ?: 1
-                    (2..total).mapNotNull { idx ->
-                        val name = String.format(java.util.Locale.US, "%s-%05d-of-%05d.gguf", prefix, idx, total); namesLower[name.lowercase(java.util.Locale.ROOT)]
-                    }
+                    (2..total).mapNotNull { idx -> val name = String.format(java.util.Locale.US, "%s-%05d-of-%05d.gguf", prefix, idx, total); namesLower[name.lowercase(java.util.Locale.ROOT)] }
                 } else emptyList()
             } else emptyList()
             val files = buildList {
-                add(InstalledHubFile(file.name, file.length(), sha256 = null))
-                siblingShards.forEach { shard ->
-                    add(InstalledHubFile(shard.name, shard.length(), sha256 = null))
-                }
+                add(InstalledHubFile(file.name, file.length(), sha256 = null)); siblingShards.forEach { shard -> add(InstalledHubFile(shard.name, shard.length(), sha256 = null)) }
                 if (pairMmproj != null) { add(InstalledHubFile(pairMmproj.name, pairMmproj.length(), sha256 = null)) }
                 if (pairPhononVoice != null) { add(InstalledHubFile(pairPhononVoice.name, pairPhononVoice.length(), sha256 = null)) }
             }
@@ -401,9 +360,7 @@ class InstalledHubModelsRepository(private val context: Context) {
                 installedAt = file.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis(), metadata = meta, externalRoot = canonical)
         }
         // 3. Recurse into subdirectories
-        children.filter { it.isDirectory }.forEach { sub ->
-            scanExternalDir(sub, managedCanonicals, out, seenIds, depth + 1)
-        }
+        children.filter { it.isDirectory }.forEach { sub -> scanExternalDir(sub, managedCanonicals, out, seenIds, depth + 1) }
     }
     fun delete(id: String) {
         synchronized(lock) {
@@ -444,8 +401,7 @@ class InstalledHubModelsRepository(private val context: Context) {
     private fun writeRegistryTo(file: File, models: List<InstalledHubModel>) {
         val parent = file.parentFile ?: return
         if (!parent.isDirectory) parent.mkdirs()
-        val json = JSONObject().put("schemaVersion", 1).put("models", JSONArray().apply { models.forEach { put(it.toJson()) } })
-        val tmp = File(parent, "${file.name}.tmp"); tmp.writeText(json.toString(2))
+        val json = JSONObject().put("schemaVersion", 1).put("models", JSONArray().apply { models.forEach { put(it.toJson()) } }); val tmp = File(parent, "${file.name}.tmp"); tmp.writeText(json.toString(2))
         if (file.exists()) file.delete()
         check(tmp.renameTo(file)) { "无法保存自定义模型索引" }
     }
@@ -472,7 +428,6 @@ class InstalledHubModelsRepository(private val context: Context) {
         private val SPLIT_PART_REGEX = Regex("-(?!00001-of-)\\d{5}-of-\\d{5}\\.gguf$", RegexOption.IGNORE_CASE)
         const val EXTERNAL_LINK_REPO_TAG = "linked"
         @Volatile private var instance: InstalledHubModelsRepository? = null
-        fun get(context: Context): InstalledHubModelsRepository =
-            instance ?: synchronized(this) { instance ?: InstalledHubModelsRepository(context.applicationContext).also { instance = it } }
+        fun get(context: Context): InstalledHubModelsRepository = instance ?: synchronized(this) { instance ?: InstalledHubModelsRepository(context.applicationContext).also { instance = it } }
     }
 }

@@ -13,14 +13,7 @@ import java.util.Locale
  * Pure Kotlin HTTP/1.1, multipart, OpenAI, and Anthropic Messages API protocol primitives.
  * Tested directly on JVM without Android dependencies.
  */
-data class HttpRequest(
-    val method: String,
-    val rawPath: String,
-    val path: String,
-    val query: Map<String, String>,
-    val headers: Map<String, String>,
-    val body: ByteArray
-) {
+data class HttpRequest(val method: String, val rawPath: String, val path: String, val query: Map<String, String>, val headers: Map<String, String>, val body: ByteArray) {
     fun header(name: String): String? = headers[name.lowercase(Locale.US)]
     fun bodyUtf8(): String = String(body, StandardCharsets.UTF_8)
 }
@@ -59,8 +52,7 @@ object LocalApiProtocol {
     fun estimateAnthropicInputTokens(json: JSONObject): Int {
         var chars = 0
         when (val sys = json.opt("system")) { is String -> chars += sys.length; is JSONArray -> chars += sys.toString().length }
-        json.optJSONArray("messages")?.let { chars += it.toString().length }; json.optJSONArray("tools")?.let { chars += it.toString().length }
-        return ((chars / 3.2) + 8).toInt().coerceAtLeast(1)
+        json.optJSONArray("messages")?.let { chars += it.toString().length }; json.optJSONArray("tools")?.let { chars += it.toString().length }; return ((chars / 3.2) + 8).toInt().coerceAtLeast(1)
     }
     /** Extracts the presented Bearer or x-api-key token from request headers. */
     fun extractPresentedToken(headers: Map<String, String>): String {
@@ -87,8 +79,7 @@ object LocalApiProtocol {
             }
             headerBuf.write(b)
             state = when (state) {
-                0 -> if (b == '\r'.code) 1 else 0; 1 -> if (b == '\n'.code) 2 else if (b == '\r'.code) 1 else 0; 2 -> if (b == '\r'.code) 3 else 0
-                3 -> if (b == '\n'.code) 4 else if (b == '\r'.code) 1 else 0; else -> 0
+                0 -> if (b == '\r'.code) 1 else 0; 1 -> if (b == '\n'.code) 2 else if (b == '\r'.code) 1 else 0; 2 -> if (b == '\r'.code) 3 else 0; 3 -> if (b == '\n'.code) 4 else if (b == '\r'.code) 1 else 0; else -> 0
             }
             if (state == 4) break
         }
@@ -97,8 +88,7 @@ object LocalApiProtocol {
         if (lines.isEmpty()) return null
         val reqParts = lines[0].split(" ")
         if (reqParts.size < 2) return null
-        val method = reqParts[0].uppercase(Locale.US); val rawTarget = reqParts[1]; val qIdx = rawTarget.indexOf('?')
-        val path = (if (qIdx >= 0) rawTarget.substring(0, qIdx) else rawTarget).trimEnd('/').ifEmpty { "/" }
+        val method = reqParts[0].uppercase(Locale.US); val rawTarget = reqParts[1]; val qIdx = rawTarget.indexOf('?'); val path = (if (qIdx >= 0) rawTarget.substring(0, qIdx) else rawTarget).trimEnd('/').ifEmpty { "/" }
         val query = if (qIdx >= 0 && qIdx + 1 < rawTarget.length) { parseQueryString(rawTarget.substring(qIdx + 1)) } else { emptyMap() }; val headers = linkedMapOf<String, String>()
         for (i in 1 until lines.size) {
             val colon = lines[i].indexOf(':')
@@ -108,8 +98,7 @@ object LocalApiProtocol {
         val body = if ("chunked" in transferEncoding) {
             readChunkedBody(input, maxBodyBytes)
         } else {
-            val rawLen = headers["content-length"]?.trim()
-            val contentLengthLong = if (rawLen.isNullOrEmpty()) 0L else { rawLen.toLongOrNull() ?: throw IllegalArgumentException("Invalid Content-Length: $rawLen") }
+            val rawLen = headers["content-length"]?.trim(); val contentLengthLong = if (rawLen.isNullOrEmpty()) 0L else { rawLen.toLongOrNull() ?: throw IllegalArgumentException("Invalid Content-Length: $rawLen") }
             require(contentLengthLong in 0L..maxBodyBytes.toLong()) { "Request body exceeds ${maxBodyBytes / (1024 * 1024)} MB limit" }; readFixedBody(input, contentLengthLong.toInt())
         }
         return HttpRequest(method, rawTarget, path, query, headers, body)
@@ -234,11 +223,7 @@ object LocalApiProtocol {
         return -1
     }
     /** Parses OpenAI `/v1/chat/completions` JSON into unified [ParsedChatRequest]. */
-    fun parseOpenAiChatRequest(
-        json: JSONObject,
-        defaultMaxTokens: Int = 8192,
-        defaultReasoningEffort: ReasoningEffort = ReasoningEffort.Off
-    ): ParsedChatRequest {
+    fun parseOpenAiChatRequest(json: JSONObject, defaultMaxTokens: Int = 8192, defaultReasoningEffort: ReasoningEffort = ReasoningEffort.Off): ParsedChatRequest {
         val model = json.optString("model").trim(); val stream = json.optBoolean("stream", false); val explicitMax = json.optInt("max_completion_tokens", 0).takeIf { it > 0 }
             ?: json.optInt("max_tokens", 0).takeIf { it > 0 }
         val maxTokens = (explicitMax ?: defaultMaxTokens).coerceIn(16, 65_536); val temperature = json.optDouble("temperature", 0.7).toFloat().coerceIn(0f, 2f)
@@ -289,11 +274,7 @@ object LocalApiProtocol {
             thinkingBudgetTokens = thinkingBudget, stopSequences = stops)
     }
     /** Parses Anthropic `/v1/messages` JSON (Claude Code & SDK compatible) into [ParsedChatRequest]. */
-    fun parseAnthropicMessagesRequest(
-        json: JSONObject,
-        defaultMaxTokens: Int = 8192,
-        defaultReasoningEffort: ReasoningEffort = ReasoningEffort.Off
-    ): ParsedChatRequest {
+    fun parseAnthropicMessagesRequest(json: JSONObject, defaultMaxTokens: Int = 8192, defaultReasoningEffort: ReasoningEffort = ReasoningEffort.Off): ParsedChatRequest {
         val model = json.optString("model").trim(); val stream = json.optBoolean("stream", false); val explicitMax = json.optInt("max_tokens", 0).takeIf { it > 0 }
         val maxTokens = (explicitMax ?: defaultMaxTokens).coerceIn(16, 65_536); val temperature = json.optDouble("temperature", 0.7).toFloat().coerceIn(0f, 2f)
         val topP = json.optDouble("top_p", 0.9).toFloat().coerceIn(0.05f, 1f); val thinkingObj = json.optJSONObject("thinking")
@@ -313,8 +294,7 @@ object LocalApiProtocol {
             }
             else -> defaultReasoningEffort
         }
-        val thinking = reasoningEffort.isEnabled; val thinkingBudget = (thinkingObj?.optInt("budget_tokens", 0) ?: 0).coerceIn(0, 65_536)
-        val stops = parseStopSequences(json.opt("stop_sequences"))
+        val thinking = reasoningEffort.isEnabled; val thinkingBudget = (thinkingObj?.optInt("budget_tokens", 0) ?: 0).coerceIn(0, 65_536); val stops = parseStopSequences(json.opt("stop_sequences"))
         val systemPrompt = when (val sys = json.opt("system")) {
             is String -> sys
             is JSONArray -> (0 until sys.length()).mapNotNull { idx ->
@@ -330,16 +310,14 @@ object LocalApiProtocol {
             if (text.isNotBlank() || images.isNotEmpty()) { messages += ParsedChatMessage(normalizedRole, text, images) }
         }
         return ParsedChatRequest(model = model, systemPrompt = systemPrompt, messages = messages, tools = tools, maxTokens = maxTokens, hasExplicitMaxTokens = explicitMax != null,
-            temperature = temperature, topP = topP, stream = stream, thinking = thinking, reasoningEffort = reasoningEffort, thinkingBudgetTokens = thinkingBudget, stopSequences = stops
-            )
+            temperature = temperature, topP = topP, stream = stream, thinking = thinking, reasoningEffort = reasoningEffort, thinkingBudgetTokens = thinkingBudget, stopSequences = stops)
     }
     private fun parseOpenAiTools(array: JSONArray?): List<ParsedToolSpec> {
         if (array == null) return emptyList()
         return (0 until array.length()).mapNotNull { idx ->
             val obj = array.optJSONObject(idx) ?: return@mapNotNull null; val fn = obj.optJSONObject("function") ?: obj; val name = fn.optString("name").trim()
             if (name.isEmpty()) return@mapNotNull null
-            ParsedToolSpec(name = name, description = fn.optString("description").trim(),
-                inputSchemaJson = fn.optJSONObject("parameters") ?: fn.optJSONObject("input_schema") ?: JSONObject())
+            ParsedToolSpec(name = name, description = fn.optString("description").trim(), inputSchemaJson = fn.optJSONObject("parameters") ?: fn.optJSONObject("input_schema") ?: JSONObject())
         }
     }
     private fun parseAnthropicTools(array: JSONArray?): List<ParsedToolSpec> {
@@ -379,16 +357,12 @@ object LocalApiProtocol {
                         if (data.isNotBlank()) images += mime to data
                     }
                 }
-                "tool_use" -> {
-                    val obj = JSONObject().put("name", part.optString("name")).put("arguments", part.optJSONObject("input") ?: JSONObject()); texts += "<tool_call>$obj</tool_call>"
-                }
+                "tool_use" -> { val obj = JSONObject().put("name", part.optString("name")).put("arguments", part.optJSONObject("input") ?: JSONObject()); texts += "<tool_call>$obj</tool_call>" }
                 "tool_result" -> {
                     val id = part.optString("tool_use_id")
                     val content = when (val c = part.opt("content")) {
                         is String -> c
-                        is JSONArray -> (0 until c.length()).mapNotNull { j ->
-                            c.optJSONObject(j)?.optString("text")
-                        }.joinToString("\n")
+                        is JSONArray -> (0 until c.length()).mapNotNull { j -> c.optJSONObject(j)?.optString("text") }.joinToString("\n")
                         else -> ""
                     }
                     texts += "[Tool Result #$id]\n$content"
@@ -435,8 +409,7 @@ object LocalApiProtocol {
         if (tools.isEmpty()) return cleanBase
         val sb = StringBuilder(cleanBase); sb.append("\n\nYou have access to the following tools. When you need to invoke a tool, emit one or more ")
         sb.append("<tool_call><function=tool_name><parameter=arg_name>value</parameter></function></tool_call> ")
-        sb.append("(preferred for multiline code/HTML) or <tool_call>{\"name\":\"tool_name\",\"arguments\":{...}}</tool_call> "); sb.append("blocks and wait for the tool result.\n")
-        sb.append("Available tools:\n")
+        sb.append("(preferred for multiline code/HTML) or <tool_call>{\"name\":\"tool_name\",\"arguments\":{...}}</tool_call> "); sb.append("blocks and wait for the tool result.\n"); sb.append("Available tools:\n")
         tools.forEach { t ->
             sb.append("- ").append(t.name)
             if (t.description.isNotBlank()) sb.append(": ").append(t.description)
@@ -446,9 +419,7 @@ object LocalApiProtocol {
         return sb.toString().trim()
     }
     private val TOOL_ID_SEQ = java.util.concurrent.atomic.AtomicLong(System.nanoTime())
-    private fun nextToolCallId(): String {
-        val v = TOOL_ID_SEQ.incrementAndGet(); val hex = java.lang.Long.toHexString(v); return if (hex.length >= 16) "toolu_${hex.take(16)}" else "toolu_${hex.padStart(16, '0')}"
-    }
+    private fun nextToolCallId(): String { val v = TOOL_ID_SEQ.incrementAndGet(); val hex = java.lang.Long.toHexString(v); return if (hex.length >= 16) "toolu_${hex.take(16)}" else "toolu_${hex.padStart(16, '0')}" }
     /**
      * Zero-regex single-pass parser for `<tool_call>{...}</tool_call>` JSON blocks, wrapped Qwen XML
      * `<tool_call><function=Name><parameter=k>v</parameter></function></tool_call>` blocks,
@@ -519,11 +490,7 @@ object LocalApiProtocol {
                             ?: obj.optJSONObject("input") ?: obj.optString("arguments").takeIf { it.startsWith("{") }?.let { runCatching { JSONObject(it) }.getOrNull() }
                             ?: JSONObject()
                     }
-                } else {
-                    tryParseXmlFn(inner, 0)?.let { (n, a, _) ->
-                        parsedName = n; parsedArgs = a
-                    }
-                }
+                } else { tryParseXmlFn(inner, 0)?.let { (n, a, _) -> parsedName = n; parsedArgs = a } }
                 if (parsedName.isNotEmpty() && parsedArgs != null && (allowedNames.isEmpty() || parsedName in allowedNames)) {
                     calls += ParsedToolCall(nextToolCallId(), parsedName, parsedArgs)
                 } else { cleanedOut.append(rawOutput, tcIdx, endTag + 12) }
@@ -544,57 +511,30 @@ object LocalApiProtocol {
         return cleanedOut.toString().trim() to calls
     }
     /** Builds standard OpenAI `/v1/chat/completions` JSON response. */
-    fun buildOpenAiChatResponse(
-        id: String,
-        model: String,
-        text: String,
-        reasoning: String,
-        toolCalls: List<ParsedToolCall>,
-        promptTokens: Int,
-        completionTokens: Int
-    ): JSONObject {
+    fun buildOpenAiChatResponse(id: String, model: String, text: String, reasoning: String, toolCalls: List<ParsedToolCall>, promptTokens: Int, completionTokens: Int): JSONObject {
         val msg = JSONObject().put("role", "assistant")
         if (toolCalls.isNotEmpty()) {
             msg.put("content", if (text.isBlank()) JSONObject.NULL else text)
             msg.put("tool_calls", JSONArray().apply {
-                toolCalls.forEach { tc ->
-                    put(JSONObject().put("id", tc.id).put("type", "function").put("function", JSONObject().put("name", tc.name).put("arguments", tc.arguments.toString())))
-                }
+                toolCalls.forEach { tc -> put(JSONObject().put("id", tc.id).put("type", "function").put("function", JSONObject().put("name", tc.name).put("arguments", tc.arguments.toString()))) }
             })
         } else { msg.put("content", text) }
         if (reasoning.isNotBlank()) msg.put("reasoning_content", reasoning)
-        val finishReason = if (toolCalls.isNotEmpty()) "tool_calls" else "stop"; return JSONObject().put("id", id).put("object", "chat.completion")
-            .put("created", System.currentTimeMillis() / 1000L).put("model", model)
+        val finishReason = if (toolCalls.isNotEmpty()) "tool_calls" else "stop"; return JSONObject().put("id", id).put("object", "chat.completion").put("created", System.currentTimeMillis() / 1000L).put("model", model)
             .put("choices", JSONArray().put(JSONObject().put("index", 0).put("message", msg).put("finish_reason", finishReason)))
             .put("usage", JSONObject().put("prompt_tokens", promptTokens).put("completion_tokens", completionTokens).put("total_tokens", promptTokens + completionTokens))
     }
     /** Builds standard Anthropic `/v1/messages` JSON response (Claude Code compatible). */
-    fun buildAnthropicMessageResponse(
-        id: String,
-        model: String,
-        text: String,
-        reasoning: String,
-        toolCalls: List<ParsedToolCall>,
-        inputTokens: Int,
-        outputTokens: Int
-    ): JSONObject {
+    fun buildAnthropicMessageResponse(id: String, model: String, text: String, reasoning: String, toolCalls: List<ParsedToolCall>, inputTokens: Int, outputTokens: Int): JSONObject {
         val blocks = JSONArray()
         if (reasoning.isNotBlank()) { blocks.put(JSONObject().put("type", "thinking").put("thinking", reasoning)) }
         if (text.isNotBlank() || toolCalls.isEmpty()) { blocks.put(JSONObject().put("type", "text").put("text", text)) }
-        toolCalls.forEach { tc ->
-            blocks.put(JSONObject().put("type", "tool_use").put("id", tc.id).put("name", tc.name).put("input", tc.arguments))
-        }
+        toolCalls.forEach { tc -> blocks.put(JSONObject().put("type", "tool_use").put("id", tc.id).put("name", tc.name).put("input", tc.arguments)) }
         val stopReason = if (toolCalls.isNotEmpty()) "tool_use" else "end_turn"; return JSONObject().put("id", id).put("type", "message")
             .put("role", "assistant").put("model", model).put("content", blocks).put("stop_reason", stopReason)
             .put("stop_sequence", JSONObject.NULL).put("usage", JSONObject().put("input_tokens", inputTokens).put("output_tokens", outputTokens))
     }
-    fun formatOpenAiSseDelta(
-        id: String,
-        model: String,
-        contentDelta: String?,
-        finishReason: String? = null,
-        reasoningDelta: String? = null
-    ): String {
+    fun formatOpenAiSseDelta(id: String, model: String, contentDelta: String?, finishReason: String? = null, reasoningDelta: String? = null): String {
         val delta = JSONObject()
         if (reasoningDelta != null) delta.put("reasoning_content", reasoningDelta)
         if (contentDelta != null) delta.put("content", contentDelta)
@@ -605,6 +545,5 @@ object LocalApiProtocol {
     fun formatAnthropicSseEvent(eventName: String, payload: JSONObject): String = "event: $eventName\ndata: $payload\n\n"
     fun buildOpenAiError(message: String, type: String = "invalid_request_error", code: String? = null): JSONObject =
         JSONObject().put("error", JSONObject().put("message", message).put("type", type).apply { if (code != null) put("code", code) })
-    fun buildAnthropicError(message: String, type: String = "invalid_request_error"): JSONObject = JSONObject()
-            .put("type", "error").put("error", JSONObject().put("type", type).put("message", message))
+    fun buildAnthropicError(message: String, type: String = "invalid_request_error"): JSONObject = JSONObject().put("type", "error").put("error", JSONObject().put("type", type).put("message", message))
 }

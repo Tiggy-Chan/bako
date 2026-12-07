@@ -28,12 +28,7 @@ import java.util.UUID
     val context = LocalContext.current; val llmState by llmViewModel.state.collectAsStateWithLifecycle(); var editingProfile by remember { mutableStateOf<ExternalLlmProfile?>(null) }
     var editingMcp by remember { mutableStateOf<ExternalMcpServerConfig?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = OmniColors.Surface,
-            border = BorderStroke(0.5.dp, OmniColors.Line),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        Surface(shape = RoundedCornerShape(14.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -44,16 +39,9 @@ import java.util.UUID
                 }
                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                 Text(tr(R.string.agent_tools_count_fmt, OmniAgentTools.AllToolSpecs.size), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OmniAgentTools.AllToolSpecs.forEach { tool ->
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = OmniColors.Field,
-                            border = BorderStroke(0.5.dp, OmniColors.Line)
-                        ) {
+                        Surface(shape = RoundedCornerShape(8.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line)) {
                             Text(tool.name, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
                         }
                     }
@@ -62,39 +50,22 @@ import java.util.UUID
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             SectionLabel(tr(R.string.agent_external_providers_section), Modifier.weight(1f))
-            TextButton(
-                onClick = {
-                    editingProfile = ExternalLlmProfile(name = "", protocol = ExternalApiProtocol.Anthropic, baseUrl = "https://api.anthropic.com/v1", modelName = "claude-sonnet-4-5")
-                }
-            ) {
+            TextButton(onClick = { editingProfile = ExternalLlmProfile(name = "", protocol = ExternalApiProtocol.Anthropic, baseUrl = "https://api.anthropic.com/v1", modelName = "claude-sonnet-4-5") }) {
                 Icon(Icons.Outlined.Add, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(tr(R.string.agent_add_provider))
             }
         }
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = OmniColors.Field,
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, modifier = Modifier.fillMaxWidth()) {
             Text(tr(R.string.agent_external_privacy_note), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
         }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ExternalLlmProfile.Templates.forEach { tpl ->
-                ComposerChip(label = "+ ${tpl.name}",
-                    onClick = { editingProfile = ExternalLlmProfile(name = tpl.name, protocol = tpl.protocol, baseUrl = tpl.baseUrl, modelName = tpl.modelName) })
+                ComposerChip(label = "+ ${tpl.name}", onClick = { editingProfile = ExternalLlmProfile(name = tpl.name, protocol = tpl.protocol, baseUrl = tpl.baseUrl, modelName = tpl.modelName) })
             }
         }
         SectionLabel(tr(R.string.agent_active_brain_section))
-        Surface(
-            onClick = { llmViewModel.selectExternalProvider(null) },
-            shape = RoundedCornerShape(12.dp),
-            color = if (llmState.activeExternalProviderId == null) OmniColors.AccentSoft else OmniColors.Surface,
+        Surface(onClick = { llmViewModel.selectExternalProvider(null) }, shape = RoundedCornerShape(12.dp), color = if (llmState.activeExternalProviderId == null) OmniColors.AccentSoft else OmniColors.Surface,
             border = BorderStroke(width = if (llmState.activeExternalProviderId == null) 0.8.dp else 0.5.dp,
-                color = if (llmState.activeExternalProviderId == null) OmniColors.Accent.copy(alpha = 0.45f) else OmniColors.Line),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+            color = if (llmState.activeExternalProviderId == null) OmniColors.Accent.copy(alpha = 0.45f) else OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(tr(R.string.agent_brain_local_title), color = if (llmState.activeExternalProviderId == null) OmniColors.Accent else OmniColors.Ink,
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
@@ -103,29 +74,17 @@ import java.util.UUID
         }
         llmState.externalProviders.forEach { provider ->
             val selected = llmState.activeExternalProviderId == provider.id; val hasKey = EncryptedSecretStore.hasSecret(context, provider.id)
-            Surface(
-                onClick = { llmViewModel.selectExternalProvider(provider.id) },
-                shape = RoundedCornerShape(12.dp),
-                color = if (selected) OmniColors.AccentSoft else OmniColors.Surface,
-                border = BorderStroke(width = if (selected) 0.8.dp else 0.5.dp, color = if (selected) OmniColors.Accent.copy(alpha = 0.45f) else OmniColors.Line),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+            Surface(onClick = { llmViewModel.selectExternalProvider(provider.id) }, shape = RoundedCornerShape(12.dp), color = if (selected) OmniColors.AccentSoft else OmniColors.Surface,
+                border = BorderStroke(width = if (selected) 0.8.dp else 0.5.dp, color = if (selected) OmniColors.Accent.copy(alpha = 0.45f) else OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(provider.name, color = if (selected) OmniColors.Accent else OmniColors.Ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${provider.protocol.displayName} · ${provider.modelName}", color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
+                        Text("${provider.protocol.displayName} · ${provider.modelName}", color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (hasKey) tr(R.string.agent_key_stored_encrypted) else tr(R.string.agent_key_missing), color = if (hasKey) OmniColors.Success else OmniColors.Warning,
                             style = MaterialTheme.typography.labelSmall)
                     }
-                    IconButton(onClick = { editingProfile = provider }, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Outlined.Key, tr(R.string.common_edit), tint = OmniColors.Muted, modifier = Modifier.size(18.dp))
-                    }
+                    IconButton(onClick = { editingProfile = provider }, modifier = Modifier.size(34.dp)) { Icon(Icons.Outlined.Key, tr(R.string.common_edit), tint = OmniColors.Muted, modifier = Modifier.size(18.dp)) }
                     IconButton(onClick = { llmViewModel.deleteExternalProvider(provider.id) }, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Outlined.DeleteOutline, tr(R.string.common_delete), tint = OmniColors.Danger, modifier = Modifier.size(18.dp))
                     }
@@ -145,24 +104,13 @@ import java.util.UUID
             Text("支持连接标准 Streamable HTTP MCP 服务（远程须 https://，局域网/回环支持 http://），自动合并到 Agent 工具链。", color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
         } else {
             llmState.externalMcpServers.forEach { srv ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = OmniColors.Surface,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(srv.name, color = OmniColors.Ink, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(srv.url, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        IconButton(onClick = { editingMcp = srv }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Outlined.Key, tr(R.string.common_edit), tint = OmniColors.Muted, modifier = Modifier.size(18.dp))
-                        }
+                        IconButton(onClick = { editingMcp = srv }, modifier = Modifier.size(34.dp)) { Icon(Icons.Outlined.Key, tr(R.string.common_edit), tint = OmniColors.Muted, modifier = Modifier.size(18.dp)) }
                         IconButton(onClick = { llmViewModel.deleteExternalMcpServer(srv.id) }, modifier = Modifier.size(34.dp)) {
                             Icon(Icons.Outlined.DeleteOutline, tr(R.string.common_delete), tint = OmniColors.Danger, modifier = Modifier.size(18.dp))
                         }
@@ -173,17 +121,10 @@ import java.util.UUID
         if (llmState.discoveredSkills.isNotEmpty()) {
             HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line); SectionLabel("已加载 SKILL.md (${llmState.discoveredSkills.size})")
             llmState.discoveredSkills.forEach { sk ->
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = OmniColors.Field,
-                    border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(sk.name, color = OmniColors.Ink, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
-                        if (sk.description.isNotBlank()) {
-                            Text(sk.description, color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
+                        if (sk.description.isNotBlank()) { Text(sk.description, color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     }
                 }
             }
@@ -215,12 +156,7 @@ import java.util.UUID
     }
 }
 
-@Composable private fun ExternalProviderEditorSheet(
-    initial: ExternalLlmProfile,
-    hasExistingKey: Boolean,
-    onSave: (ExternalLlmProfile, String?) -> String?,
-    onDismiss: () -> Unit
-) {
+@Composable private fun ExternalProviderEditorSheet(initial: ExternalLlmProfile, hasExistingKey: Boolean, onSave: (ExternalLlmProfile, String?) -> String?, onDismiss: () -> Unit) {
     var name by remember(initial.id) { mutableStateOf(initial.name) }; var protocol by remember(initial.id) { mutableStateOf(initial.protocol) }
     var baseUrl by remember(initial.id) { mutableStateOf(initial.baseUrl) }; var modelName by remember(initial.id) { mutableStateOf(initial.modelName) }
     var apiKey by remember(initial.id) { mutableStateOf("") }; var error by remember(initial.id) { mutableStateOf<String?>(null) }
@@ -240,20 +176,17 @@ import java.util.UUID
                     }
                 }
             )
-            OmniTextField(value = name, onValueChange = { name = it.take(48); error = null }, label = tr(R.string.agent_provider_name), placeholder = "Anthropic Claude",
-                modifier = Modifier.fillMaxWidth())
+            OmniTextField(value = name, onValueChange = { name = it.take(48); error = null }, label = tr(R.string.agent_provider_name), placeholder = "Anthropic Claude", modifier = Modifier.fillMaxWidth())
             OmniTextField(value = baseUrl, onValueChange = { baseUrl = it.take(240); error = null }, label = tr(R.string.agent_provider_base_url),
                 placeholder = "https://api.anthropic.com/v1", modifier = Modifier.fillMaxWidth())
-            OmniTextField(value = modelName, onValueChange = { modelName = it.take(120); error = null }, label = tr(R.string.agent_provider_model), placeholder = "claude-sonnet-4-5",
-                modifier = Modifier.fillMaxWidth())
+            OmniTextField(value = modelName, onValueChange = { modelName = it.take(120); error = null }, label = tr(R.string.agent_provider_model), placeholder = "claude-sonnet-4-5", modifier = Modifier.fillMaxWidth())
             OmniTextField(value = apiKey, onValueChange = { apiKey = it.take(256); error = null }, label = tr(R.string.agent_provider_api_key),
                 placeholder = if (hasExistingKey) tr(R.string.agent_provider_key_keep_hint) else "sk-...", modifier = Modifier.fillMaxWidth())
             error?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) }
             Button(
                 onClick = {
                     val keyToSave = apiKey.trim().takeIf { it.isNotEmpty() }
-                    val err = onSave(initial.copy(name = name.trim(), protocol = protocol, baseUrl = baseUrl.trim(), modelName = modelName.trim(), enabled = true), keyToSave)
-                    error = err
+                    val err = onSave(initial.copy(name = name.trim(), protocol = protocol, baseUrl = baseUrl.trim(), modelName = modelName.trim(), enabled = true), keyToSave); error = err
                 },
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent),
@@ -265,11 +198,7 @@ import java.util.UUID
     }
 }
 
-@Composable private fun ExternalMcpEditorSheet(
-    initial: ExternalMcpServerConfig,
-    onSave: (ExternalMcpServerConfig, String?) -> String?,
-    onDismiss: () -> Unit
-) {
+@Composable private fun ExternalMcpEditorSheet(initial: ExternalMcpServerConfig, onSave: (ExternalMcpServerConfig, String?) -> String?, onDismiss: () -> Unit) {
     var name by remember(initial.id) { mutableStateOf(initial.name) }; var url by remember(initial.id) { mutableStateOf(initial.url) }
     var token by remember(initial.id) { mutableStateOf("") }; var error by remember(initial.id) { mutableStateOf<String?>(null) }
     OmniSheet(title = "外部 MCP 服务配置", onDismiss = onDismiss) {
@@ -280,10 +209,8 @@ import java.util.UUID
             error?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text(tr(R.string.common_cancel)) }; Spacer(Modifier.width(8.dp))
-                Button(
-                    onClick = { val updated = initial.copy(name = name.trim(), url = url.trim(), enabled = true); error = onSave(updated, token.takeIf { it.isNotBlank() }) },
-                    colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent)
-                ) {
+                Button(onClick = { val updated = initial.copy(name = name.trim(), url = url.trim(), enabled = true); error = onSave(updated, token.takeIf { it.isNotBlank() }) },
+                    colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent)) {
                     Text(tr(R.string.common_save))
                 }
             }

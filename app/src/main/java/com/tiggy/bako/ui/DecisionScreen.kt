@@ -37,19 +37,11 @@ private const val MAX_SCORE_LEVELS = 10
 
 private val slotLabels: List<String> by lazy { decisionSlotLabels() }
 
-@Composable fun DecisionScreen(
-    viewModel: DecisionViewModel,
-    onMenu: (() -> Unit)?,
-    onModels: () -> Unit,
-    onSwitchMode: (() -> Unit)? = null
-) {
+@Composable fun DecisionScreen(viewModel: DecisionViewModel, onMenu: (() -> Unit)?, onModels: () -> Unit, onSwitchMode: (() -> Unit)? = null) {
     val state by viewModel.state.collectAsStateWithLifecycle(); var pickingModel by remember { mutableStateOf(false) }; var showExportMenu by remember { mutableStateOf(false) }
     val activeModelName = state.selectedModelChoice?.name ?: "Elephant-1 9B"; val context = androidx.compose.ui.platform.LocalContext.current; val scope = rememberCoroutineScope()
     val exportTitle = tr(R.string.nav_decision); val exportShareTitle = tr(R.string.export_share_title); val exportFailedFmt = tr(R.string.export_failed_fmt, "%s")
-    if (pickingModel) {
-        DecisionModelPicker(state = state, onSelect = { id -> viewModel.selectModel(id); pickingModel = false }, onManage = { pickingModel = false; onModels() },
-            onDismiss = { pickingModel = false })
-    }
+    if (pickingModel) { DecisionModelPicker(state = state, onSelect = { id -> viewModel.selectModel(id); pickingModel = false }, onManage = { pickingModel = false; onModels() }, onDismiss = { pickingModel = false }) }
     WorkspaceScaffold(
         title = tr(R.string.nav_decision),
         subtitle = tr(R.string.common_on_device_tag, activeModelName) + if (state.loaded) tr(R.string.decision_loaded_suffix) else "",
@@ -60,9 +52,7 @@ private val slotLabels: List<String> by lazy { decisionSlotLabels() }
             val result = state.result
             if (result != null && !state.busy) {
                 Box {
-                    IconButton(onClick = { showExportMenu = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Outlined.Share, tr(R.string.export_action), tint = OmniColors.Muted, modifier = Modifier.size(20.dp))
-                    }
+                    IconButton(onClick = { showExportMenu = true }, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Share, tr(R.string.export_action), tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
                     DropdownMenu(expanded = showExportMenu, onDismissRequest = { showExportMenu = false }) {
                         DropdownMenuItem(
                             text = { Text(tr(R.string.export_markdown)) },
@@ -95,21 +85,13 @@ private val slotLabels: List<String> by lazy { decisionSlotLabels() }
             }
             TextButton(onClick = viewModel::showExample, enabled = !state.busy) { Text(tr(R.string.decision_example)) }
         },
-        composer = { haze ->
-            ActionArea(state = state, activeModelName = activeModelName, haze = haze, onPickModel = { pickingModel = true }, onRun = viewModel::run, onCancel = viewModel::cancel,
-                onModels = onModels)
-        }
+        composer = { haze -> ActionArea(state = state, activeModelName = activeModelName, haze = haze, onPickModel = { pickingModel = true }, onRun = viewModel::run, onCancel = viewModel::cancel, onModels = onModels) }
     ) { padding ->
         DecisionForm(state, viewModel, padding)
     }
 }
 
-@Composable private fun DecisionModelPicker(
-    state: DecisionUiState,
-    onSelect: (String) -> Unit,
-    onManage: () -> Unit,
-    onDismiss: () -> Unit
-) {
+@Composable private fun DecisionModelPicker(state: DecisionUiState, onSelect: (String) -> Unit, onManage: () -> Unit, onDismiss: () -> Unit) {
     OmniSheet(tr(R.string.decision_choose_model), onDismiss) {
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
             state.decisionModels.forEach { choice ->
@@ -133,10 +115,7 @@ private val slotLabels: List<String> by lazy { decisionSlotLabels() }
 
 @Composable private fun DecisionForm(state: DecisionUiState, viewModel: DecisionViewModel, padding: PaddingValues) {
     val busy = state.busy; val textTabLabel = tr(R.string.decision_text_tab)
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 16.dp)
-    ) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 16.dp)) {
         item(key = "state") {
             ReadingColumn {
                 SectionLabel(tr(R.string.decision_state))
@@ -150,18 +129,13 @@ private val slotLabels: List<String> by lazy { decisionSlotLabels() }
         }
         itemsIndexed(state.questions, key = { _, question -> question.id }) { index, question ->
             ReadingColumn {
-                QuestionBlock(index = index, question = question, answer = state.result?.answers?.firstOrNull { it.questionId == question.id }, removable = state.questions.size > 1,
-                    busy = busy, viewModel = viewModel)
+                QuestionBlock(index = index, question = question, answer = state.result?.answers?.firstOrNull { it.questionId == question.id }, removable = state.questions.size > 1, busy = busy, viewModel = viewModel)
             }
         }
         item(key = "add") {
             ReadingColumn {
                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
-                TextButton(
-                    onClick = viewModel::addQuestion,
-                    enabled = !busy && state.questions.size < MAX_QUESTIONS,
-                    modifier = Modifier.padding(top = 4.dp)
-                ) {
+                TextButton(onClick = viewModel::addQuestion, enabled = !busy && state.questions.size < MAX_QUESTIONS, modifier = Modifier.padding(top = 4.dp)) {
                     Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp)); Text(tr(R.string.decision_add_question), modifier = Modifier.padding(start = 6.dp))
                 }
             }
@@ -177,14 +151,7 @@ private val slotLabels: List<String> by lazy { decisionSlotLabels() }
     }
 }
 
-@Composable private fun QuestionBlock(
-    index: Int,
-    question: DecisionDraft,
-    answer: DecisionAnswer?,
-    removable: Boolean,
-    busy: Boolean,
-    viewModel: DecisionViewModel
-) {
+@Composable private fun QuestionBlock(index: Int, question: DecisionDraft, answer: DecisionAnswer?, removable: Boolean, busy: Boolean, viewModel: DecisionViewModel) {
     val choiceLabel = tr(R.string.decision_choice); val yesNoLabel = tr(R.string.decision_yesno); val scoreLabel = tr(R.string.decision_score)
     Column(Modifier.fillMaxWidth()) {
         HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
@@ -198,18 +165,14 @@ private val slotLabels: List<String> by lazy { decisionSlotLabels() }
         }
         Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OmniTabs(items = DecisionKind.entries, selected = question.kind,
-                label = { when (it) { DecisionKind.Choice -> choiceLabel; DecisionKind.Noul -> yesNoLabel; DecisionKind.Score -> scoreLabel } }, enabled = !busy
-                ) { viewModel.changeKind(question.id, it) }
+                label = { when (it) { DecisionKind.Choice -> choiceLabel; DecisionKind.Noul -> yesNoLabel; DecisionKind.Score -> scoreLabel } }, enabled = !busy) { viewModel.changeKind(question.id, it) }
             OmniTextField(
                 value = question.instructions,
                 onValueChange = { viewModel.updateInstructions(question.id, it) },
-                label = when (question.kind) {
-                    DecisionKind.Choice -> tr(R.string.decision_question); DecisionKind.Noul -> yesNoLabel; DecisionKind.Score -> tr(R.string.decision_score_question)
-                },
+                label = when (question.kind) { DecisionKind.Choice -> tr(R.string.decision_question); DecisionKind.Noul -> yesNoLabel; DecisionKind.Score -> tr(R.string.decision_score_question) },
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = when (question.kind) {
-                    DecisionKind.Choice -> tr(R.string.decision_choice_placeholder); DecisionKind.Noul -> tr(R.string.decision_yesno_placeholder)
-                    DecisionKind.Score -> tr(R.string.decision_score_placeholder)
+                    DecisionKind.Choice -> tr(R.string.decision_choice_placeholder); DecisionKind.Noul -> tr(R.string.decision_yesno_placeholder); DecisionKind.Score -> tr(R.string.decision_score_placeholder)
                 },
                 maxLines = 3,
                 enabled = !busy
@@ -234,11 +197,7 @@ private val slotLabels: List<String> by lazy { decisionSlotLabels() }
                     placeholder = if (score) tr(R.string.decision_level_hint) else tr(R.string.decision_optional), maxLines = 3, enabled = !busy)
             }
             if (question.options.size > 1) {
-                IconButton(
-                    onClick = { viewModel.removeOption(question.id, index) },
-                    enabled = !busy,
-                    modifier = Modifier.size(48.dp)
-                ) {
+                IconButton(onClick = { viewModel.removeOption(question.id, index) }, enabled = !busy, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Outlined.DeleteOutline, tr(R.string.decision_delete_option), tint = OmniColors.Muted, modifier = Modifier.size(20.dp))
                 }
             }
@@ -247,8 +206,7 @@ private val slotLabels: List<String> by lazy { decisionSlotLabels() }
     val limit = if (score) MAX_SCORE_LEVELS else MAX_CHOICE_OPTIONS
     if (question.options.size < limit) {
         TextButton(onClick = { viewModel.addOption(question.id) }, enabled = !busy) {
-            Icon(Icons.Outlined.Add, null, modifier = Modifier.size(17.dp))
-            Text(if (score) tr(R.string.decision_add_level) else tr(R.string.decision_add_option), modifier = Modifier.padding(start = 6.dp))
+            Icon(Icons.Outlined.Add, null, modifier = Modifier.size(17.dp)); Text(if (score) tr(R.string.decision_add_level) else tr(R.string.decision_add_option), modifier = Modifier.padding(start = 6.dp))
         }
     }
 }
@@ -261,19 +219,14 @@ private val slotLabels: List<String> by lazy { decisionSlotLabels() }
     }
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column {
-            if (headline != null) {
-                Text(headline, color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
+            if (headline != null) { Text(headline, color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             answer.confidence?.let { Text(tr(R.string.decision_confidence, percent(it)), color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium) }
         }
         answer.options.forEachIndexed { index, option ->
-            val name = when (answer.kind) {
-                DecisionKind.Noul -> if (index == 0) yesLabel else noLabel; DecisionKind.Choice -> option.name; DecisionKind.Score -> tr(R.string.decision_level_n, index)
-            }
+            val name = when (answer.kind) { DecisionKind.Noul -> if (index == 0) yesLabel else noLabel; DecisionKind.Choice -> option.name; DecisionKind.Score -> tr(R.string.decision_level_n, index) }
             Column(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (index == answer.bestIndex) FontWeight.SemiBold else FontWeight.Normal,
+                    Text(name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = if (index == answer.bestIndex) FontWeight.SemiBold else FontWeight.Normal,
                         modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(percent(option.probability), color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium)
                 }
@@ -284,34 +237,17 @@ private val slotLabels: List<String> by lazy { decisionSlotLabels() }
                     color = OmniColors.Accent, trackColor = OmniColors.Line, gapSize = 0.dp, drawStopIndicator = {})
             }
         }
-        if (answer.chunks > 1) {
-            Text(tr(R.string.decision_chunks_mass, answer.chunks, percent(answer.allowedMass)), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
-        }
+        if (answer.chunks > 1) { Text(tr(R.string.decision_chunks_mass, answer.chunks, percent(answer.allowedMass)), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall) }
     }
 }
 
-@Composable private fun ActionArea(
-    state: DecisionUiState,
-    activeModelName: String,
-    haze: HazeState,
-    onPickModel: () -> Unit,
-    onRun: () -> Unit,
-    onCancel: () -> Unit,
-    onModels: () -> Unit
-) {
+@Composable private fun ActionArea(state: DecisionUiState, activeModelName: String, haze: HazeState, onPickModel: () -> Unit, onRun: () -> Unit, onCancel: () -> Unit, onModels: () -> Unit) {
     OverlayGlass(haze, Modifier.fillMaxWidth(), radius = 22.dp) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    onClick = onPickModel,
-                    enabled = !state.busy,
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color.Transparent,
-                    modifier = Modifier.heightIn(min = 36.dp)
-                ) {
+                Surface(onClick = onPickModel, enabled = !state.busy, shape = RoundedCornerShape(10.dp), color = Color.Transparent, modifier = Modifier.heightIn(min = 36.dp)) {
                     Row(Modifier.padding(start = 6.dp, end = 4.dp).heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(activeModelName, color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false))
+                        Text(activeModelName, color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Icon(Icons.Outlined.ExpandMore, tr(R.string.decision_choose_model), tint = OmniColors.Muted, modifier = Modifier.padding(start = 2.dp).size(18.dp))
                     }
                 }

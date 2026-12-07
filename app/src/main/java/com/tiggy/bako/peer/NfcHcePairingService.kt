@@ -20,9 +20,7 @@ object NfcPairingPayloadHolder {
  * Pure-Kotlin NFC Forum Type 4 Tag (T4T v2.0) APDU state machine emulating an NDEF URI record
  * (`bako://connect?...`) so another Android phone can tap-to-pair without Android Beam.
  */
-class NfcType4TagEmulator(
-    private val uriProvider: () -> String?
-) {
+class NfcType4TagEmulator(private val uriProvider: () -> String?) {
     private enum class SelectedFile { None, Application, CapabilityContainer, NdefFile }
     private var selected: SelectedFile = SelectedFile.None
     private var cachedNdefFile: ByteArray = ByteArray(2)
@@ -58,8 +56,7 @@ class NfcType4TagEmulator(
         return SW_INS_NOT_SUPPORTED
     }
     companion object {
-        val NDEF_AID = byteArrayOf(0xD2.toByte(), 0x76, 0x00, 0x00, 0x85.toByte(), 0x01, 0x01); val CC_FILE_ID = byteArrayOf(0xE1.toByte(), 0x03)
-        val NDEF_FILE_ID = byteArrayOf(0xE1.toByte(), 0x04)
+        val NDEF_AID = byteArrayOf(0xD2.toByte(), 0x76, 0x00, 0x00, 0x85.toByte(), 0x01, 0x01); val CC_FILE_ID = byteArrayOf(0xE1.toByte(), 0x03); val NDEF_FILE_ID = byteArrayOf(0xE1.toByte(), 0x04)
         // NFC Forum Type 4 Tag v2.0 Capability Container (15 bytes, read-only NDEF file up to 1024 bytes)
         val CC_FILE_BYTES = byteArrayOf(
             0x00, 0x0F, // CCLEN = 15
@@ -97,12 +94,10 @@ class NfcType4TagEmulator(
                 ByteArray(7 + payloadLen).apply {
                     this[0] = 0xC1.toByte() // SR=0 (32-bit payload length)
                     this[1] = 0x01; this[2] = ((payloadLen ushr 24) and 0xFF).toByte(); this[3] = ((payloadLen ushr 16) and 0xFF).toByte()
-                    this[4] = ((payloadLen ushr 8) and 0xFF).toByte(); this[5] = (payloadLen and 0xFF).toByte(); this[6] = 0x55; this[7] = 0x00
-                    System.arraycopy(uriBytes, 0, this, 8, uriBytes.size)
+                    this[4] = ((payloadLen ushr 8) and 0xFF).toByte(); this[5] = (payloadLen and 0xFF).toByte(); this[6] = 0x55; this[7] = 0x00; System.arraycopy(uriBytes, 0, this, 8, uriBytes.size)
                 }
             }
-            val nlen = record.size
-            return ByteArray(2 + nlen).apply { this[0] = ((nlen ushr 8) and 0xFF).toByte(); this[1] = (nlen and 0xFF).toByte(); System.arraycopy(record, 0, this, 2, nlen) }
+            val nlen = record.size; return ByteArray(2 + nlen).apply { this[0] = ((nlen ushr 8) and 0xFF).toByte(); this[1] = (nlen and 0xFF).toByte(); System.arraycopy(record, 0, this, 2, nlen) }
         }
     }
 }
@@ -112,8 +107,6 @@ class NfcType4TagEmulator(
  */
 class NfcHcePairingService : HostApduService() {
     private val emulator = NfcType4TagEmulator { NfcPairingPayloadHolder.activeUri.value }
-    override fun processCommandApdu(commandApdu: ByteArray?, extras: Bundle?): ByteArray {
-        val cmd = commandApdu ?: return NfcType4TagEmulator.SW_WRONG_LENGTH; return emulator.processCommand(cmd)
-    }
+    override fun processCommandApdu(commandApdu: ByteArray?, extras: Bundle?): ByteArray { val cmd = commandApdu ?: return NfcType4TagEmulator.SW_WRONG_LENGTH; return emulator.processCommand(cmd) }
     override fun onDeactivated(reason: Int) { emulator.reset() }
 }

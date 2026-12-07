@@ -8,30 +8,17 @@ import java.util.UUID
 /**
  * Zero-dependency local TTS families compiled into unified `libyue2_jni.so` (`audio.cpp`).
  */
-enum class SpeechFamily(
-    val wire: String,
-    val displayName: String,
-    val supportsClone: Boolean,
-    val supportsDesign: Boolean,
-    val requiresReferenceForTts: Boolean = false,
-    val supportsEmotionControls: Boolean = false,
-    val supportsDialectControls: Boolean = false,
-    val supportsBasicControls: Boolean = false,
-    val defaultLanguages: List<String> = listOf("auto"),
-    val builtInVoices: List<String> = emptyList()
-) {
+enum class SpeechFamily(val wire: String, val displayName: String, val supportsClone: Boolean, val supportsDesign: Boolean, val requiresReferenceForTts: Boolean = false, val supportsEmotionControls: Boolean = false,
+    val supportsDialectControls: Boolean = false, val supportsBasicControls: Boolean = false, val defaultLanguages: List<String> = listOf("auto"), val builtInVoices: List<String> = emptyList()) {
     Ming3Tts(wire = "ming3_tts", displayName = "Ming-3.0-tts 0.5B", supportsClone = true, supportsDesign = true, supportsEmotionControls = true, supportsDialectControls = true,
-        supportsBasicControls = true, defaultLanguages = listOf("auto", "zh", "en", "ja", "ko", "de", "fr", "es"),
-        builtInVoices = listOf("US_Emma", "US_James", "UK_George", "UK_Charlotte")),
+        supportsBasicControls = true, defaultLanguages = listOf("auto", "zh", "en", "ja", "ko", "de", "fr", "es"), builtInVoices = listOf("US_Emma", "US_James", "UK_George", "UK_Charlotte")),
     MossTtsNano(wire = "moss_tts_nano", displayName = "MOSS-TTS-Nano 100M", supportsClone = true, supportsDesign = false, defaultLanguages = listOf("auto")),
     MossTtsLocal(wire = "moss_tts_local", displayName = "MOSS-TTS-Local v1.5", supportsClone = true, supportsDesign = false, defaultLanguages = listOf("auto")),
     BreezeTts(wire = "breeze_tts", displayName = "Breeze TTS 2", supportsClone = true, supportsDesign = true, defaultLanguages = listOf("auto", "zh", "en")),
     VoxCpm2(wire = "voxcpm2", displayName = "VoxCPM2", supportsClone = true, supportsDesign = true, defaultLanguages = listOf("auto")),
-    Qwen3Tts(wire = "qwen3_tts", displayName = "Qwen3-TTS 12Hz", supportsClone = true, supportsDesign = true,
-        defaultLanguages = listOf("auto", "zh", "en", "ja", "ko", "de", "fr", "ru", "pt", "es", "it"),
+    Qwen3Tts(wire = "qwen3_tts", displayName = "Qwen3-TTS 12Hz", supportsClone = true, supportsDesign = true, defaultLanguages = listOf("auto", "zh", "en", "ja", "ko", "de", "fr", "ru", "pt", "es", "it"),
         builtInVoices = listOf("vivian", "serena", "ryan", "aiden", "dylan", "eric", "uncle_fu", "ono_anna", "sohee")),
-    GradiumPhonon(wire = "gradium_phonon", displayName = "Phonon 31M", supportsClone = false, supportsDesign = false, defaultLanguages = listOf("en"), builtInVoices = listOf("default")
-        ),
+    GradiumPhonon(wire = "gradium_phonon", displayName = "Phonon 31M", supportsClone = false, supportsDesign = false, defaultLanguages = listOf("en"), builtInVoices = listOf("default")),
     PocketTts(wire = "pocket_tts", displayName = "PocketTTS", supportsClone = true, supportsDesign = false, defaultLanguages = listOf("en", "fr", "de", "it", "pt", "es"));
     companion object {
         fun fromWire(value: String?): SpeechFamily = entries.firstOrNull { it.wire.equals(value, ignoreCase = true) } ?: Ming3Tts
@@ -115,19 +102,8 @@ data class SpeechSettings(
     }
 }
 
-data class SpeechClip(
-    val id: String = UUID.randomUUID().toString(),
-    val text: String,
-    val modelLabel: String,
-    val familyWire: String = SpeechFamily.Ming3Tts.wire,
-    val mode: SpeechTaskMode = SpeechTaskMode.Speak,
-    val voiceSummary: String = "",
-    val audioPath: String,
-    val durationSec: Float,
-    val sampleRate: Int = 44100,
-    val elapsedSec: Float = 0f,
-    val createdAt: Long = System.currentTimeMillis()
-) {
+data class SpeechClip(val id: String = UUID.randomUUID().toString(), val text: String, val modelLabel: String, val familyWire: String = SpeechFamily.Ming3Tts.wire, val mode: SpeechTaskMode = SpeechTaskMode.Speak,
+    val voiceSummary: String = "", val audioPath: String, val durationSec: Float, val sampleRate: Int = 44100, val elapsedSec: Float = 0f, val createdAt: Long = System.currentTimeMillis()) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("text", text); put("modelLabel", modelLabel); put("familyWire", familyWire); put("mode", mode.name); put("voiceSummary", voiceSummary)
         put("audioPath", audioPath); put("durationSec", durationSec.toDouble()); put("sampleRate", sampleRate); put("elapsedSec", elapsedSec.toDouble()); put("createdAt", createdAt)
@@ -161,14 +137,8 @@ data class SpeechJob(
 }
 
 /** A locally saved voice-cloning reference sample (live recorded or imported) for 1-tap reuse. */
-data class SpeechVoiceProfile(
-    val id: String = UUID.randomUUID().toString(),
-    val name: String,
-    val audioPath: String,
-    val referenceText: String = "",
-    val durationSec: Float = 0f,
-    val createdAt: Long = System.currentTimeMillis()
-) {
+data class SpeechVoiceProfile(val id: String = UUID.randomUUID().toString(), val name: String, val audioPath: String, val referenceText: String = "", val durationSec: Float = 0f,
+    val createdAt: Long = System.currentTimeMillis()) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("name", name); put("audioPath", audioPath); put("referenceText", referenceText); put("durationSec", durationSec.toDouble()); put("createdAt", createdAt)
     }
@@ -178,15 +148,11 @@ data class SpeechVoiceProfile(
             val path = json.optString("audioPath").trim(); val name = json.optString("name").trim()
             if (path.isEmpty() || name.isEmpty()) return null
             return SpeechVoiceProfile(id = json.optString("id").ifBlank { UUID.randomUUID().toString() }, name = name.take(40), audioPath = path,
-                referenceText = json.optString("referenceText").take(800), durationSec = json.optDouble("durationSec", 0.0).toFloat().coerceAtLeast(0f),
-                createdAt = json.optLong("createdAt", System.currentTimeMillis()))
+                referenceText = json.optString("referenceText").take(800), durationSec = json.optDouble("durationSec", 0.0).toFloat().coerceAtLeast(0f), createdAt = json.optLong("createdAt", System.currentTimeMillis()))
         }
         fun parseList(raw: String?): List<SpeechVoiceProfile> {
             if (raw.isNullOrBlank()) return emptyList()
-            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-            return (0 until arr.length()).mapNotNull { i ->
-                arr.optJSONObject(i)?.let(::fromJson)
-            }.take(MAX_PROFILES)
+            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList(); return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::fromJson) }.take(MAX_PROFILES)
         }
         fun serializeList(profiles: List<SpeechVoiceProfile>): String = JSONArray().apply { profiles.take(MAX_PROFILES).forEach { put(it.toJson()) } }.toString()
     }
@@ -198,7 +164,6 @@ data class VoiceClonePrompt(val id: String, val script: String, val sampleCloneT
 object VoiceClonePrompts {
     val Presets: List<VoiceClonePrompt> = listOf(VoiceClonePrompt(id = "zh_natural", script = "今天的微风很舒服，我刚刚泡了一杯热茶，窗外的光线柔和地洒在桌面上，一切都很安静。",
         sampleCloneText = "你好，这是我在手机本地刚刚克隆出来的声音，全程离线完成，听起来自然吗？"), VoiceClonePrompt(id = "zh_broadcast", script = "欢迎使用离线语音克隆功能，声音特征完全在手机本地实时提取，不需要上传任何个人录音。",
-        sampleCloneText = "各位听众大家好，现在由我的本地克隆音色为你播报今日要点，清晰稳定且零延迟上传。"), VoiceClonePrompt(id = "en_balanced",
-        script = "The morning light felt calm and crisp as I read a few clear sentences to capture my natural voice.",
+        sampleCloneText = "各位听众大家好，现在由我的本地克隆音色为你播报今日要点，清晰稳定且零延迟上传。"), VoiceClonePrompt(id = "en_balanced", script = "The morning light felt calm and crisp as I read a few clear sentences to capture my natural voice.",
         sampleCloneText = "Hello! This voice was cloned locally right on my phone in seconds, completely offline."), VoiceClonePrompt(id = "free", script = "", sampleCloneText = ""))
 }

@@ -47,24 +47,12 @@ data class MusicSettings(
         fun fromJson(o: JSONObject): MusicSettings = MusicSettings(title = o.optString("title", ""), style = o.optString("style", ""), lyrics = o.optString("lyrics", ""),
             bpm = o.optInt("bpm", 112).coerceIn(50, 220), cotMode = runCatching { CoTMode.valueOf(o.optString("cotMode")) }.getOrDefault(CoTMode.Melody), seed = o.optLong("seed", 42L),
             targetDurationSec = o.optInt("targetDurationSec", 30).coerceIn(10, 240), odeSteps = o.optInt("odeSteps", 8).coerceIn(4, 32),
-            guidanceScale = o.optDouble("guidanceScale", 1.0).toFloat(), useVulkan = o.optBoolean("useVulkan", false), threads = o.optInt("threads", 6).coerceIn(2, 8),
-            modelId = o.optString("modelId", ""))
+            guidanceScale = o.optDouble("guidanceScale", 1.0).toFloat(), useVulkan = o.optBoolean("useVulkan", false), threads = o.optInt("threads", 6).coerceIn(2, 8), modelId = o.optString("modelId", ""))
     }
 }
 
-data class MusicTrack(
-    val id: String = UUID.randomUUID().toString(),
-    val title: String,
-    val style: String,
-    val lyrics: String,
-    val cotMode: CoTMode,
-    val abcScore: String? = null,
-    val audioPath: String,
-    val durationSec: Float,
-    val sampleRate: Int = 0,
-    val bpm: Int = 112,
-    val createdAt: Long = System.currentTimeMillis()
-) {
+data class MusicTrack(val id: String = UUID.randomUUID().toString(), val title: String, val style: String, val lyrics: String, val cotMode: CoTMode, val abcScore: String? = null, val audioPath: String,
+    val durationSec: Float, val sampleRate: Int = 0, val bpm: Int = 112, val createdAt: Long = System.currentTimeMillis()) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("title", title); put("style", style); put("lyrics", lyrics); put("cotMode", cotMode.name); put("abcScore", abcScore ?: ""); put("audioPath", audioPath)
         put("durationSec", durationSec.toDouble()); put("sampleRate", sampleRate); put("bpm", bpm); put("createdAt", createdAt)

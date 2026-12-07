@@ -27,10 +27,7 @@ import java.util.UUID
  * executing inside the isolated `:engine` process. Supports built-in Ming-3.0-tts-0.5B plus
  * community Hub TTS GGUFs (MOSS-TTS-Nano, Breeze TTS 2, VoxCPM2, Qwen3-TTS, Phonon 31M, PocketTTS).
  */
-class SpeechEngine(
-    private val context: Context,
-    private val hubModels: InstalledHubModelsRepository = InstalledHubModelsRepository.get(context)
-) : AutoCloseable {
+class SpeechEngine(private val context: Context, private val hubModels: InstalledHubModelsRepository = InstalledHubModelsRepository.get(context)) : AutoCloseable {
     private var mediaPlayer: MediaPlayer? = null
     private var preparing = false
     private val handler = Handler(Looper.getMainLooper())
@@ -95,15 +92,12 @@ class SpeechEngine(
         }
         releasePlayer(); _activeClip.value = clip; _currentPositionMs.value = 0; _durationMs.value = (clip.durationSec * 1000f).toInt()
         try {
-            val player = MediaPlayer(); mediaPlayer = player
-            player.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setUsage(AudioAttributes.USAGE_MEDIA).build())
+            val player = MediaPlayer(); mediaPlayer = player; player.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setUsage(AudioAttributes.USAGE_MEDIA).build())
             player.setDataSource(file.absolutePath)
             player.setOnPreparedListener { prepared ->
                 if (mediaPlayer !== prepared) return@setOnPreparedListener
                 preparing = false; prepared.start(); _isPlaying.value = true; _durationMs.value = prepared.duration; handler.post(progressUpdater)
-                onCompletion?.let { completion ->
-                    prepared.setOnCompletionListener { _isPlaying.value = false; _currentPositionMs.value = 0; handler.removeCallbacks(progressUpdater); completion() }
-                }
+                onCompletion?.let { completion -> prepared.setOnCompletionListener { _isPlaying.value = false; _currentPositionMs.value = 0; handler.removeCallbacks(progressUpdater); completion() } }
             }
             player.setOnCompletionListener { _isPlaying.value = false; _currentPositionMs.value = 0; handler.removeCallbacks(progressUpdater) }
             player.setOnErrorListener { failed, _, _ ->
@@ -191,10 +185,7 @@ class SpeechEngine(
             tempIn.delete()
         }
     }
-    suspend fun executeSynthesis(
-        settings: SpeechSettings,
-        onUpdate: (EngineUpdate) -> Unit
-    ): SpeechClip = withContext(Dispatchers.IO) {
+    suspend fun executeSynthesis(settings: SpeechSettings, onUpdate: (EngineUpdate) -> Unit): SpeechClip = withContext(Dispatchers.IO) {
         cancelRequested = false; currentCoroutineContext().ensureActive(); settings.validate(); val missing = missingComponents(settings.modelId)
         if (missing.isNotEmpty()) { throw IOException("本机语音模型缺少：${missing.joinToString("、")}") }
         val resolved = resolveTarget(settings.modelId); val requiredRam = (resolved.modelBytes * 1.45).toLong().coerceIn(1_200_000_000L, 8_000_000_000L)
@@ -202,8 +193,7 @@ class SpeechEngine(
             requiredAvailRamBytes = (requiredRam * 0.42).toLong().coerceAtLeast(800_000_000L), taskLabel = resolved.label)
         if (memCheck.warning && !memCheck.message.isNullOrBlank()) { onUpdate(EngineUpdate(null, memCheck.message)) }
         val clipId = "${resolved.family.wire}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"; val outputFile = File(speechDir, "$clipId.wav")
-        val partialFile = File(speechDir, "$clipId.part.wav"); val workDir = File(context.cacheDir, "speech-$clipId"); val worker = InferenceWorkerClient(context)
-        val startedMs = System.currentTimeMillis()
+        val partialFile = File(speechDir, "$clipId.part.wav"); val workDir = File(context.cacheDir, "speech-$clipId"); val worker = InferenceWorkerClient(context); val startedMs = System.currentTimeMillis()
         try {
             if (!workDir.mkdirs()) throw IOException("无法创建语音临时目录")
             val refFile = settings.referenceAudioPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
@@ -215,12 +205,7 @@ class SpeechEngine(
             onUpdate(EngineUpdate(progress = null, stage = "正在加载 ${resolved.label}", log = "${resolved.label} · $accelLabel · ${settings.threads} 线程")); activeWorker = worker
             if (cancelRequested) throw CancellationException("已取消语音合成")
             val parser = SpeechProgressParser(); val tailLock = Any(); var outputTail = ""
-            val exitCode = worker.run(
-                jobId = clipId,
-                engine = InferenceWorkerProtocol.ENGINE_YUE2,
-                args = command,
-                workDir = workDir.absolutePath
-            ) { chunk ->
+            val exitCode = worker.run(jobId = clipId, engine = InferenceWorkerProtocol.ENGINE_YUE2, args = command, workDir = workDir.absolutePath) { chunk ->
                 synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); parser.feed(chunk).forEach { ev -> dispatchSpeechEvent(ev, onUpdate) } }
             }
             synchronized(tailLock) { parser.finish().forEach { ev -> dispatchSpeechEvent(ev, onUpdate) } }; currentCoroutineContext().ensureActive()
@@ -236,9 +221,7 @@ class SpeechEngine(
             val clip = SpeechClip(id = clipId, text = settings.text.trim(), modelLabel = resolved.label, familyWire = resolved.family.wire, mode = settings.mode,
                 voiceSummary = voiceSummary, audioPath = outputFile.absolutePath, durationSec = info.durationSec, sampleRate = info.sampleRate.takeIf { it > 0 } ?: 44100,
                 elapsedSec = elapsedSec, createdAt = System.currentTimeMillis())
-            saveMetadata(clip)
-            onUpdate(EngineUpdate(progress = 1f, stage = "语音已生成", log = "${String.format(Locale.US, "%.1f", info.durationSec)} 秒 · 用时 ${String.format(Locale.US, "%.1f", elapsedSec)} 秒")
-                )
+            saveMetadata(clip); onUpdate(EngineUpdate(progress = 1f, stage = "语音已生成", log = "${String.format(Locale.US, "%.1f", info.durationSec)} 秒 · 用时 ${String.format(Locale.US, "%.1f", elapsedSec)} 秒"))
             clip
         } catch (error: Throwable) {
             if (cancelRequested) throw CancellationException("已取消语音合成") else throw error
@@ -247,9 +230,7 @@ class SpeechEngine(
         }
     }
     fun preloadClips(): List<SpeechClip> {
-        val files = speechDir.listFiles { file ->
-            file.isFile && file.extension.lowercase(Locale.ROOT) in AUDIO_EXTENSIONS
-        }.orEmpty()
+        val files = speechDir.listFiles { file -> file.isFile && file.extension.lowercase(Locale.ROOT) in AUDIO_EXTENSIONS }.orEmpty()
         return files.mapNotNull { file ->
             val restored = runCatching { SpeechClip.fromJson(JSONObject(metadataFile(file).readText())) }.getOrNull(); val info = readAudioInfo(file)
             if (!info.valid) return@mapNotNull null
@@ -266,14 +247,12 @@ class SpeechEngine(
     private fun resolveTarget(modelId: String): ResolvedSpeechTarget {
         if (modelId.isBlank()) {
             val file = File(builtInModelDir, MING3_BUILT_IN_MODEL_FILE)
-            return ResolvedSpeechTarget(family = SpeechFamily.Ming3Tts, modelPath = file, label = "Ming-3.0-tts 0.5B",
-                modelBytes = file.length().takeIf { it > 0L } ?: MING3_BUILT_IN_MODEL_BYTES)
+            return ResolvedSpeechTarget(family = SpeechFamily.Ming3Tts, modelPath = file, label = "Ming-3.0-tts 0.5B", modelBytes = file.length().takeIf { it > 0L } ?: MING3_BUILT_IN_MODEL_BYTES)
         }
         val hubModel = hubModels.find(modelId)?.takeIf { it.type == HubModelType.SpeechTts }
             ?: throw IOException("所选语音模型不存在，请重新下载")
         val family = resolveHubSpeechFamily(hubModel); val entry = hubModels.entryFile(hubModel)
-        return ResolvedSpeechTarget(family = family, modelPath = entry, label = hubModel.name, modelBytes = hubModel.totalBytes.coerceAtLeast(entry.length()),
-            qwenVariant = hubModel.metadata["qwenVariant"])
+        return ResolvedSpeechTarget(family = family, modelPath = entry, label = hubModel.name, modelBytes = hubModel.totalBytes.coerceAtLeast(entry.length()), qwenVariant = hubModel.metadata["qwenVariant"])
     }
     private fun resolveHubSpeechFamily(model: InstalledHubModel): SpeechFamily {
         val explicit = model.metadata["family"]
@@ -301,8 +280,7 @@ class SpeechEngine(
         when (event.stage) {
             SpeechStage.Loading -> Unit; SpeechStage.Reference -> onUpdate(EngineUpdate(0.12f, "正在编码参考音色"))
             SpeechStage.Synthesizing -> {
-                val count = event.chunkCount ?: 0; val idx = event.chunkIndex ?: 0
-                val p = if (count > 0 && idx > 0) (0.15f + 0.65f * ((idx - 1).toFloat() / count.toFloat())).coerceIn(0.15f, 0.80f) else null
+                val count = event.chunkCount ?: 0; val idx = event.chunkIndex ?: 0; val p = if (count > 0 && idx > 0) (0.15f + 0.65f * ((idx - 1).toFloat() / count.toFloat())).coerceIn(0.15f, 0.80f) else null
                 val label = if (count > 1 && idx > 0) "正在合成第 $idx/$count 段语音" else "正在合成语音"; onUpdate(EngineUpdate(p, label, if (sec.isNotEmpty()) "预处理完成$sec" else null))
             }
             SpeechStage.Decoding -> onUpdate(EngineUpdate(0.85f, "正在解码高保真波形", if (sec.isNotEmpty()) "声学生成完成$sec" else null))
@@ -310,9 +288,7 @@ class SpeechEngine(
         }
     }
     private fun queryDisplayName(uri: Uri): String? = runCatching {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null
-        }
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null }
     }.getOrNull()
     /**
      * Decodes any Android-supported audio container via `MediaExtractor` + `MediaCodec` into a
@@ -355,13 +331,11 @@ class SpeechEngine(
                         val outBuf = codec.getOutputBuffer(outIdx)
                         if (outBuf != null && bufferInfo.size > 0) {
                             outBuf.position(bufferInfo.offset); outBuf.limit(bufferInfo.offset + bufferInfo.size); val chunk = ByteArray(bufferInfo.size); outBuf.get(chunk)
-                            val frames = chunk.size / (2 * channels); val remaining = (maxMonoSamples - monoSamplesWritten).coerceAtLeast(0L).toInt()
-                            val takeFrames = minOf(frames, remaining)
+                            val frames = chunk.size / (2 * channels); val remaining = (maxMonoSamples - monoSamplesWritten).coerceAtLeast(0L).toInt(); val takeFrames = minOf(frames, remaining)
                             if (channels == 1) {
                                 pcmOut.write(chunk, 0, takeFrames * 2)
                             } else {
-                                val src = ByteBuffer.wrap(chunk).order(ByteOrder.LITTLE_ENDIAN); val mono = ByteArray(takeFrames * 2)
-                                val dst = ByteBuffer.wrap(mono).order(ByteOrder.LITTLE_ENDIAN)
+                                val src = ByteBuffer.wrap(chunk).order(ByteOrder.LITTLE_ENDIAN); val mono = ByteArray(takeFrames * 2); val dst = ByteBuffer.wrap(mono).order(ByteOrder.LITTLE_ENDIAN)
                                 for (f in 0 until takeFrames) {
                                     var sum = 0
                                     for (c in 0 until channels) sum += src.short.toInt()
@@ -376,8 +350,7 @@ class SpeechEngine(
                     }
                 }
             }
-            val pcmBytes = pcmOut.toByteArray(); require(pcmBytes.size >= sampleRate / 2) { "参考音频过短（请提供至少 1 秒清晰人声）" }
-            writePcm16Wav(outputWav, pcmBytes, sampleRate = sampleRate, channels = 1)
+            val pcmBytes = pcmOut.toByteArray(); require(pcmBytes.size >= sampleRate / 2) { "参考音频过短（请提供至少 1 秒清晰人声）" }; writePcm16Wav(outputWav, pcmBytes, sampleRate = sampleRate, channels = 1)
         } finally {
             runCatching { codec?.stop() }; runCatching { codec?.release() }; runCatching { extractor.release() }
         }
@@ -389,9 +362,7 @@ class SpeechEngine(
             putShort(1) // PCM
             putShort(channels.toShort()); putInt(sampleRate); putInt(byteRate); putShort(blockAlign); putShort(16); put("data".toByteArray(Charsets.US_ASCII)); putInt(pcm16.size)
         }.array()
-        FileOutputStream(dest).use { out ->
-            out.write(header); out.write(pcm16)
-        }
+        FileOutputStream(dest).use { out -> out.write(header); out.write(pcm16) }
     }
     private fun readAudioInfo(file: File): AudioInfo = runCatching {
         val retriever = MediaMetadataRetriever()
@@ -410,24 +381,15 @@ class SpeechEngine(
         }
     }.getOrDefault(AudioInfo())
     private fun saveMetadata(clip: SpeechClip) {
-        val audio = File(clip.audioPath); val target = metadataFile(audio); val partial = File(audio.parentFile, "${audio.nameWithoutExtension}.json.part")
-        partial.writeText(clip.toJson().toString())
+        val audio = File(clip.audioPath); val target = metadataFile(audio); val partial = File(audio.parentFile, "${audio.nameWithoutExtension}.json.part"); partial.writeText(clip.toJson().toString())
         if (target.exists() && !target.delete()) throw IOException("无法更新语音元数据")
         if (!partial.renameTo(target)) throw IOException("无法保存语音元数据")
     }
     private fun metadataFile(audio: File) = File(audio.parentFile, "${audio.nameWithoutExtension}.json")
     /** Imports a speech WAV produced by a remote Bako peer into local persistent speech clips. */
-    fun importRemoteClip(
-        sourceFile: File,
-        text: String,
-        modelLabel: String,
-        mode: SpeechTaskMode,
-        voiceSummary: String,
-        elapsedSec: Float
-    ): SpeechClip {
+    fun importRemoteClip(sourceFile: File, text: String, modelLabel: String, mode: SpeechTaskMode, voiceSummary: String, elapsedSec: Float): SpeechClip {
         speechDir.mkdirs(); val id = "speech_${UUID.randomUUID().toString().replace("-", "").take(10)}"
-        val ext = sourceFile.extension.lowercase().takeIf { it in AUDIO_EXTENSIONS } ?: "wav"; val dest = File(speechDir, "$id.$ext"); sourceFile.copyTo(dest, overwrite = true)
-        val info = readAudioInfo(dest)
+        val ext = sourceFile.extension.lowercase().takeIf { it in AUDIO_EXTENSIONS } ?: "wav"; val dest = File(speechDir, "$id.$ext"); sourceFile.copyTo(dest, overwrite = true); val info = readAudioInfo(dest)
         val clip = SpeechClip(id = id, text = text, modelLabel = modelLabel, mode = mode, voiceSummary = voiceSummary, audioPath = dest.absolutePath, durationSec = info.durationSec,
             sampleRate = info.sampleRate.takeIf { it > 0 } ?: 44100, elapsedSec = elapsedSec)
         runCatching { saveMetadata(clip) }; return clip

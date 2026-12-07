@@ -46,10 +46,7 @@ data class SpeechUiState(
     val savedProfiles: List<SpeechVoiceProfile> = emptyList()
 )
 
-class SpeechViewModel(
-    application: Application,
-    private val coordinator: LocalInferenceCoordinator = LocalInferenceCoordinator.shared
-) : AndroidViewModel(application) {
+class SpeechViewModel(application: Application, private val coordinator: LocalInferenceCoordinator = LocalInferenceCoordinator.shared) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("omni_speech_settings", Context.MODE_PRIVATE)
     private val hubRepo = InstalledHubModelsRepository.get(application)
     private val builtInRepo = PackagedModelRepository(context = application, assetName = "ming3_tts.json", dirRelativePath = "models/ming3_tts", displayName = "Ming-3.0-tts 0.5B")
@@ -73,38 +70,23 @@ class SpeechViewModel(
             hubRepo.models.collect { all ->
                 val ttsModels = all.filter { it.type == HubModelType.SpeechTts }
                 _state.update { cur ->
-                    val validSelection = cur.settings.modelId.isBlank() || ttsModels.any { it.id == cur.settings.modelId }
-                    val nextSettings = if (validSelection) cur.settings else cur.settings.copy(modelId = "")
-                    cur.copy(settings = nextSettings, customModels = ttsModels, activeFamily = engine.resolveFamily(nextSettings.modelId),
-                        activeQwenVariant = engine.resolveQwenVariant(nextSettings.modelId))
+                    val validSelection = cur.settings.modelId.isBlank() || ttsModels.any { it.id == cur.settings.modelId }; val nextSettings = if (validSelection) cur.settings else cur.settings.copy(modelId = "")
+                    cur.copy(settings = nextSettings, customModels = ttsModels, activeFamily = engine.resolveFamily(nextSettings.modelId), activeQwenVariant = engine.resolveQwenVariant(nextSettings.modelId))
                 }
             }
         }
-        viewModelScope.launch {
-            ModelDownloadManager.state.collect { dl ->
-                if (dl.revision > 0) refreshBuiltInStatus()
-            }
-        }
+        viewModelScope.launch { ModelDownloadManager.state.collect { dl -> if (dl.revision > 0) refreshBuiltInStatus() } }
         viewModelScope.launch { engine.activeClip.collect { clip -> _state.update { it.copy(nowPlayingClip = clip) } } }
         viewModelScope.launch { engine.isPlaying.collect { playing -> _state.update { it.copy(isPlaying = playing) } } }
         viewModelScope.launch { engine.currentPositionMs.collect { pos -> _state.update { it.copy(positionMs = pos) } } }
         viewModelScope.launch { engine.durationMs.collect { dur -> _state.update { it.copy(durationMs = dur) } } }
-        viewModelScope.launch {
-            engine.playbackError.collect { err ->
-                if (!err.isNullOrBlank()) { _state.update { it.copy(error = err) }; engine.clearPlaybackError() }
-            }
-        }
+        viewModelScope.launch { engine.playbackError.collect { err -> if (!err.isNullOrBlank()) { _state.update { it.copy(error = err) }; engine.clearPlaybackError() } } }
         viewModelScope.launch(Dispatchers.IO) {
-            val status = runCatching { builtInRepo.status() }.getOrNull(); val clips = runCatching { engine.preloadClips() }.getOrDefault(emptyList())
-            val curModelId = _state.value.settings.modelId
-            _state.update {
-                it.copy(builtInModelStatus = status, clips = clips, activeFamily = engine.resolveFamily(curModelId), activeQwenVariant = engine.resolveQwenVariant(curModelId))
-            }
+            val status = runCatching { builtInRepo.status() }.getOrNull(); val clips = runCatching { engine.preloadClips() }.getOrDefault(emptyList()); val curModelId = _state.value.settings.modelId
+            _state.update { it.copy(builtInModelStatus = status, clips = clips, activeFamily = engine.resolveFamily(curModelId), activeQwenVariant = engine.resolveQwenVariant(curModelId)) }
         }
     }
-    fun refreshBuiltInStatus() {
-        viewModelScope.launch(Dispatchers.IO) { val status = runCatching { builtInRepo.status() }.getOrNull(); _state.update { it.copy(builtInModelStatus = status) } }
-    }
+    fun refreshBuiltInStatus() { viewModelScope.launch(Dispatchers.IO) { val status = runCatching { builtInRepo.status() }.getOrNull(); _state.update { it.copy(builtInModelStatus = status) } } }
     fun missingComponents(modelId: String = _state.value.settings.modelId): List<String> {
         if (ComputeTargetManager.state.value.remoteHasModality("tts")) return emptyList()
         return engine.missingComponents(modelId)
@@ -155,8 +137,7 @@ class SpeechViewModel(
     }
     fun startRecordingCloneSample() {
         if (_state.value.isRecordingRef || _state.value.running) return
-        stopPreviewReferenceAudio(); engine.stopPlayback(); discardPendingRecording(); val dest = engine.createRecordedRefFile()
-        val res = refRecorder.start(dest, sampleRate = CLONE_RECORD_SAMPLE_RATE)
+        stopPreviewReferenceAudio(); engine.stopPlayback(); discardPendingRecording(); val dest = engine.createRecordedRefFile(); val res = refRecorder.start(dest, sampleRate = CLONE_RECORD_SAMPLE_RATE)
         res.onFailure { err ->
             _state.update { it.copy(error = err.message ?: "无法启动麦克风录音") }
         }.onSuccess {
@@ -181,8 +162,7 @@ class SpeechViewModel(
     }
     fun cancelRecordingCloneSample() { viewModelScope.launch { refRecorder.cancel() } }
     fun discardPendingRecording() {
-        stopPreviewReferenceAudio(); val pending = _state.value.pendingRecordedPath
-        val inUse = _state.value.settings.referenceAudioPath == pending || _state.value.savedProfiles.any { it.audioPath == pending }
+        stopPreviewReferenceAudio(); val pending = _state.value.pendingRecordedPath; val inUse = _state.value.settings.referenceAudioPath == pending || _state.value.savedProfiles.any { it.audioPath == pending }
         _state.update { it.copy(pendingRecordedPath = "", pendingRecordedDurationSec = 0f) }
         if (pending.isNotBlank() && !inUse) { viewModelScope.launch(Dispatchers.IO) { runCatching { File(pending).delete() } } }
     }
@@ -208,31 +188,21 @@ class SpeechViewModel(
         }
     }
     fun stopPreviewReferenceAudio() {
-        refPreviewPlayer?.let { p ->
-            runCatching { if (p.isPlaying) p.stop() }; runCatching { p.release() }
-        }
+        refPreviewPlayer?.let { p -> runCatching { if (p.isPlaying) p.stop() }; runCatching { p.release() } }
         refPreviewPlayer = null; _state.update { it.copy(previewingRefPath = null) }
     }
-    fun applyRecordedCloneSample(
-        referenceText: String,
-        profileName: String = "",
-        saveAsProfile: Boolean = false,
-        defaultSampleText: String = "",
-        startImmediately: Boolean = false
-    ) {
+    fun applyRecordedCloneSample(referenceText: String, profileName: String = "", saveAsProfile: Boolean = false, defaultSampleText: String = "", startImmediately: Boolean = false) {
         stopPreviewReferenceAudio(); val snap = _state.value; val path = snap.pendingRecordedPath
         if (path.isBlank() || !File(path).isFile) return
         val cleanRefText = referenceText.trim().take(800); val durLabel = String.format(java.util.Locale.US, "%.1fs", snap.pendingRecordedDurationSec)
-        val label = profileName.trim().take(40).ifBlank { "现场录音 ($durLabel)" }; val oldPath = snap.settings.referenceAudioPath
-        val oldKeptByProfile = snap.savedProfiles.any { it.audioPath == oldPath }
+        val label = profileName.trim().take(40).ifBlank { "现场录音 ($durLabel)" }; val oldPath = snap.settings.referenceAudioPath; val oldKeptByProfile = snap.savedProfiles.any { it.audioPath == oldPath }
         if (saveAsProfile) {
             val profile = SpeechVoiceProfile(name = label, audioPath = path, referenceText = cleanRefText, durationSec = snap.pendingRecordedDurationSec)
             persistProfiles((listOf(profile) + snap.savedProfiles).take(SpeechVoiceProfile.MAX_PROFILES))
         }
         val nextText = if (snap.settings.text.isBlank() && defaultSampleText.isNotBlank()) { defaultSampleText } else { snap.settings.text }
         updateSettings { cur ->
-            cur.copy(mode = if (_state.value.activeFamily.supportsClone) SpeechTaskMode.Clone else cur.mode, referenceAudioPath = path, referenceAudioLabel = label,
-                referenceText = cleanRefText, text = nextText)
+            cur.copy(mode = if (_state.value.activeFamily.supportsClone) SpeechTaskMode.Clone else cur.mode, referenceAudioPath = path, referenceAudioLabel = label, referenceText = cleanRefText, text = nextText)
         }
         _state.update { it.copy(pendingRecordedPath = "", pendingRecordedDurationSec = 0f) }
         if (oldPath.isNotBlank() && oldPath != path && !oldKeptByProfile) { viewModelScope.launch(Dispatchers.IO) { runCatching { File(oldPath).delete() } } }
@@ -268,13 +238,8 @@ class SpeechViewModel(
                 engine.prepareReferenceAudio(uri)
             }.onSuccess { (wavFile, label) ->
                 val old = _state.value.settings.referenceAudioPath
-                updateSettings { cur ->
-                    cur.copy(referenceAudioPath = wavFile.absolutePath, referenceAudioLabel = label,
-                        mode = if (_state.value.activeFamily.supportsClone) SpeechTaskMode.Clone else cur.mode)
-                }
-                if (old.isNotBlank() && old != wavFile.absolutePath && _state.value.savedProfiles.none { it.audioPath == old }) {
-                    withContext(Dispatchers.IO) { runCatching { File(old).delete() } }
-                }
+                updateSettings { cur -> cur.copy(referenceAudioPath = wavFile.absolutePath, referenceAudioLabel = label, mode = if (_state.value.activeFamily.supportsClone) SpeechTaskMode.Clone else cur.mode) }
+                if (old.isNotBlank() && old != wavFile.absolutePath && _state.value.savedProfiles.none { it.audioPath == old }) { withContext(Dispatchers.IO) { runCatching { File(old).delete() } } }
                 _state.update { it.copy(importingRef = false) }
             }.onFailure { err ->
                 _state.update { it.copy(importingRef = false, error = err.message ?: "参考音频解码失败") }
@@ -284,8 +249,7 @@ class SpeechViewModel(
     fun startSynthesis() {
         val snapshot = _state.value
         if (snapshot.running) return
-        val settings = snapshot.settings; val modelLabel = currentModelLabel(snapshot)
-        launchSynthesis(settings = settings, modelLabel = modelLabel, clearDraft = true, autoPlay = true, chatMsgId = null)
+        val settings = snapshot.settings; val modelLabel = currentModelLabel(snapshot); launchSynthesis(settings = settings, modelLabel = modelLabel, clearDraft = true, autoPlay = true, chatMsgId = null)
     }
     /**
      * Synthesizes and immediately plays an assistant reply from the Chat workspace using whichever
@@ -316,14 +280,7 @@ class SpeechViewModel(
     /**
      * Synthesizes & plays text using an active companion pet's bound Ming-3 voice / emotion / cloned voice profile.
      */
-    fun speakWithPetVoice(
-        messageId: String,
-        markdownContent: String,
-        voiceId: String,
-        emotion: String,
-        voiceProfileId: String = "",
-        onNotReady: () -> Unit = {}
-    ) {
+    fun speakWithPetVoice(messageId: String, markdownContent: String, voiceId: String, emotion: String, voiceProfileId: String = "", onNotReady: () -> Unit = {}) {
         val cur = _state.value
         if (cur.chatReadAloudMessageId == messageId && (cur.running || cur.isPlaying)) {
             if (cur.running) cancelSynthesis()
@@ -337,18 +294,12 @@ class SpeechViewModel(
             onNotReady()
             return
         }
-        val cloned = voiceProfileId.takeIf { it.isNotBlank() }?.let { id ->
-            cur.savedProfiles.firstOrNull { it.id == id }
-        }
-        val chosenFamily = engine.resolveFamily(chosenModelId)
+        val cloned = voiceProfileId.takeIf { it.isNotBlank() }?.let { id -> cur.savedProfiles.firstOrNull { it.id == id } }; val chosenFamily = engine.resolveFamily(chosenModelId)
         val modelLabel = if (chosenModelId.isBlank()) { "Ming-3.0-tts 0.5B" } else { cur.customModels.firstOrNull { it.id == chosenModelId }?.name ?: chosenFamily.displayName }
         val speechSettings = if (cloned != null && java.io.File(cloned.audioPath).isFile) {
             cur.settings.copy(text = cleanText, modelId = chosenModelId, mode = SpeechTaskMode.Clone, referenceAudioPath = cloned.audioPath, referenceAudioLabel = cloned.name,
                 referenceText = cloned.referenceText, emotion = emotion)
-        } else {
-            cur.settings.copy(text = cleanText, modelId = chosenModelId, mode = SpeechTaskMode.Speak, voiceId = voiceId.ifBlank { cur.settings.voiceId },
-                emotion = emotion.ifBlank { cur.settings.emotion })
-        }
+        } else { cur.settings.copy(text = cleanText, modelId = chosenModelId, mode = SpeechTaskMode.Speak, voiceId = voiceId.ifBlank { cur.settings.voiceId }, emotion = emotion.ifBlank { cur.settings.emotion }) }
         if (cur.running) cancelSynthesis()
         launchSynthesis(settings = speechSettings, modelLabel = modelLabel, clearDraft = false, autoPlay = true, chatMsgId = messageId)
     }
@@ -364,13 +315,7 @@ class SpeechViewModel(
         if (canSpeakWithoutRef("")) return ""
         return cur.customModels.firstOrNull { canSpeakWithoutRef(it.id) }?.id
     }
-    private fun launchSynthesis(
-        settings: SpeechSettings,
-        modelLabel: String,
-        clearDraft: Boolean,
-        autoPlay: Boolean,
-        chatMsgId: String?
-    ) {
+    private fun launchSynthesis(settings: SpeechSettings, modelLabel: String, clearDraft: Boolean, autoPlay: Boolean, chatMsgId: String?) {
         val validationError = runCatching { settings.validate() }.exceptionOrNull()
         if (validationError != null) {
             _state.update { it.copy(error = validationError.message) }
@@ -381,26 +326,18 @@ class SpeechViewModel(
             "${remoteState.activeRemotePeer?.deviceName ?: "远端设备"} · ${remoteState.remoteModelsFor("tts").firstOrNull()?.name ?: "远端语音"}"
         } else modelLabel
         val jobId = "speech-${UUID.randomUUID().toString().take(8)}"
-        val job = SpeechJob(id = jobId, text = settings.text.trim(), modelLabel = effectiveLabel, mode = settings.mode, state = "running",
-            stageDescription = if (remoteClient != null) "正在请求远端语音合成…" else "正在准备本机语音引擎")
+        val job = SpeechJob(id = jobId, text = settings.text.trim(), modelLabel = effectiveLabel, mode = settings.mode, state = "running", stageDescription = if (remoteClient != null) "正在请求远端语音合成…" else "正在准备本机语音引擎")
         if (clearDraft) { updateSettings(persist = false) { it.copy(text = "") } }
         _state.update { it.copy(running = true, progress = null, statusText = job.stageDescription, activeJob = job, error = null, chatReadAloudMessageId = chatMsgId) }
         synthesisJob?.cancel()
         synthesisJob = viewModelScope.launch {
-            val app = getApplication<Application>(); val keepAliveTitle = app.getString(R.string.nav_voice)
-            InferenceKeepAliveManager.begin(app, keepAliveTitle, job.stageDescription, onCancel = ::cancelSynthesis)
+            val app = getApplication<Application>(); val keepAliveTitle = app.getString(R.string.nav_voice); InferenceKeepAliveManager.begin(app, keepAliveTitle, job.stageDescription, onCancel = ::cancelSynthesis)
             try {
                 val clip = if (remoteClient != null) {
                     val startedMs = System.currentTimeMillis(); val remoteTtsModel = remoteState.remoteModelsFor("tts").firstOrNull()?.id.orEmpty()
                     val refFile = settings.referenceAudioPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
-                    val artifact = remoteClient.synthesizeSpeech(
-                        text = settings.text.trim(),
-                        requestedModelId = remoteTtsModel,
-                        voiceId = settings.voiceId,
-                        language = settings.language,
-                        referenceAudioFile = if (settings.mode == SpeechTaskMode.Clone) refFile else null,
-                        referenceText = if (settings.mode == SpeechTaskMode.Clone) settings.referenceText else ""
-                    ) { stage ->
+                    val artifact = remoteClient.synthesizeSpeech(text = settings.text.trim(), requestedModelId = remoteTtsModel, voiceId = settings.voiceId, language = settings.language,
+                        referenceAudioFile = if (settings.mode == SpeechTaskMode.Clone) refFile else null, referenceText = if (settings.mode == SpeechTaskMode.Clone) settings.referenceText else "") { stage ->
                         InferenceKeepAliveManager.update(stage, 0.5f); _state.update { cur -> cur.copy(progress = 0.5f, statusText = stage) }
                     }
                     val elapsedSec = ((System.currentTimeMillis() - startedMs) / 1000f).coerceAtLeast(0.1f)
@@ -424,16 +361,8 @@ class SpeechViewModel(
                     _state.update { it.copy(running = false, progress = null, statusText = "", activeJob = null, error = "另一项本地推理正在进行中，请稍后再试", chatReadAloudMessageId = null) }
                     return@launch
                 }
-                _state.update { cur ->
-                    cur.copy(running = false, progress = 1f, statusText = "", activeJob = null, clips = listOf(clip) + cur.clips.filterNot { it.id == clip.id }, error = null)
-                }
-                if (autoPlay) {
-                    engine.playClip(clip) {
-                        _state.update { cur ->
-                            if (cur.chatReadAloudMessageId == chatMsgId) cur.copy(chatReadAloudMessageId = null) else cur
-                        }
-                    }
-                }
+                _state.update { cur -> cur.copy(running = false, progress = 1f, statusText = "", activeJob = null, clips = listOf(clip) + cur.clips.filterNot { it.id == clip.id }, error = null) }
+                if (autoPlay) { engine.playClip(clip) { _state.update { cur -> if (cur.chatReadAloudMessageId == chatMsgId) cur.copy(chatReadAloudMessageId = null) else cur } } }
             } catch (_: CancellationException) {
                 _state.update { it.copy(running = false, progress = null, statusText = "", activeJob = null, chatReadAloudMessageId = null) }
             } catch (err: Throwable) {
@@ -451,22 +380,13 @@ class SpeechViewModel(
     fun seekTo(positionMs: Int) = engine.seekTo(positionMs)
     fun stopPlayback() { engine.stopPlayback(); _state.update { it.copy(chatReadAloudMessageId = null) } }
     fun reuseClip(clip: SpeechClip) { updateSettings(persist = false) { it.copy(text = clip.text, mode = clip.mode) } }
-    fun deleteClip(clip: SpeechClip) {
-        viewModelScope.launch(Dispatchers.IO) { engine.deleteClip(clip); _state.update { cur -> cur.copy(clips = cur.clips.filterNot { it.id == clip.id }) } }
-    }
+    fun deleteClip(clip: SpeechClip) { viewModelScope.launch(Dispatchers.IO) { engine.deleteClip(clip); _state.update { cur -> cur.copy(clips = cur.clips.filterNot { it.id == clip.id }) } } }
     fun clearError() = _state.update { it.copy(error = null) }
     // --- Built-in Ming-3.0-tts-0.5B Q8_0 download / verify / delete ---
     fun downloadBuiltInModel() {
         val app = getApplication<Application>()
-        ModelDownloadManager.enqueue(
-            context = app,
-            id = "builtin:ming3_tts",
-            title = "Ming-3.0-tts 0.5B (Q8_0)",
-            onSuccess = { refreshBuiltInStatus() }
-        ) { onProgress ->
-            builtInRepo.download { file, done, total ->
-                onProgress(file, done, total)
-            }
+        ModelDownloadManager.enqueue(context = app, id = "builtin:ming3_tts", title = "Ming-3.0-tts 0.5B (Q8_0)", onSuccess = { refreshBuiltInStatus() }) { onProgress ->
+            builtInRepo.download { file, done, total -> onProgress(file, done, total) }
         }
     }
     fun verifyBuiltInModel() {
@@ -475,10 +395,7 @@ class SpeechViewModel(
         modelActionJob = viewModelScope.launch {
             _state.update { it.copy(busyModelAction = true, modelProgress = 0f, modelProgressMessage = "正在校验 Ming-3.0-tts…", error = null) }
             runCatching {
-                builtInRepo.verify { msg ->
-                    _state.update { it.copy(modelProgressMessage = msg) }
-                }
-                builtInRepo.status()
+                builtInRepo.verify { msg -> _state.update { it.copy(modelProgressMessage = msg) } }; builtInRepo.status()
             }.onSuccess { status ->
                 _state.update { it.copy(builtInModelStatus = status, busyModelAction = false, modelProgress = null, modelProgressMessage = null) }
             }.onFailure { err ->
@@ -512,9 +429,7 @@ class SpeechViewModel(
     private fun loadSavedSettings(): SpeechSettings {
         val raw = prefs.getString("settings_json", null) ?: return SpeechSettings(); return runCatching { SpeechSettings.fromJson(JSONObject(raw)) }.getOrDefault(SpeechSettings())
     }
-    private fun loadSavedProfiles(): List<SpeechVoiceProfile> {
-        val parsed = SpeechVoiceProfile.parseList(prefs.getString("voice_profiles_json", null)); return parsed.filter { File(it.audioPath).isFile }
-    }
+    private fun loadSavedProfiles(): List<SpeechVoiceProfile> { val parsed = SpeechVoiceProfile.parseList(prefs.getString("voice_profiles_json", null)); return parsed.filter { File(it.audioPath).isFile } }
     private fun persistProfiles(profiles: List<SpeechVoiceProfile>) {
         _state.update { it.copy(savedProfiles = profiles) }; prefs.edit().putString("voice_profiles_json", SpeechVoiceProfile.serializeList(profiles)).apply()
     }

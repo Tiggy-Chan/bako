@@ -39,9 +39,7 @@ object WorkspaceFileOps {
      */
     fun resolveSafe(workspaceRoot: File, relativePath: String, allowRoot: Boolean = false): File {
         val raw = relativePath.trim(); require(!raw.contains('\u0000')) { "Invalid null byte in path" }; val normalized = raw.replace('\\', '/').trimStart('/')
-        if (raw.startsWith("/") || raw.startsWith("\\") || WIN_DRIVE_REGEX.containsMatchIn(raw)) {
-            throw SecurityException("Absolute paths are forbidden outside workspace: $relativePath")
-        }
+        if (raw.startsWith("/") || raw.startsWith("\\") || WIN_DRIVE_REGEX.containsMatchIn(raw)) { throw SecurityException("Absolute paths are forbidden outside workspace: $relativePath") }
         if (normalized.isEmpty()) {
             if (allowRoot) { workspaceRoot.mkdirs(); return workspaceRoot.canonicalFile }
             throw IllegalArgumentException("Path must not be empty")
@@ -57,12 +55,7 @@ object WorkspaceFileOps {
         }
         return cursor.canonicalFile
     }
-    fun listFiles(
-        workspaceRoot: File,
-        relativePath: String = "",
-        recursive: Boolean = false,
-        maxEntries: Int = 200
-    ): WorkspaceFileResult {
+    fun listFiles(workspaceRoot: File, relativePath: String = "", recursive: Boolean = false, maxEntries: Int = 200): WorkspaceFileResult {
         val dir = resolveSafe(workspaceRoot, relativePath, allowRoot = true)
         if (!dir.exists()) { return WorkspaceFileResult("Directory not found: ${relativePath.ifBlank { "." }}", isError = true) }
         if (!dir.isDirectory) { return WorkspaceFileResult("Not a directory: $relativePath", isError = true) }
@@ -85,12 +78,7 @@ object WorkspaceFileOps {
         walk(dir, 0); val header = "Workspace '${canonicalRoot.name}' (${relativePath.ifBlank { "." }}): ${entries.size} item(s)"
         val body = if (entries.isEmpty()) "$header\n(empty)" else "$header\n" + entries.joinToString("\n"); return WorkspaceFileResult(body)
     }
-    fun readFile(
-        workspaceRoot: File,
-        relativePath: String,
-        startLine: Int = 1,
-        endLine: Int = 200
-    ): WorkspaceFileResult {
+    fun readFile(workspaceRoot: File, relativePath: String, startLine: Int = 1, endLine: Int = 200): WorkspaceFileResult {
         val file = resolveSafe(workspaceRoot, relativePath, allowRoot = false)
         if (!file.exists() || !file.isFile) { return WorkspaceFileResult("File not found: $relativePath", isError = true) }
         val len = file.length()
@@ -120,16 +108,9 @@ object WorkspaceFileOps {
         }.trimEnd()
         return WorkspaceFileResult(slice.take(MAX_READ_BYTES))
     }
-    fun writeFile(
-        workspaceRoot: File,
-        relativePath: String,
-        content: String,
-        overwrite: Boolean = true
-    ): WorkspaceFileResult {
+    fun writeFile(workspaceRoot: File, relativePath: String, content: String, overwrite: Boolean = true): WorkspaceFileResult {
         val bytes = content.toByteArray(Charsets.UTF_8)
-        if (bytes.size > MAX_WRITE_BYTES) {
-            return WorkspaceFileResult("Content exceeds workspace write limit (${formatBytes(bytes.size.toLong())} > ${formatBytes(MAX_WRITE_BYTES.toLong())}).", isError = true)
-        }
+        if (bytes.size > MAX_WRITE_BYTES) { return WorkspaceFileResult("Content exceeds workspace write limit (${formatBytes(bytes.size.toLong())} > ${formatBytes(MAX_WRITE_BYTES.toLong())}).", isError = true) }
         val file = resolveSafe(workspaceRoot, relativePath, allowRoot = false)
         if (file.exists() && !overwrite) { return WorkspaceFileResult("File already exists and overwrite=false: $relativePath", isError = true) }
         val before = if (file.exists() && file.isFile && file.length() <= MAX_READ_BYTES) {
@@ -145,21 +126,13 @@ object WorkspaceFileOps {
         }
         return WorkspaceFileResult(text = msg, diff = diff, artifact = artifact)
     }
-    fun editFile(
-        workspaceRoot: File,
-        relativePath: String,
-        target: String,
-        replacement: String,
-        replaceAll: Boolean = false
-    ): WorkspaceFileResult {
+    fun editFile(workspaceRoot: File, relativePath: String, target: String, replacement: String, replaceAll: Boolean = false): WorkspaceFileResult {
         if (target.isEmpty()) { return WorkspaceFileResult("Target text must not be empty.", isError = true) }
         val file = resolveSafe(workspaceRoot, relativePath, allowRoot = false)
         if (!file.exists() || !file.isFile) { return WorkspaceFileResult("File not found: $relativePath", isError = true) }
         val before = file.readText(Charsets.UTF_8); val occurrences = countOccurrences(before, target)
         if (occurrences == 0) { return WorkspaceFileResult("Target text not found in '$relativePath'. Read the file first and copy exact matching text.", isError = true) }
-        if (occurrences > 1 && !replaceAll) {
-            return WorkspaceFileResult("Target text matched $occurrences places in '$relativePath'. Include more surrounding context or pass replace_all=true.", isError = true)
-        }
+        if (occurrences > 1 && !replaceAll) { return WorkspaceFileResult("Target text matched $occurrences places in '$relativePath'. Include more surrounding context or pass replace_all=true.", isError = true) }
         val after = if (replaceAll) before.replace(target, replacement) else before.replaceFirst(target, replacement); val bytes = after.toByteArray(Charsets.UTF_8)
         if (bytes.size > MAX_WRITE_BYTES) { return WorkspaceFileResult("Edited file exceeds workspace write limit.", isError = true) }
         file.writeBytes(bytes); val diff = buildCompactDiff(relativePath, before, after)
@@ -171,31 +144,19 @@ object WorkspaceFileOps {
         }
         return WorkspaceFileResult(text = msg, diff = diff, artifact = artifact)
     }
-    fun grepSearch(
-        workspaceRoot: File,
-        pattern: String,
-        relativePath: String = "",
-        isRegex: Boolean = false,
-        caseSensitive: Boolean = true,
-        maxMatches: Int = 60
-    ): WorkspaceFileResult {
+    fun grepSearch(workspaceRoot: File, pattern: String, relativePath: String = "", isRegex: Boolean = false, caseSensitive: Boolean = true, maxMatches: Int = 60): WorkspaceFileResult {
         if (pattern.isEmpty()) { return WorkspaceFileResult("Search pattern must not be empty.", isError = true) }
         val target = resolveSafe(workspaceRoot, relativePath, allowRoot = true)
         if (!target.exists()) { return WorkspaceFileResult("Path not found: $relativePath", isError = true) }
         val regex = if (isRegex) {
-            val opts = if (caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
-            runCatching { Regex(pattern, opts) }.getOrElse { return WorkspaceFileResult("Invalid regex: ${it.message}", isError = true) }
+            val opts = if (caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE); runCatching { Regex(pattern, opts) }.getOrElse { return WorkspaceFileResult("Invalid regex: ${it.message}", isError = true) }
         } else null
         val canonicalRoot = workspaceRoot.canonicalFile; val rootPrefix = canonicalRoot.path.trimEnd(File.separatorChar) + File.separator
         val limit = maxMatches.coerceIn(1, MAX_GREP_MATCHES); val hits = mutableListOf<String>()
         val fastNeedleBytes: ByteArray? = if (!isRegex && caseSensitive && pattern.all { it.code < 128 }) {
             pattern.toByteArray(Charsets.UTF_8)
         } else null
-        val bmhSkip: IntArray? = fastNeedleBytes?.let { nd ->
-            IntArray(256) { nd.size }.also { tbl ->
-                for (k in 0 until nd.size - 1) tbl[nd[k].toInt() and 0xFF] = nd.size - 1 - k
-            }
-        }
+        val bmhSkip: IntArray? = fastNeedleBytes?.let { nd -> IntArray(256) { nd.size }.also { tbl -> for (k in 0 until nd.size - 1) tbl[nd[k].toInt() and 0xFF] = nd.size - 1 - k } }
         fun searchFile(file: File) {
             if (hits.size >= limit) return
             val len = file.length()
@@ -292,8 +253,7 @@ object WorkspaceFileOps {
         }.trimEnd()
     }
     fun guessMimeType(fileName: String): String = when (fileName.substringAfterLast('.', "").lowercase(Locale.US)) {
-        "html", "htm" -> "text/html"; "svg" -> "image/svg+xml"; "js", "mjs" -> "application/javascript"; "css" -> "text/css"; "json" -> "application/json"
-        "md", "markdown" -> "text/markdown"; "xml" -> "application/xml"
+        "html", "htm" -> "text/html"; "svg" -> "image/svg+xml"; "js", "mjs" -> "application/javascript"; "css" -> "text/css"; "json" -> "application/json"; "md", "markdown" -> "text/markdown"; "xml" -> "application/xml"
         "kt", "java", "py", "c", "cpp", "h", "hpp", "rs", "go", "ts", "tsx", "sh", "yaml", "yml", "txt", "csv" -> "text/plain"; "png" -> "image/png"; "jpg", "jpeg" -> "image/jpeg"
         "webp" -> "image/webp"; "wav" -> "audio/wav"; "mp3" -> "audio/mpeg"; "webm" -> "video/webm"; "mp4" -> "video/mp4"; else -> "text/plain"
     }
@@ -337,20 +297,15 @@ class AgentWorkspaceManager private constructor(context: Context) {
         }
         val base = appContext.getExternalFilesDir(null) ?: appContext.filesDir; return File(base, "workspaces").apply { mkdirs() }
     }
-    fun activeWorkspaceName(): String {
-        val saved = prefs.getString(KEY_ACTIVE_WORKSPACE, DEFAULT_WORKSPACE).orEmpty()
-        return runCatching { WorkspaceFileOps.sanitizeProjectName(saved) }.getOrDefault(DEFAULT_WORKSPACE)
-    }
+    fun activeWorkspaceName(): String { val saved = prefs.getString(KEY_ACTIVE_WORKSPACE, DEFAULT_WORKSPACE).orEmpty(); return runCatching { WorkspaceFileOps.sanitizeProjectName(saved) }.getOrDefault(DEFAULT_WORKSPACE) }
     fun activeWorkspaceDir(): File { val name = activeWorkspaceName(); return File(workspacesBaseDir(), name).apply { mkdirs() } }
     fun selectOrCreateWorkspace(name: String): WorkspaceInfo {
-        val safe = WorkspaceFileOps.sanitizeProjectName(name); val dir = File(workspacesBaseDir(), safe).apply { mkdirs() }; prefs.edit().putString(KEY_ACTIVE_WORKSPACE, safe).apply()
-        return inspect(dir)
+        val safe = WorkspaceFileOps.sanitizeProjectName(name); val dir = File(workspacesBaseDir(), safe).apply { mkdirs() }; prefs.edit().putString(KEY_ACTIVE_WORKSPACE, safe).apply(); return inspect(dir)
     }
     fun listWorkspaces(): List<WorkspaceInfo> {
         val base = workspacesBaseDir()
         // Always ensure active workspace exists
-        val active = File(base, activeWorkspaceName()).apply { mkdirs() }
-        val dirs = base.listFiles()?.filter { it.isDirectory && runCatching { WorkspaceFileOps.sanitizeProjectName(it.name) }.isSuccess }
+        val active = File(base, activeWorkspaceName()).apply { mkdirs() }; val dirs = base.listFiles()?.filter { it.isDirectory && runCatching { WorkspaceFileOps.sanitizeProjectName(it.name) }.isSuccess }
             ?: listOf(active)
         return dirs.map(::inspect).sortedWith(compareByDescending<WorkspaceInfo> { it.name == active.name }.thenByDescending { it.lastModifiedMs })
     }
@@ -358,9 +313,7 @@ class AgentWorkspaceManager private constructor(context: Context) {
         val children = dir.listFiles().orEmpty(); val lastMod = children.maxOfOrNull { it.lastModified() } ?: dir.lastModified()
         return WorkspaceInfo(name = dir.name, directory = dir, fileCount = children.size, lastModifiedMs = lastMod)
     }
-    private fun hasSharedExternalWriteAccess(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { runCatching { Environment.isExternalStorageManager() }.getOrDefault(false) } else { false }
-    }
+    private fun hasSharedExternalWriteAccess(): Boolean { return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { runCatching { Environment.isExternalStorageManager() }.getOrDefault(false) } else { false } }
     companion object {
         private const val PREFS_NAME = "omni_agent_workspace"
         private const val KEY_ACTIVE_WORKSPACE = "active_workspace"

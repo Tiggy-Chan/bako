@@ -51,12 +51,9 @@ class SdCliProgressParser {
         if (line.contains("get_learned_condition completed")) { return SdCliEvent(SdCliStage.TextEncoding, finishedSeconds = seconds(line)) }
         if (line.contains("sampling completed")) { samplingFinished = true; return SdCliEvent(SdCliStage.Decoding, finishedSeconds = seconds(line)) }
         if (line.contains("decode_first_stage completed")) { return SdCliEvent(SdCliStage.Saving, finishedSeconds = seconds(line)) }
-        if (line.contains("generate_video completed") || line.contains("generate_image completed")) {
-            return SdCliEvent(SdCliStage.Saving, finishedSeconds = seconds(line), completed = true)
-        }
+        if (line.contains("generate_video completed") || line.contains("generate_image completed")) { return SdCliEvent(SdCliStage.Saving, finishedSeconds = seconds(line), completed = true) }
         if (line.contains("loading diffusion model") || line.contains("loading model from") || line.contains("loading t5xxl") || line.contains("loading tae") ||
-            line.contains("loading llm") || line.contains("loading vae") || line.contains("loading audio VAE") || line.contains("loading audio_vae") || line.contains("loading lora")
-        ) {
+            line.contains("loading llm") || line.contains("loading vae") || line.contains("loading audio VAE") || line.contains("loading audio_vae") || line.contains("loading lora")) {
             return SdCliEvent(SdCliStage.Loading)
         }
         return null

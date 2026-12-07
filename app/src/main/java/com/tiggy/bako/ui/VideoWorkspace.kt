@@ -61,20 +61,13 @@ private sealed interface VideoBlock {
     }
 }
 
-@Composable fun VideoWorkspace(
-    state: QwenUiState,
-    viewModel: QwenViewModel,
-    onMenu: (() -> Unit)?,
-    onModels: () -> Unit,
-    onSwitchMode: (() -> Unit)? = null
-) {
+@Composable fun VideoWorkspace(state: QwenUiState, viewModel: QwenViewModel, onMenu: (() -> Unit)?, onModels: () -> Unit, onSwitchMode: (() -> Unit)? = null) {
     val context = LocalContext.current; val scope = rememberCoroutineScope(); val shareVideoTitle = tr(R.string.video_share_title)
     val exportingMp4Toast = tr(R.string.export_converting_mp4); val exportFailedFmt = tr(R.string.export_failed_fmt, "%s"); val settings = state.videoSettings
     val task = state.videoTask; val activeCustomModel = state.customVideoModels.firstOrNull { it.id == settings.modelId }
     val isMiniMaxH3 = activeCustomModel?.metadata?.get("arch") == "minimax_h3"; val modelLabel = activeCustomModel?.name ?: "Wan2.2 Turbo"
     // Stats model files, so check once per visit and after each job or model change rather than on every recomposition.
-    val runtime = remember(task.running, state.wanModelStatus, settings.modelId, state.customVideoModels) { viewModel.videoRuntimeStatus() }
-    val ready = runtime.localReady; val firstFrame = settings.inputImageUri
+    val runtime = remember(task.running, state.wanModelStatus, settings.modelId, state.customVideoModels) { viewModel.videoRuntimeStatus() }; val ready = runtime.localReady; val firstFrame = settings.inputImageUri
     val parameterError = when {
         isMiniMaxH3 && !VideoSettings.isValidH3FrameCount(settings.numFrames, max = 56) -> tr(R.string.video_err_frames_h3)
         !isMiniMaxH3 && (settings.numFrames !in 5..41 || (settings.numFrames - 1) % 4 != 0) -> tr(R.string.video_err_frames)
@@ -84,9 +77,7 @@ private sealed interface VideoBlock {
     val jobErrors = state.videoJobs.mapNotNull { it.error }; val taskError = task.error?.takeIf { !task.running && it !in jobErrors }
     var showParams by remember { mutableStateOf(false) }; var showModelSheet by remember { mutableStateOf(false) }; var playingId by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<VideoItem?>(null) }; val listState = rememberLazyListState()
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.setVideoInputImage(uri)
-    }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.setVideoInputImage(uri) }
     val blocks = remember(state.videoGallery, state.videoJobs) {
         buildList<VideoBlock> {
             addAll(state.videoGallery.map { VideoBlock.Done(it) })
@@ -145,12 +136,8 @@ private sealed interface VideoBlock {
                 }
             }
         } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = inner.calculateTopPadding() + 12.dp, bottom = inner.calculateBottomPadding() + 12.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = inner.calculateTopPadding() + 12.dp, bottom = inner.calculateBottomPadding() + 12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 if (!ready) { item(key = "model-note") { ReadingColumn { VideoModelNote(modelLabel, runtime.missingComponents, onModels) } } }
                 items(blocks, key = { it.key }) { block ->
                     ReadingColumn {
@@ -168,10 +155,8 @@ private sealed interface VideoBlock {
                                         scope.launch {
                                             Toast.makeText(context, exportingMp4Toast, Toast.LENGTH_SHORT).show()
                                             runCatching {
-                                                val src = File(video.videoPath)
-                                                val cached = File(MediaExportBridge.exportDir(context), "${src.nameWithoutExtension}_${src.lastModified()}.mp4")
-                                                val mp4 = if (cached.isFile && cached.length() > 0L) cached else MediaExportBridge.exportWebmToMp4(src, cached)
-                                                shareMediaFile(context, mp4, "video/mp4", shareVideoTitle)
+                                                val src = File(video.videoPath); val cached = File(MediaExportBridge.exportDir(context), "${src.nameWithoutExtension}_${src.lastModified()}.mp4")
+                                                val mp4 = if (cached.isFile && cached.length() > 0L) cached else MediaExportBridge.exportWebmToMp4(src, cached); shareMediaFile(context, mp4, "video/mp4", shareVideoTitle)
                                             }.onFailure { err ->
                                                 Toast.makeText(context, String.format(exportFailedFmt, err.message ?: ""), Toast.LENGTH_LONG).show()
                                             }
@@ -193,14 +178,7 @@ private sealed interface VideoBlock {
     }
     if (showParams) { VideoParamsSheet(settings, isMiniMaxH3, viewModel) { showParams = false } }
     if (showModelSheet) {
-        VideoModelSheet(
-            state = state,
-            onSelect = { modelId ->
-                viewModel.selectVideoModel(modelId); showModelSheet = false
-            },
-            onManage = { showModelSheet = false; onModels() },
-            onDismiss = { showModelSheet = false }
-        )
+        VideoModelSheet(state = state, onSelect = { modelId -> viewModel.selectVideoModel(modelId); showModelSheet = false }, onManage = { showModelSheet = false; onModels() }, onDismiss = { showModelSheet = false })
     }
     pendingDelete?.let { video ->
         AlertDialog(
@@ -232,30 +210,18 @@ private sealed interface VideoBlock {
     }
 }
 
-@Composable private fun VideoModelSheet(
-    state: QwenUiState,
-    onSelect: (String) -> Unit,
-    onManage: () -> Unit,
-    onDismiss: () -> Unit
-) {
+@Composable private fun VideoModelSheet(state: QwenUiState, onSelect: (String) -> Unit, onManage: () -> Unit, onDismiss: () -> Unit) {
     val currentLabel = tr(R.string.common_current)
     OmniSheet(tr(R.string.video_models_title), onDismiss) {
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-            SettingRow(
-                title = tr(R.string.common_builtin_tag, "Wan2.2 Turbo"),
-                detail = if (state.wanModelStatus?.ready == true) tr(R.string.video_builtin_ready) else tr(R.string.common_not_downloaded),
-                onClick = { onSelect("") }
-            ) {
+            SettingRow(title = tr(R.string.common_builtin_tag, "Wan2.2 Turbo"), detail = if (state.wanModelStatus?.ready == true) tr(R.string.video_builtin_ready) else tr(R.string.common_not_downloaded),
+                onClick = { onSelect("") }) {
                 if (state.videoSettings.modelId.isBlank()) { Icon(Icons.Outlined.Check, currentLabel, tint = OmniColors.Accent, modifier = Modifier.size(20.dp)) }
             }
             if (state.customVideoModels.isNotEmpty()) {
                 SectionLabel(tr(R.string.common_community_downloaded))
                 state.customVideoModels.forEach { model ->
-                    SettingRow(
-                        title = model.name,
-                        detail = "${model.repo} · ${formatBytesCompact(model.totalBytes)}",
-                        onClick = { onSelect(model.id) }
-                    ) {
+                    SettingRow(title = model.name, detail = "${model.repo} · ${formatBytesCompact(model.totalBytes)}", onClick = { onSelect(model.id) }) {
                         if (state.videoSettings.modelId == model.id) { Icon(Icons.Outlined.Check, currentLabel, tint = OmniColors.Accent, modifier = Modifier.size(20.dp)) }
                     }
                 }
@@ -279,16 +245,7 @@ private sealed interface VideoBlock {
     } else { Image(bitmap.asImageBitmap(), description, modifier, contentScale = ContentScale.Crop) }
 }
 
-@Composable private fun VideoResultBlock(
-    video: VideoItem,
-    firstFrame: Uri?,
-    loaded: Boolean,
-    onLoad: () -> Unit,
-    onReuse: () -> Unit,
-    onShareRaw: () -> Unit,
-    onShareMp4: () -> Unit,
-    onDelete: () -> Unit
-) {
+@Composable private fun VideoResultBlock(video: VideoItem, firstFrame: Uri?, loaded: Boolean, onLoad: () -> Unit, onReuse: () -> Unit, onShareRaw: () -> Unit, onShareMp4: () -> Unit, onDelete: () -> Unit) {
     val metadata = videoMetadata(video); val playLabel = tr(R.string.common_play); val pauseLabel = tr(R.string.common_pause); val cannotPlayText = tr(R.string.video_cannot_play)
     var playing by remember(video.id, loaded) { mutableStateOf(false) }; var showShareMenu by remember(video.id) { mutableStateOf(false) }
     val isWebm = video.videoPath.endsWith(".webm", ignoreCase = true); val playerRef = remember(video.id) { arrayOfNulls<VideoView>(1) }
@@ -299,10 +256,7 @@ private sealed interface VideoBlock {
             if (loaded) {
                 VideoPlayer(video.videoPath, frame, playerRef, playing, playLabel, pauseLabel, cannotPlayText) { playing = it }
             } else {
-                Box(
-                    frame.clickable(role = Role.Button, onClickLabel = playLabel, onClick = onLoad),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(frame.clickable(role = Role.Button, onClickLabel = playLabel, onClick = onLoad), contentAlignment = Alignment.Center) {
                     val thumbnail = video.thumbnailPath
                     if (thumbnail.isNullOrBlank()) {
                         Icon(Icons.Outlined.Movie, tr(R.string.nav_video), tint = OmniColors.Dim, modifier = Modifier.size(32.dp))
@@ -311,22 +265,15 @@ private sealed interface VideoBlock {
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(metadata, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 2.dp))
+                Text(metadata, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 2.dp))
                 if (loaded) {
                     IconButton(onClick = { togglePlayback(playerRef[0], playing) { playing = it } }, modifier = Modifier.size(48.dp)) {
-                        Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                            if (playing) pauseLabel else playLabel, tint = OmniColors.Muted, modifier = Modifier.size(22.dp))
+                        Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playing) pauseLabel else playLabel, tint = OmniColors.Muted, modifier = Modifier.size(22.dp))
                     }
                 }
-                IconButton(onClick = onReuse, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.Replay, tr(R.string.video_reuse_prompt), tint = OmniColors.Muted, modifier = Modifier.size(20.dp))
-                }
+                IconButton(onClick = onReuse, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Replay, tr(R.string.video_reuse_prompt), tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
                 Box {
-                    IconButton(
-                        onClick = { if (isWebm) showShareMenu = true else onShareRaw() },
-                        modifier = Modifier.size(48.dp)
-                    ) {
+                    IconButton(onClick = { if (isWebm) showShareMenu = true else onShareRaw() }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Outlined.Share, tr(R.string.video_share_title), tint = OmniColors.Muted, modifier = Modifier.size(20.dp))
                     }
                     if (isWebm) {
@@ -336,25 +283,19 @@ private sealed interface VideoBlock {
                         }
                     }
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.DeleteOutline, tr(R.string.common_delete), tint = OmniColors.Muted, modifier = Modifier.size(20.dp))
-                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.DeleteOutline, tr(R.string.common_delete), tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
             }
         }
     }
 }
 
 @Composable private fun PlayBadge() {
-    Box(
-        Modifier.size(52.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
-        contentAlignment = Alignment.Center
-    ) {
+    Box(Modifier.size(52.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
         Icon(Icons.Outlined.PlayArrow, null, tint = Color.White, modifier = Modifier.size(30.dp))
     }
 }
 
-private fun Modifier.mediaFrame(aspect: Float): Modifier =
-    if (aspect < 1f) { height(340.dp).aspectRatio(aspect, matchHeightConstraintsFirst = true) } else { widthIn(max = 520.dp).fillMaxWidth().aspectRatio(aspect) }
+private fun Modifier.mediaFrame(aspect: Float): Modifier = if (aspect < 1f) { height(340.dp).aspectRatio(aspect, matchHeightConstraintsFirst = true) } else { widthIn(max = 520.dp).fillMaxWidth().aspectRatio(aspect) }
 
 private fun togglePlayback(player: VideoView?, playing: Boolean, onPlaying: (Boolean) -> Unit) {
     player ?: return
@@ -366,58 +307,34 @@ private fun togglePlayback(player: VideoView?, playing: Boolean, onPlaying: (Boo
     }
 }
 
-@Composable private fun VideoPlayer(
-    videoPath: String,
-    modifier: Modifier,
-    playerRef: Array<VideoView?>,
-    playing: Boolean,
-    playLabel: String,
-    pauseLabel: String,
-    cannotPlayText: String,
-    onPlaying: (Boolean) -> Unit
-) {
+@Composable private fun VideoPlayer(videoPath: String, modifier: Modifier, playerRef: Array<VideoView?>, playing: Boolean, playLabel: String, pauseLabel: String, cannotPlayText: String, onPlaying: (Boolean) -> Unit) {
     var loadedPath by remember { mutableStateOf<String?>(null) }; var playbackError by remember { mutableStateOf<String?>(null) }
     Box(modifier, contentAlignment = Alignment.Center) {
         AndroidView(
             factory = { context ->
                 VideoView(context).also { view ->
-                    playerRef[0] = view
-                    view.setOnPreparedListener { player ->
-                        player.isLooping = false; playbackError = null; view.start(); onPlaying(true)
-                    }
-                    view.setOnCompletionListener { onPlaying(false) }
+                    playerRef[0] = view; view.setOnPreparedListener { player -> player.isLooping = false; playbackError = null; view.start(); onPlaying(true) }; view.setOnCompletionListener { onPlaying(false) }
                     view.setOnErrorListener { _, _, _ ->
                         onPlaying(false); playbackError = cannotPlayText
                         true
                     }
                 }
             },
-            update = { view ->
-                if (loadedPath != videoPath) { view.stopPlayback(); onPlaying(false); playbackError = null; loadedPath = videoPath; view.setVideoURI(Uri.fromFile(File(videoPath))) }
-            },
+            update = { view -> if (loadedPath != videoPath) { view.stopPlayback(); onPlaying(false); playbackError = null; loadedPath = videoPath; view.setVideoURI(Uri.fromFile(File(videoPath))) } },
             onRelease = { view ->
                 view.stopPlayback(); view.setOnPreparedListener(null); view.setOnCompletionListener(null); view.setOnErrorListener(null)
                 if (playerRef[0] === view) playerRef[0] = null
             },
             modifier = Modifier.fillMaxSize()
         )
-        Box(
-            Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = if (playing) pauseLabel else playLabel) { togglePlayback(playerRef[0], playing, onPlaying) },
-            contentAlignment = Alignment.Center
-        ) {
+        Box(Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = if (playing) pauseLabel else playLabel) { togglePlayback(playerRef[0], playing, onPlaying) }, contentAlignment = Alignment.Center) {
             if (!playing && playbackError == null) PlayBadge()
         }
         playbackError?.let { Text(it, color = Color.White, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp)) }
     }
 }
 
-@Composable private fun VideoJobBlock(
-    job: VideoJob,
-    active: Boolean,
-    latest: Boolean,
-    task: TaskUiState,
-    onCancel: () -> Unit
-) {
+@Composable private fun VideoJobBlock(job: VideoJob, active: Boolean, latest: Boolean, task: TaskUiState, onCancel: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         VideoRequest(job.settings.prompt, job.settings.inputImageUri)
         if (active && job.state != "failed") { TaskLine(task, onCancel = onCancel) } else { TaskLine(TaskUiState(status = job.stage, error = job.error)) }
@@ -433,12 +350,7 @@ private val VideoResOptions = listOf(VideoResOption(480, 832, R.string.res_portr
 private val MiniMaxH3ResOptions = listOf(VideoResOption(480, 288, R.string.res_h3_landscape), VideoResOption(288, 480, R.string.res_h3_portrait),
     VideoResOption(512, 320, R.string.res_h3_wide), VideoResOption(640, 384, R.string.res_h3_hd))
 
-@Composable private fun VideoParamsSheet(
-    settings: VideoSettings,
-    isMiniMaxH3: Boolean,
-    viewModel: QwenViewModel,
-    onDismiss: () -> Unit
-) {
+@Composable private fun VideoParamsSheet(settings: VideoSettings, isMiniMaxH3: Boolean, viewModel: QwenViewModel, onDismiss: () -> Unit) {
     val localized = LocalLocalizedContext.current; var seedText by remember(settings.seed) { mutableStateOf(settings.seed.toString()) }
     var cfgText by remember(settings.cfgScale) { mutableStateOf(String.format(Locale.US, "%.1f", settings.cfgScale)) }
     val resOptions = if (isMiniMaxH3) MiniMaxH3ResOptions else VideoResOptions; val frameOptions = if (isMiniMaxH3) listOf(5, 22, 39, 56) else listOf(9, 17, 25, 33)
@@ -448,8 +360,7 @@ private val MiniMaxH3ResOptions = listOf(VideoResOption(480, 288, R.string.res_h
                 Text(tr(R.string.video_resolution), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(resOptions) { opt ->
-                        ComposerChip(label = localized.getString(opt.labelRes), onClick = { viewModel.setVideoResolution(opt.width, opt.height) },
-                            selected = settings.width == opt.width && settings.height == opt.height)
+                        ComposerChip(label = localized.getString(opt.labelRes), onClick = { viewModel.setVideoResolution(opt.width, opt.height) }, selected = settings.width == opt.width && settings.height == opt.height)
                     }
                 }
             }
@@ -467,36 +378,16 @@ private val MiniMaxH3ResOptions = listOf(VideoResOption(480, 288, R.string.res_h
             } else { VideoIntSlider(tr(R.string.video_fps), "${settings.fps} FPS", settings.fps, 8..30, viewModel::setVideoFps) }
             VideoIntSlider(tr(R.string.common_steps), tr(R.string.common_steps_value, settings.steps), settings.steps, 1..12, viewModel::setVideoSteps)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OmniTextField(
-                    value = cfgText,
-                    onValueChange = { value ->
-                        cfgText = value; value.toFloatOrNull()?.takeIf { it.isFinite() }?.let(viewModel::setVideoCfgScale)
-                    },
-                    label = tr(R.string.video_cfg_label),
-                    modifier = Modifier.weight(1f)
-                )
-                OmniTextField(
-                    value = seedText,
-                    onValueChange = { value ->
-                        seedText = value; value.toLongOrNull()?.let(viewModel::setVideoSeed)
-                    },
-                    label = tr(R.string.common_seed),
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    onClick = { viewModel.setVideoSeed(Random.nextLong(100_000, 100_000_000)) },
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.Outlined.Refresh, tr(R.string.common_seed), tint = OmniColors.Muted)
-                }
+                OmniTextField(value = cfgText, onValueChange = { value -> cfgText = value; value.toFloatOrNull()?.takeIf { it.isFinite() }?.let(viewModel::setVideoCfgScale) }, label = tr(R.string.video_cfg_label),
+                    modifier = Modifier.weight(1f))
+                OmniTextField(value = seedText, onValueChange = { value -> seedText = value; value.toLongOrNull()?.let(viewModel::setVideoSeed) }, label = tr(R.string.common_seed), modifier = Modifier.weight(1f))
+                IconButton(onClick = { viewModel.setVideoSeed(Random.nextLong(100_000, 100_000_000)) }, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Refresh, tr(R.string.common_seed), tint = OmniColors.Muted) }
             }
-            OmniTextField(value = settings.negativePrompt, onValueChange = viewModel::setVideoNegativePrompt, label = tr(R.string.image_negative_prompt), minLines = 2,
-                modifier = Modifier.fillMaxWidth())
+            OmniTextField(value = settings.negativePrompt, onValueChange = viewModel::setVideoNegativePrompt, label = tr(R.string.image_negative_prompt), minLines = 2, modifier = Modifier.fillMaxWidth())
             SettingRow(title = tr(R.string.settings_video_opencl), detail = tr(R.string.settings_video_opencl_detail), onClick = { viewModel.setVideoUseOpenCl(!settings.useOpenCl) },
                 trailing = { Switch(checked = settings.useOpenCl, onCheckedChange = null) })
             if (!isMiniMaxH3) {
-                SettingRow(title = tr(R.string.image_vae_tiling), onClick = { viewModel.setVideoVaeTiling(!settings.vaeTiling) },
-                    trailing = { Switch(checked = settings.vaeTiling, onCheckedChange = null) })
+                SettingRow(title = tr(R.string.image_vae_tiling), onClick = { viewModel.setVideoVaeTiling(!settings.vaeTiling) }, trailing = { Switch(checked = settings.vaeTiling, onCheckedChange = null) })
             }
             SettingRow(title = tr(R.string.settings_video_disk_stream), detail = tr(R.string.settings_video_disk_stream_detail),
                 onClick = { viewModel.setVideoDiskStreaming(!settings.diskStreaming) }, trailing = { Switch(checked = settings.diskStreaming, onCheckedChange = null) })
@@ -507,13 +398,11 @@ private val MiniMaxH3ResOptions = listOf(VideoResOption(480, 288, R.string.res_h
 @Composable private fun VideoIntSlider(label: String, valueLabel: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Text(valueLabel, color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
+            Text(label, color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f)); Text(valueLabel, color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
         }
         Slider(value = value.toFloat().coerceIn(range.first.toFloat(), range.last.toFloat()), onValueChange = { onChange(it.roundToInt()) },
             valueRange = range.first.toFloat()..range.last.toFloat(), steps = (range.last - range.first - 1).coerceAtLeast(0), colors = SliderDefaults.colors(
-            thumbColor = OmniColors.Accent, activeTrackColor = OmniColors.Accent, inactiveTrackColor = OmniColors.Selected),
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "$label $valueLabel" })
+            thumbColor = OmniColors.Accent, activeTrackColor = OmniColors.Accent, inactiveTrackColor = OmniColors.Selected), modifier = Modifier.fillMaxWidth().semantics { contentDescription = "$label $valueLabel" })
     }
 }
 

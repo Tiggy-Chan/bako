@@ -8,19 +8,11 @@ import java.io.File
 import java.io.IOException
 import java.util.Locale
 
-class LocalMossEngine(
-    private val context: Context,
-    private val repository: MossModelRepository
-) : AutoCloseable {
+class LocalMossEngine(private val context: Context, private val repository: MossModelRepository) : AutoCloseable {
     private val outputDirectory = File(context.getExternalFilesDir(null) ?: context.filesDir, "outputs")
     @Volatile private var activeWorker: InferenceWorkerClient? = null
     @Volatile private var cancelRequested = false
-    suspend fun executeGeneration(
-        jobId: String,
-        settings: MossSettings,
-        threadsOverride: Int? = null,
-        onUpdate: (EngineUpdate) -> Unit = {}
-    ): MossGenerationResult = withContext(Dispatchers.IO) {
+    suspend fun executeGeneration(jobId: String, settings: MossSettings, threadsOverride: Int? = null, onUpdate: (EngineUpdate) -> Unit = {}): MossGenerationResult = withContext(Dispatchers.IO) {
         require(jobId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "MOSS 任务 ID 无效" }; cancelRequested = false; currentCoroutineContext().ensureActive(); settings.validateLocal()
         val modelStatus = repository.status(); check(modelStatus.ready) { modelStatus.message }; check(NativeEngineBridge.isSdEngineAvailable(context)) { "本机 MOSS 推理库未安装" }
         check(activeWorker == null) { "已有 MOSS 本机任务正在执行" }
@@ -34,16 +26,10 @@ class LocalMossEngine(
             cfg = settings.local.cfg, shift = settings.shift, threads = effectiveThreads, useOpenCl = settings.local.useOpenCl, vaeTiling = settings.local.vaeTiling)
         val worker = InferenceWorkerClient(context)
         try {
-            val backendLabel = if (settings.local.useOpenCl) "OpenCL" else "CPU"
-            onUpdate(EngineUpdate(0f, "正在启动 MOSS 本机", "stable-diffusion.cpp · $backendLabel · ${settings.local.steps} 步")); activeWorker = worker
+            val backendLabel = if (settings.local.useOpenCl) "OpenCL" else "CPU"; onUpdate(EngineUpdate(0f, "正在启动 MOSS 本机", "stable-diffusion.cpp · $backendLabel · ${settings.local.steps} 步")); activeWorker = worker
             if (cancelRequested) throw CancellationException("已取消 MOSS 本机生成")
             val parser = SdCliProgressParser(); val tailLock = Any(); var outputTail = ""; val openClCacheDir = File(context.cacheDir, "opencl-kernels").apply { mkdirs() }.absolutePath
-            val exitCode = worker.run(
-                jobId = jobId,
-                engine = InferenceWorkerProtocol.ENGINE_SD,
-                args = buildSdCliMossCommand(options),
-                openClCacheDir = openClCacheDir
-            ) { chunk ->
+            val exitCode = worker.run(jobId = jobId, engine = InferenceWorkerProtocol.ENGINE_SD, args = buildSdCliMossCommand(options), openClCacheDir = openClCacheDir) { chunk ->
                 synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); parser.feed(chunk).forEach { event -> dispatchEvent(event, onUpdate) } }
             }
             synchronized(tailLock) { parser.finish().forEach { event -> dispatchEvent(event, onUpdate) } }; currentCoroutineContext().ensureActive()

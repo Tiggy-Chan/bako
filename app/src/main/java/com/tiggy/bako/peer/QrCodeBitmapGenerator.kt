@@ -9,10 +9,7 @@ import java.nio.charset.StandardCharsets
  * Compact, zero-dependency ISO/IEC 18004 QR Code encoder (Byte mode, Versions 1–10, ECC Level M).
  * Supports up to 213 UTF-8 bytes — ideal for offline `bako://connect?...` pairing payloads.
  */
-data class QrMatrix(
-    val size: Int,
-    val modules: BooleanArray
-) {
+data class QrMatrix(val size: Int, val modules: BooleanArray) {
     fun get(x: Int, y: Int): Boolean = modules[y * size + x]
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -25,15 +22,7 @@ data class QrMatrix(
 object QrCodeBitmapGenerator {
     // Version 1..10 tables for Error Correction Level M:
     // (totalCodewords, ecCodewordsPerBlock, numBlocksGroup1, dataCodewordsGroup1, numBlocksGroup2, dataCodewordsGroup2)
-    private data class VersionSpec(
-        val version: Int,
-        val totalCodewords: Int,
-        val ecPerBlock: Int,
-        val g1Blocks: Int,
-        val g1Data: Int,
-        val g2Blocks: Int = 0,
-        val g2Data: Int = 0
-    ) {
+    private data class VersionSpec(val version: Int, val totalCodewords: Int, val ecPerBlock: Int, val g1Blocks: Int, val g1Data: Int, val g2Blocks: Int = 0, val g2Data: Int = 0) {
         val totalDataCodewords: Int get() = g1Blocks * g1Data + g2Blocks * g2Data; val dimension: Int get() = 17 + 4 * version
     }
     private val SPECS_M = listOf(VersionSpec(1, 26, 10, 1, 16), VersionSpec(2, 44, 16, 1, 28), VersionSpec(3, 70, 26, 1, 44), VersionSpec(4, 100, 18, 2, 32),
@@ -64,24 +53,16 @@ object QrCodeBitmapGenerator {
             neededBits <= spec.totalDataCodewords * 8
         } ?: throw IllegalArgumentException("QR payload too long (${bytes.size} bytes, max 213)")
         val dataCodewords = buildDataCodewords(bytes, spec); val fullCodewords = interleaveWithEcc(dataCodewords, spec); val dim = spec.dimension
-        val isFunction = BooleanArray(dim * dim); val baseModules = BooleanArray(dim * dim); placeFunctionPatterns(spec.version, dim, baseModules, isFunction)
-        placeDataBits(fullCodewords, dim, baseModules, isFunction)
+        val isFunction = BooleanArray(dim * dim); val baseModules = BooleanArray(dim * dim); placeFunctionPatterns(spec.version, dim, baseModules, isFunction); placeDataBits(fullCodewords, dim, baseModules, isFunction)
         if (spec.version >= 7) placeVersionInfo(spec.version, dim, baseModules)
         var bestPenalty = Int.MAX_VALUE; val bestModules = BooleanArray(dim * dim); val scratch = BooleanArray(dim * dim)
         for (mask in 0..7) {
-            System.arraycopy(baseModules, 0, scratch, 0, baseModules.size); applyMask(mask, dim, scratch, isFunction); placeFormatInfo(mask, dim, scratch)
-            val penalty = computePenalty(dim, scratch)
+            System.arraycopy(baseModules, 0, scratch, 0, baseModules.size); applyMask(mask, dim, scratch, isFunction); placeFormatInfo(mask, dim, scratch); val penalty = computePenalty(dim, scratch)
             if (penalty < bestPenalty) { bestPenalty = penalty; System.arraycopy(scratch, 0, bestModules, 0, scratch.size) }
         }
         return QrMatrix(dim, bestModules)
     }
-    fun renderBitmap(
-        text: String,
-        targetSizePx: Int = 512,
-        quietZone: Int = 4,
-        darkColor: Int = 0xFF111318.toInt(),
-        lightColor: Int = 0xFFFFFFFF.toInt()
-    ): Bitmap? = runCatching {
+    fun renderBitmap(text: String, targetSizePx: Int = 512, quietZone: Int = 4, darkColor: Int = 0xFF111318.toInt(), lightColor: Int = 0xFFFFFFFF.toInt()): Bitmap? = runCatching {
         val qz = quietZone.coerceAtLeast(0); val matrix = encode(text); val totalModules = matrix.size + qz * 2
         val scale = (targetSizePx.coerceAtLeast(totalModules) / totalModules).coerceAtLeast(2); val outSize = totalModules * scale; val pixels = IntArray(outSize * outSize)
         java.util.Arrays.fill(pixels, lightColor); val mSize = matrix.size; val mods = matrix.modules
@@ -114,12 +95,8 @@ object QrCodeBitmapGenerator {
     private fun interleaveWithEcc(data: ByteArray, spec: VersionSpec): ByteArray {
         val dataBlocks = ArrayList<ByteArray>(spec.g1Blocks + spec.g2Blocks); val eccBlocks = ArrayList<ByteArray>(spec.g1Blocks + spec.g2Blocks)
         val gen = RS_GEN_CACHE[spec.ecPerBlock] ?: rsGeneratorPoly(spec.ecPerBlock); var offset = 0
-        repeat(spec.g1Blocks) {
-            val block = data.copyOfRange(offset, offset + spec.g1Data); offset += spec.g1Data; dataBlocks += block; eccBlocks += rsComputeRemainder(block, gen, spec.ecPerBlock)
-        }
-        repeat(spec.g2Blocks) {
-            val block = data.copyOfRange(offset, offset + spec.g2Data); offset += spec.g2Data; dataBlocks += block; eccBlocks += rsComputeRemainder(block, gen, spec.ecPerBlock)
-        }
+        repeat(spec.g1Blocks) { val block = data.copyOfRange(offset, offset + spec.g1Data); offset += spec.g1Data; dataBlocks += block; eccBlocks += rsComputeRemainder(block, gen, spec.ecPerBlock) }
+        repeat(spec.g2Blocks) { val block = data.copyOfRange(offset, offset + spec.g2Data); offset += spec.g2Data; dataBlocks += block; eccBlocks += rsComputeRemainder(block, gen, spec.ecPerBlock) }
         val out = ByteArray(spec.totalCodewords); var pos = 0; val maxDataLen = maxOf(spec.g1Data, spec.g2Data)
         for (col in 0 until maxDataLen) { for (block in dataBlocks) { if (col < block.size) out[pos++] = block[col] } }
         for (col in 0 until spec.ecPerBlock) { for (ecc in eccBlocks) { out[pos++] = ecc[col] } }
@@ -146,12 +123,7 @@ object QrCodeBitmapGenerator {
         }
         return ByteArray(ecLen) { rem[it].toByte() }
     }
-    private fun placeFunctionPatterns(
-        version: Int,
-        dim: Int,
-        modules: BooleanArray,
-        isFunc: BooleanArray
-    ) {
+    private fun placeFunctionPatterns(version: Int, dim: Int, modules: BooleanArray, isFunc: BooleanArray) {
         fun setFunc(x: Int, y: Int, dark: Boolean) { if (x in 0 until dim && y in 0 until dim) { modules[y * dim + x] = dark; isFunc[y * dim + x] = true } }
         // Finder patterns + 1-module separators
         val finderOrigins = listOf(0 to 0, dim - 7 to 0, 0 to dim - 7)
@@ -186,12 +158,7 @@ object QrCodeBitmapGenerator {
         // Reserve version info blocks for v7..10
         if (version >= 7) { for (i in 0 until 6) { for (j in 0 until 3) { isFunc[i * dim + (dim - 11 + j)] = true; isFunc[(dim - 11 + j) * dim + i] = true } } }
     }
-    private fun placeDataBits(
-        codewords: ByteArray,
-        dim: Int,
-        modules: BooleanArray,
-        isFunc: BooleanArray
-    ) {
+    private fun placeDataBits(codewords: ByteArray, dim: Int, modules: BooleanArray, isFunc: BooleanArray) {
         var bitIdx = 0; val totalBits = codewords.size * 8; var upward = true; var col = dim - 1
         while (col > 0) {
             if (col == 6) col-- // Skip vertical timing strip
@@ -272,10 +239,7 @@ object QrCodeBitmapGenerator {
         for (y in 0 until dim - 1) {
             for (x in 0 until dim - 1) {
                 val c = modules[y * dim + x]
-                if (c == modules[y * dim + x + 1] && c == modules[(y + 1) * dim + x] && c == modules[(y + 1) * dim + x + 1]
-                ) {
-                    penalty += 3
-                }
+                if (c == modules[y * dim + x + 1] && c == modules[(y + 1) * dim + x] && c == modules[(y + 1) * dim + x + 1]) { penalty += 3 }
             }
         }
         // Rule 4: dark ratio balance

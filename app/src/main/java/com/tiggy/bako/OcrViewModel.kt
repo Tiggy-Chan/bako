@@ -15,19 +15,9 @@ import java.util.UUID
 
 data class OcrModelOption(val id: String, val name: String, val flavor: OcrModelFlavor, val modelFile: File?, val mmprojFile: File?, val ready: Boolean, val isBuiltIn: Boolean)
 
-data class OcrUiState(
-    val selectedModelId: String = OcrRecord.BUILTIN_PADDLEOCR_ID,
-    val mode: OcrTaskMode = OcrTaskMode.DocumentMarkdown,
-    val builtInStatus: PackagedModelStatus? = null,
-    val availableModels: List<OcrModelOption> = emptyList(),
-    val downloading: Boolean = false,
-    val downloadProgress: Float = 0f,
-    val downloadMessage: String = "",
-    val activeJob: OcrJob? = null,
-    val streamingPreview: String = "",
-    val records: List<OcrRecord> = emptyList(),
-    val error: String? = null
-) {
+data class OcrUiState(val selectedModelId: String = OcrRecord.BUILTIN_PADDLEOCR_ID, val mode: OcrTaskMode = OcrTaskMode.DocumentMarkdown, val builtInStatus: PackagedModelStatus? = null,
+    val availableModels: List<OcrModelOption> = emptyList(), val downloading: Boolean = false, val downloadProgress: Float = 0f, val downloadMessage: String = "", val activeJob: OcrJob? = null,
+    val streamingPreview: String = "", val records: List<OcrRecord> = emptyList(), val error: String? = null) {
     val activeModel: OcrModelOption? get() = availableModels.firstOrNull { it.id == selectedModelId && it.ready }
             ?: availableModels.firstOrNull { it.ready }
             ?: availableModels.firstOrNull()
@@ -59,16 +49,14 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
                 mmprojFile = builtInMmproj, ready = status.ready && builtInMain != null && builtInMmproj != null, isBuiltIn = true))
             // Dedicated OCR GGUFs downloaded from HF Hub (DeepSeek-OCR-2, PaddleOCR-VL-1.5, etc.)
             installed.filter { it.type == HubModelType.DocumentOcr }.forEach { model ->
-                val mainF = hubRepo.entryFile(model).takeIf { it.isFile }; val mmF = hubRepo.mmprojFile(model)?.takeIf { it.isFile }
-                val flavor = OcrModelFlavor.detect(model.name + " " + model.repo)
+                val mainF = hubRepo.entryFile(model).takeIf { it.isFile }; val mmF = hubRepo.mmprojFile(model)?.takeIf { it.isFile }; val flavor = OcrModelFlavor.detect(model.name + " " + model.repo)
                 add(OcrModelOption(id = model.id, name = model.name, flavor = flavor, modelFile = mainF, mmprojFile = mmF, ready = mainF != null && mmF != null, isBuiltIn = false))
             }
             // Fallback: any installed Vision LLM with mmproj (Inkling-2-Mini / Qwen3-VL / Gemma 4)
             installed.filter { it.type == HubModelType.GgufChat }.forEach { model ->
                 val mainF = hubRepo.entryFile(model).takeIf { it.isFile }; val mmF = hubRepo.mmprojFile(model)?.takeIf { it.isFile }
                 if (mainF != null && mmF != null) {
-                    add(OcrModelOption(id = model.id, name = "${model.name} (视觉对话模型)", flavor = OcrModelFlavor.GeneralVlm, modelFile = mainF, mmprojFile = mmF, ready = true,
-                        isBuiltIn = false))
+                    add(OcrModelOption(id = model.id, name = "${model.name} (视觉对话模型)", flavor = OcrModelFlavor.GeneralVlm, modelFile = mainF, mmprojFile = mmF, ready = true, isBuiltIn = false))
                 }
             }
         }
@@ -86,13 +74,9 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
         downloadJob = viewModelScope.launch {
             try {
                 builtInRepo.download { file, done, total ->
-                    val frac = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
-                    _state.update { it.copy(downloadProgress = frac, downloadMessage = "$file · ${(frac * 100).toInt()}%") }
+                    val frac = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f; _state.update { it.copy(downloadProgress = frac, downloadMessage = "$file · ${(frac * 100).toInt()}%") }
                 }
-                builtInRepo.verify { msg ->
-                    _state.update { it.copy(downloadMessage = msg) }
-                }
-                refreshModels(); _state.update { it.copy(downloading = false, downloadProgress = 1f, downloadMessage = "下载完成") }
+                builtInRepo.verify { msg -> _state.update { it.copy(downloadMessage = msg) } }; refreshModels(); _state.update { it.copy(downloading = false, downloadProgress = 1f, downloadMessage = "下载完成") }
             } catch (e: CancellationException) {
                 _state.update { it.copy(downloading = false, downloadMessage = "已取消") }
             } catch (t: Throwable) {
@@ -111,15 +95,10 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
     fun scanImageFile(file: File, title: String = "拍照扫描") { launchOcr(file, title) }
     fun scanPdfUri(uri: Uri, pageIndex: Int = 0) {
         viewModelScope.launch {
-            val name = resolveUriDisplayName(uri)?.substringBeforeLast('.') ?: "PDF 文档"
-            _state.update { it.copy(activeJob = OcrJob(UUID.randomUUID().toString(), name, 0.05f, "正在渲染 PDF 页面…"), error = null) }
+            val name = resolveUriDisplayName(uri)?.substringBeforeLast('.') ?: "PDF 文档"; _state.update { it.copy(activeJob = OcrJob(UUID.randomUUID().toString(), name, 0.05f, "正在渲染 PDF 页面…"), error = null) }
             runCatching { engine.renderPdfPageFromUri(uri, pageIndex) }
-                .onSuccess { (pngFile, totalPages) ->
-                    val label = if (totalPages > 1) "$name · 第 ${pageIndex + 1}/$totalPages 页" else name; launchOcr(pngFile, label)
-                }
-                .onFailure { err ->
-                    _state.update { it.copy(activeJob = null, error = "PDF 渲染失败：${err.message}") }
-                }
+                .onSuccess { (pngFile, totalPages) -> val label = if (totalPages > 1) "$name · 第 ${pageIndex + 1}/$totalPages 页" else name; launchOcr(pngFile, label) }
+                .onFailure { err -> _state.update { it.copy(activeJob = null, error = "PDF 渲染失败：${err.message}") } }
         }
     }
     private fun launchOcr(imageFile: File, title: String) {
@@ -137,11 +116,7 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val record = if (remoteClient != null) {
                     val remoteOcrId = remoteState.remoteModelsFor("ocr").firstOrNull()?.id.orEmpty()
-                    remoteClient.recognizeDocument(
-                        imageFile = imageFile,
-                        mode = mode,
-                        requestedModelId = remoteOcrId
-                    ) { stage ->
+                    remoteClient.recognizeDocument(imageFile = imageFile, mode = mode, requestedModelId = remoteOcrId) { stage ->
                         _state.update { s -> s.copy(activeJob = s.activeJob?.copy(progress = 0.55f, stage = stage)) }; InferenceKeepAliveManager.update(stage, 0.55f)
                     }.copy(title = title)
                 } else {
@@ -155,13 +130,9 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
                             modelId = model.id,
                             modelName = model.name,
                             flavor = model.flavor,
-                            onStreamText = { preview ->
-                                _state.update { it.copy(streamingPreview = preview) }
-                            },
+                            onStreamText = { preview -> _state.update { it.copy(streamingPreview = preview) } },
                             onUpdate = { upd ->
-                                _state.update { s ->
-                                    s.copy(activeJob = s.activeJob?.copy(progress = upd.progress ?: s.activeJob.progress, stage = upd.stage ?: s.activeJob.stage))
-                                }
+                                _state.update { s -> s.copy(activeJob = s.activeJob?.copy(progress = upd.progress ?: s.activeJob.progress, stage = upd.stage ?: s.activeJob.stage)) }
                                 InferenceKeepAliveManager.update(upd.stage ?: title, upd.progress)
                             }
                         )
@@ -171,8 +142,7 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update { it.copy(activeJob = null, error = "当前有其他本地推理任务正在执行，请稍后再试") }
                     return@launch
                 }
-                val updated = listOf(record) + _state.value.records.take(59); engine.saveHistory(updated)
-                _state.update { it.copy(activeJob = null, streamingPreview = "", records = updated, error = null) }
+                val updated = listOf(record) + _state.value.records.take(59); engine.saveHistory(updated); _state.update { it.copy(activeJob = null, streamingPreview = "", records = updated, error = null) }
             } catch (e: CancellationException) {
                 _state.update { it.copy(activeJob = null, streamingPreview = "") }
             } catch (t: Throwable) {
@@ -187,13 +157,9 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
         activeOcrJob?.cancel()
         _state.update { it.copy(activeJob = null, streamingPreview = "") }
     }
-    fun deleteRecord(record: OcrRecord) {
-        engine.deleteRecord(record); val updated = _state.value.records.filterNot { it.id == record.id }; engine.saveHistory(updated); _state.update { it.copy(records = updated) }
-    }
+    fun deleteRecord(record: OcrRecord) { engine.deleteRecord(record); val updated = _state.value.records.filterNot { it.id == record.id }; engine.saveHistory(updated); _state.update { it.copy(records = updated) } }
     private fun resolveUriDisplayName(uri: Uri): String? = runCatching {
-        getApplication<Application>().contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        }
+        getApplication<Application>().contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }.getOrNull()
     override fun onCleared() { super.onCleared(); engine.cancelActive() }
 }

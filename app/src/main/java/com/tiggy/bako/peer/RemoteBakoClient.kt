@@ -23,11 +23,7 @@ data class RemotePairResult(val peerId: String, val token: String, val deviceNam
  * Enables a zero-model Phone B to transparently execute all 8 Bako modalities, Agent loops,
  * Embeddings, and Knowledge Base RAG on Phone A and land results locally on Phone B.
  */
-class RemoteBakoClient(
-    rawBaseUrl: String,
-    private val apiToken: String,
-    private val cacheDir: File
-) : LocalApiBackend {
+class RemoteBakoClient(rawBaseUrl: String, private val apiToken: String, private val cacheDir: File) : LocalApiBackend {
     val baseUrl: String = rawBaseUrl.trim().trimEnd('/')
     private val activeConnection = AtomicReference<HttpURLConnection?>(null)
     private val activeJobId = AtomicReference<String?>(null)
@@ -52,8 +48,7 @@ class RemoteBakoClient(
             runCatching {
                 val (code, body) = requestText("GET", "/v1/models", timeoutMs = 8_000)
                 if (code in 200..299) {
-                    val json = JSONObject(body); cachedModels = parseModels(json.optJSONArray("data")); cachedVoiceProfiles = parseVoiceProfiles(json.optJSONArray("voice_profiles"))
-                    lastCatalogFetchMs = now
+                    val json = JSONObject(body); cachedModels = parseModels(json.optJSONArray("data")); cachedVoiceProfiles = parseVoiceProfiles(json.optJSONArray("voice_profiles")); lastCatalogFetchMs = now
                 }
             }
         }
@@ -67,18 +62,9 @@ class RemoteBakoClient(
      * Streams chat completions over SSE (`/v1/chat/completions`), forwarding both reasoning tokens
      * (`onThinking`) and answer tokens (`onDelta`) in real time.
      */
-    suspend fun chatCompletionStreaming(
-        requestedModelId: String,
-        messages: List<Pair<String, String>>,
-        imagePaths: List<String> = emptyList(),
-        maxTokens: Int = 2048,
-        temperature: Float = 0.7f,
-        topP: Float = 0.9f,
-        reasoningEffort: ReasoningEffort = ReasoningEffort.Off,
-        thinkingBudgetTokens: Int = 0,
-        onThinking: (String) -> Unit = {},
-        onDelta: (String) -> Boolean = { true }
-    ): LocalChatCompletionOutput = withContext(Dispatchers.IO) {
+    suspend fun chatCompletionStreaming(requestedModelId: String, messages: List<Pair<String, String>>, imagePaths: List<String> = emptyList(), maxTokens: Int = 2048, temperature: Float = 0.7f, topP: Float = 0.9f,
+        reasoningEffort: ReasoningEffort = ReasoningEffort.Off, thinkingBudgetTokens: Int = 0, onThinking: (String) -> Unit = {}, onDelta: (String) -> Boolean = { true }
+        ): LocalChatCompletionOutput = withContext(Dispatchers.IO) {
         val msgArray = buildOpenAiMessages(messages, imagePaths)
         val payload = JSONObject().apply {
             if (requestedModelId.isNotBlank()) put("model", requestedModelId)
@@ -132,33 +118,19 @@ class RemoteBakoClient(
         topP: Float, repeatPenalty: Float, thinking: Boolean, reasoningEffort: ReasoningEffort, thinkingBudgetTokens: Int, onDelta: (String) -> Boolean
         ): LocalChatCompletionOutput = chatCompletionStreaming(requestedModelId = requestedModelId, messages = messages, imagePaths = imagePaths, maxTokens = maxTokens,
         temperature = temperature, topP = topP, reasoningEffort = reasoningEffort, thinkingBudgetTokens = thinkingBudgetTokens, onThinking = {}, onDelta = onDelta)
-    override suspend fun embedTexts(
-        requestedModelId: String,
-        inputs: List<String>
-    ): Pair<String, List<FloatArray>> = withContext(Dispatchers.IO) {
+    override suspend fun embedTexts(requestedModelId: String, inputs: List<String>): Pair<String, List<FloatArray>> = withContext(Dispatchers.IO) {
         val body = JSONObject().apply {
             if (requestedModelId.isNotBlank()) put("model", requestedModelId)
             put("input", JSONArray().apply { inputs.forEach { put(it) } })
         }
         val (code, respText) = requestText("POST", "/v1/embeddings", jsonBody = body, timeoutMs = 120_000)
         if (code !in 200..299) throw IOException("Remote embeddings error ($code): ${extractErrorMessage(respText)}")
-        val json = JSONObject(respText); val model = json.optString("model").ifBlank { requestedModelId.ifBlank { "remote-embedding" } }
-        val dataArr = json.optJSONArray("data") ?: JSONArray()
-        val vectors = (0 until dataArr.length()).map { i ->
-            val emb = dataArr.getJSONObject(i).optJSONArray("embedding") ?: JSONArray(); FloatArray(emb.length()) { j -> emb.optDouble(j, 0.0).toFloat() }
-        }
+        val json = JSONObject(respText); val model = json.optString("model").ifBlank { requestedModelId.ifBlank { "remote-embedding" } }; val dataArr = json.optJSONArray("data") ?: JSONArray()
+        val vectors = (0 until dataArr.length()).map { i -> val emb = dataArr.getJSONObject(i).optJSONArray("embedding") ?: JSONArray(); FloatArray(emb.length()) { j -> emb.optDouble(j, 0.0).toFloat() } }
         model to vectors
     }
-    override suspend fun synthesizeSpeech(
-        text: String,
-        requestedModelId: String,
-        voiceId: String,
-        language: String,
-        referenceAudioFile: File?,
-        referenceText: String,
-        voiceProfileId: String,
-        onProgress: (String) -> Unit
-    ): LocalArtifactOutput = withContext(Dispatchers.IO) {
+    override suspend fun synthesizeSpeech(text: String, requestedModelId: String, voiceId: String, language: String, referenceAudioFile: File?, referenceText: String, voiceProfileId: String, onProgress: (String) -> Unit
+        ): LocalArtifactOutput = withContext(Dispatchers.IO) {
         onProgress("正在请求远端语音合成…")
         val payload = JSONObject().apply {
             put("input", text)
@@ -174,12 +146,7 @@ class RemoteBakoClient(
         cacheDir.mkdirs(); val outFile = File(cacheDir, "remote_tts_${UUID.randomUUID().toString().take(10)}.wav"); outFile.writeBytes(bytes)
         LocalArtifactOutput(file = outFile, mimeType = mime.ifBlank { "audio/wav" }, modelId = requestedModelId.ifBlank { "remote-tts" }, summary = "Remote TTS (${bytes.size} bytes)")
     }
-    override suspend fun transcribeAudio(
-        audioFile: File,
-        requestedModelId: String,
-        language: String,
-        onProgress: (String) -> Unit
-    ): AsrRecord = withContext(Dispatchers.IO) {
+    override suspend fun transcribeAudio(audioFile: File, requestedModelId: String, language: String, onProgress: (String) -> Unit): AsrRecord = withContext(Dispatchers.IO) {
         onProgress("正在上传音频至远端转写…")
         val payload = JSONObject().apply {
             if (requestedModelId.isNotBlank()) put("model", requestedModelId)
@@ -197,19 +164,12 @@ class RemoteBakoClient(
                 }
             }
         }
-        val modelName = json.optString("model").ifBlank { requestedModelId.ifBlank { "Remote ASR" } }
-        val elapsedSec = ((System.currentTimeMillis() - started) / 1000f).coerceAtLeast(0.1f)
+        val modelName = json.optString("model").ifBlank { requestedModelId.ifBlank { "Remote ASR" } }; val elapsedSec = ((System.currentTimeMillis() - started) / 1000f).coerceAtLeast(0.1f)
         AsrRecord(id = "asr_${UUID.randomUUID().toString().take(10)}", title = audioFile.nameWithoutExtension.ifBlank { "远端转写" }, audioPath = audioFile.absolutePath,
             durationSec = json.optDouble("duration", 0.0).toFloat(), modelId = requestedModelId.ifBlank { "remote-asr" }, modelName = modelName,
-            family = AsrFamily.detectFromName(modelName) ?: AsrFamily.SenseVoice, language = language.ifBlank { "auto" }, text = json.optString("text"), segments = segments,
-            elapsedSec = elapsedSec)
+            family = AsrFamily.detectFromName(modelName) ?: AsrFamily.SenseVoice, language = language.ifBlank { "auto" }, text = json.optString("text"), segments = segments, elapsedSec = elapsedSec)
     }
-    override suspend fun recognizeDocument(
-        imageFile: File,
-        mode: OcrTaskMode,
-        requestedModelId: String,
-        onProgress: (String) -> Unit
-    ): OcrRecord = withContext(Dispatchers.IO) {
+    override suspend fun recognizeDocument(imageFile: File, mode: OcrTaskMode, requestedModelId: String, onProgress: (String) -> Unit): OcrRecord = withContext(Dispatchers.IO) {
         onProgress("正在上传文档至远端识别…")
         val payload = JSONObject().apply {
             if (requestedModelId.isNotBlank()) put("model", requestedModelId)
@@ -224,15 +184,8 @@ class RemoteBakoClient(
     }
     override suspend fun generateImage(prompt: String, requestedModelId: String, width: Int, height: Int, steps: Int, seed: Long, onProgress: (String) -> Unit
         ): LocalArtifactOutput = generateImageWithFraction(prompt, requestedModelId, width, height, steps, seed) { text, _ -> onProgress(text) }
-    suspend fun generateImageWithFraction(
-        prompt: String,
-        requestedModelId: String = "",
-        width: Int = 512,
-        height: Int = 512,
-        steps: Int = 4,
-        seed: Long = 0L,
-        onProgress: (String, Float?) -> Unit = { _, _ -> }
-    ): LocalArtifactOutput = withContext(Dispatchers.IO) {
+    suspend fun generateImageWithFraction(prompt: String, requestedModelId: String = "", width: Int = 512, height: Int = 512, steps: Int = 4, seed: Long = 0L, onProgress: (String, Float?) -> Unit = { _, _ -> }
+        ): LocalArtifactOutput = withContext(Dispatchers.IO) {
         onProgress("正在提交远端生图任务…", 0.05f)
         val payload = JSONObject().apply {
             put("prompt", prompt)
@@ -243,16 +196,9 @@ class RemoteBakoClient(
         }
         submitAndPollAsyncArtifact(endpoint = "/v1/images/generations", payload = payload, defaultExt = ".png", defaultMime = "image/png", onProgress = onProgress)
     }
-    override suspend fun upscaleImage(inputImageFile: File, onProgress: (String) -> Unit
-        ): LocalArtifactOutput = runRemoteImageEnhance("/v1/images/upscale", "upscale4x", inputImageFile, onProgress)
-    override suspend fun cutoutImage(inputImageFile: File, onProgress: (String) -> Unit
-        ): LocalArtifactOutput = runRemoteImageEnhance("/v1/images/cutout", "cutout", inputImageFile, onProgress)
-    private suspend fun runRemoteImageEnhance(
-        path: String,
-        prefix: String,
-        inputImageFile: File,
-        onProgress: (String) -> Unit
-    ): LocalArtifactOutput = withContext(Dispatchers.IO) {
+    override suspend fun upscaleImage(inputImageFile: File, onProgress: (String) -> Unit): LocalArtifactOutput = runRemoteImageEnhance("/v1/images/upscale", "upscale4x", inputImageFile, onProgress)
+    override suspend fun cutoutImage(inputImageFile: File, onProgress: (String) -> Unit): LocalArtifactOutput = runRemoteImageEnhance("/v1/images/cutout", "cutout", inputImageFile, onProgress)
+    private suspend fun runRemoteImageEnhance(path: String, prefix: String, inputImageFile: File, onProgress: (String) -> Unit): LocalArtifactOutput = withContext(Dispatchers.IO) {
         onProgress("正在远端处理图片…"); val payload = JSONObject().apply { put("image_base64", Base64.getEncoder().encodeToString(inputImageFile.readBytes())); put("response_format", "raw") }
         val (code, mime, bytes) = requestBinary("POST", path, jsonBody = payload, readTimeoutMs = 300_000)
         if (code !in 200..299) { throw IOException("Remote $prefix error ($code): ${extractErrorMessage(String(bytes, StandardCharsets.UTF_8))}") }
@@ -262,15 +208,8 @@ class RemoteBakoClient(
     override suspend fun generateMusic(style: String, lyrics: String, title: String, durationSec: Int, bpm: Int, requestedModelId: String, onProgress: (String) -> Unit
         ): LocalArtifactOutput = generateMusicWithFraction(style = style, lyrics = lyrics, title = title, durationSec = durationSec, bpm = bpm, requestedModelId = requestedModelId,
         onProgress = { text, _ -> onProgress(text) })
-    suspend fun generateMusicWithFraction(
-        style: String,
-        lyrics: String = "",
-        title: String = "",
-        durationSec: Int = 30,
-        bpm: Int = 110,
-        requestedModelId: String = "",
-        onProgress: (String, Float?) -> Unit = { _, _ -> }
-    ): LocalArtifactOutput = withContext(Dispatchers.IO) {
+    suspend fun generateMusicWithFraction(style: String, lyrics: String = "", title: String = "", durationSec: Int = 30, bpm: Int = 110, requestedModelId: String = "", onProgress: (String, Float?) -> Unit = { _, _ -> }
+        ): LocalArtifactOutput = withContext(Dispatchers.IO) {
         onProgress("正在提交远端做歌任务…", 0.05f)
         val payload = JSONObject().apply {
             put("style", style)
@@ -285,16 +224,8 @@ class RemoteBakoClient(
     override suspend fun generateVideo(prompt: String, inputImageFile: File?, width: Int, height: Int, numFrames: Int, steps: Int, requestedModelId: String, onProgress: (String) -> Unit
         ): LocalArtifactOutput = generateVideoWithFraction(prompt = prompt, inputImageFile = inputImageFile, width = width, height = height, numFrames = numFrames, steps = steps,
         requestedModelId = requestedModelId, onProgress = { text, _ -> onProgress(text) })
-    suspend fun generateVideoWithFraction(
-        prompt: String,
-        inputImageFile: File? = null,
-        width: Int = 480,
-        height: Int = 832,
-        numFrames: Int = 17,
-        steps: Int = 4,
-        requestedModelId: String = "",
-        onProgress: (String, Float?) -> Unit = { _, _ -> }
-    ): LocalArtifactOutput = withContext(Dispatchers.IO) {
+    suspend fun generateVideoWithFraction(prompt: String, inputImageFile: File? = null, width: Int = 480, height: Int = 832, numFrames: Int = 17, steps: Int = 4, requestedModelId: String = "",
+        onProgress: (String, Float?) -> Unit = { _, _ -> }): LocalArtifactOutput = withContext(Dispatchers.IO) {
         onProgress("正在提交远端视频任务…", 0.05f)
         val payload = JSONObject().apply {
             put("prompt", prompt)
@@ -304,18 +235,10 @@ class RemoteBakoClient(
         }
         submitAndPollAsyncArtifact(endpoint = "/v1/videos/generations", payload = payload, defaultExt = ".webm", defaultMime = "video/webm", onProgress = onProgress)
     }
-    override suspend fun runDecision(
-        stateText: String,
-        questions: List<DecisionQuestion>,
-        requestedModelId: String
-    ): Pair<String, DecisionResult> = withContext(Dispatchers.IO) {
+    override suspend fun runDecision(stateText: String, questions: List<DecisionQuestion>, requestedModelId: String): Pair<String, DecisionResult> = withContext(Dispatchers.IO) {
         val qArr = JSONArray().apply {
             questions.forEach { q ->
-                val optsArr = JSONArray().apply {
-                    q.options.forEach { o ->
-                        put(JSONObject().put("name", o.name).put("description", o.description))
-                    }
-                }
+                val optsArr = JSONArray().apply { q.options.forEach { o -> put(JSONObject().put("name", o.name).put("description", o.description)) } }
                 put(JSONObject().put("id", q.id).put("kind", q.kind.json).put("instructions", q.instructions).put("options", optsArr))
             }
         }
@@ -328,24 +251,18 @@ class RemoteBakoClient(
         if (code !in 200..299) throw IOException("Remote decision error ($code): ${extractErrorMessage(respText)}")
         val json = JSONObject(respText); val model = json.optString("model").ifBlank { "elephant-1" }; val ansArr = json.optJSONArray("answers") ?: JSONArray()
         val answers = (0 until ansArr.length()).map { i ->
-            val a = ansArr.getJSONObject(i)
-            val kind = when (a.optString("kind", "noul").lowercase()) { "choice" -> DecisionKind.Choice; "score" -> DecisionKind.Score; else -> DecisionKind.Noul }
+            val a = ansArr.getJSONObject(i); val kind = when (a.optString("kind", "noul").lowercase()) { "choice" -> DecisionKind.Choice; "score" -> DecisionKind.Score; else -> DecisionKind.Noul }
             val optsArr = a.optJSONArray("options") ?: JSONArray()
             val opts = (0 until optsArr.length()).map { j ->
                 val o = optsArr.getJSONObject(j)
-                DecisionOptionResult(name = o.optString("name"), description = o.optString("description"), probability = o.optDouble("probability", 0.0),
-                    slot = ('A' + (j % 26)).toString())
+                DecisionOptionResult(name = o.optString("name"), description = o.optString("description"), probability = o.optDouble("probability", 0.0), slot = ('A' + (j % 26)).toString())
             }
             DecisionAnswer(questionId = a.optString("question_id", "q${i + 1}"), kind = kind, options = opts, bestIndex = a.optInt("best_index", 0),
                 score = if (a.isNull("score")) null else a.optDouble("score"), confidence = null, allowedMass = opts.sumOf { it.probability }.coerceIn(0.0, 1.0), chunks = 1)
         }
         model to DecisionResult(answers = answers, prefixTokens = 0, prefixPrefillUs = 0L, branchPrefillUs = 0L)
     }
-    override suspend fun searchKnowledgeBases(
-        query: String,
-        knowledgeBaseId: String?,
-        topK: Int
-    ): List<KnowledgeHit> = withContext(Dispatchers.IO) {
+    override suspend fun searchKnowledgeBases(query: String, knowledgeBaseId: String?, topK: Int): List<KnowledgeHit> = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
             put("query", query)
             if (!knowledgeBaseId.isNullOrBlank()) put("knowledge_base_id", knowledgeBaseId)
@@ -365,13 +282,7 @@ class RemoteBakoClient(
         if (jobId != null) { Thread { runCatching { requestText("POST", "/v1/jobs/$jobId/cancel", timeoutMs = 5_000) } }.start() }
     }
     override suspend fun unloadAll() = Unit
-    private suspend fun submitAndPollAsyncArtifact(
-        endpoint: String,
-        payload: JSONObject,
-        defaultExt: String,
-        defaultMime: String,
-        onProgress: (String, Float?) -> Unit
-    ): LocalArtifactOutput {
+    private suspend fun submitAndPollAsyncArtifact(endpoint: String, payload: JSONObject, defaultExt: String, defaultMime: String, onProgress: (String, Float?) -> Unit): LocalArtifactOutput {
         val (submitCode, submitText) = requestText("POST", endpoint, jsonBody = payload, timeoutMs = 30_000)
         if (submitCode !in 200..299) { throw IOException("Remote job submit failed ($submitCode): ${extractErrorMessage(submitText)}") }
         val submitJson = JSONObject(submitText); val jobId = submitJson.optString("id").trim()
@@ -389,8 +300,7 @@ class RemoteBakoClient(
                 onProgress(progText, progFrac)
                 when (status) {
                     "completed" -> {
-                        val artifactUrl = j.optString("artifact_url").ifBlank { "/v1/jobs/$jobId/artifact" }
-                        val (artCode, artMime, bytes) = requestBinary("GET", artifactUrl, readTimeoutMs = 180_000)
+                        val artifactUrl = j.optString("artifact_url").ifBlank { "/v1/jobs/$jobId/artifact" }; val (artCode, artMime, bytes) = requestBinary("GET", artifactUrl, readTimeoutMs = 180_000)
                         if (artCode !in 200..299) { throw IOException("Failed to fetch remote artifact ($artCode)") }
                         val resolvedMime = j.optString("artifact_mime").ifBlank { artMime.ifBlank { defaultMime } }
                         val ext = when {
@@ -402,8 +312,7 @@ class RemoteBakoClient(
                             else -> defaultExt
                         }
                         cacheDir.mkdirs(); val outFile = File(cacheDir, "remote_${jobId}$ext"); outFile.writeBytes(bytes)
-                        return LocalArtifactOutput(file = outFile, mimeType = resolvedMime, modelId = j.optString("model").ifBlank { "remote-bako" },
-                            summary = j.optString("summary").ifBlank { "Remote artifact" })
+                        return LocalArtifactOutput(file = outFile, mimeType = resolvedMime, modelId = j.optString("model").ifBlank { "remote-bako" }, summary = j.optString("summary").ifBlank { "Remote artifact" })
                     }
                     "failed", "cancelled" -> { throw IOException(j.optString("error").ifBlank { "Remote job $status" }) }
                 }
@@ -415,12 +324,7 @@ class RemoteBakoClient(
             activeJobId.compareAndSet(jobId, null)
         }
     }
-    private fun openConnection(
-        method: String,
-        path: String,
-        connectTimeoutMs: Int = 10_000,
-        readTimeoutMs: Int = 60_000
-    ): HttpURLConnection {
+    private fun openConnection(method: String, path: String, connectTimeoutMs: Int = 10_000, readTimeoutMs: Int = 60_000): HttpURLConnection {
         val fullUrl = if (path.startsWith("http://") || path.startsWith("https://")) path else "$baseUrl$path"
         val conn = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = method; connectTimeout = connectTimeoutMs; readTimeout = readTimeoutMs; useCaches = false; setRequestProperty("Accept", "application/json")
@@ -428,17 +332,11 @@ class RemoteBakoClient(
         }
         return conn
     }
-    private fun requestText(
-        method: String,
-        path: String,
-        jsonBody: JSONObject? = null,
-        timeoutMs: Int = 30_000
-    ): Pair<Int, String> {
+    private fun requestText(method: String, path: String, jsonBody: JSONObject? = null, timeoutMs: Int = 30_000): Pair<Int, String> {
         val conn = openConnection(method, path, connectTimeoutMs = 10_000, readTimeoutMs = timeoutMs); activeConnection.set(conn)
         try {
             if (jsonBody != null) {
-                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8"); conn.doOutput = true
-                conn.outputStream.use { it.write(jsonBody.toString().toByteArray(StandardCharsets.UTF_8)) }
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8"); conn.doOutput = true; conn.outputStream.use { it.write(jsonBody.toString().toByteArray(StandardCharsets.UTF_8)) }
             }
             val code = conn.responseCode; val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
             val text = stream?.use { it.readBytes().toString(StandardCharsets.UTF_8) }.orEmpty(); return code to text
@@ -446,12 +344,7 @@ class RemoteBakoClient(
             activeConnection.compareAndSet(conn, null); runCatching { conn.disconnect() }
         }
     }
-    private fun requestBinary(
-        method: String,
-        path: String,
-        jsonBody: JSONObject? = null,
-        readTimeoutMs: Int = 180_000
-    ): Triple<Int, String, ByteArray> {
+    private fun requestBinary(method: String, path: String, jsonBody: JSONObject? = null, readTimeoutMs: Int = 180_000): Triple<Int, String, ByteArray> {
         val conn = openConnection(method, path, connectTimeoutMs = 10_000, readTimeoutMs = readTimeoutMs); activeConnection.set(conn)
         try {
             if (jsonBody != null) {
@@ -459,16 +352,12 @@ class RemoteBakoClient(
                 conn.outputStream.use { it.write(jsonBody.toString().toByteArray(StandardCharsets.UTF_8)) }
             }
             val code = conn.responseCode; val mime = conn.contentType?.substringBefore(';')?.trim().orEmpty()
-            val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream); val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
-            return Triple(code, mime, bytes)
+            val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream); val bytes = stream?.use { it.readBytes() } ?: ByteArray(0); return Triple(code, mime, bytes)
         } finally {
             activeConnection.compareAndSet(conn, null); runCatching { conn.disconnect() }
         }
     }
-    private fun buildOpenAiMessages(
-        messages: List<Pair<String, String>>,
-        imagePaths: List<String>
-    ): JSONArray {
+    private fun buildOpenAiMessages(messages: List<Pair<String, String>>, imagePaths: List<String>): JSONArray {
         val arr = JSONArray(); val lastUserIdx = messages.indexOfLast { it.first == "user" }
         messages.forEachIndexed { idx, (role, content) ->
             val obj = JSONObject().put("role", role)
@@ -478,8 +367,7 @@ class RemoteBakoClient(
                 imagePaths.forEach { path ->
                     val f = File(path)
                     if (f.isFile) {
-                        val b64 = Base64.getEncoder().encodeToString(f.readBytes())
-                        val mime = when (f.extension.lowercase()) { "jpg", "jpeg" -> "image/jpeg"; "webp" -> "image/webp"; else -> "image/png" }
+                        val b64 = Base64.getEncoder().encodeToString(f.readBytes()); val mime = when (f.extension.lowercase()) { "jpg", "jpeg" -> "image/jpeg"; "webp" -> "image/webp"; else -> "image/png" }
                         parts.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:$mime;base64,$b64")))
                     }
                 }
@@ -497,14 +385,11 @@ class RemoteBakoClient(
             val effortsArr = m.optJSONArray("reasoning_efforts")
             val efforts = buildList {
                 if (effortsArr != null) {
-                    for (j in 0 until effortsArr.length()) {
-                        val raw = effortsArr.optString(j); val eff = ReasoningEffort.fromRaw(raw, ReasoningEffort.Off); add(ModelEffortOption(eff, eff.apiValue))
-                    }
+                    for (j in 0 until effortsArr.length()) { val raw = effortsArr.optString(j); val eff = ReasoningEffort.fromRaw(raw, ReasoningEffort.Off); add(ModelEffortOption(eff, eff.apiValue)) }
                 }
             }
             LocalApiModelInfo(id = id, name = m.optString("name").ifBlank { id }, modality = m.optString("modality", "chat"), engine = m.optString("engine", "remote"),
-                supportsVision = m.optBoolean("supports_vision", false),
-                contextLength = if (m.has("context_length") && !m.isNull("context_length")) m.optInt("context_length") else null, effortOptions = efforts)
+                supportsVision = m.optBoolean("supports_vision", false), contextLength = if (m.has("context_length") && !m.isNull("context_length")) m.optInt("context_length") else null, effortOptions = efforts)
         }
     }
     private fun parseVoiceProfiles(arr: JSONArray?): List<SpeechVoiceProfile> {
@@ -526,12 +411,9 @@ class RemoteBakoClient(
             withContext(Dispatchers.IO) {
                 runCatching {
                     val clean = rawBaseUrl.trim().trimEnd('/'); validateBaseUrl(clean)
-                    val conn = (URL("$clean/v1/peer/info").openConnection() as HttpURLConnection).apply {
-                        requestMethod = "GET"; connectTimeout = timeoutMs; readTimeout = timeoutMs; useCaches = false
-                    }
+                    val conn = (URL("$clean/v1/peer/info").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = timeoutMs; readTimeout = timeoutMs; useCaches = false }
                     try {
-                        val code = conn.responseCode; val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
-                            ?.use { it.readBytes().toString(StandardCharsets.UTF_8) }.orEmpty()
+                        val code = conn.responseCode; val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.use { it.readBytes().toString(StandardCharsets.UTF_8) }.orEmpty()
                         if (code in 200..299) {
                             PeerDeviceInfo.fromJson(JSONObject(body))
                         } else {
@@ -553,13 +435,7 @@ class RemoteBakoClient(
                     }
                 }
             }
-        suspend fun requestPairing(
-            rawBaseUrl: String,
-            clientName: String,
-            clientDeviceId: String,
-            pairCode: String? = null,
-            onWaitingApproval: () -> Unit = {}
-        ): Result<RemotePairResult> = withContext(Dispatchers.IO) {
+        suspend fun requestPairing(rawBaseUrl: String, clientName: String, clientDeviceId: String, pairCode: String? = null, onWaitingApproval: () -> Unit = {}): Result<RemotePairResult> = withContext(Dispatchers.IO) {
             runCatching {
                 val clean = rawBaseUrl.trim().trimEnd('/'); validateBaseUrl(clean)
                 val body = JSONObject().apply {
@@ -573,8 +449,7 @@ class RemoteBakoClient(
                             serverId = json.optString("server_id").ifBlank { clean })
                     }
                     code == 202 || json.optString("status") == "pending" -> {
-                        val reqId = json.optString("request_id").ifBlank { throw IOException("Missing pairing request_id") }
-                        onWaitingApproval(); val deadline = System.currentTimeMillis() + 92_000L
+                        val reqId = json.optString("request_id").ifBlank { throw IOException("Missing pairing request_id") }; onWaitingApproval(); val deadline = System.currentTimeMillis() + 92_000L
                         while (currentCoroutineContext().isActive && System.currentTimeMillis() < deadline) {
                             delay(800L); val (pCode, pText) = getJson(clean, "/v1/peer/pair/$reqId", timeoutMs = 10_000)
                             val pj = runCatching { JSONObject(pText) }.getOrElse { JSONObject() }; val st = pj.optString("status")

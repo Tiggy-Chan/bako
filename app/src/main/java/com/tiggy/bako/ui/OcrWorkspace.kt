@@ -42,31 +42,19 @@ import com.tiggy.bako.data.OcrTaskMode
 import java.io.File
 import java.util.Locale
 
-@Composable fun OcrWorkspace(
-    viewModel: OcrViewModel,
-    onMenu: (() -> Unit)?,
-    onModels: () -> Unit,
-    onAskInChat: (String) -> Unit,
-    onImportToKnowledgeBase: (Uri) -> Unit,
-    onSwitchMode: (() -> Unit)? = null
-) {
+@Composable fun OcrWorkspace(viewModel: OcrViewModel, onMenu: (() -> Unit)?, onModels: () -> Unit, onAskInChat: (String) -> Unit, onImportToKnowledgeBase: (Uri) -> Unit, onSwitchMode: (() -> Unit)? = null) {
     val state by viewModel.state.collectAsStateWithLifecycle(); val context = LocalContext.current; val copiedMsg = tr(R.string.common_copied)
     val savedToKbMsg = tr(R.string.ocr_saved_to_kb); var showModelSheet by remember { mutableStateOf(false) }; var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     val activeModel = state.activeModel; val ready = activeModel?.ready == true; val modelLabel = activeModel?.name ?: "PaddleOCR-VL 1.5"
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.scanImageUri(uri)
-    }
-    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.scanPdfUri(uri, pageIndex = 0)
-    }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.scanImageUri(uri) }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.scanPdfUri(uri, pageIndex = 0) }
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val file = pendingCameraFile; pendingCameraFile = null
         if (ok && file != null && file.isFile && file.length() > 100L) { viewModel.scanImageFile(file, title = "拍照扫描") }
     }
     fun launchCameraScan() {
         runCatching {
-            val dest = viewModel.newCameraImageFile(); pendingCameraFile = dest; val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", dest)
-            cameraLauncher.launch(uri)
+            val dest = viewModel.newCameraImageFile(); pendingCameraFile = dest; val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", dest); cameraLauncher.launch(uri)
         }.onFailure { err ->
             Toast.makeText(context, err.message ?: "无法打开相机", Toast.LENGTH_SHORT).show()
         }
@@ -78,80 +66,38 @@ import java.util.Locale
         onTitleClick = onSwitchMode,
         titleDropdownCue = onSwitchMode != null,
         composer = { haze ->
-            OverlayGlass(
-                haze,
-                Modifier.fillMaxWidth().spotlightAnchor(SpotlightAnchor.OcrControls),
-                radius = 22.dp
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+            OverlayGlass(haze, Modifier.fillMaxWidth().spotlightAnchor(SpotlightAnchor.OcrControls), radius = 22.dp) {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 state.error?.let { err ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(OmniColors.Danger.copy(alpha = 0.12f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(OmniColors.Danger.copy(alpha = 0.12f)) .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
                         Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                        IconButton(onClick = viewModel::clearError, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Outlined.Close, null, tint = OmniColors.Danger, modifier = Modifier.size(16.dp))
-                        }
+                        IconButton(onClick = viewModel::clearError, modifier = Modifier.size(28.dp)) { Icon(Icons.Outlined.Close, null, tint = OmniColors.Danger, modifier = Modifier.size(16.dp)) }
                     }
                 }
                 // Task mode strip
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OcrTaskMode.entries.forEach { mode ->
                         val selected = state.mode == mode
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) OmniColors.AccentSoft else OmniColors.Field,
-                            border = BorderStroke(0.6.dp, if (selected) OmniColors.Accent else OmniColors.Line),
-                            modifier = Modifier.clickable { viewModel.setMode(mode) }
-                        ) {
+                        Surface(shape = RoundedCornerShape(10.dp), color = if (selected) OmniColors.AccentSoft else OmniColors.Field, border = BorderStroke(0.6.dp, if (selected) OmniColors.Accent else OmniColors.Line),
+                            modifier = Modifier.clickable { viewModel.setMode(mode) }) {
                             Text(ocrModeLabel(mode), style = MaterialTheme.typography.labelSmall, color = if (selected) OmniColors.Accent else OmniColors.Ink,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = { launchCameraScan() },
-                        enabled = ready && state.activeJob == null,
-                        modifier = Modifier.weight(1f).height(44.dp),
-                        shape = RoundedCornerShape(13.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent),
-                        contentPadding = PaddingValues(horizontal = 10.dp)
-                    ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { launchCameraScan() }, enabled = ready && state.activeJob == null, modifier = Modifier.weight(1f).height(44.dp), shape = RoundedCornerShape(13.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent), contentPadding = PaddingValues(horizontal = 10.dp)) {
                         Icon(Icons.Outlined.PhotoCamera, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(5.dp)); Text(tr(R.string.ocr_camera_scan), maxLines = 1)
                     }
-                    OutlinedButton(
-                        onClick = { imagePicker.launch(arrayOf("image/*")) },
-                        enabled = ready && state.activeJob == null,
-                        modifier = Modifier.height(44.dp),
-                        shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(0.8.dp, OmniColors.Line),
-                        contentPadding = PaddingValues(horizontal = 12.dp)
-                    ) {
-                        Icon(Icons.Outlined.PhotoLibrary, null, tint = OmniColors.Ink, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(5.dp))
-                        Text(tr(R.string.ocr_pick_image), color = OmniColors.Ink)
+                    OutlinedButton(onClick = { imagePicker.launch(arrayOf("image/*")) }, enabled = ready && state.activeJob == null, modifier = Modifier.height(44.dp), shape = RoundedCornerShape(13.dp),
+                        border = BorderStroke(0.8.dp, OmniColors.Line), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                        Icon(Icons.Outlined.PhotoLibrary, null, tint = OmniColors.Ink, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(5.dp)); Text(tr(R.string.ocr_pick_image), color = OmniColors.Ink)
                     }
-                    OutlinedButton(
-                        onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
-                        enabled = ready && state.activeJob == null,
-                        modifier = Modifier.height(44.dp),
-                        shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(0.8.dp, OmniColors.Line),
-                        contentPadding = PaddingValues(horizontal = 12.dp)
-                    ) {
-                        Icon(Icons.Outlined.PictureAsPdf, null, tint = OmniColors.Ink, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp))
-                        Text("PDF", color = OmniColors.Ink)
+                    OutlinedButton(onClick = { pdfPicker.launch(arrayOf("application/pdf")) }, enabled = ready && state.activeJob == null, modifier = Modifier.height(44.dp), shape = RoundedCornerShape(13.dp),
+                        border = BorderStroke(0.8.dp, OmniColors.Line), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                        Icon(Icons.Outlined.PictureAsPdf, null, tint = OmniColors.Ink, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text("PDF", color = OmniColors.Ink)
                     }
                 }
                 Text(modelLabel, style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier
@@ -160,19 +106,11 @@ import java.util.Locale
             }
         }
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!ready) {
                 item("ocr-not-ready") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = OmniColors.Surface,
-                        border = BorderStroke(0.5.dp, OmniColors.Line)
-                    ) {
+                    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(tr(R.string.ocr_model_missing_title), style = MaterialTheme.typography.titleSmall, color = OmniColors.Ink)
                             Text(tr(R.string.ocr_model_missing_body), style = MaterialTheme.typography.bodySmall, color = OmniColors.Muted)
@@ -181,10 +119,7 @@ import java.util.Locale
                                     LinearProgressIndicator(progress = { state.downloadProgress.coerceIn(0f, 1f) }, modifier = Modifier.weight(1f))
                                     Text(state.downloadMessage, style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted)
                                 } else {
-                                    Button(
-                                        onClick = viewModel::downloadBuiltInOcr,
-                                        colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent)
-                                    ) {
+                                    Button(onClick = viewModel::downloadBuiltInOcr, colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent)) {
                                         Text(tr(R.string.ocr_download_paddle))
                                     }
                                     TextButton(onClick = onModels) { Text(tr(R.string.common_open_models)) }
@@ -196,12 +131,7 @@ import java.util.Locale
             }
             state.activeJob?.let { job ->
                 item("ocr-job-${job.id}") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = OmniColors.Surface,
-                        border = BorderStroke(0.5.dp, OmniColors.Line)
-                    ) {
+                    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(job.label, style = MaterialTheme.typography.titleSmall, color = OmniColors.Ink, modifier = Modifier.weight(1f))
@@ -220,11 +150,7 @@ import java.util.Locale
             }
             if (state.records.isEmpty() && state.activeJob == null) {
                 item("ocr-empty") {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 84.dp, horizontal = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 84.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(tr(R.string.ocr_empty_title), style = MaterialTheme.typography.titleMedium, color = OmniColors.Ink)
                         Text(tr(R.string.ocr_empty_subtitle), style = MaterialTheme.typography.bodySmall, color = OmniColors.Muted)
                     }
@@ -260,16 +186,10 @@ import java.util.Locale
     }
     if (showModelSheet) {
         OmniSheet(tr(R.string.ocr_select_model), onDismiss = { showModelSheet = false }) {
-            Column(
-                Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 state.availableModels.forEach { opt ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = opt.ready) { viewModel.selectModel(opt.id); showModelSheet = false }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = opt.ready) { viewModel.selectModel(opt.id); showModelSheet = false }
+                        .padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(opt.name, style = MaterialTheme.typography.bodyMedium, color = if (opt.ready) OmniColors.Ink else OmniColors.Muted)
                             Text(if (opt.ready) "本机就绪" else "未下载", style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted)
@@ -278,25 +198,13 @@ import java.util.Locale
                     }
                 }
                 HorizontalDivider(color = OmniColors.Line, modifier = Modifier.padding(vertical = 8.dp))
-                TextButton(
-                    onClick = { showModelSheet = false; onModels() },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(tr(R.string.common_manage_models))
-                }
+                TextButton(onClick = { showModelSheet = false; onModels() }, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.common_manage_models)) }
             }
         }
     }
 }
 
-@Composable private fun OcrRecordCard(
-    record: OcrRecord,
-    onCopy: () -> Unit,
-    onShareMd: () -> Unit,
-    onAskInChat: () -> Unit,
-    onSaveToKb: () -> Unit,
-    onDelete: () -> Unit
-) {
+@Composable private fun OcrRecordCard(record: OcrRecord, onCopy: () -> Unit, onShareMd: () -> Unit, onAskInChat: () -> Unit, onSaveToKb: () -> Unit, onDelete: () -> Unit) {
     val thumb = remember(record.sourceImagePath) {
         runCatching {
             val f = File(record.sourceImagePath)
@@ -305,12 +213,7 @@ import java.util.Locale
             } else null
         }.getOrNull()
     }
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = OmniColors.Surface,
-        border = BorderStroke(0.5.dp, OmniColors.Line)
-    ) {
+    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 thumb?.let { bmp ->
@@ -327,31 +230,18 @@ import java.util.Locale
                 }
             }
             SelectionContainer {
-                Text(record.content, style = MaterialTheme.typography.bodyMedium, color = OmniColors.Ink, modifier = Modifier .fillMaxWidth() .clip(RoundedCornerShape(12.dp))
-                    .background(OmniColors.Field) .padding(12.dp))
+                Text(record.content, style = MaterialTheme.typography.bodyMedium, color = OmniColors.Ink, modifier = Modifier .fillMaxWidth() .clip(RoundedCornerShape(12.dp)).background(OmniColors.Field) .padding(12.dp))
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onSaveToKb, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Icon(Icons.Outlined.BookmarkAdd, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
-                    Text(tr(R.string.ocr_save_to_kb), style = MaterialTheme.typography.labelMedium)
+                    Icon(Icons.Outlined.BookmarkAdd, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(tr(R.string.ocr_save_to_kb), style = MaterialTheme.typography.labelMedium)
                 }
                 TextButton(onClick = onAskInChat, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Icon(Icons.Outlined.ChatBubbleOutline, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
-                    Text(tr(R.string.ocr_ask_chat), style = MaterialTheme.typography.labelMedium)
+                    Icon(Icons.Outlined.ChatBubbleOutline, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(tr(R.string.ocr_ask_chat), style = MaterialTheme.typography.labelMedium)
                 }
-                IconButton(onClick = onCopy, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Outlined.ContentCopy, tr(R.string.common_copy), tint = OmniColors.Muted, modifier = Modifier.size(17.dp))
-                }
-                IconButton(onClick = onShareMd, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Outlined.Share, tr(R.string.common_share), tint = OmniColors.Muted, modifier = Modifier.size(17.dp))
-                }
-                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Outlined.DeleteOutline, tr(R.string.common_delete), tint = OmniColors.Dim, modifier = Modifier.size(17.dp))
-                }
+                IconButton(onClick = onCopy, modifier = Modifier.size(34.dp)) { Icon(Icons.Outlined.ContentCopy, tr(R.string.common_copy), tint = OmniColors.Muted, modifier = Modifier.size(17.dp)) }
+                IconButton(onClick = onShareMd, modifier = Modifier.size(34.dp)) { Icon(Icons.Outlined.Share, tr(R.string.common_share), tint = OmniColors.Muted, modifier = Modifier.size(17.dp)) }
+                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) { Icon(Icons.Outlined.DeleteOutline, tr(R.string.common_delete), tint = OmniColors.Dim, modifier = Modifier.size(17.dp)) }
             }
         }
     }

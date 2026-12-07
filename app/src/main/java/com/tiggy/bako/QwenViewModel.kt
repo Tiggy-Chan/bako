@@ -23,46 +23,16 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-data class QwenUiState(
-    val domain: AppDomain = AppDomain.ImageStudio,
-    val tab: WorkspaceTab = WorkspaceTab.Generate,
-    val settings: GenerationSettings = GenerationSettings(),
-    val imageBackend: ImageGenerationBackend = ImageGenerationBackend.QwenLocal,
-    val mossSettings: MossSettings = MossSettings(),
-    val customSdSettings: CustomSdSettings = CustomSdSettings(),
-    val customImageModels: List<InstalledHubModel> = emptyList(),
-    val customVideoModels: List<InstalledHubModel> = emptyList(),
-    val customMusicModels: List<InstalledHubModel> = emptyList(),
-    val jobs: List<GenerationJob> = emptyList(),
-    val modelStatus: ModelStatus? = null,
-    val mossModelStatus: MossModelStatus? = null,
-    val wanModelStatus: PackagedModelStatus? = null,
-    val yue2ModelStatus: PackagedModelStatus? = null,
-    val repo: String = "",
-    val revision: String = "main",
-    val tasks: TaskStates = TaskStates(),
-    val alert: String? = null,
-    val cpuThreads: Int = 6,
-    val keepModelsLoaded: Boolean = false,
-    val musicTab: MusicStudioTab = MusicStudioTab.Compose,
-    val musicSettings: MusicSettings = MusicSettings(),
-    val musicJobs: List<MusicJob> = emptyList(),
-    val musicPlaylist: List<MusicTrack> = emptyList(),
-    val activeMusicTrack: MusicTrack? = null,
-    val nowPlayingTrack: MusicTrack? = null,
-    val isMusicPlaying: Boolean = false,
-    val musicPositionMs: Int = 0,
-    val musicDurationMs: Int = 0,
-    val videoTab: VideoStudioTab = VideoStudioTab.Compose,
-    val videoSettings: VideoSettings = VideoSettings(),
-    val videoJobs: List<VideoJob> = emptyList(),
-    val videoGallery: List<VideoItem> = emptyList(),
-    val activeVideo: VideoItem? = null,
-    val themeMode: ThemeMode = ThemeMode.System,
-    val remoteImageReady: Boolean = false,
-    val remoteMusicReady: Boolean = false,
-    val remoteVideoReady: Boolean = false
-) {
+data class QwenUiState(val domain: AppDomain = AppDomain.ImageStudio, val tab: WorkspaceTab = WorkspaceTab.Generate, val settings: GenerationSettings = GenerationSettings(),
+    val imageBackend: ImageGenerationBackend = ImageGenerationBackend.QwenLocal, val mossSettings: MossSettings = MossSettings(), val customSdSettings: CustomSdSettings = CustomSdSettings(),
+    val customImageModels: List<InstalledHubModel> = emptyList(), val customVideoModels: List<InstalledHubModel> = emptyList(), val customMusicModels: List<InstalledHubModel> = emptyList(),
+    val jobs: List<GenerationJob> = emptyList(), val modelStatus: ModelStatus? = null, val mossModelStatus: MossModelStatus? = null, val wanModelStatus: PackagedModelStatus? = null,
+    val yue2ModelStatus: PackagedModelStatus? = null, val repo: String = "", val revision: String = "main", val tasks: TaskStates = TaskStates(), val alert: String? = null, val cpuThreads: Int = 6,
+    val keepModelsLoaded: Boolean = false, val musicTab: MusicStudioTab = MusicStudioTab.Compose, val musicSettings: MusicSettings = MusicSettings(), val musicJobs: List<MusicJob> = emptyList(),
+    val musicPlaylist: List<MusicTrack> = emptyList(), val activeMusicTrack: MusicTrack? = null, val nowPlayingTrack: MusicTrack? = null, val isMusicPlaying: Boolean = false, val musicPositionMs: Int = 0,
+    val musicDurationMs: Int = 0, val videoTab: VideoStudioTab = VideoStudioTab.Compose, val videoSettings: VideoSettings = VideoSettings(), val videoJobs: List<VideoJob> = emptyList(),
+    val videoGallery: List<VideoItem> = emptyList(), val activeVideo: VideoItem? = null, val themeMode: ThemeMode = ThemeMode.System, val remoteImageReady: Boolean = false, val remoteMusicReady: Boolean = false,
+    val remoteVideoReady: Boolean = false) {
     val imageTask: TaskUiState get() = tasks.imageTask; val musicTask: TaskUiState get() = tasks.musicTask; val videoTask: TaskUiState get() = tasks.videoTask
     val modelTask: TaskUiState get() = tasks.modelTask; val activeTask get() = tasks.activeTask; val currentTask: TaskUiState
         get() = when (domain) {
@@ -75,10 +45,7 @@ data class QwenUiState(
 }
 
 @OptIn(kotlinx.coroutines.FlowPreview::class)
-class QwenViewModel(
-    application: Application,
-    private val inferenceCoordinator: com.tiggy.bako.engine.LocalInferenceCoordinator
-) : AndroidViewModel(application) {
+class QwenViewModel(application: Application, private val inferenceCoordinator: com.tiggy.bako.engine.LocalInferenceCoordinator) : AndroidViewModel(application) {
     private val repository = ModelRepository(application)
     private val mossRepository = MossModelRepository(application)
     private val wanRepository = PackagedModelRepository.wanVideo(application)
@@ -95,8 +62,7 @@ class QwenViewModel(
     }.getOrDefault(emptyList())
     private val _state = MutableStateFlow(QwenUiState(repo = repository.sourceRepo, revision = repository.revision, jobs = restoredJobs, modelStatus = repository.status(),
         mossModelStatus = mossRepository.status(), wanModelStatus = wanRepository.status(), yue2ModelStatus = yue2Repository.status(),
-        customImageModels = hubModels.listByType(HubModelType.SdImage), customVideoModels = hubModels.listByType(HubModelType.VideoWan),
-        customMusicModels = hubModels.listByType(HubModelType.MusicAudio)))
+        customImageModels = hubModels.listByType(HubModelType.SdImage), customVideoModels = hubModels.listByType(HubModelType.VideoWan), customMusicModels = hubModels.listByType(HubModelType.MusicAudio)))
     val state: StateFlow<QwenUiState> = _state.asStateFlow()
     private val queue = Channel<GenerationJob>(Channel.UNLIMITED)
     private val engineMutex = Mutex()
@@ -109,12 +75,9 @@ class QwenViewModel(
     private val localSdImageEngine = LocalSdImageEngine(application, hubModels)
     private val evictionKey = "qwen:${System.identityHashCode(this)}"
     init {
-        inferenceCoordinator.registerEvictor(evictionKey) { invalidateEngine() }; val crash = QwenImage21.readCrashMarker(File(application.filesDir, "generation.marker"))
-        val initialStatus = repository.status()
+        inferenceCoordinator.registerEvictor(evictionKey) { invalidateEngine() }; val crash = QwenImage21.readCrashMarker(File(application.filesDir, "generation.marker")); val initialStatus = repository.status()
         val restoredMossSettings = runCatching { MossSettings.fromJson(org.json.JSONObject(preferences.getString("mossSettings", null) ?: "{}")) }.getOrDefault(MossSettings())
-        val restoredCustomSd = runCatching {
-            CustomSdSettings.fromJson(preferences.getString("customSdSettings", null)?.let { org.json.JSONObject(it) })
-        }.getOrDefault(CustomSdSettings())
+        val restoredCustomSd = runCatching { CustomSdSettings.fromJson(preferences.getString("customSdSettings", null)?.let { org.json.JSONObject(it) }) }.getOrDefault(CustomSdSettings())
         val restoredVideoRaw = runCatching { preferences.getString("videoSettings", null)?.let { VideoSettings.fromJson(org.json.JSONObject(it)) } }.getOrNull() ?: VideoSettings()
         val initialCustomVideos = _state.value.customVideoModels; val restoredIsH3 = isMiniMaxH3Model(restoredVideoRaw.modelId, initialCustomVideos)
         val restoredVideoSettings = restoredVideoRaw.copy(
@@ -122,30 +85,17 @@ class QwenViewModel(
         val restoredMusicSettings = runCatching { preferences.getString("musicSettings", null)?.let { MusicSettings.fromJson(org.json.JSONObject(it)) } }.getOrNull() ?: MusicSettings()
         val restoredBackend = runCatching { ImageGenerationBackend.valueOf(preferences.getString("imageBackend", null).orEmpty()) }.getOrDefault(ImageGenerationBackend.QwenLocal)
         _state.update { state ->
-            state.copy(
-                domain = runCatching { AppDomain.valueOf(preferences.getString("domain", null).orEmpty()) }
-                    .getOrDefault(AppDomain.Conversation),
-                themeMode = runCatching { ThemeMode.valueOf(preferences.getString("themeMode", null).orEmpty()) }
-                    .getOrDefault(ThemeMode.System),
-                cpuThreads = preferences.getInt("cpuThreads", 6).coerceIn(2, 8),
-                keepModelsLoaded = preferences.getBoolean("keepModelsLoaded", false),
-                imageBackend = restoredBackend,
-                mossSettings = restoredMossSettings.copy(prompt = ""),
-                customSdSettings = restoredCustomSd.copy(prompt = "", inputImageUri = null),
-                videoSettings = restoredVideoSettings.copy(prompt = "", inputImageUri = null),
-                musicSettings = restoredMusicSettings.copy(title = "", style = "", lyrics = ""),
-                settings = compatibleSettings(state.settings, initialStatus),
-                modelStatus = initialStatus,
-                tasks = state.tasks.updateTask(TaskDomain.Image) { task ->
-                    task.copy(status = crash?.let { detail -> "上次图像任务中断：$detail" } ?: task.status)
-                }
-            )
+            state.copy(domain = runCatching { AppDomain.valueOf(preferences.getString("domain", null).orEmpty()) } .getOrDefault(AppDomain.Conversation),
+                themeMode = runCatching { ThemeMode.valueOf(preferences.getString("themeMode", null).orEmpty()) } .getOrDefault(ThemeMode.System), cpuThreads = preferences.getInt("cpuThreads", 6).coerceIn(2, 8),
+                keepModelsLoaded = preferences.getBoolean("keepModelsLoaded", false), imageBackend = restoredBackend, mossSettings = restoredMossSettings.copy(prompt = ""),
+                customSdSettings = restoredCustomSd.copy(prompt = "", inputImageUri = null), videoSettings = restoredVideoSettings.copy(prompt = "", inputImageUri = null),
+                musicSettings = restoredMusicSettings.copy(title = "", style = "", lyrics = ""), settings = compatibleSettings(state.settings, initialStatus), modelStatus = initialStatus,
+                tasks = state.tasks.updateTask(TaskDomain.Image) { task -> task.copy(status = crash?.let { detail -> "上次图像任务中断：$detail" } ?: task.status) })
         }
         viewModelScope.launch(Dispatchers.IO) {
             val initialTracks = musicEngine.preloadInitialTracks(); val initialVideos = videoEngine.preloadInitialVideos()
             _state.update {
-                it.copy(musicPlaylist = initialTracks, activeMusicTrack = it.activeMusicTrack ?: initialTracks.firstOrNull(), videoGallery = initialVideos,
-                    activeVideo = it.activeVideo ?: initialVideos.firstOrNull())
+                it.copy(musicPlaylist = initialTracks, activeMusicTrack = it.activeMusicTrack ?: initialTracks.firstOrNull(), videoGallery = initialVideos, activeVideo = it.activeVideo ?: initialVideos.firstOrNull())
             }
         }
         viewModelScope.launch(Dispatchers.IO) { state.map { it.jobs }.distinctUntilChanged().debounce(250).collect { jobs -> persistJobs(jobs) } }
@@ -153,21 +103,13 @@ class QwenViewModel(
         viewModelScope.launch { musicEngine.currentPositionMs.collect { pos -> _state.update { it.copy(musicPositionMs = pos) } } }
         viewModelScope.launch { musicEngine.durationMs.collect { dur -> _state.update { it.copy(musicDurationMs = dur) } } }
         viewModelScope.launch { musicEngine.activeTrack.collect { track -> _state.update { it.copy(nowPlayingTrack = track) } } }
-        viewModelScope.launch {
-            musicEngine.playbackError.collect { message ->
-                if (message != null) { _state.update { it.copy(alert = message) }; musicEngine.clearPlaybackError() }
-            }
-        }
+        viewModelScope.launch { musicEngine.playbackError.collect { message -> if (message != null) { _state.update { it.copy(alert = message) }; musicEngine.clearPlaybackError() } } }
         viewModelScope.launch {
             val current = repository.status(); val taskId = "initial-model-verification"
-            if (!current.ready && current.total > 0 && current.present == current.total &&
-                beginTask(TaskDomain.Model, taskId, status = "发现完整模型，正在手机端校验 SHA-256…", alertOnConflict = false)
-            ) {
+            if (!current.ready && current.total > 0 && current.present == current.total && beginTask(TaskDomain.Model, taskId, status = "发现完整模型，正在手机端校验 SHA-256…", alertOnConflict = false)) {
                 _state.update { it.copy(modelStatus = current) }
                 runCatching {
-                    repository.verify { file ->
-                        updateTask(TaskDomain.Model, taskId) { it.copy(progress = null, status = "校验 $file…") }
-                    }
+                    repository.verify { file -> updateTask(TaskDomain.Model, taskId) { it.copy(progress = null, status = "校验 $file…") } }
                 }.onSuccess {
                     val status = repository.status(); _state.update { it.copy(modelStatus = status, settings = compatibleSettings(it.settings, status)) }
                     finishTask(TaskDomain.Model, taskId) { it.copy(status = "模型已校验，可以生成") }
@@ -178,9 +120,7 @@ class QwenViewModel(
         }
         viewModelScope.launch {
             ComputeTargetManager.state.collect { ct ->
-                _state.update {
-                    it.copy(remoteImageReady = ct.remoteHasModality("image"), remoteMusicReady = ct.remoteHasModality("music"), remoteVideoReady = ct.remoteHasModality("video"))
-                }
+                _state.update { it.copy(remoteImageReady = ct.remoteHasModality("image"), remoteMusicReady = ct.remoteHasModality("music"), remoteVideoReady = ct.remoteHasModality("video")) }
             }
         }
         viewModelScope.launch {
@@ -189,8 +129,7 @@ class QwenViewModel(
         }
         viewModelScope.launch {
             hubModels.models.collect { all ->
-                val sdImages = all.filter { it.type == HubModelType.SdImage }; val wanVideos = all.filter { it.type == HubModelType.VideoWan }
-                val audioMusic = all.filter { it.type == HubModelType.MusicAudio }
+                val sdImages = all.filter { it.type == HubModelType.SdImage }; val wanVideos = all.filter { it.type == HubModelType.VideoWan }; val audioMusic = all.filter { it.type == HubModelType.MusicAudio }
                 _state.update { state ->
                     val currentId = state.customSdSettings.modelId; val validCurrent = sdImages.firstOrNull { it.id == currentId }
                     val nextCustom = when {
@@ -198,21 +137,13 @@ class QwenViewModel(
                         sdImages.isNotEmpty() -> CustomSdSettings.defaultsFor(sdImages.first(), state.customSdSettings)
                         else -> state.customSdSettings.copy(modelId = "")
                     }
-                    val nextVideo = if (state.videoSettings.modelId.isNotBlank() && wanVideos.none { it.id == state.videoSettings.modelId }
-                        ) state.videoSettings.copy(modelId = "") else state.videoSettings
-                    val nextMusic = if (state.musicSettings.modelId.isNotBlank() && audioMusic.none { it.id == state.musicSettings.modelId }
-                        ) state.musicSettings.copy(modelId = "") else state.musicSettings
-                    state.copy(customImageModels = sdImages, customVideoModels = wanVideos, customMusicModels = audioMusic, customSdSettings = nextCustom, videoSettings = nextVideo,
-                        musicSettings = nextMusic)
+                    val nextVideo = if (state.videoSettings.modelId.isNotBlank() && wanVideos.none { it.id == state.videoSettings.modelId }) state.videoSettings.copy(modelId = "") else state.videoSettings
+                    val nextMusic = if (state.musicSettings.modelId.isNotBlank() && audioMusic.none { it.id == state.musicSettings.modelId }) state.musicSettings.copy(modelId = "") else state.musicSettings
+                    state.copy(customImageModels = sdImages, customVideoModels = wanVideos, customMusicModels = audioMusic, customSdSettings = nextCustom, videoSettings = nextVideo, musicSettings = nextMusic)
                 }
             }
         }
-        viewModelScope.launch {
-            var lastRev = ModelDownloadManager.state.value.revision
-            ModelDownloadManager.state.collect { dl ->
-                if (dl.revision != lastRev) { lastRev = dl.revision; refreshAllModelStatuses() }
-            }
-        }
+        viewModelScope.launch { var lastRev = ModelDownloadManager.state.value.revision; ModelDownloadManager.state.collect { dl -> if (dl.revision != lastRev) { lastRev = dl.revision; refreshAllModelStatuses() } } }
     }
     private fun updateTask(domain: TaskDomain, id: String? = null, transform: (TaskUiState) -> TaskUiState) {
         var updatedTask: TaskUiState? = null
@@ -233,25 +164,10 @@ class QwenViewModel(
             else state.copy(tasks = state.tasks.appendLog(domain, "[$time] $line"))
         }
     }
-    private fun showTaskError(domain: TaskDomain, message: String) {
-        _state.update { state ->
-            state.copy(alert = message, tasks = state.tasks.updateTask(domain) { it.copy(error = message) })
-        }
-    }
-    private fun beginTask(
-        domain: TaskDomain,
-        id: String,
-        backend: VideoBackend? = null,
-        status: String,
-        progress: Int? = null,
-        alertOnConflict: Boolean = true
-    ): Boolean {
+    private fun showTaskError(domain: TaskDomain, message: String) { _state.update { state -> state.copy(alert = message, tasks = state.tasks.updateTask(domain) { it.copy(error = message) }) } }
+    private fun beginTask(domain: TaskDomain, id: String, backend: VideoBackend? = null, status: String, progress: Int? = null, alertOnConflict: Boolean = true): Boolean {
         if (!inferenceCoordinator.acquire("qwen:$id")) {
-            val reason = "另一个任务正在运行，请稍后重试"
-            _state.update { state ->
-                state.copy(alert = if (alertOnConflict) reason else state.alert, tasks = state.tasks.updateTask(domain) { it.copy(error = reason) })
-            }
-            return false
+            val reason = "另一个任务正在运行，请稍后重试"; _state.update { state -> state.copy(alert = if (alertOnConflict) reason else state.alert, tasks = state.tasks.updateTask(domain) { it.copy(error = reason) }) }; return false
         }
         var started = false
         _state.update { state ->
@@ -275,19 +191,12 @@ class QwenViewModel(
         }
         return started
     }
-    private fun finishTask(
-        domain: TaskDomain,
-        id: String,
-        alert: String? = null,
-        transform: (TaskUiState) -> TaskUiState
-    ) {
+    private fun finishTask(domain: TaskDomain, id: String, alert: String? = null, transform: (TaskUiState) -> TaskUiState) {
         var released = false
         _state.update { state ->
             if (!state.tasks.isActive(domain, id)) {
                 state
-            } else {
-                released = true; state.copy(alert = alert ?: state.alert, tasks = state.tasks.updateTask(domain) { task -> transform(task.copy(running = false)) }.release(domain, id))
-            }
+            } else { released = true; state.copy(alert = alert ?: state.alert, tasks = state.tasks.updateTask(domain) { task -> transform(task.copy(running = false)) }.release(domain, id)) }
         }
         if (released) {
             if (domain != TaskDomain.Model) { com.tiggy.bako.engine.InferenceKeepAliveManager.end() }
@@ -299,12 +208,9 @@ class QwenViewModel(
             val job = _state.value.jobs.firstOrNull { it.id == jobId } ?: return false
             if (job.state != "queued") return false
             val backend = when (job.backend) {
-                ImageGenerationBackend.QwenLocal -> VideoBackend.LocalQwen; ImageGenerationBackend.MossLocal -> VideoBackend.LocalMoss
-                ImageGenerationBackend.CustomSd -> VideoBackend.LocalCustomSd
+                ImageGenerationBackend.QwenLocal -> VideoBackend.LocalQwen; ImageGenerationBackend.MossLocal -> VideoBackend.LocalMoss; ImageGenerationBackend.CustomSd -> VideoBackend.LocalCustomSd
             }
-            val status = when (job.backend) {
-                ImageGenerationBackend.QwenLocal -> "正在初始化图像任务"; ImageGenerationBackend.MossLocal -> "正在准备 MOSS 本机"; ImageGenerationBackend.CustomSd -> "正在准备图像模型"
-            }
+            val status = when (job.backend) { ImageGenerationBackend.QwenLocal -> "正在初始化图像任务"; ImageGenerationBackend.MossLocal -> "正在准备 MOSS 本机"; ImageGenerationBackend.CustomSd -> "正在准备图像模型" }
             if (beginTask(TaskDomain.Image, jobId, backend = backend, status = status, progress = 0, alertOnConflict = false)) return true
             kotlinx.coroutines.flow.combine(state, inferenceCoordinator.activeOwner) { snapshot, owner ->
                 snapshot to owner
@@ -375,15 +281,12 @@ class QwenViewModel(
     fun setVideoSeed(seed: Long) = updateVideoSettings { it.copy(seed = seed.coerceAtLeast(0L)) }
     fun setVideoFps(fps: Int) = updateVideoSettings { it.copy(fps = fps.coerceIn(8, 30)) }
     fun setVideoNumFrames(numFrames: Int) = updateVideoSettings {
-        val snapped = if (isActiveVideoMiniMaxH3()) { VideoSettings.snapValidH3FrameCount(numFrames) } else { VideoSettings.snapValidFrameCount(numFrames) }
-        it.copy(numFrames = snapped)
+        val snapped = if (isActiveVideoMiniMaxH3()) { VideoSettings.snapValidH3FrameCount(numFrames) } else { VideoSettings.snapValidFrameCount(numFrames) }; it.copy(numFrames = snapped)
     }
     fun setVideoSteps(steps: Int) = updateVideoSettings { it.copy(steps = steps.coerceIn(1, 12)) }
     fun setVideoCfgScale(cfg: Float) = updateVideoSettings { it.copy(cfgScale = cfg.coerceIn(0.5f, 15.0f)) }
     fun setVideoShift(shift: Float) = updateVideoSettings { it.copy(shift = shift.coerceIn(1.0f, 20.0f)) }
-    fun setVideoResolution(width: Int, height: Int) {
-        if (width > 0 && height > 0 && width % 32 == 0 && height % 32 == 0) { updateVideoSettings { it.copy(width = width, height = height) } }
-    }
+    fun setVideoResolution(width: Int, height: Int) { if (width > 0 && height > 0 && width % 32 == 0 && height % 32 == 0) { updateVideoSettings { it.copy(width = width, height = height) } } }
     fun setVideoUseOpenCl(value: Boolean) = updateVideoSettings { it.copy(useOpenCl = value) }
     fun setVideoVaeTiling(value: Boolean) = updateVideoSettings { it.copy(vaeTiling = value) }
     fun setVideoDiskStreaming(value: Boolean) = updateVideoSettings { it.copy(diskStreaming = value) }
@@ -398,21 +301,18 @@ class QwenViewModel(
             return
         }
         val model = _state.value.customVideoModels.firstOrNull { it.id == modelId } ?: return; val isH3 = model.metadata["arch"] == "minimax_h3"
-        val defaultSteps = model.metadata["defaultSteps"]?.toIntOrNull()?.coerceIn(1, 12) ?: if (isH3) 2 else 4
-        val defaultCfg = model.metadata["defaultCfg"]?.toFloatOrNull()?.coerceIn(0.5f, 15.0f) ?: 1.0f
+        val defaultSteps = model.metadata["defaultSteps"]?.toIntOrNull()?.coerceIn(1, 12) ?: if (isH3) 2 else 4; val defaultCfg = model.metadata["defaultCfg"]?.toFloatOrNull()?.coerceIn(0.5f, 15.0f) ?: 1.0f
         val defaultShift = model.metadata["defaultShift"]?.toFloatOrNull()?.coerceIn(1.0f, 20.0f) ?: if (isH3) 12.0f else 5.0f
         if (isH3) {
             val defaultW = model.metadata["defaultWidth"]?.toIntOrNull() ?: 480; val defaultH = model.metadata["defaultHeight"]?.toIntOrNull() ?: 288
             val defaultFrames = VideoSettings.snapValidH3FrameCount(model.metadata["defaultFrames"]?.toIntOrNull() ?: 22)
             updateVideoSettings {
-                it.copy(modelId = model.id, width = defaultW, height = defaultH, numFrames = defaultFrames, fps = 24, steps = defaultSteps, cfgScale = defaultCfg, shift = defaultShift,
-                    diskStreaming = true)
+                it.copy(modelId = model.id, width = defaultW, height = defaultH, numFrames = defaultFrames, fps = 24, steps = defaultSteps, cfgScale = defaultCfg, shift = defaultShift, diskStreaming = true)
             }
         } else {
             updateVideoSettings {
                 it.copy(modelId = model.id, width = if (wasH3) 480 else it.width, height = if (wasH3) 832 else it.height,
-                    numFrames = if (wasH3) 25 else VideoSettings.snapValidFrameCount(it.numFrames), fps = if (wasH3) 16 else it.fps, steps = defaultSteps, cfgScale = defaultCfg,
-                    shift = defaultShift)
+                    numFrames = if (wasH3) 25 else VideoSettings.snapValidFrameCount(it.numFrames), fps = if (wasH3) 16 else it.fps, steps = defaultSteps, cfgScale = defaultCfg, shift = defaultShift)
             }
         }
     }
@@ -429,9 +329,7 @@ class QwenViewModel(
             return
         }
         val sidecar = File(videoFile.parentFile, "${videoFile.nameWithoutExtension}.json")
-        val cleanupFailed = listOfNotNull(sidecar, video.thumbnailPath?.let(::File)).filter { file ->
-            runCatching { file.exists() && !file.delete() && file.exists() }.getOrDefault(true)
-        }
+        val cleanupFailed = listOfNotNull(sidecar, video.thumbnailPath?.let(::File)).filter { file -> runCatching { file.exists() && !file.delete() && file.exists() }.getOrDefault(true) }
         _state.update { state ->
             val nextList = state.videoGallery.filter { it.id != video.id }
             state.copy(videoGallery = nextList, activeVideo = if (state.activeVideo?.id == video.id) nextList.firstOrNull() else state.activeVideo,
@@ -441,8 +339,7 @@ class QwenViewModel(
     fun startVideoGeneration() {
         if (rejectIfBusy(TaskDomain.Video)) return
         val settings = _state.value.videoSettings; val remoteState = ComputeTargetManager.state.value
-        val remoteClient = if (remoteState.remoteHasModality("video")) ComputeTargetManager.activeClient(getApplication()) else null
-        val runtime = videoEngine.runtimeStatus(settings.modelId)
+        val remoteClient = if (remoteState.remoteHasModality("video")) ComputeTargetManager.activeClient(getApplication()) else null; val runtime = videoEngine.runtimeStatus(settings.modelId)
         if (remoteClient == null && !runtime.localReady) {
             showTaskError(TaskDomain.Video, "本机视频模型缺少：${runtime.missingComponents.joinToString("、")}")
             return
@@ -470,24 +367,12 @@ class QwenViewModel(
             var tempStartFrame: File? = null
             runCatching {
                 if (remoteClient != null) {
-                    val remoteModelId = remoteState.remoteModelsFor("video").firstOrNull()?.id.orEmpty()
-                    tempStartFrame = settings.inputImageUri?.let { copyUriToCache(it, "${job.id}-vid-start") }
-                    val artifact = remoteClient.generateVideoWithFraction(
-                        prompt = settings.prompt,
-                        inputImageFile = tempStartFrame,
-                        width = settings.width,
-                        height = settings.height,
-                        numFrames = settings.numFrames,
-                        steps = settings.steps,
-                        requestedModelId = remoteModelId
-                    ) { stage, fraction ->
+                    val remoteModelId = remoteState.remoteModelsFor("video").firstOrNull()?.id.orEmpty(); tempStartFrame = settings.inputImageUri?.let { copyUriToCache(it, "${job.id}-vid-start") }
+                    val artifact = remoteClient.generateVideoWithFraction(prompt = settings.prompt, inputImageFile = tempStartFrame, width = settings.width, height = settings.height, numFrames = settings.numFrames,
+                        steps = settings.steps, requestedModelId = remoteModelId) { stage, fraction ->
                         updateTask(TaskDomain.Video, job.id) { it.copy(progress = fraction?.let { v -> (v * 100).toInt() }, status = stage) }
                         _state.update { currentState ->
-                            currentState.copy(
-                                videoJobs = currentState.videoJobs.map { item ->
-                                    if (item.id == job.id) item.copy(progress = fraction ?: item.progress, stage = stage) else item
-                                }
-                            )
+                            currentState.copy(videoJobs = currentState.videoJobs.map { item -> if (item.id == job.id) item.copy(progress = fraction ?: item.progress, stage = stage) else item })
                         }
                     }
                     videoEngine.importRemoteVideo(artifact.file, settings.prompt, settings.steps)
@@ -496,11 +381,7 @@ class QwenViewModel(
                     videoEngine.executeGeneration(job) { update ->
                         updateTask(TaskDomain.Video, job.id) { it.copy(progress = update.progress?.let { value -> (value * 100).toInt() }, status = update.stage) }
                         _state.update { currentState ->
-                            currentState.copy(
-                                videoJobs = currentState.videoJobs.map { item ->
-                                    if (item.id == job.id) item.copy(progress = update.progress ?: item.progress, stage = update.stage) else item
-                                }
-                            )
+                            currentState.copy(videoJobs = currentState.videoJobs.map { item -> if (item.id == job.id) item.copy(progress = update.progress ?: item.progress, stage = update.stage) else item })
                         }
                         update.log?.let { appendLog(TaskDomain.Video, it, job.id) }
                     }
@@ -512,8 +393,7 @@ class QwenViewModel(
                 _state.update { currentState ->
                     currentState.copy(
                         videoJobs = currentState.videoJobs.map { item ->
-                            if (item.id == job.id) item.copy(state = "completed", progress = 1f, stage = "已保存", resultPath = videoItem.videoPath, error = null, completedAt = completedAt
-                                ) else item
+                            if (item.id == job.id) item.copy(state = "completed", progress = 1f, stage = "已保存", resultPath = videoItem.videoPath, error = null, completedAt = completedAt) else item
                         },
                         videoGallery = listOf(videoItem) + currentState.videoGallery.filter { old -> old.id != videoItem.id },
                         activeVideo = videoItem
@@ -627,35 +507,20 @@ class QwenViewModel(
             runCatching {
                 if (remoteClient != null) {
                     val remoteModelId = remoteState.remoteModelsFor("music").firstOrNull()?.id.orEmpty()
-                    val artifact = remoteClient.generateMusicWithFraction(
-                        style = settings.style,
-                        lyrics = settings.lyrics,
-                        title = job.title,
-                        durationSec = settings.targetDurationSec,
-                        bpm = settings.bpm,
-                        requestedModelId = remoteModelId
-                    ) { stage, fraction ->
+                    val artifact = remoteClient.generateMusicWithFraction(style = settings.style, lyrics = settings.lyrics, title = job.title, durationSec = settings.targetDurationSec, bpm = settings.bpm,
+                        requestedModelId = remoteModelId) { stage, fraction ->
                         updateTask(TaskDomain.Music, job.id) { it.copy(progress = fraction?.let { v -> (v * 100).toInt() }, status = stage) }
                         _state.update { currentState ->
-                            currentState.copy(
-                                musicJobs = currentState.musicJobs.map { item ->
-                                    if (item.id == job.id) item.copy(progress = fraction ?: item.progress, stageDescription = stage) else item
-                                }
-                            )
+                            currentState.copy(musicJobs = currentState.musicJobs.map { item -> if (item.id == job.id) item.copy(progress = fraction ?: item.progress, stageDescription = stage) else item })
                         }
                     }
-                    musicEngine.importRemoteTrack(sourceFile = artifact.file, title = job.title, style = settings.style, lyrics = settings.lyrics, bpm = settings.bpm,
-                        cotMode = settings.cotMode)
+                    musicEngine.importRemoteTrack(sourceFile = artifact.file, title = job.title, style = settings.style, lyrics = settings.lyrics, bpm = settings.bpm, cotMode = settings.cotMode)
                 } else {
                     inferenceCoordinator.evictOthers("qwen"); invalidateEngine()
                     musicEngine.executeGeneration(job) { update ->
                         updateTask(TaskDomain.Music, job.id) { it.copy(progress = update.progress?.let { value -> (value * 100).toInt() }, status = update.stage) }
                         _state.update { currentState ->
-                            currentState.copy(
-                                musicJobs = currentState.musicJobs.map { item ->
-                                    if (item.id == job.id) item.copy(progress = update.progress ?: item.progress, stageDescription = update.stage) else item
-                                }
-                            )
+                            currentState.copy(musicJobs = currentState.musicJobs.map { item -> if (item.id == job.id) item.copy(progress = update.progress ?: item.progress, stageDescription = update.stage) else item })
                         }
                         update.log?.let { appendLog(TaskDomain.Music, it, job.id) }
                     }
@@ -670,16 +535,14 @@ class QwenViewModel(
                         activeMusicTrack = track
                     )
                 }
-                appendLog(TaskDomain.Music, "音频已存入曲库：${track.title}", job.id)
-                finishTask(TaskDomain.Music, job.id) { it.copy(progress = 100, status = "音乐已保存：${track.title}", error = null, resultPath = track.audioPath) }
+                appendLog(TaskDomain.Music, "音频已存入曲库：${track.title}", job.id); finishTask(TaskDomain.Music, job.id) { it.copy(progress = 100, status = "音乐已保存：${track.title}", error = null, resultPath = track.audioPath) }
                 musicEngine.playTrack(track)
             }.onFailure { error ->
                 val cancelled = error is CancellationException; val message = if (cancelled) null else (error.message ?: error.toString())
                 _state.update { currentState ->
                     currentState.copy(
                         musicJobs = currentState.musicJobs.map { item ->
-                            if (item.id == job.id) item.copy(state = if (cancelled) "cancelled" else "failed", stageDescription = if (cancelled) "已取消" else "生成失败", error = message
-                                ) else item
+                            if (item.id == job.id) item.copy(state = if (cancelled) "cancelled" else "failed", stageDescription = if (cancelled) "已取消" else "生成失败", error = message) else item
                         }
                     )
                 }
@@ -689,10 +552,8 @@ class QwenViewModel(
         }
     }
     fun setMode(mode: GenerationMode) = _state.update { state ->
-        val unsupported = mode == GenerationMode.ImageEdit && state.modelStatus?.let { it.total > 0 && "image-edit" !in it.manifest.features } == true
-        val message = if (unsupported) "当前模型不支持图片编辑" else null
-        state.copy(settings = if (unsupported) state.settings else state.settings.copy(mode = mode), alert = message,
-            tasks = state.tasks.updateTask(TaskDomain.Image) { it.copy(error = message) })
+        val unsupported = mode == GenerationMode.ImageEdit && state.modelStatus?.let { it.total > 0 && "image-edit" !in it.manifest.features } == true; val message = if (unsupported) "当前模型不支持图片编辑" else null
+        state.copy(settings = if (unsupported) state.settings else state.settings.copy(mode = mode), alert = message, tasks = state.tasks.updateTask(TaskDomain.Image) { it.copy(error = message) })
     }
     fun setPrompt(prompt: String) = _state.update { it.copy(settings = it.settings.copy(prompt = prompt)) }
     fun setNegativePrompt(prompt: String) = _state.update { it.copy(settings = it.settings.copy(negativePrompt = prompt)) }
@@ -708,10 +569,8 @@ class QwenViewModel(
         state.copy(settings = state.settings.copy(officialTurbo = enabled, turbo = false, steps = if (enabled) 8 else state.settings.steps.coerceAtLeast(20)))
     }
     fun setTinyVae(value: Boolean) = _state.update { state ->
-        val unsupported = state.modelStatus?.let { it.total > 0 && !it.manifest.hasVae(value) } == true
-        val message = if (unsupported) { if (value) "当前模型缺少 Tiny VAE" else "当前模型缺少完整 VAE" } else { null }
-        state.copy(settings = if (unsupported) state.settings else state.settings.copy(useTinyVae = value), alert = message,
-            tasks = state.tasks.updateTask(TaskDomain.Image) { it.copy(error = message) })
+        val unsupported = state.modelStatus?.let { it.total > 0 && !it.manifest.hasVae(value) } == true; val message = if (unsupported) { if (value) "当前模型缺少 Tiny VAE" else "当前模型缺少完整 VAE" } else { null }
+        state.copy(settings = if (unsupported) state.settings else state.settings.copy(useTinyVae = value), alert = message, tasks = state.tasks.updateTask(TaskDomain.Image) { it.copy(error = message) })
     }
     fun setSecondReference(value: Boolean) = _state.update { it.copy(settings = it.settings.copy(secondReference = value)) }
     fun setInput(uri: Uri?, second: Boolean = false) = _state.update { state ->
@@ -720,8 +579,7 @@ class QwenViewModel(
             val message = "请先选择第一张参考图"; state.copy(alert = message, tasks = state.tasks.updateTask(TaskDomain.Image) { it.copy(error = message) })
         } else {
             val settings = if (second) state.settings.copy(inputUri2 = uri)
-            else state.settings.copy(inputUri = uri, inputUri2 = if (uri == null) null else state.settings.inputUri2,
-                mode = if (uri != null) GenerationMode.ImageEdit else state.settings.mode)
+            else state.settings.copy(inputUri = uri, inputUri2 = if (uri == null) null else state.settings.inputUri2, mode = if (uri != null) GenerationMode.ImageEdit else state.settings.mode)
             state.copy(settings = settings, alert = null, tasks = state.tasks.updateTask(TaskDomain.Image) { it.copy(error = null) })
         }
     }
@@ -731,8 +589,7 @@ class QwenViewModel(
     fun setKeepModelsLoaded(value: Boolean) { preferences.edit().putBoolean("keepModelsLoaded", value).apply(); _state.update { it.copy(keepModelsLoaded = value) } }
     fun setTransparent(value: Boolean) = _state.update { it.copy(settings = it.settings.copy(transparent = value)) }
     fun useSettings(settings: GenerationSettings) = _state.update { state ->
-        val compatible = state.modelStatus?.let { compatibleSettings(settings, it) } ?: settings
-        state.copy(imageBackend = ImageGenerationBackend.QwenLocal, settings = compatible, tab = WorkspaceTab.Generate)
+        val compatible = state.modelStatus?.let { compatibleSettings(settings, it) } ?: settings; state.copy(imageBackend = ImageGenerationBackend.QwenLocal, settings = compatible, tab = WorkspaceTab.Generate)
     }
     fun reuseJob(job: GenerationJob) {
         when (job.backend) {
@@ -745,8 +602,7 @@ class QwenViewModel(
                     val nextCustom = state.customSdSettings.copy(modelId = job.customModelId ?: state.customSdSettings.modelId, prompt = job.settings.prompt,
                         negativePrompt = job.settings.negativePrompt, width = job.settings.width, height = job.settings.height, steps = job.settings.steps,
                         cfg = job.customSdCfg ?: state.customSdSettings.cfg, sampler = job.customSdSampler ?: state.customSdSettings.sampler,
-                        useOpenCl = job.customSdUseOpenCl ?: state.customSdSettings.useOpenCl, vaeTiling = job.customSdVaeTiling ?: state.customSdSettings.vaeTiling,
-                        seed = job.settings.seed.toLong().coerceAtLeast(0L))
+                        useOpenCl = job.customSdUseOpenCl ?: state.customSdSettings.useOpenCl, vaeTiling = job.customSdVaeTiling ?: state.customSdSettings.vaeTiling, seed = job.settings.seed.toLong().coerceAtLeast(0L))
                     preferences.edit().putString("customSdSettings", nextCustom.copy(prompt = "").toJson().toString()).apply()
                     state.copy(imageBackend = ImageGenerationBackend.CustomSd, customSdSettings = nextCustom, tab = WorkspaceTab.Generate)
                 }
@@ -765,18 +621,10 @@ class QwenViewModel(
             }
         }
     }
-    fun refreshModelStatus() = _state.update { state ->
-        val status = repository.status(); state.copy(modelStatus = status, settings = compatibleSettings(state.settings, status))
-    }
-    fun refreshMossModelStatus() = _state.update { state ->
-        state.copy(mossModelStatus = mossRepository.status())
-    }
-    fun refreshWanModelStatus() = _state.update { state ->
-        state.copy(wanModelStatus = wanRepository.status())
-    }
-    fun refreshYue2ModelStatus() = _state.update { state ->
-        state.copy(yue2ModelStatus = yue2Repository.status())
-    }
+    fun refreshModelStatus() = _state.update { state -> val status = repository.status(); state.copy(modelStatus = status, settings = compatibleSettings(state.settings, status)) }
+    fun refreshMossModelStatus() = _state.update { state -> state.copy(mossModelStatus = mossRepository.status()) }
+    fun refreshWanModelStatus() = _state.update { state -> state.copy(wanModelStatus = wanRepository.status()) }
+    fun refreshYue2ModelStatus() = _state.update { state -> state.copy(yue2ModelStatus = yue2Repository.status()) }
     fun checkRuntime() {
         if (rejectIfBusy(TaskDomain.Model)) return
         val taskId = UUID.randomUUID().toString()
@@ -785,8 +633,7 @@ class QwenViewModel(
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     inferenceCoordinator.evictOthers("qwen"); invalidateEngine(); check(repository.status().ready) { "请先完成模型校验" }
-                    QwenEngine(repository.modelDir, EngineSettings(false, false, true, false, false,
-                        _state.value.cpuThreads, File(getApplication<Application>().filesDir, "diagnostic.marker"))).use { }
+                    QwenEngine(repository.modelDir, EngineSettings(false, false, true, false, false, _state.value.cpuThreads, File(getApplication<Application>().filesDir, "diagnostic.marker"))).use { }
                     QwenEngine.availableMemoryMb()
                 }
             }
@@ -804,12 +651,8 @@ class QwenViewModel(
             return
         }
         repository.sourceRepo = repo; repository.revision = snapshot.revision
-        ModelDownloadManager.enqueue(
-            context = getApplication(),
-            id = "builtin-image:qwen",
-            title = "Qwen 图像 ($repo)",
-            onSuccess = { viewModelScope.launch { invalidateEngine(); refreshAllModelStatuses() } }
-        ) { onProgress ->
+        ModelDownloadManager.enqueue(context = getApplication(), id = "builtin-image:qwen", title = "Qwen 图像 ($repo)", onSuccess = { viewModelScope.launch { invalidateEngine(); refreshAllModelStatuses() } }
+            ) { onProgress ->
             repository.download { file, done, total -> onProgress(file, done, total) }
         }
     }
@@ -833,10 +676,7 @@ class QwenViewModel(
         viewModelScope.launch {
             if (!beginTask(TaskDomain.Model, taskId, status = "导入模型…")) return@launch
             runCatching {
-                repository.importTree(uri) { text ->
-                    updateTask(TaskDomain.Model, taskId) { it.copy(progress = null, status = text) }
-                }
-                invalidateEngine()
+                repository.importTree(uri) { text -> updateTask(TaskDomain.Model, taskId) { it.copy(progress = null, status = text) } }; invalidateEngine()
             }.onSuccess {
                 val status = repository.status(); _state.update { it.copy(modelStatus = status, settings = compatibleSettings(it.settings, status)) }
                 finishTask(TaskDomain.Model, taskId) { it.copy(progress = 100, status = "模型导入并校验完成", error = null) }
@@ -846,46 +686,27 @@ class QwenViewModel(
         }
     }
     fun downloadMossModels() {
-        ModelDownloadManager.enqueue(
-            context = getApplication(),
-            id = "builtin-image:moss",
-            title = "MOSS-Image 本机",
-            onSuccess = { refreshAllModelStatuses() }
-        ) { onProgress ->
+        ModelDownloadManager.enqueue(context = getApplication(), id = "builtin-image:moss", title = "MOSS-Image 本机", onSuccess = { refreshAllModelStatuses() }) { onProgress ->
             mossRepository.download { file, done, total -> onProgress(file, done, total) }
         }
     }
     fun deleteMossModels() = runMossModelTask("删除 MOSS 模型") { withContext(Dispatchers.IO) { mossRepository.delete() } }
     fun downloadWanModels() {
-        ModelDownloadManager.enqueue(
-            context = getApplication(),
-            id = "builtin-video:wan22",
-            title = "Wan2.2 视频模型",
-            onSuccess = { refreshAllModelStatuses() }
-        ) { onProgress ->
+        ModelDownloadManager.enqueue(context = getApplication(), id = "builtin-video:wan22", title = "Wan2.2 视频模型", onSuccess = { refreshAllModelStatuses() }) { onProgress ->
             wanRepository.download { file, done, total -> onProgress(file, done, total) }
         }
     }
     fun verifyWanModels() = runPackagedModelTask("校验 Wan2.2 视频模型", VideoBackend.LocalWan) { taskId ->
-        wanRepository.verify { file ->
-            updateTask(TaskDomain.Model, taskId) { it.copy(progress = null, status = "校验 $file") }
-        }
+        wanRepository.verify { file -> updateTask(TaskDomain.Model, taskId) { it.copy(progress = null, status = "校验 $file") } }
     }
     fun deleteWanModels() = runPackagedModelTask("删除 Wan2.2 视频模型", VideoBackend.LocalWan) { withContext(Dispatchers.IO) { wanRepository.delete() } }
     fun downloadYue2Models() {
-        ModelDownloadManager.enqueue(
-            context = getApplication(),
-            id = "builtin-music:yue2",
-            title = "YuE2-3B 音乐模型",
-            onSuccess = { refreshAllModelStatuses() }
-        ) { onProgress ->
+        ModelDownloadManager.enqueue(context = getApplication(), id = "builtin-music:yue2", title = "YuE2-3B 音乐模型", onSuccess = { refreshAllModelStatuses() }) { onProgress ->
             yue2Repository.download { file, done, total -> onProgress(file, done, total) }
         }
     }
     fun verifyYue2Models() = runPackagedModelTask("校验 YuE2 音乐模型", VideoBackend.LocalYue2) { taskId ->
-        yue2Repository.verify { file ->
-            updateTask(TaskDomain.Model, taskId) { it.copy(progress = null, status = "校验 $file") }
-        }
+        yue2Repository.verify { file -> updateTask(TaskDomain.Model, taskId) { it.copy(progress = null, status = "校验 $file") } }
     }
     fun deleteYue2Models() = runPackagedModelTask("删除 YuE2 音乐模型", VideoBackend.LocalYue2) { withContext(Dispatchers.IO) { yue2Repository.delete() } }
     private fun runPackagedModelTask(initialStatus: String, backend: VideoBackend, action: suspend (String) -> Unit) {
@@ -902,16 +723,8 @@ class QwenViewModel(
             }
         }
     }
-    fun importMossModels(uri: Uri) = runMossModelTask("导入 MOSS 模型") { taskId ->
-        mossRepository.importTree(uri) { text ->
-            updateTask(TaskDomain.Model, taskId) { it.copy(progress = null, status = text) }
-        }
-    }
-    fun verifyMossModels() = runMossModelTask("校验 MOSS 模型") { taskId ->
-        mossRepository.verify { text ->
-            updateTask(TaskDomain.Model, taskId) { it.copy(progress = null, status = "校验 $text") }
-        }
-    }
+    fun importMossModels(uri: Uri) = runMossModelTask("导入 MOSS 模型") { taskId -> mossRepository.importTree(uri) { text -> updateTask(TaskDomain.Model, taskId) { it.copy(progress = null, status = text) } } }
+    fun verifyMossModels() = runMossModelTask("校验 MOSS 模型") { taskId -> mossRepository.verify { text -> updateTask(TaskDomain.Model, taskId) { it.copy(progress = null, status = "校验 $text") } } }
     private fun runMossModelTask(initialStatus: String, action: suspend (String) -> Unit) {
         if (rejectIfBusy(TaskDomain.Model)) return
         val taskId = UUID.randomUUID().toString()
@@ -936,8 +749,7 @@ class QwenViewModel(
         val settings = transform(it.mossSettings); preferences.edit().putString("mossSettings", settings.copy(prompt = "").toJson().toString()).apply(); it.copy(mossSettings = settings)
     }
     fun updateCustomSdSettings(transform: (CustomSdSettings) -> CustomSdSettings) = _state.update {
-        val next = transform(it.customSdSettings); preferences.edit().putString("customSdSettings", next.copy(prompt = "", inputImageUri = null).toJson().toString()).apply()
-        it.copy(customSdSettings = next)
+        val next = transform(it.customSdSettings); preferences.edit().putString("customSdSettings", next.copy(prompt = "", inputImageUri = null).toJson().toString()).apply(); it.copy(customSdSettings = next)
     }
     fun setCustomSdInputImage(uri: Uri?) {
         if (uri != null) runCatching { getApplication<Application>().contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -947,30 +759,19 @@ class QwenViewModel(
     fun setCustomSdControl(imageUri: Uri?, controlNetPath: String?, strength: Double = 0.9, canny: Boolean = true) {
         updateCustomSdSettings { it.copy(controlImageUri = imageUri, controlNetPath = controlNetPath, controlStrength = strength.coerceIn(0.05, 2.0), cannyPreprocess = canny) }
     }
-    fun appendEnhancedImageResult(
-        outputFile: File,
-        width: Int,
-        height: Int,
-        promptLabel: String,
-        elapsedMs: Long = 0L
-    ) {
+    fun appendEnhancedImageResult(outputFile: File, width: Int, height: Int, promptLabel: String, elapsedMs: Long = 0L) {
         val job = GenerationJob(id = "enhance_${System.currentTimeMillis()}", settings = GenerationSettings(prompt = promptLabel, width = width, height = height, steps = 1, seed = 0),
             state = "done", progress = 100, outputPath = outputFile.absolutePath, elapsedMs = elapsedMs, createdAt = System.currentTimeMillis(), outputWidth = width,
             outputHeight = height, backend = ImageGenerationBackend.CustomSd, customModelName = promptLabel)
-        _state.update { s ->
-            val updated = (s.jobs + job).takeLast(60); s.copy(jobs = updated)
-        }
-        persistJobs(_state.value.jobs)
+        _state.update { s -> val updated = (s.jobs + job).takeLast(60); s.copy(jobs = updated) }; persistJobs(_state.value.jobs)
     }
     fun selectCustomImageModel(modelId: String) = _state.update { state ->
         val model = state.customImageModels.firstOrNull { it.id == modelId } ?: return@update state; val nextCustom = CustomSdSettings.defaultsFor(model, state.customSdSettings)
-        preferences.edit().putString("imageBackend", ImageGenerationBackend.CustomSd.name)
-            .putString("customSdSettings", nextCustom.copy(prompt = "", inputImageUri = null).toJson().toString()).apply()
+        preferences.edit().putString("imageBackend", ImageGenerationBackend.CustomSd.name).putString("customSdSettings", nextCustom.copy(prompt = "", inputImageUri = null).toJson().toString()).apply()
         state.copy(imageBackend = ImageGenerationBackend.CustomSd, customSdSettings = nextCustom, tasks = state.tasks.updateTask(TaskDomain.Image) { it.copy(error = null) })
     }
     fun enqueue() {
-        val current = _state.value; val remoteState = ComputeTargetManager.state.value
-        val useRemoteImage = remoteState.remoteHasModality("image") && ComputeTargetManager.activeClient(getApplication()) != null
+        val current = _state.value; val remoteState = ComputeTargetManager.state.value; val useRemoteImage = remoteState.remoteHasModality("image") && ComputeTargetManager.activeClient(getApplication()) != null
         val job = if (useRemoteImage) {
             val promptText = when (current.imageBackend) {
                 ImageGenerationBackend.QwenLocal -> current.settings.prompt.trim(); ImageGenerationBackend.MossLocal -> current.mossSettings.prompt.trim()
@@ -987,8 +788,7 @@ class QwenViewModel(
             }
             val remoteImgModel = remoteState.remoteModelsFor("image").firstOrNull()
             GenerationJob(id = UUID.randomUUID().toString(), settings = GenerationSettings(prompt = promptText, width = w, height = h, steps = st, seed = sd),
-                backend = current.imageBackend, customModelId = "remote:${remoteImgModel?.id.orEmpty()}",
-                customModelName = "${remoteState.activeRemotePeer?.deviceName ?: "远端设备"} · ${remoteImgModel?.name ?: "远端生图"}")
+                backend = current.imageBackend, customModelId = "remote:${remoteImgModel?.id.orEmpty()}", customModelName = "${remoteState.activeRemotePeer?.deviceName ?: "远端设备"} · ${remoteImgModel?.name ?: "远端生图"}")
         } else when (current.imageBackend) {
             ImageGenerationBackend.QwenLocal -> {
                 val modelStatus = current.modelStatus
@@ -1030,8 +830,7 @@ class QwenViewModel(
                     return
                 }
                 val displaySettings = GenerationSettings(prompt = sd.prompt, negativePrompt = sd.negativePrompt, steps = sd.steps,
-                    seed = sd.seed.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), width = sd.width, height = sd.height,
-                    inputUri = if (model.metadata["supportsEdit"] == "true") sd.inputImageUri else null)
+                    seed = sd.seed.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), width = sd.width, height = sd.height, inputUri = if (model.metadata["supportsEdit"] == "true") sd.inputImageUri else null)
                 GenerationJob(id = UUID.randomUUID().toString(), settings = displaySettings, backend = ImageGenerationBackend.CustomSd, customModelId = model.id,
                     customModelName = model.name, customSdCfg = sd.cfg, customSdSampler = sd.sampler, customSdUseOpenCl = sd.useOpenCl, customSdVaeTiling = sd.vaeTiling)
             }
@@ -1075,15 +874,11 @@ class QwenViewModel(
     fun cancelJob(id: String) {
         val job = _state.value.jobs.firstOrNull { it.id == id } ?: return
         if (job.state == "queued") {
-            updateJob(id) { it.copy(state = "cancelled", error = "用户取消") }
-            updateTask(TaskDomain.Image) { task ->
-                if (task.running) task else task.copy(status = "任务已取消", error = null)
-            }
+            updateJob(id) { it.copy(state = "cancelled", error = "用户取消") }; updateTask(TaskDomain.Image) { task -> if (task.running) task else task.copy(status = "任务已取消", error = null) }
         } else if (job.state == "running") {
             cancelledJobIds += id; ComputeTargetManager.activeClient(getApplication())?.cancelCurrent()
             when (job.backend) {
-                ImageGenerationBackend.QwenLocal -> engine?.cancel(); ImageGenerationBackend.MossLocal -> localMossEngine.cancelGeneration()
-                ImageGenerationBackend.CustomSd -> localSdImageEngine.cancelGeneration()
+                ImageGenerationBackend.QwenLocal -> engine?.cancel(); ImageGenerationBackend.MossLocal -> localMossEngine.cancelGeneration(); ImageGenerationBackend.CustomSd -> localSdImageEngine.cancelGeneration()
             }
             updateTask(TaskDomain.Image, id) { it.copy(status = "正在取消，将在当前计算阶段结束后停止") }
         }
@@ -1112,8 +907,7 @@ class QwenViewModel(
             _state.update { it.copy(alert = "删除音乐失败：${failure.message ?: "无法删除文件"}") }
             return
         }
-        val sidecar = File(audio.parentFile, "${audio.nameWithoutExtension}.json")
-        val sidecarFailed = runCatching { sidecar.exists() && !sidecar.delete() && sidecar.exists() }.getOrDefault(true)
+        val sidecar = File(audio.parentFile, "${audio.nameWithoutExtension}.json"); val sidecarFailed = runCatching { sidecar.exists() && !sidecar.delete() && sidecar.exists() }.getOrDefault(true)
         _state.update { state ->
             state.copy(musicPlaylist = state.musicPlaylist.filter { it.id != track.id }, activeMusicTrack = if (state.activeMusicTrack?.id == track.id) null else state.activeMusicTrack,
                 alert = if (sidecarFailed) "音乐已删除，但元数据清理失败：${sidecar.name}" else state.alert)
@@ -1137,9 +931,7 @@ class QwenViewModel(
         val settings = job.settings; val outputRoot = getApplication<Application>().getExternalFilesDir(null) ?: getApplication<Application>().filesDir
         val output = File(outputRoot, "outputs/${job.id}.png"); val partialOutput = File(outputRoot, "outputs/${job.id}.part.png")
         if (!acquireImageTask(job.id)) return
-        updateJob(job.id) { current ->
-            if (current.state == "queued") current.copy(state = "running", progress = 0, error = null) else current
-        }
+        updateJob(job.id) { current -> if (current.state == "queued") current.copy(state = "running", progress = 0, error = null) else current }
         if (_state.value.jobs.firstOrNull { it.id == job.id }?.state != "running") {
             finishTask(TaskDomain.Image, job.id) { it.copy(status = "图像生成已取消", error = null) }
             return
@@ -1192,10 +984,7 @@ class QwenViewModel(
             if (output.exists() && !output.delete()) throw IllegalStateException("无法替换旧结果")
             if (!partialOutput.renameTo(output)) throw IllegalStateException("无法保存图像结果")
             val elapsed = System.currentTimeMillis() - startTime; appendLog(TaskDomain.Image, "图像已保存 · ${"%.1f".format(elapsed / 1000.0)}s", job.id)
-            updateJob(job.id) {
-                it.copy(state = "done", progress = 100, outputPath = output.absolutePath, elapsedMs = elapsed, outputWidth = dimensions.first, outputHeight = dimensions.second,
-                    error = null)
-            }
+            updateJob(job.id) { it.copy(state = "done", progress = 100, outputPath = output.absolutePath, elapsedMs = elapsed, outputWidth = dimensions.first, outputHeight = dimensions.second, error = null) }
             finishTask(TaskDomain.Image, job.id) { it.copy(progress = 100, status = "图像已保存：${output.name}", error = null, resultPath = output.absolutePath) }
         } catch (error: CancellationException) {
             val scopeCancelled = !currentCoroutineContext().isActive; appendLog(TaskDomain.Image, "图像任务已取消", job.id); updateJob(job.id) { it.copy(state = "cancelled", error = "用户取消") }
@@ -1221,21 +1010,12 @@ class QwenViewModel(
         val settings = job.settings; val outputRoot = getApplication<Application>().getExternalFilesDir(null) ?: getApplication<Application>().filesDir
         val output = File(outputRoot, "outputs/${job.id}.png").apply { parentFile?.mkdirs() }
         if (!acquireImageTask(job.id)) return
-        updateJob(job.id) { current ->
-            if (current.state == "queued") current.copy(state = "running", progress = 5, error = null) else current
-        }
-        val startTime = System.currentTimeMillis()
+        updateJob(job.id) { current -> if (current.state == "queued") current.copy(state = "running", progress = 5, error = null) else current }; val startTime = System.currentTimeMillis()
         try {
             if (job.id in cancelledJobIds) throw CancellationException("已取消")
             val remoteModelId = job.customModelId.orEmpty().removePrefix("remote:"); appendLog(TaskDomain.Image, "远端图像任务 ${job.id.take(8)} · ${job.customModelName ?: "远端设备"}", job.id)
-            val artifact = client.generateImageWithFraction(
-                prompt = settings.prompt,
-                requestedModelId = remoteModelId,
-                width = settings.width,
-                height = settings.height,
-                steps = settings.steps,
-                seed = settings.seed.toLong()
-            ) { stage, fraction ->
+            val artifact = client.generateImageWithFraction(prompt = settings.prompt, requestedModelId = remoteModelId, width = settings.width, height = settings.height, steps = settings.steps,
+                seed = settings.seed.toLong()) { stage, fraction ->
                 if (job.id in cancelledJobIds) throw CancellationException("已取消")
                 val pct = fraction?.let { (it * 100).toInt().coerceIn(0, 99) }; updateTask(TaskDomain.Image, job.id) { it.copy(progress = pct ?: it.progress, status = stage) }
                 if (pct != null) updateJob(job.id) { it.copy(progress = pct) }
@@ -1248,8 +1028,7 @@ class QwenViewModel(
             }
             finishTask(TaskDomain.Image, job.id) { it.copy(progress = 100, status = "远端图像已保存：${output.name}", error = null, resultPath = output.absolutePath) }
         } catch (error: CancellationException) {
-            val scopeCancelled = !currentCoroutineContext().isActive; updateJob(job.id) { it.copy(state = "cancelled", error = "用户取消") }
-            finishTask(TaskDomain.Image, job.id) { it.copy(status = "图像生成已取消", error = null) }
+            val scopeCancelled = !currentCoroutineContext().isActive; updateJob(job.id) { it.copy(state = "cancelled", error = "用户取消") }; finishTask(TaskDomain.Image, job.id) { it.copy(status = "图像生成已取消", error = null) }
             if (scopeCancelled) throw error
         } catch (error: Throwable) {
             val errorMsg = error.message ?: error.toString(); updateJob(job.id) { it.copy(state = "failed", error = errorMsg) }
@@ -1266,9 +1045,7 @@ class QwenViewModel(
             return
         }
         if (!acquireImageTask(job.id)) return
-        updateJob(job.id) { current ->
-            if (current.state == "queued") current.copy(state = "running", progress = 0, error = null) else current
-        }
+        updateJob(job.id) { current -> if (current.state == "queued") current.copy(state = "running", progress = 0, error = null) else current }
         if (_state.value.jobs.firstOrNull { it.id == job.id }?.state != "running") {
             finishTask(TaskDomain.Image, job.id) { it.copy(status = "图像生成已取消", error = null) }
             return
@@ -1276,14 +1053,9 @@ class QwenViewModel(
         val startTime = System.currentTimeMillis()
         try {
             if (job.id in cancelledJobIds) throw CancellationException("已取消")
-            inferenceCoordinator.evictOthers("qwen"); invalidateEngine(); val local = settings.local
-            appendLog(TaskDomain.Image, "MOSS SFT · 本机 · ${local.width}×${local.height} · ${local.steps} 步", job.id)
-            val result = localMossEngine.executeGeneration(job.id, settings, threadsOverride = _state.value.cpuThreads) { update -> handleMossUpdate(job.id, update) }
-            val elapsed = System.currentTimeMillis() - startTime
-            updateJob(job.id) {
-                it.copy(state = "done", progress = 100, outputPath = result.file.absolutePath, elapsedMs = elapsed, outputWidth = result.width, outputHeight = result.height,
-                    error = null)
-            }
+            inferenceCoordinator.evictOthers("qwen"); invalidateEngine(); val local = settings.local; appendLog(TaskDomain.Image, "MOSS SFT · 本机 · ${local.width}×${local.height} · ${local.steps} 步", job.id)
+            val result = localMossEngine.executeGeneration(job.id, settings, threadsOverride = _state.value.cpuThreads) { update -> handleMossUpdate(job.id, update) }; val elapsed = System.currentTimeMillis() - startTime
+            updateJob(job.id) { it.copy(state = "done", progress = 100, outputPath = result.file.absolutePath, elapsedMs = elapsed, outputWidth = result.width, outputHeight = result.height, error = null) }
             finishTask(TaskDomain.Image, job.id) { it.copy(progress = 100, status = "MOSS 图像已保存", error = null, resultPath = result.file.absolutePath) }
         } catch (error: CancellationException) {
             val scopeCancelled = !currentCoroutineContext().isActive; appendLog(TaskDomain.Image, "MOSS 任务已取消", job.id)
@@ -1304,9 +1076,7 @@ class QwenViewModel(
             return
         }
         if (!acquireImageTask(job.id)) return
-        updateJob(job.id) { current ->
-            if (current.state == "queued") current.copy(state = "running", progress = 0, error = null) else current
-        }
+        updateJob(job.id) { current -> if (current.state == "queued") current.copy(state = "running", progress = 0, error = null) else current }
         if (_state.value.jobs.firstOrNull { it.id == job.id }?.state != "running") {
             finishTask(TaskDomain.Image, job.id) { it.copy(status = "图像生成已取消", error = null) }
             return
@@ -1320,14 +1090,8 @@ class QwenViewModel(
                 useOpenCl = job.customSdUseOpenCl ?: sdSnapshot.useOpenCl, sampler = job.customSdSampler ?: sdSnapshot.sampler,
                 vaeTiling = job.customSdVaeTiling ?: sdSnapshot.vaeTiling, inputImageUri = job.settings.inputUri)
             appendLog(TaskDomain.Image, "${job.customModelName ?: modelId} · ${settings.width}×${settings.height} · ${settings.steps} 步", job.id)
-            val result = localSdImageEngine.executeGeneration(job.id, settings, _state.value.cpuThreads) { update ->
-                handleMossUpdate(job.id, update)
-            }
-            val elapsed = System.currentTimeMillis() - startTime
-            updateJob(job.id) {
-                it.copy(state = "done", progress = 100, outputPath = result.file.absolutePath, elapsedMs = elapsed, outputWidth = result.width, outputHeight = result.height,
-                    error = null)
-            }
+            val result = localSdImageEngine.executeGeneration(job.id, settings, _state.value.cpuThreads) { update -> handleMossUpdate(job.id, update) }; val elapsed = System.currentTimeMillis() - startTime
+            updateJob(job.id) { it.copy(state = "done", progress = 100, outputPath = result.file.absolutePath, elapsedMs = elapsed, outputWidth = result.width, outputHeight = result.height, error = null) }
             finishTask(TaskDomain.Image, job.id) { it.copy(progress = 100, status = "图像已保存", error = null, resultPath = result.file.absolutePath) }
         } catch (error: CancellationException) {
             val scopeCancelled = !currentCoroutineContext().isActive; appendLog(TaskDomain.Image, "图像任务已取消", job.id); updateJob(job.id) { it.copy(state = "cancelled", error = "用户取消") }
@@ -1369,9 +1133,7 @@ class QwenViewModel(
         val editor = preferences.edit().putString("jobs", JSONArray(jobs.takeLast(100).map { it.toJson() }).toString())
         if (commit) editor.commit() else editor.apply()
     }
-    private fun updateJob(id: String, transform: (GenerationJob) -> GenerationJob) = _state.update { state ->
-        state.copy(jobs = state.jobs.map { if (it.id == id) transform(it) else it })
-    }
+    private fun updateJob(id: String, transform: (GenerationJob) -> GenerationJob) = _state.update { state -> state.copy(jobs = state.jobs.map { if (it.id == id) transform(it) else it }) }
     private suspend fun copyUriToCache(uri: Uri, name: String): File = withContext(Dispatchers.IO) {
         val target = File(getApplication<Application>().cacheDir, "$name.img")
         try {

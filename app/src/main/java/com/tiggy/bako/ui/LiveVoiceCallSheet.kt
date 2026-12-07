@@ -49,13 +49,7 @@ private data class LiveVoiceTurn(val id: String, val role: String, val text: Str
  * Powered by ONNX Runtime Silero VAD v6.2 (MIT) + Smart-Turn v3.2 (BSD-2-Clause) for hands-free
  * noise-resistant turn detection & barge-in, with manual tap-to-stop fallback.
  */
-@Composable fun LiveVoiceCallSheet(
-    llmViewModel: LlmViewModel,
-    transcribeViewModel: TranscribeViewModel,
-    speechViewModel: SpeechViewModel,
-    onDismiss: () -> Unit,
-    onModels: () -> Unit
-) {
+@Composable fun LiveVoiceCallSheet(llmViewModel: LlmViewModel, transcribeViewModel: TranscribeViewModel, speechViewModel: SpeechViewModel, onDismiss: () -> Unit, onModels: () -> Unit) {
     val context = LocalContext.current; val scope = rememberCoroutineScope(); val asrState by transcribeViewModel.state.collectAsStateWithLifecycle()
     val speechState by speechViewModel.state.collectAsStateWithLifecycle(); val hasNativeS2s = asrState.activeS2sModel?.ready == true
     var mode by remember { mutableStateOf(if (hasNativeS2s) LiveCallBackendMode.NativeS2s else LiveCallBackendMode.Cascaded) }
@@ -89,8 +83,7 @@ private data class LiveVoiceTurn(val id: String, val role: String, val text: Str
         runCatching {
             mediaPlayerRef.value?.release()
             val mp = MediaPlayer().apply {
-                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                setDataSource(file.absolutePath)
+                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()); setDataSource(file.absolutePath)
                 setOnCompletionListener {
                     stageText = ""
                     detectorRef.value?.setAssistantSpeaking(false)
@@ -128,9 +121,7 @@ private data class LiveVoiceTurn(val id: String, val role: String, val text: Str
                     }
                     turns += LiveVoiceTurn("u-${System.currentTimeMillis()}", "user", userText); stageText = "正在本地思考回复…"
                     val beforeCount = llmViewModel.state.value.conversation?.messages?.size ?: 0; llmViewModel.updateDraft(userText); llmViewModel.send()
-                    llmViewModel.state.first { s ->
-                        s.phase != com.tiggy.bako.LlmPhase.Generating && s.phase != com.tiggy.bako.LlmPhase.Loading && (s.conversation?.messages?.size ?: 0) > beforeCount
-                    }
+                    llmViewModel.state.first { s -> s.phase != com.tiggy.bako.LlmPhase.Generating && s.phase != com.tiggy.bako.LlmPhase.Loading && (s.conversation?.messages?.size ?: 0) > beforeCount }
                     val replyMsg = llmViewModel.state.value.conversation?.messages?.lastOrNull { it.role == "assistant" }; val replyText = replyMsg?.content?.trim().orEmpty()
                     if (replyText.isBlank()) {
                         errorMsg = llmViewModel.state.value.alert ?: "对话模型未返回回复"; stageText = ""
@@ -206,57 +197,34 @@ private data class LiveVoiceTurn(val id: String, val role: String, val text: Str
         }
     }
     OmniSheet(tr(R.string.live_call_title), onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val cascadedSelected = mode == LiveCallBackendMode.Cascaded
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (cascadedSelected) OmniColors.AccentSoft else OmniColors.Field,
+                Surface(shape = RoundedCornerShape(10.dp), color = if (cascadedSelected) OmniColors.AccentSoft else OmniColors.Field,
                     border = BorderStroke(0.6.dp, if (cascadedSelected) OmniColors.Accent else OmniColors.Line),
-                    modifier = Modifier.clickable(enabled = !busy && !asrState.isRecording) { mode = LiveCallBackendMode.Cascaded }
-                ) {
+                    modifier = Modifier.clickable(enabled = !busy && !asrState.isRecording) { mode = LiveCallBackendMode.Cascaded }) {
                     Text(tr(R.string.live_call_mode_cascaded), style = MaterialTheme.typography.labelSmall, color = if (cascadedSelected) OmniColors.Accent else OmniColors.Ink,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                 }
                 val s2sSelected = mode == LiveCallBackendMode.NativeS2s
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (s2sSelected) OmniColors.AccentSoft else OmniColors.Field,
-                    border = BorderStroke(0.6.dp, if (s2sSelected) OmniColors.Accent else OmniColors.Line),
-                    modifier = Modifier.clickable(enabled = !busy && !asrState.isRecording) { mode = LiveCallBackendMode.NativeS2s }
-                ) {
+                Surface(shape = RoundedCornerShape(10.dp), color = if (s2sSelected) OmniColors.AccentSoft else OmniColors.Field, border = BorderStroke(0.6.dp, if (s2sSelected) OmniColors.Accent else OmniColors.Line),
+                    modifier = Modifier.clickable(enabled = !busy && !asrState.isRecording) { mode = LiveCallBackendMode.NativeS2s }) {
                     Text(if (hasNativeS2s) tr(R.string.live_call_mode_s2s) else "${tr(R.string.live_call_mode_s2s)} (未下载)", style = MaterialTheme.typography.labelSmall,
                         color = if (s2sSelected) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                 }
             }
             // Hands-free Silero VAD + Smart-Turn toggle
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = OmniColors.Field,
-                border = BorderStroke(0.5.dp, OmniColors.Line),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("智能断句自动轮转", style = MaterialTheme.typography.labelMedium, color = OmniColors.Ink)
-                        Text(vadLabel, style = MaterialTheme.typography.labelSmall, color = OmniColors.Dim)
+                        Text("智能断句自动轮转", style = MaterialTheme.typography.labelMedium, color = OmniColors.Ink); Text(vadLabel, style = MaterialTheme.typography.labelSmall, color = OmniColors.Dim)
                     }
                     Switch(checked = handsFreeAutoTurn, onCheckedChange = { if (!asrState.isRecording && !busy) handsFreeAutoTurn = it }, enabled = !asrState.isRecording && !busy)
                 }
             }
             // Real-time amplitude ring (scales with actual microphone RMS or VAD speech probability)
             val visualLevel = if (asrState.isRecording) maxOf(asrState.micAmplitude, liveVadProb * 0.75f) else 0f; val ringDp = (76f + visualLevel * 28f).dp
-            Box(
-                modifier = Modifier.size(112.dp),
-                contentAlignment = Alignment.Center
-            ) {
+            Box(modifier = Modifier.size(112.dp), contentAlignment = Alignment.Center) {
                 Box(modifier = Modifier .size(ringDp) .clip(CircleShape) .background(if (asrState.isRecording) OmniColors.Danger.copy(alpha = 0.14f) else OmniColors.AccentSoft) .border(
                     1.dp, if (asrState.isRecording) OmniColors.Danger else OmniColors.Accent, CircleShape))
                 Icon(imageVector = if (asrState.isRecording) Icons.Outlined.Stop else Icons.Outlined.Mic, contentDescription = null,
@@ -273,45 +241,24 @@ private data class LiveVoiceTurn(val id: String, val role: String, val text: Str
             errorMsg?.let { err ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(err, style = MaterialTheme.typography.bodySmall, color = OmniColors.Danger, textAlign = TextAlign.Center)
-                    if (err.contains("模型")) {
-                        Text(tr(R.string.common_open_models), style = MaterialTheme.typography.labelMedium, color = OmniColors.Accent,
-                            modifier = Modifier.clickable { onDismiss(); onModels() })
-                    }
+                    if (err.contains("模型")) { Text(tr(R.string.common_open_models), style = MaterialTheme.typography.labelMedium, color = OmniColors.Accent, modifier = Modifier.clickable { onDismiss(); onModels() }) }
                 }
             }
             if (turns.isNotEmpty()) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(RoundedCornerShape(12.dp)).background(OmniColors.Field).padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(RoundedCornerShape(12.dp)).background(OmniColors.Field).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(turns, key = { it.id }) { turn ->
-                        Text(text = "${if (turn.role == "user") "我：" else "助手："}${turn.text}", style = MaterialTheme.typography.bodySmall,
-                            color = if (turn.role == "user") OmniColors.Muted else OmniColors.Ink)
+                        Text(text = "${if (turn.role == "user") "我：" else "助手："}${turn.text}", style = MaterialTheme.typography.bodySmall, color = if (turn.role == "user") OmniColors.Muted else OmniColors.Ink)
                     }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = { if (asrState.isRecording) stopAndRespondManual() else startTurnRecording() },
-                    enabled = !busy,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = if (asrState.isRecording) OmniColors.Danger else OmniColors.Accent, contentColor = OmniColors.OnAccent)
-                ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { if (asrState.isRecording) stopAndRespondManual() else startTurnRecording() }, enabled = !busy, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = if (asrState.isRecording) OmniColors.Danger else OmniColors.Accent, contentColor = OmniColors.OnAccent)) {
                     Icon(if (asrState.isRecording) Icons.Outlined.Stop else Icons.Outlined.Mic, null, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(6.dp))
                     Text(if (asrState.isRecording) tr(R.string.live_call_finish_turn) else tr(R.string.live_call_tap_speak))
                 }
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Field, contentColor = OmniColors.Ink),
-                    contentPadding = PaddingValues(horizontal = 16.dp)
-                ) {
+                Button(onClick = onDismiss, modifier = Modifier.height(48.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Field, contentColor = OmniColors.Ink),
+                    contentPadding = PaddingValues(horizontal = 16.dp)) {
                     Icon(Icons.Outlined.CallEnd, tr(R.string.live_call_end), tint = OmniColors.Danger, modifier = Modifier.size(20.dp))
                 }
             }

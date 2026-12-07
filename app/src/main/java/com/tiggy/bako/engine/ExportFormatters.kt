@@ -25,8 +25,7 @@ object ExportFormatters {
         require(bytes.size >= 44) { "WAV file is too short" }; val riff = String(bytes, 0, 4, Charsets.US_ASCII); val wave = String(bytes, 8, 4, Charsets.US_ASCII)
         require(riff == "RIFF" && wave == "WAVE") { "Not a valid RIFF/WAVE file" }; var offset = 12; var audioFormat = -1; var channels = 0; var sampleRate = 0; var bitsPerSample = 0
         while (offset + 8 <= bytes.size) {
-            val chunkId = String(bytes, offset, 4, Charsets.US_ASCII); val chunkSize = ByteBuffer.wrap(bytes, offset + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
-            val payloadStart = offset + 8
+            val chunkId = String(bytes, offset, 4, Charsets.US_ASCII); val chunkSize = ByteBuffer.wrap(bytes, offset + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int; val payloadStart = offset + 8
             if (chunkSize < 0) break
             when (chunkId) {
                 "fmt " -> {
@@ -37,12 +36,9 @@ object ExportFormatters {
                     bitsPerSample = bb.short.toInt() and 0xFFFF
                 }
                 "data" -> {
-                    require(audioFormat == 1 && bitsPerSample == 16 && channels in 1..2 && sampleRate in 8000..96000) {
-                        "Unsupported WAV PCM format (fmt=$audioFormat, bits=$bitsPerSample, ch=$channels, sr=$sampleRate)"
-                    }
+                    require(audioFormat == 1 && bitsPerSample == 16 && channels in 1..2 && sampleRate in 8000..96000) { "Unsupported WAV PCM format (fmt=$audioFormat, bits=$bitsPerSample, ch=$channels, sr=$sampleRate)" }
                     val actualSize = chunkSize.coerceAtMost(bytes.size - payloadStart).coerceAtLeast(0)
-                    return WavHeaderInfo(audioFormat = audioFormat, channels = channels, sampleRate = sampleRate, bitsPerSample = bitsPerSample, dataOffset = payloadStart,
-                        dataSize = actualSize)
+                    return WavHeaderInfo(audioFormat = audioFormat, channels = channels, sampleRate = sampleRate, bitsPerSample = bitsPerSample, dataOffset = payloadStart, dataSize = actualSize)
                 }
             }
             val paddedSize = chunkSize + (chunkSize and 1); offset = payloadStart + paddedSize
@@ -61,8 +57,7 @@ object ExportFormatters {
         val wave = if (slice.size >= 12) String(slice, 8, 4, Charsets.US_ASCII) else ""; require(riff == "RIFF" && wave == "WAVE") { "Not a valid RIFF/WAVE file" }; var offset = 12
         var audioFormat = -1; var channels = 0; var sampleRate = 0; var bitsPerSample = 0
         while (offset + 8 <= slice.size) {
-            val chunkId = String(slice, offset, 4, Charsets.US_ASCII); val chunkSize = ByteBuffer.wrap(slice, offset + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
-            val payloadStart = offset + 8
+            val chunkId = String(slice, offset, 4, Charsets.US_ASCII); val chunkSize = ByteBuffer.wrap(slice, offset + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int; val payloadStart = offset + 8
             if (chunkSize < 0) break
             when (chunkId) {
                 "fmt " -> {
@@ -73,9 +68,7 @@ object ExportFormatters {
                     bitsPerSample = bb.short.toInt() and 0xFFFF
                 }
                 "data" -> {
-                    require(audioFormat == 1 && bitsPerSample == 16 && channels in 1..2 && sampleRate in 8000..96000) {
-                        "Unsupported WAV PCM format (fmt=$audioFormat, bits=$bitsPerSample, ch=$channels, sr=$sampleRate)"
-                    }
+                    require(audioFormat == 1 && bitsPerSample == 16 && channels in 1..2 && sampleRate in 8000..96000) { "Unsupported WAV PCM format (fmt=$audioFormat, bits=$bitsPerSample, ch=$channels, sr=$sampleRate)" }
                     return WavHeaderInfo(audioFormat, channels, sampleRate, bitsPerSample, payloadStart, chunkSize)
                 }
             }
@@ -84,43 +77,29 @@ object ExportFormatters {
         throw IllegalArgumentException("WAV file missing PCM data chunk")
     }
     fun formatConversationMarkdown(conversation: LlmConversation, modelName: String): String = buildString {
-        append("# ").append(conversation.title.ifBlank { "Bako Chat" }).append("\n\n"); append("- Model: ").append(modelName).append('\n')
-        append("- Messages: ").append(conversation.messages.size).append("\n\n---\n\n")
+        append("# ").append(conversation.title.ifBlank { "Bako Chat" }).append("\n\n"); append("- Model: ").append(modelName).append('\n'); append("- Messages: ").append(conversation.messages.size).append("\n\n---\n\n")
         conversation.messages.forEach { msg ->
             if (msg.role == "user") {
                 append("## User\n\n").append(msg.content.trim()).append("\n\n")
             } else {
                 append("## Assistant\n\n")
-                if (msg.reasoning.isNotBlank()) {
-                    append("> Thinking:\n")
-                    msg.reasoning.trim().lineSequence().forEach { line ->
-                        append("> ").append(line).append('\n')
-                    }
-                    append('\n')
-                }
+                if (msg.reasoning.isNotBlank()) { append("> Thinking:\n"); msg.reasoning.trim().lineSequence().forEach { line -> append("> ").append(line).append('\n') }; append('\n') }
                 append(msg.content.trim()).append("\n\n")
                 if (msg.citations.isNotEmpty()) {
                     append("### Sources\n\n")
                     msg.citations.forEachIndexed { idx, cite ->
-                        append("- [").append(idx + 1).append("] ").append(cite.docName).append(" (#").append(cite.chunkIndex + 1).append("): ")
-                            .append(cite.snippet.replace('\n', ' ').take(160)).append('\n')
+                        append("- [").append(idx + 1).append("] ").append(cite.docName).append(" (#").append(cite.chunkIndex + 1).append("): ").append(cite.snippet.replace('\n', ' ').take(160)).append('\n')
                     }
                     append('\n')
                 }
             }
         }
     }.trimEnd() + "\n"
-    fun formatDecisionMarkdown(
-        modelName: String,
-        stateText: String,
-        questions: List<DecisionDraft>,
-        result: DecisionResult
-    ): String = buildString {
+    fun formatDecisionMarkdown(modelName: String, stateText: String, questions: List<DecisionDraft>, result: DecisionResult): String = buildString {
         append("# Decision Analysis\n\n"); append("- Model: ").append(modelName).append('\n'); append("- Shared prefix tokens: ").append(result.prefixTokens).append("\n\n")
         append("## Context / State\n\n"); append(stateText.trim()).append("\n\n"); append("## Results\n\n")
         questions.forEachIndexed { idx, q ->
-            val answer = result.answers.firstOrNull { it.questionId == q.id }
-            append("### Q").append(idx + 1).append(": ").append(q.instructions.trim().ifBlank { "Question ${idx + 1}" }).append("\n\n")
+            val answer = result.answers.firstOrNull { it.questionId == q.id }; append("### Q").append(idx + 1).append(": ").append(q.instructions.trim().ifBlank { "Question ${idx + 1}" }).append("\n\n")
             if (answer != null) { appendDecisionAnswer(answer) }
         }
     }.trimEnd() + "\n"
@@ -131,13 +110,8 @@ object ExportFormatters {
                 val label = if (answer.bestIndex == 0) "Yes" else "No"; val pct = String.format(Locale.US, "%.1f%%", (best?.probability ?: 0.0) * 100.0)
                 append("**Conclusion**: ").append(label).append(" (").append(pct).append(")\n\n")
             }
-            DecisionKind.Choice -> {
-                val pct = String.format(Locale.US, "%.1f%%", (best?.probability ?: 0.0) * 100.0)
-                append("**Recommended**: ").append(best?.name.orEmpty()).append(" (").append(pct).append(")\n\n")
-            }
-            DecisionKind.Score -> {
-                val scoreStr = String.format(Locale.US, "%.2f / %d", answer.score ?: 0.0, answer.options.lastIndex); append("**Score**: ").append(scoreStr).append("\n\n")
-            }
+            DecisionKind.Choice -> { val pct = String.format(Locale.US, "%.1f%%", (best?.probability ?: 0.0) * 100.0); append("**Recommended**: ").append(best?.name.orEmpty()).append(" (").append(pct).append(")\n\n") }
+            DecisionKind.Score -> { val scoreStr = String.format(Locale.US, "%.2f / %d", answer.score ?: 0.0, answer.options.lastIndex); append("**Score**: ").append(scoreStr).append("\n\n") }
         }
         answer.options.forEachIndexed { i, opt ->
             val optName = when (answer.kind) { DecisionKind.Noul -> if (i == 0) "Yes" else "No"; DecisionKind.Choice -> opt.name; DecisionKind.Score -> "Level $i" }

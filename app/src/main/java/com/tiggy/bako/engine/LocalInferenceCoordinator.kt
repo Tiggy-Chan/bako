@@ -20,8 +20,7 @@ class LocalInferenceCoordinator {
     fun registerEvictor(owner: String, evict: suspend () -> Unit) { synchronized(listeners) { listeners[owner] = evict } }
     fun unregisterEvictor(owner: String) { synchronized(listeners) { listeners.remove(owner) } }
     suspend fun evictOthers(owner: String) {
-        val modality = owner.substringBefore(':'); val callbacks = synchronized(listeners) { listeners.filterKeys { it.substringBefore(':') != modality }.values.toList() }
-        callbacks.forEach { it() }
+        val modality = owner.substringBefore(':'); val callbacks = synchronized(listeners) { listeners.filterKeys { it.substringBefore(':') != modality }.values.toList() }; callbacks.forEach { it() }
     }
     suspend fun <T> withInference(owner: String, block: suspend () -> T): T? {
         if (!acquire(owner)) return null

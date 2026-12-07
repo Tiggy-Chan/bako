@@ -88,9 +88,7 @@ object GgufHeaderParser {
                             val parsedCtx = readIntLike(dis, valueType, skipBudget)
                             if (parsedCtx != null && parsedCtx > 0) { if (contextLength == null || (arch != null && key == "$arch.context_length")) { contextLength = parsedCtx } }
                         }
-                        isTemplateKey -> {
-                            if (valueType == TYPE_STRING) { chatTemplate = readStringLE(dis, maxBytes = MAX_CHAT_TEMPLATE_BYTES) } else { skipValue(dis, valueType, 0, skipBudget) }
-                        }
+                        isTemplateKey -> { if (valueType == TYPE_STRING) { chatTemplate = readStringLE(dis, maxBytes = MAX_CHAT_TEMPLATE_BYTES) } else { skipValue(dis, valueType, 0, skipBudget) } }
                     }
                     val coreDone = sawArch && sawName && sawFileType
                     if (!readCapabilities && coreDone) break
@@ -116,11 +114,7 @@ object GgufHeaderParser {
      * Inspects a GGUF file (or MNN directory) for its exact native context window and supported
      * reasoning effort tiers, caching results by path + size + mtime so repeated UI reads are O(1).
      */
-    fun inspectModelCapabilities(
-        entryFile: File?,
-        modelNameHint: String? = null,
-        isMnn: Boolean = false
-    ): ModelCapabilityProfile {
+    fun inspectModelCapabilities(entryFile: File?, modelNameHint: String? = null, isMnn: Boolean = false): ModelCapabilityProfile {
         if (isMnn || entryFile == null || !entryFile.isFile || !entryFile.name.endsWith(".gguf", ignoreCase = true)) {
             return inferModelCapabilities(architecture = null, contextLength = if (isMnn) 65_536 else null, chatTemplate = null, modelNameHint = modelNameHint, isMnn = isMnn)
         }
@@ -135,15 +129,8 @@ object GgufHeaderParser {
      * Pure capability resolver driven by each model's own GGUF architecture, context_length, and
      * tokenizer.chat_template — extracting exact native English effort tier names (off/on/low/medium/high/xhigh/max).
      */
-    fun inferModelCapabilities(
-        architecture: String?,
-        contextLength: Int?,
-        chatTemplate: String?,
-        modelNameHint: String? = null,
-        isMnn: Boolean = false
-    ): ModelCapabilityProfile {
-        val arch = architecture?.trim()?.lowercase(Locale.ROOT).orEmpty(); val name = modelNameHint?.trim()?.lowercase(Locale.ROOT).orEmpty(); val tpl = chatTemplate.orEmpty()
-        val tplLower = tpl.lowercase(Locale.ROOT)
+    fun inferModelCapabilities(architecture: String?, contextLength: Int?, chatTemplate: String?, modelNameHint: String? = null, isMnn: Boolean = false): ModelCapabilityProfile {
+        val arch = architecture?.trim()?.lowercase(Locale.ROOT).orEmpty(); val name = modelNameHint?.trim()?.lowercase(Locale.ROOT).orEmpty(); val tpl = chatTemplate.orEmpty(); val tplLower = tpl.lowercase(Locale.ROOT)
         val resolvedCtx = contextLength?.takeIf { it > 0 } ?: when {
             isMnn -> 65_536
             arch == "qwen4exp" || arch.startsWith("qwen4") || name.contains("qwen4") -> 1_048_576
@@ -161,8 +148,7 @@ object GgufHeaderParser {
                 if (EFFORT_HIGH_REGEX.containsMatchIn(tplLower)) list += ModelEffortOption(ReasoningEffort.High, "high")
                 if (EFFORT_XHIGH_REGEX.containsMatchIn(tplLower)) list += ModelEffortOption(ReasoningEffort.XHigh, "xhigh")
                 else if (EFFORT_MAX_REGEX.containsMatchIn(tplLower)) list += ModelEffortOption(ReasoningEffort.XHigh, "max")
-                if (list.size > 1) list else listOf(ModelEffortOption(ReasoningEffort.Off, "off"), ModelEffortOption(ReasoningEffort.Low, "low"),
-                    ModelEffortOption(ReasoningEffort.High, "high"))
+                if (list.size > 1) list else listOf(ModelEffortOption(ReasoningEffort.Off, "off"), ModelEffortOption(ReasoningEffort.Low, "low"), ModelEffortOption(ReasoningEffort.High, "high"))
             } else if (
                 tplLower.contains("enable_thinking") || tplLower.contains("<think>") || tplLower.contains("<|thought|>") || tplLower.contains("<|content_thinking|>")
             ) {
@@ -173,8 +159,7 @@ object GgufHeaderParser {
                 arch == "qwen4exp" || arch.startsWith("qwen4") || name.contains("qwen4") -> listOf(ModelEffortOption(ReasoningEffort.Off, "off"),
                     ModelEffortOption(ReasoningEffort.Low, "low"), ModelEffortOption(ReasoningEffort.High, "high"), ModelEffortOption(ReasoningEffort.XHigh, "xhigh"))
                 arch.startsWith("inkling2") || name.contains("inkling2") || name.contains("inkling-2") -> listOf(ModelEffortOption(ReasoningEffort.Off, "off"),
-                    ModelEffortOption(ReasoningEffort.Low, "low"), ModelEffortOption(ReasoningEffort.Medium, "medium"), ModelEffortOption(ReasoningEffort.High, "high"),
-                    ModelEffortOption(ReasoningEffort.XHigh, "xhigh"))
+                    ModelEffortOption(ReasoningEffort.Low, "low"), ModelEffortOption(ReasoningEffort.Medium, "medium"), ModelEffortOption(ReasoningEffort.High, "high"), ModelEffortOption(ReasoningEffort.XHigh, "xhigh"))
                 arch.startsWith("qwen3") || name.contains("qwen3") || name.contains("deepseek-r1") || name.contains("qwq") -> listOf(ModelEffortOption(ReasoningEffort.Off, "off"),
                     ModelEffortOption(ReasoningEffort.High, "on"))
                 else -> listOf(ModelEffortOption(ReasoningEffort.Off, "off"))
@@ -190,15 +175,12 @@ object GgufHeaderParser {
         val quant = extractQuantTag(fileName, header); val cleanStem = fileName.substringBeforeLast('.').take(64).ifBlank { fileName.take(64) }
         val baseTitle = header?.modelName?.takeIf { it.isNotBlank() }?.take(60) ?: cleanStem; val display = formatLocalDisplayName(baseTitle, quant)
         fun mk(type: HubModelType, conf: LocalImportConfidence = LocalImportConfidence.High, name: String = display, hint: String? = arch, meta: Map<String, String> = emptyMap(),
-            compKey: String? = null, expectedComps: List<String> = emptyList(), mmproj: Boolean = false
-            ) = LocalModelClassification(type, conf, name, quant, hint, meta, compKey, expectedComps, mmproj)
+            compKey: String? = null, expectedComps: List<String> = emptyList(), mmproj: Boolean = false) = LocalModelClassification(type, conf, name, quant, hint, meta, compKey, expectedComps, mmproj)
         val companionKey = detectCompanionSharedKey(lower)
         if (companionKey != null && ext == "safetensors") {
             return mk(if ("h3" in lower || "taew" in lower) HubModelType.VideoWan else HubModelType.SdImage, name = companionKey, hint = "companion", compKey = companionKey)
         }
-        if (ext == "gguf" && ("mmproj" in lower || arch == "clip" || arch == "mmproj")) {
-            return mk(HubModelType.GgufChat, hint = "mmproj", meta = mapOf("role" to "mmproj"), mmproj = true)
-        }
+        if (ext == "gguf" && ("mmproj" in lower || arch == "clip" || arch == "mmproj")) { return mk(HubModelType.GgufChat, hint = "mmproj", meta = mapOf("role" to "mmproj"), mmproj = true) }
         if ("minimax_h3" in lower || "minimax-h3" in lower || arch == "minimax_h3") {
             if ("qwen3vl" in lower || "qwen3-vl" in lower) {
                 val ck = HubCompanionArtifacts.MINIMAX_H3_TE_Q2_K.sharedCompanionKey; return mk(HubModelType.VideoWan, name = ck ?: cleanStem, hint = "companion", compKey = ck)
@@ -206,37 +188,25 @@ object GgufHeaderParser {
             val comps = listOf(HubCompanionArtifacts.MINIMAX_H3_TE_Q2_K, HubCompanionArtifacts.MINIMAX_H3_VIDEO_VAE, HubCompanionArtifacts.MINIMAX_H3_AUDIO_VAE, HubCompanionArtifacts.PI_H3_2STEP_ADAPTER, HubCompanionArtifacts.PI_H3_4STEP_ADAPTER)
             val meta = mapOf("arch" to "minimax_h3", "h3Mode" to if ("ref2va" in lower) "ref2va" else "fl2va",
                 "llmCompanion" to comps[0].sharedCompanionKey.orEmpty(), "vaeCompanion" to comps[1].sharedCompanionKey.orEmpty(),
-                "audioVaeCompanion" to comps[2].sharedCompanionKey.orEmpty(), "piH3Adapter2Step" to comps[3].sharedCompanionKey.orEmpty(),
-                "piH3Adapter4Step" to comps[4].sharedCompanionKey.orEmpty(),
+                "audioVaeCompanion" to comps[2].sharedCompanionKey.orEmpty(), "piH3Adapter2Step" to comps[3].sharedCompanionKey.orEmpty(), "piH3Adapter4Step" to comps[4].sharedCompanionKey.orEmpty(),
                 "defaultSteps" to "2", "defaultCfg" to "1.0", "defaultShift" to "12.0", "defaultFps" to "24", "defaultFrames" to "22", "defaultWidth" to "480", "defaultHeight" to "288")
             return mk(HubModelType.VideoWan, hint = "minimax_h3", meta = meta, expectedComps = comps.mapNotNull { it.sharedCompanionKey })
         }
-        if ("umt5" in lower && "encoder" in lower) {
-            val ck = HubCompanionArtifacts.UMT5_XXL_Q3_K_S.sharedCompanionKey; return mk(HubModelType.VideoWan, name = ck ?: cleanStem, hint = "companion", compKey = ck)
-        }
+        if ("umt5" in lower && "encoder" in lower) { val ck = HubCompanionArtifacts.UMT5_XXL_Q3_K_S.sharedCompanionKey; return mk(HubModelType.VideoWan, name = ck ?: cleanStem, hint = "companion", compKey = ck) }
         if (listOf("wan2.2", "wan2_2", "wan2.1", "wan2_1").any { it in lower } || arch in VIDEO_ARCHS) {
             val isWan22 = "wan2.2" in lower || "wan2_2" in lower; val isTurbo = "turbo" in lower || "lightx2v" in lower || "fast" in lower
             val tae = if (isWan22) HubCompanionArtifacts.TAE_WAN2_2 else HubCompanionArtifacts.TAE_WAN2_1
-            val meta = mapOf("arch" to if (isWan22) "wan22_ti2v" else "wan21_t2v", "t5Companion" to HubCompanionArtifacts.UMT5_XXL_Q3_K_S.sharedCompanionKey.orEmpty(),
-                "taeCompanion" to tae.sharedCompanionKey.orEmpty(),
+            val meta = mapOf("arch" to if (isWan22) "wan22_ti2v" else "wan21_t2v", "t5Companion" to HubCompanionArtifacts.UMT5_XXL_Q3_K_S.sharedCompanionKey.orEmpty(), "taeCompanion" to tae.sharedCompanionKey.orEmpty(),
                 "defaultSteps" to if (isTurbo) "4" else "10", "defaultCfg" to if (isTurbo) "1.0" else "5.0", "defaultShift" to if (isWan22) "5.0" else "3.0")
             return mk(HubModelType.VideoWan, hint = meta["arch"], meta = meta, expectedComps = listOfNotNull(HubCompanionArtifacts.UMT5_XXL_Q3_K_S.sharedCompanionKey, tae.sharedCompanionKey))
         }
-        if ((ext == "safetensors" || ext == "pth") && listOf("esrgan", "ultrasharp", "realesrgan", "upscal").any { it in lower }) {
-            return mk(HubModelType.ImageUpscaler, hint = "esrgan")
-        }
+        if ((ext == "safetensors" || ext == "pth") && listOf("esrgan", "ultrasharp", "realesrgan", "upscal").any { it in lower }) { return mk(HubModelType.ImageUpscaler, hint = "esrgan") }
         if (ext == "onnx" && listOf("birefnet", "rmbg", "modnet", "u2net", "matting").any { it in lower }) { return mk(HubModelType.ImageMatting, hint = "onnx_matting") }
-        detectModularImageMetadata(lower)?.let { (meta, comps) ->
-            return mk(HubModelType.SdImage, hint = meta["arch"], meta = meta, expectedComps = comps)
-        }
-        if (ext == "safetensors" || ext == "ckpt" || arch in IMAGE_ARCHS ||
-            listOf("sdxl", "sd15", "sd_1.5", "sd3", "dreamshaper", "juggernaut", "realvis", "illustrious", "chroma").any { it in lower }
-        ) {
+        detectModularImageMetadata(lower)?.let { (meta, comps) -> return mk(HubModelType.SdImage, hint = meta["arch"], meta = meta, expectedComps = comps) }
+        if (ext == "safetensors" || ext == "ckpt" || arch in IMAGE_ARCHS || listOf("sdxl", "sd15", "sd_1.5", "sd3", "dreamshaper", "juggernaut", "realvis", "illustrious", "chroma").any { it in lower }) {
             return mk(HubModelType.SdImage, conf = if (ext == "safetensors" || ext == "ckpt" || arch in IMAGE_ARCHS) LocalImportConfidence.High else LocalImportConfidence.Medium, hint = arch ?: ext)
         }
-        if (listOf("ace-step", "acestep", "yue", "heartmula", "stable-audio", "stable_audio").any { it in lower }) {
-            return mk(HubModelType.MusicAudio, conf = LocalImportConfidence.Medium)
-        }
+        if (listOf("ace-step", "acestep", "yue", "heartmula", "stable-audio", "stable_audio").any { it in lower }) { return mk(HubModelType.MusicAudio, conf = LocalImportConfidence.Medium) }
         if (ext == "gguf") {
             SpeechFamily.detectFromName(lower)?.let { sf ->
                 val meta = buildMap {
@@ -248,17 +218,13 @@ object GgufHeaderParser {
             if (listOf("lfm3-audio", "lfm3_audio", "ming-3.0-audio", "ming3_audio", "ming3-audio").any { it in lower }) {
                 val sf = if ("lfm3" in lower) AsrFamily.Lfm3Audio else AsrFamily.Ming3Audio; return mk(HubModelType.SpeechS2S, hint = sf.wire, meta = mapOf("family" to sf.wire))
             }
-            AsrFamily.detectFromName(lower)?.let { af ->
-                return mk(HubModelType.SpeechAsr, hint = af.wire, meta = mapOf("family" to af.wire))
-            }
+            AsrFamily.detectFromName(lower)?.let { af -> return mk(HubModelType.SpeechAsr, hint = af.wire, meta = mapOf("family" to af.wire)) }
             if (listOf("paddleocr", "deepseek-ocr", "deepseek_ocr", "dotsocr", "dots.ocr").any { it in lower }) {
                 val fl = OcrModelFlavor.detect(lower); return mk(HubModelType.DocumentOcr, hint = fl.wire, meta = mapOf("ocrFlavor" to fl.wire))
             }
         }
         val combinedName = "$lower ${header?.modelName?.lowercase(Locale.ROOT).orEmpty()}".trim()
-        if (arch in EMBEDDING_ARCHS || listOf("embedding", "bge-", "bge_", "nomic-embed", "m3e-", "gte-", "e5-", "minilm").any { it in combinedName }) {
-            return mk(HubModelType.Embedding, hint = arch ?: "embedding")
-        }
+        if (arch in EMBEDDING_ARCHS || listOf("embedding", "bge-", "bge_", "nomic-embed", "m3e-", "gte-", "e5-", "minilm").any { it in combinedName }) { return mk(HubModelType.Embedding, hint = arch ?: "embedding") }
         if ("elephant" in combinedName || "onejev" in combinedName) return mk(HubModelType.DecisionGguf)
         if (arch != null && arch in LLM_ARCHS) return mk(HubModelType.GgufChat)
         return mk(HubModelType.GgufChat, conf = if (header != null) LocalImportConfidence.Medium else LocalImportConfidence.Low)
@@ -293,11 +259,9 @@ object GgufHeaderParser {
             else -> null
         }
     }
-    private fun formatLocalDisplayName(base: String, quant: String?): String =
-        base.trim().take(64).let { if (!quant.isNullOrBlank() && !it.contains(quant, true)) "$it · $quant".take(80) else it.take(80) }
+    private fun formatLocalDisplayName(base: String, quant: String?): String = base.trim().take(64).let { if (!quant.isNullOrBlank() && !it.contains(quant, true)) "$it · $quant".take(80) else it.take(80) }
     private val FILE_TYPE_QUANT = mapOf(0 to "F32", 1 to "F16", 2 to "Q4_0", 3 to "Q4_1", 7 to "Q8_0", 8 to "Q5_0", 9 to "Q5_1",
-        10 to "Q2_K", 11 to "Q3_K_S", 12 to "Q3_K_M", 13 to "Q3_K_L", 14 to "Q4_K_S", 15 to "Q4_K_M",
-        16 to "Q5_K_S", 17 to "Q5_K_M", 18 to "Q6_K", 19 to "IQ2_XXS", 20 to "IQ2_XS", 21 to "Q2_K_S",
+        10 to "Q2_K", 11 to "Q3_K_S", 12 to "Q3_K_M", 13 to "Q3_K_L", 14 to "Q4_K_S", 15 to "Q4_K_M", 16 to "Q5_K_S", 17 to "Q5_K_M", 18 to "Q6_K", 19 to "IQ2_XXS", 20 to "IQ2_XS", 21 to "Q2_K_S",
         22 to "IQ3_XS", 23 to "IQ3_XXS", 24 to "IQ1_S", 25 to "IQ4_NL", 26 to "IQ3_S", 27 to "IQ3_M", 28 to "IQ2_S", 29 to "IQ2_M", 30 to "IQ4_XS", 31 to "IQ1_M", 32 to "BF16")
     private fun fileTypeToQuantTag(ft: Int): String? = FILE_TYPE_QUANT[ft]
     private fun readKeyOrSkip(dis: DataInputStream): String? {
@@ -349,8 +313,7 @@ object GgufHeaderParser {
     }
     private fun readShortLE(dis: DataInputStream): Int { val b0 = dis.readUnsignedByte(); val b1 = dis.readUnsignedByte(); return b0 or (b1 shl 8) }
     private fun readIntLE(dis: DataInputStream): Int {
-        val b0 = dis.readUnsignedByte(); val b1 = dis.readUnsignedByte(); val b2 = dis.readUnsignedByte(); val b3 = dis.readUnsignedByte()
-        return b0 or (b1 shl 8) or (b2 shl 16) or (b3 shl 24)
+        val b0 = dis.readUnsignedByte(); val b1 = dis.readUnsignedByte(); val b2 = dis.readUnsignedByte(); val b3 = dis.readUnsignedByte(); return b0 or (b1 shl 8) or (b2 shl 16) or (b3 shl 24)
     }
     private fun readLongLE(dis: DataInputStream): Long { val lo = readIntLE(dis).toLong() and 0xFFFF_FFFFL; val hi = readIntLE(dis).toLong() and 0xFFFF_FFFFL; return lo or (hi shl 32) }
 }

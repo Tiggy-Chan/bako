@@ -18,16 +18,8 @@ import com.tiggy.bako.billing.BillingRegistry
  */
 @Composable fun FlavorAboutSection() {
     val billingSnapshot = remember { BillingRegistry.active.currentSnapshot() }; SectionLabel("Google Play 分发版")
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = OmniColors.Surface,
-        border = BorderStroke(0.5.dp, OmniColors.Line),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+    Surface(shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(text = "Bako · Store Edition (${billingSnapshot.channel})", color = OmniColors.Ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
             Text(text = "此构建仅包含纯开源本地推理后端（Vulkan / OpenCL / CPU），由应用商店统一管理更新与订阅权益。", color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
         }

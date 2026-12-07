@@ -13,10 +13,7 @@ import java.util.Locale
  * Supported application display languages (14 languages + Follow System).
  * Native names stay fixed regardless of active locale so users can always recognize their language.
  */
-enum class AppLanguage(
-    val tag: String,
-    val nativeName: String
-) {
+enum class AppLanguage(val tag: String, val nativeName: String) {
     System("system", ""),
     English("en", "English"),
     ChineseSimplified("zh-CN", "简体中文"),
@@ -78,8 +75,7 @@ object AppLanguageManager {
     }
     fun setLanguage(context: Context, language: AppLanguage) {
         synchronized(this) {
-            initialized = true; _language.value = language; context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit().putString(KEY_LANGUAGE, language.tag).apply()
+            initialized = true; _language.value = language; context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_LANGUAGE, language.tag).apply()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 runCatching {
                     val manager = context.getSystemService(LocaleManager::class.java); val locale = language.toLocale()

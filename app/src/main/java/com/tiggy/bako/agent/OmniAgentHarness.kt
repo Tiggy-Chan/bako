@@ -17,13 +17,7 @@ enum class AgentArtifactKind(val wire: String) {
     companion object { fun fromWire(raw: String?): AgentArtifactKind = entries.firstOrNull { it.wire.equals(raw, ignoreCase = true) } ?: Document }
 }
 
-data class AgentArtifact(
-    val kind: AgentArtifactKind,
-    val filePath: String,
-    val mimeType: String,
-    val label: String,
-    val summary: String = ""
-) {
+data class AgentArtifact(val kind: AgentArtifactKind, val filePath: String, val mimeType: String, val label: String, val summary: String = "") {
     fun toJson(): JSONObject = JSONObject().apply {
         put("kind", kind.wire); put("filePath", filePath); put("mimeType", mimeType); put("label", label)
         if (summary.isNotBlank()) put("summary", summary)
@@ -108,8 +102,7 @@ object OmniAgentTools {
         description = "Replace exact matching text inside an existing workspace file and return a compact unified diff.", inputSchemaJson = schema(
         "path" to prop("string", "Relative file path inside workspace"), "target" to prop("string", "Exact existing text to replace"),
         "replacement" to prop("string", "Replacement text"), "replace_all" to prop("boolean", "Replace all occurrences (default false)"),
-        required = listOf("path", "target", "replacement"))), ParsedToolSpec(name = "grep_search",
-        description = "Search text or regex across files inside the active sandboxed workspace.", inputSchemaJson = schema(
+        required = listOf("path", "target", "replacement"))), ParsedToolSpec(name = "grep_search", description = "Search text or regex across files inside the active sandboxed workspace.", inputSchemaJson = schema(
         "pattern" to prop("string", "Search string or regular expression"), "path" to prop("string", "Optional relative file or subdirectory to search"),
         "is_regex" to prop("boolean", "Treat pattern as regular expression (default false)"), "case_sensitive" to prop("boolean", "Case-sensitive search (default true)"),
         required = listOf("pattern"))), ParsedToolSpec(name = "delete_file", description = "Delete a file or directory inside the active sandboxed workspace (destructive).",
@@ -122,13 +115,7 @@ object OmniAgentTools {
         "search_knowledge_base" -> AgentToolCategory.Knowledge; "run_decision_analysis" -> AgentToolCategory.Decision
         "list_files", "read_file", "write_file", "edit_file", "grep_search", "delete_file" -> AgentToolCategory.Workspace; else -> AgentToolCategory.Multimodal
     }
-    suspend fun execute(
-        backend: LocalApiBackend,
-        call: ParsedToolCall,
-        contextImagePath: String?,
-        onProgress: (String) -> Unit = {},
-        workspaceDir: File? = null
-    ): AgentToolOutcome {
+    suspend fun execute(backend: LocalApiBackend, call: ParsedToolCall, contextImagePath: String?, onProgress: (String) -> Unit = {}, workspaceDir: File? = null): AgentToolOutcome {
         val args = call.arguments
         return runCatching {
             when (call.name) {
@@ -143,8 +130,7 @@ object OmniAgentTools {
                 }
                 "generate_image" -> {
                     val prompt = args.optString("prompt").trim(); require(prompt.isNotEmpty()) { "Missing prompt" }; val w = args.optInt("width", 512)
-                    val h = args.optInt("height", 512); val steps = args.optInt("steps", 4)
-                    val out = backend.generateImage(prompt, width = w, height = h, steps = steps, onProgress = onProgress)
+                    val h = args.optInt("height", 512); val steps = args.optInt("steps", 4); val out = backend.generateImage(prompt, width = w, height = h, steps = steps, onProgress = onProgress)
                     AgentToolOutcome(observationText = "Generated local image successfully (${out.summary}) at ${out.file.name} using ${out.modelId}.",
                         artifact = AgentArtifact(AgentArtifactKind.Image, out.file.absolutePath, out.mimeType, prompt.take(36), out.summary))
                 }
@@ -152,8 +138,7 @@ object OmniAgentTools {
                     val path = args.optString("image_path").ifBlank { contextImagePath.orEmpty() }; val file = File(path).takeIf { path.isNotBlank() && it.isFile }
                         ?: throw IllegalArgumentException("请先附加一张图片或先生成图片再进行 4× 超分")
                     val out = backend.upscaleImage(file, onProgress = onProgress)
-                    AgentToolOutcome(observationText = "Upscaled image 4x locally (${out.summary}).",
-                        artifact = AgentArtifact(AgentArtifactKind.Image, out.file.absolutePath, out.mimeType, "4× 超分结果", out.summary))
+                    AgentToolOutcome(observationText = "Upscaled image 4x locally (${out.summary}).", artifact = AgentArtifact(AgentArtifactKind.Image, out.file.absolutePath, out.mimeType, "4× 超分结果", out.summary))
                 }
                 "remove_background" -> {
                     val path = args.optString("image_path").ifBlank { contextImagePath.orEmpty() }; val file = File(path).takeIf { path.isNotBlank() && it.isFile }
@@ -175,10 +160,8 @@ object OmniAgentTools {
                     AgentToolOutcome(observationText = "ASR (${rec.modelName}, ${String.format(Locale.US, "%.1fs", rec.elapsedSec)}):\n${rec.text.take(4000)}")
                 }
                 "scan_document_ocr" -> {
-                    val path = args.optString("image_path").ifBlank { contextImagePath.orEmpty() }; val file = resolveReadableLocalFile(path, workspaceDir)
-                        ?: throw IllegalArgumentException("请先在聊天输入框附带需要扫描的文档/表格图片")
-                    val mode = OcrTaskMode.fromWire(args.optString("mode", OcrTaskMode.DocumentMarkdown.wire))
-                    val rec = backend.recognizeDocument(file, mode = mode, onProgress = onProgress)
+                    val path = args.optString("image_path").ifBlank { contextImagePath.orEmpty() }; val file = resolveReadableLocalFile(path, workspaceDir) ?: throw IllegalArgumentException("请先在聊天输入框附带需要扫描的文档/表格图片")
+                    val mode = OcrTaskMode.fromWire(args.optString("mode", OcrTaskMode.DocumentMarkdown.wire)); val rec = backend.recognizeDocument(file, mode = mode, onProgress = onProgress)
                     AgentToolOutcome(observationText = "OCR (${rec.modelName}, ${String.format(Locale.US, "%.1fs", rec.elapsedSec)}):\n${rec.content.take(4000)}")
                 }
                 "compose_music" -> {
@@ -189,8 +172,7 @@ object OmniAgentTools {
                 }
                 "generate_video" -> {
                     val prompt = args.optString("prompt").trim(); require(prompt.isNotEmpty()) { "Missing video prompt" }; val frames = args.optInt("num_frames", 17)
-                    val img = contextImagePath?.let(::File)?.takeIf { it.isFile }
-                    val out = backend.generateVideo(prompt = prompt, inputImageFile = img, numFrames = frames, onProgress = onProgress)
+                    val img = contextImagePath?.let(::File)?.takeIf { it.isFile }; val out = backend.generateVideo(prompt = prompt, inputImageFile = img, numFrames = frames, onProgress = onProgress)
                     AgentToolOutcome(observationText = "Generated local video (${out.summary}) using ${out.modelId}.",
                         artifact = AgentArtifact(AgentArtifactKind.Video, out.file.absolutePath, out.mimeType, prompt.take(28), out.summary))
                 }
@@ -200,36 +182,29 @@ object OmniAgentTools {
                     if (hits.isEmpty()) {
                         AgentToolOutcome("No matching chunks found in local Knowledge Bases.")
                     } else {
-                        val txt = hits.mapIndexed { idx, h ->
-                            "[${idx + 1}] ${h.docName} #${h.chunkIndex} (score=${String.format(Locale.US, "%.2f", h.score)}):\n${h.text.take(500)}"
-                        }.joinToString("\n\n")
+                        val txt = hits.mapIndexed { idx, h -> "[${idx + 1}] ${h.docName} #${h.chunkIndex} (score=${String.format(Locale.US, "%.2f", h.score)}):\n${h.text.take(500)}" }.joinToString("\n\n")
                         AgentToolOutcome(txt)
                     }
                 }
                 "run_decision_analysis" -> {
-                    val stateText = args.optString("state").trim(); val questionText = args.optString("question").trim()
-                    require(stateText.isNotEmpty() && questionText.isNotEmpty()) { "Missing state or question" }
-                    val q = DecisionQuestion(id = "q1", kind = DecisionKind.Noul, instructions = questionText, options = listOf(DecisionOption("Yes", "Yes"), DecisionOption("No", "No"))
-                        )
+                    val stateText = args.optString("state").trim(); val questionText = args.optString("question").trim(); require(stateText.isNotEmpty() && questionText.isNotEmpty()) { "Missing state or question" }
+                    val q = DecisionQuestion(id = "q1", kind = DecisionKind.Noul, instructions = questionText, options = listOf(DecisionOption("Yes", "Yes"), DecisionOption("No", "No")))
                     val (modelId, res) = backend.runDecision(stateText, listOf(q)); val ans = res.answers.firstOrNull(); val yesPct = ((ans?.yesProbability ?: 0.5) * 100.0)
                     AgentToolOutcome("Decision model ($modelId): Yes probability = ${String.format(Locale.US, "%.1f%%", yesPct)}")
                 }
                 "list_files" -> {
                     val root = requireWorkspaceDir(workspaceDir)
-                    val res = WorkspaceFileOps.listFiles(workspaceRoot = root, relativePath = args.optString("path"), recursive = args.optBoolean("recursive", false),
-                        maxEntries = args.optInt("max_entries", 200))
+                    val res = WorkspaceFileOps.listFiles(workspaceRoot = root, relativePath = args.optString("path"), recursive = args.optBoolean("recursive", false), maxEntries = args.optInt("max_entries", 200))
                     AgentToolOutcome(res.text, res.artifact, res.isError, res.diff)
                 }
                 "read_file" -> {
                     val root = requireWorkspaceDir(workspaceDir)
-                    val res = WorkspaceFileOps.readFile(workspaceRoot = root, relativePath = args.optString("path"), startLine = args.optInt("start_line", 1),
-                        endLine = args.optInt("end_line", 200))
+                    val res = WorkspaceFileOps.readFile(workspaceRoot = root, relativePath = args.optString("path"), startLine = args.optInt("start_line", 1), endLine = args.optInt("end_line", 200))
                     AgentToolOutcome(res.text, res.artifact, res.isError, res.diff)
                 }
                 "write_file" -> {
                     val root = requireWorkspaceDir(workspaceDir)
-                    val res = WorkspaceFileOps.writeFile(workspaceRoot = root, relativePath = args.optString("path"), content = args.optString("content"),
-                        overwrite = args.optBoolean("overwrite", true))
+                    val res = WorkspaceFileOps.writeFile(workspaceRoot = root, relativePath = args.optString("path"), content = args.optString("content"), overwrite = args.optBoolean("overwrite", true))
                     AgentToolOutcome(res.text, res.artifact, res.isError, res.diff)
                 }
                 "edit_file" -> {
@@ -277,12 +252,10 @@ object OmniAgentTools {
 sealed interface AgentBrain {
     data class LocalModel(val modelId: String, val contextTokens: Int = 4096, val maxTokens: Int = 1024, val temperature: Float = 0.6f, val topP: Float = 0.9f,
         val thinking: Boolean = false, val reasoningEffort: ReasoningEffort = if (thinking) ReasoningEffort.Medium else ReasoningEffort.Off) : AgentBrain
-    data class ExternalHttps(val profile: ExternalLlmProfile, val apiKey: String, val maxTokens: Int = 4096, val temperature: Float = 0.5f,
-        val reasoningEffort: ReasoningEffort = ReasoningEffort.Off) : AgentBrain
+    data class ExternalHttps(val profile: ExternalLlmProfile, val apiKey: String, val maxTokens: Int = 4096, val temperature: Float = 0.5f, val reasoningEffort: ReasoningEffort = ReasoningEffort.Off) : AgentBrain
 }
 
-data class AgentRunResult(val finalText: String, val traces: List<AgentToolTrace>, val artifacts: List<AgentArtifact>, val totalInputTokens: Int, val totalOutputTokens: Int,
-    val reasoning: String = "")
+data class AgentRunResult(val finalText: String, val traces: List<AgentToolTrace>, val artifacts: List<AgentArtifact>, val totalInputTokens: Int, val totalOutputTokens: Int, val reasoning: String = "")
 
 /**
  * Multi-step Code + Multimodal Agent Harness orchestrating all 8 local Bako modalities,
@@ -291,56 +264,26 @@ data class AgentRunResult(val finalText: String, val traces: List<AgentToolTrace
  */
 class OmniAgentHarness(
     private val backend: LocalApiBackend,
-    private val streamingExternalInvoker: suspend (
-        profile: ExternalLlmProfile,
-        apiKey: String,
-        systemPrompt: String,
-        history: List<AgentBrainTurnMessage>,
-        tools: List<ParsedToolSpec>,
-        maxTokens: Int,
-        temperature: Float,
-        reasoningEffort: ReasoningEffort,
-        onTextDelta: (String) -> Unit,
-        onReasoningDelta: (String) -> Unit
-    ) -> AgentBrainTurnResult = { profile, apiKey, sys, hist, tools, maxTok, temp, effort, onTxt, onReason ->
+    private val streamingExternalInvoker: suspend (profile: ExternalLlmProfile, apiKey: String, systemPrompt: String, history: List<AgentBrainTurnMessage>, tools: List<ParsedToolSpec>, maxTokens: Int, temperature: Float,
+        reasoningEffort: ReasoningEffort, onTextDelta: (String) -> Unit, onReasoningDelta: (String) -> Unit) -> AgentBrainTurnResult = { profile, apiKey, sys, hist, tools, maxTok, temp, effort, onTxt, onReason ->
         ExternalLlmClient.completeTurn(profile = profile, apiKey = apiKey, systemPrompt = sys, history = hist, tools = tools, maxTokens = maxTok, temperature = temp,
             reasoningEffort = effort, onTextDelta = onTxt, onReasoningDelta = onReason, stream = true)
     }
 ) {
     /** Secondary constructor preserving compatibility with existing 7-argument test fakes. */
-    constructor(
-        backend: LocalApiBackend,
-        externalTurnInvoker: suspend (profile: ExternalLlmProfile, apiKey: String, systemPrompt: String, history: List<AgentBrainTurnMessage>, tools: List<ParsedToolSpec>,
-            maxTokens: Int, temperature: Float) -> AgentBrainTurnResult
-    ) : this(
-        backend = backend,
-        streamingExternalInvoker = { profile, apiKey, sys, hist, tools, maxTok, temp, _, _, _ ->
-            externalTurnInvoker(profile, apiKey, sys, hist, tools, maxTok, temp)
-        }
-    )
-    suspend fun run(
-        brain: AgentBrain,
-        systemPrompt: String,
-        conversationTurns: List<Pair<String, String>>,
-        attachedImagePath: String? = null,
-        maxSteps: Int = MAX_STEPS,
-        workspaceDir: File? = null,
-        skills: List<AgentSkillSummary> = emptyList(),
-        externalMcpTools: List<ExternalMcpBoundTool> = emptyList(),
-        onTracesUpdated: (List<AgentToolTrace>) -> Unit = {},
-        onArtifactsUpdated: (List<AgentArtifact>) -> Unit = {},
-        onStreamText: (String) -> Unit = {},
-        onStreamReasoning: (String) -> Unit = {},
-        onApprovalRequired: (suspend (AgentApprovalRequest) -> Boolean)? = null
-    ): AgentRunResult {
+    constructor(backend: LocalApiBackend, externalTurnInvoker: suspend (profile: ExternalLlmProfile, apiKey: String, systemPrompt: String, history: List<AgentBrainTurnMessage>, tools: List<ParsedToolSpec>,
+        maxTokens: Int, temperature: Float) -> AgentBrainTurnResult) : this(backend = backend,
+        streamingExternalInvoker = { profile, apiKey, sys, hist, tools, maxTok, temp, _, _, _ -> externalTurnInvoker(profile, apiKey, sys, hist, tools, maxTok, temp) })
+    suspend fun run(brain: AgentBrain, systemPrompt: String, conversationTurns: List<Pair<String, String>>, attachedImagePath: String? = null, maxSteps: Int = MAX_STEPS, workspaceDir: File? = null,
+        skills: List<AgentSkillSummary> = emptyList(), externalMcpTools: List<ExternalMcpBoundTool> = emptyList(), onTracesUpdated: (List<AgentToolTrace>) -> Unit = {},
+        onArtifactsUpdated: (List<AgentArtifact>) -> Unit = {}, onStreamText: (String) -> Unit = {}, onStreamReasoning: (String) -> Unit = {}, onApprovalRequired: (suspend (AgentApprovalRequest) -> Boolean)? = null
+        ): AgentRunResult {
         val skillMap = skills.associateBy { it.name }; val mcpMap = externalMcpTools.associateBy { it.qualifiedName }
         val skillToolSpec = if (skills.isNotEmpty()) {
             listOf(ParsedToolSpec(name = "read_skill", description = "Load the full instructions of a discovered SKILL.md workflow by name.", inputSchemaJson = JSONObject()
-                .put("type", "object") .put("properties", JSONObject().put("name", JSONObject().put("type", "string").put("description", "Exact skill name")))
-                .put("required", JSONArray().put("name"))))
+                .put("type", "object") .put("properties", JSONObject().put("name", JSONObject().put("type", "string").put("description", "Exact skill name"))) .put("required", JSONArray().put("name"))))
         } else emptyList()
-        val tools = OmniAgentTools.allToolSpecs(includeWorkspace = workspaceDir != null) + skillToolSpec + externalMcpTools.map { it.spec }
-        val allowedNames = tools.map { it.name }.toSet()
+        val tools = OmniAgentTools.allToolSpecs(includeWorkspace = workspaceDir != null) + skillToolSpec + externalMcpTools.map { it.spec }; val allowedNames = tools.map { it.name }.toSet()
         val harnessSystem = buildString {
             append(systemPrompt.trim().ifBlank { "You are Bako Agent. Answer in the user's language." })
             append("\n\nYou can orchestrate this device's offline multimodal AI engines (image generation, 4x upscale, background cutout, speech synthesis & voice cloning, SenseVoice ASR, PaddleOCR-VL document scan, YuE2 music, Wan2.2 video, SQLite RAG, and Elephant-1 decision analysis).")
@@ -349,35 +292,17 @@ class OmniAgentHarness(
             }
             if (skills.isNotEmpty()) { append(AgentSkillLoader.buildPromptIndex(skills)) }
             if (externalMcpTools.isNotEmpty()) { append("\nExternal MCP tools connected: ").append(externalMcpTools.joinToString(", ") { it.qualifiedName }).append('.') }
-            if (!attachedImagePath.isNullOrBlank()) {
-                append("\nNote: The user has attached a local image on this turn; image/OCR tools can operate on it directly without needing a file path.")
-            }
+            if (!attachedImagePath.isNullOrBlank()) { append("\nNote: The user has attached a local image on this turn; image/OCR tools can operate on it directly without needing a file path.") }
         }
         val filteredTurns = conversationTurns.filter { it.first == "user" || it.first == "assistant" }; val lastUserIdx = filteredTurns.indexOfLast { it.first == "user" }
-        val history = filteredTurns.mapIndexed { idx, pair ->
-            AgentBrainTurnMessage(role = pair.first, text = pair.second, imagePath = if (idx == lastUserIdx) attachedImagePath else null)
-        }.toMutableList()
+        val history = filteredTurns.mapIndexed { idx, pair -> AgentBrainTurnMessage(role = pair.first, text = pair.second, imagePath = if (idx == lastUserIdx) attachedImagePath else null) }.toMutableList()
         val traces = mutableListOf<AgentToolTrace>(); val artifacts = mutableListOf<AgentArtifact>(); var latestImagePath = attachedImagePath; var totalIn = 0; var totalOut = 0
         var finalText = ""; val allReasoning = StringBuilder()
         for (step in 0 until maxSteps.coerceIn(1, MAX_STEPS)) {
             val stepText = StringBuilder(); val stepReason = StringBuilder(); val reasonPrefix = if (allReasoning.isNotEmpty()) allReasoning.toString() + "\n\n" else ""
             val turnRes: AgentBrainTurnResult = when (brain) {
-                is AgentBrain.ExternalHttps -> streamingExternalInvoker(
-                    brain.profile,
-                    brain.apiKey,
-                    harnessSystem,
-                    history,
-                    tools,
-                    brain.maxTokens,
-                    brain.temperature,
-                    brain.reasoningEffort,
-                    { delta ->
-                        stepText.append(delta); onStreamText(stepText.toString())
-                    },
-                    { rDelta ->
-                        stepReason.append(rDelta); onStreamReasoning((reasonPrefix + stepReason.toString()).trim())
-                    }
-                )
+                is AgentBrain.ExternalHttps -> streamingExternalInvoker(brain.profile, brain.apiKey, harnessSystem, history, tools, brain.maxTokens, brain.temperature, brain.reasoningEffort,
+                    { delta -> stepText.append(delta); onStreamText(stepText.toString()) }, { rDelta -> stepReason.append(rDelta); onStreamReasoning((reasonPrefix + stepReason.toString()).trim()) })
                 is AgentBrain.LocalModel -> {
                     val promptWithTools = LocalApiProtocol.buildSystemPromptWithTools(harnessSystem, tools)
                     val flatMessages = buildList {
@@ -422,12 +347,9 @@ class OmniAgentHarness(
                 if (allReasoning.isNotEmpty()) allReasoning.append("\n\n")
                 allReasoning.append(turnRes.reasoning.trim()); onStreamReasoning(allReasoning.toString())
             }
-            if (turnRes.toolCalls.isEmpty()) {
-                finalText = turnRes.text.ifBlank { artifacts.joinToString("\n") { "${it.label}：${it.summary.ifBlank { "已完成" }}" } }; onStreamText(finalText); break
-            }
+            if (turnRes.toolCalls.isEmpty()) { finalText = turnRes.text.ifBlank { artifacts.joinToString("\n") { "${it.label}：${it.summary.ifBlank { "已完成" }}" } }; onStreamText(finalText); break }
             if (turnRes.text.isNotBlank()) { onStreamText(turnRes.text) }
-            history += AgentBrainTurnMessage(role = "assistant", text = turnRes.text, toolCalls = turnRes.toolCalls, reasoning = turnRes.reasoning,
-                thinkingSignature = turnRes.thinkingSignature)
+            history += AgentBrainTurnMessage(role = "assistant", text = turnRes.text, toolCalls = turnRes.toolCalls, reasoning = turnRes.reasoning, thinkingSignature = turnRes.thinkingSignature)
             for (tc in turnRes.toolCalls) {
                 val argSummary = summarizeToolArgs(tc.name, tc.arguments); val traceIdx = traces.size
                 if (OmniAgentTools.requiresApproval(tc.name) && onApprovalRequired != null) {
@@ -454,27 +376,18 @@ class OmniAgentHarness(
                         } else { AgentToolOutcome("Skill '$skName' not found. Available: ${skillMap.keys.joinToString()}", isError = true) }
                     }
                     mcpMap.containsKey(tc.name) -> ExternalMcpClient.callTool(mcpMap.getValue(tc.name), tc.arguments)
-                    else -> OmniAgentTools.execute(
-                        backend = backend,
-                        call = tc,
-                        contextImagePath = latestImagePath,
-                        onProgress = { stage ->
-                            traces[traceIdx] = traces[traceIdx].copy(resultSummary = stage.take(120)); onTracesUpdated(traces.toList())
-                        },
-                        workspaceDir = workspaceDir
-                    )
+                    else -> OmniAgentTools.execute(backend = backend, call = tc, contextImagePath = latestImagePath,
+                        onProgress = { stage -> traces[traceIdx] = traces[traceIdx].copy(resultSummary = stage.take(120)); onTracesUpdated(traces.toList()) }, workspaceDir = workspaceDir)
                 }
                 val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
                 traces[traceIdx] = traces[traceIdx].copy(status = if (outcome.isError) "error" else "success",
-                    resultSummary = outcome.artifact?.summary?.ifBlank { outcome.observationText.take(140) } ?: outcome.observationText.take(140), elapsedMs = elapsed,
-                    diff = outcome.diff)
+                    resultSummary = outcome.artifact?.summary?.ifBlank { outcome.observationText.take(140) } ?: outcome.observationText.take(140), elapsedMs = elapsed, diff = outcome.diff)
                 outcome.artifact?.let { art ->
                     artifacts += art
                     if (art.kind == AgentArtifactKind.Image) latestImagePath = art.filePath
                     onArtifactsUpdated(artifacts.toList())
                 }
-                onTracesUpdated(traces.toList())
-                history += AgentBrainTurnMessage(role = "tool", text = outcome.observationText, toolCallId = tc.id, toolName = tc.name, isError = outcome.isError)
+                onTracesUpdated(traces.toList()); history += AgentBrainTurnMessage(role = "tool", text = outcome.observationText, toolCallId = tc.id, toolName = tc.name, isError = outcome.isError)
             }
             if (step == maxSteps - 1) {
                 finalText = buildString {
@@ -484,8 +397,7 @@ class OmniAgentHarness(
                 onStreamText(finalText)
             }
         }
-        return AgentRunResult(finalText = finalText, traces = traces.toList(), artifacts = artifacts.toList(), totalInputTokens = totalIn, totalOutputTokens = totalOut,
-            reasoning = allReasoning.toString().trim())
+        return AgentRunResult(finalText = finalText, traces = traces.toList(), artifacts = artifacts.toList(), totalInputTokens = totalIn, totalOutputTokens = totalOut, reasoning = allReasoning.toString().trim())
     }
     private fun summarizeToolArgs(name: String, args: JSONObject): String = when (name) {
         "read_file", "write_file", "edit_file", "delete_file", "list_files" -> args.optString("path").ifBlank { "." }

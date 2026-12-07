@@ -28,22 +28,18 @@ val LocalOmniPalette = staticCompositionLocalOf { DarkPalette }
  * map onto the single accent and the status colors so every screen shares one restrained scheme.
  */
 object OmniColors {
-    val Background: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.background
-    val Surface: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.surface
+    val Background: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.background; val Surface: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.surface
     val Raised: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.raised
     val Sidebar: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.sidebar; val Field: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.field
     val Selected: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.selected; val Ink: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.ink
     val Muted: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.muted; val Dim: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.dim
     val Line: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.line; val Accent: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.accent
-    val AccentSoft: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.accentSoft
-    val OnAccent: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.onAccent
-    val Danger: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.danger
-    val Warning: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.warning
+    val AccentSoft: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.accentSoft; val OnAccent: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.onAccent
+    val Danger: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.danger; val Warning: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.warning
     val Success: Color @Composable @ReadOnlyComposable get() = LocalOmniPalette.current.success; val Content: Color @Composable @ReadOnlyComposable get() = Surface
     val ContentStrong: Color @Composable @ReadOnlyComposable get() = Raised; val Border: Color @Composable @ReadOnlyComposable get() = Line
     val Violet: Color @Composable @ReadOnlyComposable get() = Accent; val VioletDeep: Color @Composable @ReadOnlyComposable get() = Accent
-    val Mint: Color @Composable @ReadOnlyComposable get() = Accent; val Amber: Color @Composable @ReadOnlyComposable get() = Warning
-    val Rose: Color @Composable @ReadOnlyComposable get() = Danger
+    val Mint: Color @Composable @ReadOnlyComposable get() = Accent; val Amber: Color @Composable @ReadOnlyComposable get() = Warning; val Rose: Color @Composable @ReadOnlyComposable get() = Danger
 }
 
 @Composable fun ThemeMode.isDark(): Boolean = when (this) { ThemeMode.System -> isSystemInDarkTheme(); ThemeMode.Light -> false; ThemeMode.Dark -> true }

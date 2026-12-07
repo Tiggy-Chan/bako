@@ -26,18 +26,10 @@ object LiveUpdateNotificationHelper {
      * Applies determinate/indeterminate progress to [builder], upgrading to Android 16
      * `Notification.ProgressStyle` + promoted Live Update chip when running on API 36+.
      */
-    fun applyProgressAndLiveUpdate(
-        builder: Notification.Builder,
-        fraction: Float?,
-        shortChipText: String? = null,
-        title: String = "",
-        content: String = "",
-        business: String = XiaomiFocusHelper.DEFAULT_BUSINESS
-    ) {
+    fun applyProgressAndLiveUpdate(builder: Notification.Builder, fraction: Float?, shortChipText: String? = null, title: String = "", content: String = "", business: String = XiaomiFocusHelper.DEFAULT_BUSINESS) {
         val pct1000 = fraction?.let { (it * 1000f).toInt().coerceIn(0, 1000) }; val pct100 = fraction?.let { (it * 100f).toInt().coerceIn(0, 100) }
         if (title.isNotBlank() || content.isNotBlank()) {
-            XiaomiFocusHelper.applyToBuilder(builder = builder, title = title.ifBlank { "Bako" }, content = content, fraction = fraction, shortChipText = shortChipText,
-                business = business)
+            XiaomiFocusHelper.applyToBuilder(builder = builder, title = title.ifBlank { "Bako" }, content = content, fraction = fraction, shortChipText = shortChipText, business = business)
         }
         if (isSupportedDevice()) {
             val applied = runCatching {

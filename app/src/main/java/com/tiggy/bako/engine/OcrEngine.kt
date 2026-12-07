@@ -30,9 +30,7 @@ class OcrEngine(private val context: Context) {
     private val historyFile: File get() = File(rootDir, "history.json")
     fun loadHistory(): List<OcrRecord> {
         if (!historyFile.isFile) return emptyList()
-        return runCatching {
-            val arr = JSONArray(historyFile.readText()); buildList { for (i in 0 until arr.length()) { arr.optJSONObject(i)?.let(OcrRecord::fromJson)?.let(::add) } }
-        }.getOrDefault(emptyList())
+        return runCatching { val arr = JSONArray(historyFile.readText()); buildList { for (i in 0 until arr.length()) { arr.optJSONObject(i)?.let(OcrRecord::fromJson)?.let(::add) } } }.getOrDefault(emptyList())
     }
     fun saveHistory(records: List<OcrRecord>) {
         runCatching {
@@ -60,9 +58,7 @@ class OcrEngine(private val context: Context) {
                 val scale = maxSide.toFloat() / maxOf(raw.width, raw.height).toFloat(); val w = (raw.width * scale).toInt().coerceAtLeast(64)
                 val h = (raw.height * scale).toInt().coerceAtLeast(64); Bitmap.createScaledBitmap(raw, w, h, true)
             } else raw
-            FileOutputStream(dest).use { out ->
-                bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
-            }
+            FileOutputStream(dest).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 95, out) }
             if (bmp !== raw) bmp.recycle()
         } finally {
             raw.recycle()
@@ -73,9 +69,7 @@ class OcrEngine(private val context: Context) {
     suspend fun renderPdfPageFromUri(uri: Uri, pageIndex: Int = 0): Pair<File, Int> = withContext(Dispatchers.IO) {
         val tmpPdf = File(context.cacheDir, "ocr_pdf_${System.currentTimeMillis()}.pdf")
         try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(tmpPdf).use { output -> input.copyTo(output) }
-            } ?: throw IllegalStateException("无法读取 PDF 文件")
+            context.contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(tmpPdf).use { output -> input.copyTo(output) } } ?: throw IllegalStateException("无法读取 PDF 文件")
             val pfd = android.os.ParcelFileDescriptor.open(tmpPdf, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
             pfd.use { fd ->
                 PdfRenderer(fd).use { renderer ->
@@ -85,11 +79,7 @@ class OcrEngine(private val context: Context) {
                         val scale = (1600f / maxOf(page.width, page.height).coerceAtLeast(1)).coerceIn(1.5f, 3.0f); val width = (page.width * scale).toInt().coerceIn(256, 2048)
                         val height = (page.height * scale).toInt().coerceIn(256, 2048); val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                         val canvas = Canvas(bitmap); canvas.drawColor(Color.WHITE); page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        val dest = File(rootDir, "pdf_p${safeIdx + 1}_${System.currentTimeMillis()}.png")
-                        FileOutputStream(dest).use { out ->
-                            bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
-                        }
-                        bitmap.recycle()
+                        val dest = File(rootDir, "pdf_p${safeIdx + 1}_${System.currentTimeMillis()}.png"); FileOutputStream(dest).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 95, out) }; bitmap.recycle()
                         dest to count
                     }
                 }
@@ -98,19 +88,8 @@ class OcrEngine(private val context: Context) {
             tmpPdf.delete()
         }
     }
-    suspend fun recognize(
-        imageFile: File,
-        title: String,
-        mode: OcrTaskMode,
-        modelFile: File,
-        mmprojFile: File,
-        modelId: String,
-        modelName: String,
-        flavor: OcrModelFlavor,
-        threads: Int = 6,
-        onStreamText: (String) -> Unit,
-        onUpdate: (EngineUpdate) -> Unit
-    ): OcrRecord = runMutex.withLock {
+    suspend fun recognize(imageFile: File, title: String, mode: OcrTaskMode, modelFile: File, mmprojFile: File, modelId: String, modelName: String, flavor: OcrModelFlavor, threads: Int = 6,
+        onStreamText: (String) -> Unit, onUpdate: (EngineUpdate) -> Unit): OcrRecord = runMutex.withLock {
         withContext(Dispatchers.IO) {
             check(modelFile.isFile && modelFile.length() > 1_000_000L) { "OCR 模型主权重缺失：${modelFile.name}" }
             check(mmprojFile.isFile && mmprojFile.length() > 1_000_000L) { "OCR 视觉投影权重缺失：${mmprojFile.name}" }; check(imageFile.isFile && imageFile.length() > 100L) { "待识别图片不存在" }
@@ -166,8 +145,7 @@ class OcrEngine(private val context: Context) {
             // Unload OCR weights after finishing so memory is returned immediately for Chat/Image/TTS.
             llama.unload(); val elapsedSec = ((System.currentTimeMillis() - startedMs) / 1000f).coerceAtLeast(0.1f)
             if (!result.error.isNullOrBlank() && sb.isEmpty()) { throw IllegalStateException("文档识别失败：${result.error}") }
-            val finalContent = cleanOcrOutput(sb.toString().ifBlank { result.text })
-            onUpdate(EngineUpdate(progress = 1f, stage = "文档解析完成", log = "用时 ${String.format(Locale.US, "%.1f", elapsedSec)}s"))
+            val finalContent = cleanOcrOutput(sb.toString().ifBlank { result.text }); onUpdate(EngineUpdate(progress = 1f, stage = "文档解析完成", log = "用时 ${String.format(Locale.US, "%.1f", elapsedSec)}s"))
             OcrRecord(id = UUID.randomUUID().toString(), title = title.ifBlank { "文档扫描" }, sourceImagePath = imageFile.absolutePath, mode = mode, modelId = modelId,
                 modelName = modelName, content = finalContent.ifBlank { "（未识别到文字内容）" }, elapsedSec = elapsedSec, createdAtMs = System.currentTimeMillis())
         }

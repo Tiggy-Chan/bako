@@ -16,16 +16,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 
-data class PetManagerState(
-    val packs: List<PetPack> = emptyList(),
-    val settings: PetSettings = PetSettings(),
-    val customizations: Map<String, PetCustomization> = emptyMap(),
-    val liveStatus: PetLiveStatus = PetLiveStatus(),
-    val importing: Boolean = false,
-    val diyRunning: Boolean = false,
-    val diyStage: String = "",
-    val error: String? = null
-) {
+data class PetManagerState(val packs: List<PetPack> = emptyList(), val settings: PetSettings = PetSettings(), val customizations: Map<String, PetCustomization> = emptyMap(),
+    val liveStatus: PetLiveStatus = PetLiveStatus(), val importing: Boolean = false, val diyRunning: Boolean = false, val diyStage: String = "", val error: String? = null) {
     val activePet: PetPack? get() = packs.firstOrNull { it.id == settings.activePetId } ?: packs.firstOrNull()
     fun customizationFor(petId: String): PetCustomization = customizations[petId] ?: PetCustomization()
     fun effectivePersonaPrompt(pet: PetPack? = activePet): String {
@@ -102,34 +94,24 @@ object PetRepository {
             }.thenBy { it.name }
         )
         _state.update { cur ->
-            val activeValid = ordered.any { it.id == cur.settings.activePetId }
-            val nextSettings = if (activeValid || ordered.isEmpty()) cur.settings else cur.settings.copy(activePetId = ordered.first().id)
+            val activeValid = ordered.any { it.id == cur.settings.activePetId }; val nextSettings = if (activeValid || ordered.isEmpty()) cur.settings else cur.settings.copy(activePetId = ordered.first().id)
             cur.copy(packs = ordered, settings = nextSettings)
         }
     }
     fun updateSettings(context: Context, transform: (PetSettings) -> PetSettings) {
         ensureInitialized(context); val ctx = context.applicationContext; var nextSnapshot: PetSettings? = null
         _state.update { cur ->
-            val next = transform(cur.settings).let {
-                it.copy(scale = it.scale.coerceIn(PetSettings.MIN_SCALE, PetSettings.MAX_SCALE), horizontalBias = it.horizontalBias.coerceIn(0.02f, 0.98f))
-            }
+            val next = transform(cur.settings).let { it.copy(scale = it.scale.coerceIn(PetSettings.MIN_SCALE, PetSettings.MAX_SCALE), horizontalBias = it.horizontalBias.coerceIn(0.02f, 0.98f)) }
             nextSnapshot = next; cur.copy(settings = next)
         }
-        nextSnapshot?.let { snap ->
-            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_SETTINGS, snap.toJson().toString()).apply()
-        }
+        nextSnapshot?.let { snap -> ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_SETTINGS, snap.toJson().toString()).apply() }
     }
-    fun selectPet(context: Context, petId: String) {
-        updateSettings(context) { it.copy(activePetId = petId, snoozeUntilMs = 0L) }; runCatching { CompanionAppWidgetProvider.requestRefresh(context) }
-    }
+    fun selectPet(context: Context, petId: String) { updateSettings(context) { it.copy(activePetId = petId, snoozeUntilMs = 0L) }; runCatching { CompanionAppWidgetProvider.requestRefresh(context) } }
     fun snoozeOneHour(context: Context) { updateSettings(context) { it.copy(snoozeUntilMs = System.currentTimeMillis() + 60L * 60L * 1000L) } }
     fun clearSnooze(context: Context) { updateSettings(context) { it.copy(snoozeUntilMs = 0L) } }
     fun updateCustomization(context: Context, petId: String, customization: PetCustomization) {
         ensureInitialized(context); val ctx = context.applicationContext; var mapSnapshot: Map<String, PetCustomization> = emptyMap()
-        _state.update { cur ->
-            val updated = cur.customizations + (petId to customization); mapSnapshot = updated; cur.copy(customizations = updated)
-        }
-        persistCustomizations(ctx, mapSnapshot)
+        _state.update { cur -> val updated = cur.customizations + (petId to customization); mapSnapshot = updated; cur.copy(customizations = updated) }; persistCustomizations(ctx, mapSnapshot)
     }
     fun clearError() { _state.update { it.copy(error = null) } }
     /**
@@ -146,12 +128,8 @@ object PetRepository {
     }
     /** Publishes real-time chat/agent/background status so In-App Pet, Floating Overlay, and Widget stay synced. */
     fun publishLiveStatus(transform: (PetLiveStatus) -> PetLiveStatus) {
-        _state.update { cur ->
-            cur.copy(liveStatus = transform(cur.liveStatus).copy(updatedAtMs = System.currentTimeMillis()))
-        }
-        appContext?.let { ctx ->
-            runCatching { CompanionAppWidgetProvider.requestRefresh(ctx) }
-        }
+        _state.update { cur -> cur.copy(liveStatus = transform(cur.liveStatus).copy(updatedAtMs = System.currentTimeMillis())) }
+        appContext?.let { ctx -> runCatching { CompanionAppWidgetProvider.requestRefresh(ctx) } }
     }
     fun registerApprovalResolver(handler: ((Boolean) -> Unit)?) { approvalResolver = handler }
     fun resolvePendingApproval(approved: Boolean): Boolean { val handler = approvalResolver ?: return false; handler(approved); return true }
@@ -161,9 +139,7 @@ object PetRepository {
             val displayName = resolveDisplayName(ctx, uri)
             val result = runCatching {
                 val input = ctx.contentResolver.openInputStream(uri) ?: throw IllegalStateException("无法读取所选角色包文件")
-                input.use { stream ->
-                    PetPackParser.extractZipPack(stream, File(ctx.filesDir, "custom_pets"), displayName).getOrThrow()
-                }
+                input.use { stream -> PetPackParser.extractZipPack(stream, File(ctx.filesDir, "custom_pets"), displayName).getOrThrow() }
             }
             result.onSuccess { pack ->
                 reloadPacksInternal(ctx); selectPet(ctx, pack.id); _state.update { it.copy(importing = false, error = null) }
@@ -177,13 +153,7 @@ object PetRepository {
      * One-click local (or connected remote Bako peer) DIY companion creator:
      * generates character art -> runs BiRefNet background cutout -> trims alpha bounds -> installs custom PetPack.
      */
-    fun createDiyPet(
-        context: Context,
-        name: String,
-        visualPrompt: String,
-        personaPrompt: String,
-        onComplete: (Result<PetPack>) -> Unit = {}
-    ) {
+    fun createDiyPet(context: Context, name: String, visualPrompt: String, personaPrompt: String, onComplete: (Result<PetPack>) -> Unit = {}) {
         ensureInitialized(context); val ctx = context.applicationContext; val cleanName = name.trim().ifEmpty { "自制伙伴" }.take(24); val cleanPrompt = visualPrompt.trim()
         if (cleanPrompt.isEmpty()) {
             _state.update { it.copy(error = "请输入角色外观描述") }
@@ -192,15 +162,11 @@ object PetRepository {
         _state.update { it.copy(diyRunning = true, diyStage = "正在生成角色原画…", error = null) }
         scope.launch {
             val result = runCatching {
-                val backend = ComputeTargetManager.backendFor(ctx)
-                val fullPrompt = "cute anime chibi character full body standing, clean solid pure white background, centered, crisp lineart, $cleanPrompt"
-                val genOut = backend.generateImage(prompt = fullPrompt, width = 512, height = 512, steps = 4, onProgress = { stage -> _state.update { it.copy(diyStage = "生图：$stage") } }
-                    )
+                val backend = ComputeTargetManager.backendFor(ctx); val fullPrompt = "cute anime chibi character full body standing, clean solid pure white background, centered, crisp lineart, $cleanPrompt"
+                val genOut = backend.generateImage(prompt = fullPrompt, width = 512, height = 512, steps = 4, onProgress = { stage -> _state.update { it.copy(diyStage = "生图：$stage") } })
                 _state.update { it.copy(diyStage = "正在调用 BiRefNet 精细抠图…") }
                 val cutOut = runCatching {
-                    backend.cutoutImage(genOut.file) { stage ->
-                        _state.update { it.copy(diyStage = "抠图：$stage") }
-                    }
+                    backend.cutoutImage(genOut.file) { stage -> _state.update { it.copy(diyStage = "抠图：$stage") } }
                 }.getOrElse {
                     // Fallback: if BiRefNet isn't installed yet, keep generated image rather than failing completely
                     genOut
@@ -270,8 +236,7 @@ object PetRepository {
         return uri.lastPathSegment.orEmpty().ifBlank { "custom-pet.zip" }
     }
     private fun persistCustomizations(ctx: Context, map: Map<String, PetCustomization>) {
-        val obj = JSONObject(); map.forEach { (k, v) -> obj.put(k, v.toJson()) }; ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putString(KEY_CUSTOMIZATIONS, obj.toString()).apply()
+        val obj = JSONObject(); map.forEach { (k, v) -> obj.put(k, v.toJson()) }; ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_CUSTOMIZATIONS, obj.toString()).apply()
     }
     private fun parseCustomizations(raw: String?): Map<String, PetCustomization> {
         if (raw.isNullOrBlank()) return emptyMap()

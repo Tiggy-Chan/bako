@@ -6,11 +6,9 @@ import java.util.Locale
 import kotlin.math.max
 import kotlin.math.sqrt
 
-data class KnowledgeChunkRecord(val id: String, val kbId: String, val docId: String, val docName: String, val chunkIndex: Int, val text: String, val embedding: FloatArray? = null,
-    val embeddingModelId: String? = null)
+data class KnowledgeChunkRecord(val id: String, val kbId: String, val docId: String, val docName: String, val chunkIndex: Int, val text: String, val embedding: FloatArray? = null, val embeddingModelId: String? = null)
 
-data class KnowledgeHit(val chunkId: String, val docId: String, val docName: String, val chunkIndex: Int, val text: String, val score: Float, val vectorScore: Float,
-    val lexicalScore: Float)
+data class KnowledgeHit(val chunkId: String, val docId: String, val docName: String, val chunkIndex: Int, val text: String, val score: Float, val vectorScore: Float, val lexicalScore: Float)
 
 /**
  * Pure-Kotlin chunking, Float32 vector serialization, and hybrid cosine + lexical Top-K retrieval.
@@ -23,13 +21,7 @@ object KnowledgeBaseSearch {
     private val LATIN_TOKEN_REGEX = Regex("[a-z0-9_+#.-]{2,}")
     fun splitDocumentForKnowledgeBase(text: String, maxChunkChars: Int = DEFAULT_CHUNK_CHARS, overlapChars: Int = DEFAULT_OVERLAP_CHARS
         ): List<String> = splitTextWithBoundaries(text, maxChunkChars.coerceAtLeast(160), overlapChars, 3, MAX_CHUNKS_PER_DOC)
-    internal fun splitTextWithBoundaries(
-        text: String,
-        limit: Int,
-        overlapChars: Int,
-        overlapDivisor: Int,
-        maxChunks: Int
-    ): List<String> {
+    internal fun splitTextWithBoundaries(text: String, limit: Int, overlapChars: Int, overlapDivisor: Int, maxChunks: Int): List<String> {
         val normalized = text.trim()
         if (normalized.isEmpty()) return emptyList()
         if (normalized.length <= limit) return listOf(normalized)
@@ -149,19 +141,9 @@ object KnowledgeBaseSearch {
      * - Contiguous L2-normalized float matrix (`N * dim`) eliminates per-chunk `normB` & `sqrt()`
      * - Inverted term posting index skips all non-matching passages in O(matching_chunks)
      */
-    class CorpusIndex internal constructor(
-        internal val chunks: List<KnowledgeChunkRecord>,
-        internal val dim: Int,
-        internal val unitMatrix: FloatArray,
-        internal val hasEmbedding: BooleanArray,
-        internal val postings: HashMap<String, IntArray>
-    ) {
-        fun search(
-            query: String,
-            queryEmbedding: FloatArray?,
-            topK: Int = 4,
-            minScore: Float = 0.08f
-        ): List<KnowledgeHit> {
+    class CorpusIndex internal constructor(internal val chunks: List<KnowledgeChunkRecord>, internal val dim: Int, internal val unitMatrix: FloatArray, internal val hasEmbedding: BooleanArray,
+        internal val postings: HashMap<String, IntArray>) {
+        fun search(query: String, queryEmbedding: FloatArray?, topK: Int = 4, minScore: Float = 0.08f): List<KnowledgeHit> {
             val n = chunks.size
             if (n == 0 || topK <= 0) return emptyList()
             val compiled = CompiledQuery(extractSearchTerms(query)); val unitQ = normalizeQuery(queryEmbedding, dim)
@@ -180,10 +162,7 @@ object KnowledgeBaseSearch {
                     val lexRaw = lexHits[ci] * invLexTotal; val lex = if (lexRaw > 1f) 1f else lexRaw; val hasVec = hasEmbedding[ci]; val combined: Float; val vec: Float
                     if (hasVec) {
                         val base = ci * d; var s0 = 0f; var s1 = 0f; var s2 = 0f; var s3 = 0f; var k = 0
-                        while (k < dLim4) {
-                            s0 += unitQ[k] * mat[base + k]; s1 += unitQ[k + 1] * mat[base + k + 1]; s2 += unitQ[k + 2] * mat[base + k + 2]; s3 += unitQ[k + 3] * mat[base + k + 3]
-                            k += 4
-                        }
+                        while (k < dLim4) { s0 += unitQ[k] * mat[base + k]; s1 += unitQ[k + 1] * mat[base + k + 1]; s2 += unitQ[k + 2] * mat[base + k + 2]; s3 += unitQ[k + 3] * mat[base + k + 3]; k += 4 }
                         var dot = (s0 + s1) + (s2 + s3)
                         while (k < d) {
                             dot += unitQ[k] * mat[base + k]
@@ -257,13 +236,7 @@ object KnowledgeBaseSearch {
     }
     // Weak per-corpus index cache so repeated queries over the same loaded KB list run on the SoA index automatically.
     private val corpusIndexCache = java.util.Collections.synchronizedMap(java.util.WeakHashMap<List<KnowledgeChunkRecord>, CorpusIndex>())
-    fun rankHybridHits(
-        query: String,
-        queryEmbedding: FloatArray?,
-        chunks: List<KnowledgeChunkRecord>,
-        topK: Int = 4,
-        minScore: Float = 0.08f
-    ): List<KnowledgeHit> {
+    fun rankHybridHits(query: String, queryEmbedding: FloatArray?, chunks: List<KnowledgeChunkRecord>, topK: Int = 4, minScore: Float = 0.08f): List<KnowledgeHit> {
         if (chunks.isEmpty() || topK <= 0) return emptyList()
         if (chunks.size >= 64) {
             val idx = corpusIndexCache[chunks]
@@ -295,9 +268,7 @@ object KnowledgeBaseSearch {
         return buildString {
             append("Use the local knowledge base excerpts below to answer the user's question accurately in the user's language. ")
             append("Cite sources inline like [1], [2]. If the excerpts do not contain the answer, state that clearly.\n\n")
-            hits.forEachIndexed { idx, hit ->
-                append("[").append(idx + 1).append("] ").append(hit.docName).append(" (#").append(hit.chunkIndex + 1).append(")\n"); append(hit.text.trim()).append("\n\n")
-            }
+            hits.forEachIndexed { idx, hit -> append("[").append(idx + 1).append("] ").append(hit.docName).append(" (#").append(hit.chunkIndex + 1).append(")\n"); append(hit.text.trim()).append("\n\n") }
             append("Question:\n").append(userQuestion.trim())
         }
     }

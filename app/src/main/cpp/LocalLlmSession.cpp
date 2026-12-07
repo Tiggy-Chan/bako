@@ -271,9 +271,7 @@ void LocalLlmSession::Reset() {
     if (llm_) llm_->reset();
     conversationId_.clear();
 }
-int LocalLlmSession::PromptTokenCount(const ChatMessages& messages) {
-    return static_cast<int>(llm_->tokenizer_encode(llm_->apply_chat_template(messages), !llm_->has_chat_template()).size());
-}
+int LocalLlmSession::PromptTokenCount(const ChatMessages& messages) { return static_cast<int>(llm_->tokenizer_encode(llm_->apply_chat_template(messages), !llm_->has_chat_template()).size()); }
 std::string LocalLlmSession::RenderPrompt(const ChatMessages& messages) { return llm_->apply_chat_template(messages); }
 void LocalLlmSession::RestoreStepState() {
     auto* context = llm_->getContext();

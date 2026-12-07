@@ -28,12 +28,7 @@ class LocalDecisionEngine(private val cacheDirectory: File) : AutoCloseable {
             error
         }
     }
-    suspend fun loadGguf(
-        ggufFile: File,
-        modelKey: String,
-        threads: Int,
-        causalAttention: Boolean
-    ): String? = execution.withLock {
+    suspend fun loadGguf(ggufFile: File, modelKey: String, threads: Int, causalAttention: Boolean): String? = execution.withLock {
         withContext(Dispatchers.Default) {
             if (handle != 0L && loadedKey == modelKey) return@withContext null
             replaceHandle(0L); val created = nativeCreate(); check(created != 0L) { "Failed to create decision session" }; replaceHandle(created)
@@ -56,12 +51,7 @@ class LocalDecisionEngine(private val cacheDirectory: File) : AutoCloseable {
             }
         }
     }
-    suspend fun decide(
-        state: String,
-        suffixes: List<String>,
-        optionCounts: List<Int>,
-        callback: DecisionProgressCallback
-    ): NativeDecisionResult = execution.withLock {
+    suspend fun decide(state: String, suffixes: List<String>, optionCounts: List<Int>, callback: DecisionProgressCallback): NativeDecisionResult = execution.withLock {
         withContext(Dispatchers.Default) {
             lifecycle.readLock().lock()
             try {

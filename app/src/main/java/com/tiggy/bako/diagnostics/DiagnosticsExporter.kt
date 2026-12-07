@@ -121,28 +121,19 @@ object DiagnosticsExporter {
      */
     fun export(context: Context): File {
         val appCtx = context.applicationContext; val data = collectBundleData(appCtx); val outDir = File(appCtx.cacheDir, DIAGNOSTICS_CACHE_DIR).apply { mkdirs() }
-        val stamp = utcFilenameTimestamp(); val zipFile = File(outDir, "bako-diagnostics-$stamp.zip"); writeBundleZip(data, zipFile); pruneOldArchives(outDir, keep = zipFile)
-        return zipFile
+        val stamp = utcFilenameTimestamp(); val zipFile = File(outDir, "bako-diagnostics-$stamp.zip"); writeBundleZip(data, zipFile); pruneOldArchives(outDir, keep = zipFile); return zipFile
     }
     /** Builds a `FileProvider` share [Intent] for the exported diagnostics ZIP archive. */
     fun buildShareIntent(context: Context, zipFile: File): Intent {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zipFile)
-        return Intent(Intent.ACTION_SEND).apply {
-            type = "application/zip"; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_SUBJECT, zipFile.name); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
+        return Intent(Intent.ACTION_SEND).apply { type = "application/zip"; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_SUBJECT, zipFile.name); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }
     /**
      * Pure-JVM ZIP packager writing all four redacted diagnostic entries into [outputFile].
      */
-    fun writeBundleZip(
-        data: DiagnosticsBundleData,
-        outputFile: File,
-        maxLogcatBytes: Int = MAX_LOGCAT_BYTES,
-        maskLanIps: Boolean = true
-    ): File {
+    fun writeBundleZip(data: DiagnosticsBundleData, outputFile: File, maxLogcatBytes: Int = MAX_LOGCAT_BYTES, maskLanIps: Boolean = true): File {
         outputFile.parentFile?.mkdirs()
-        val summaryJson = buildSummaryJson(data).toString(2); val enginesJson = buildEnginesJson(data).toString(2)
-        val apiLogText = buildApiRequestLogText(data.apiRequestLogs, maskLanIps)
+        val summaryJson = buildSummaryJson(data).toString(2); val enginesJson = buildEnginesJson(data).toString(2); val apiLogText = buildApiRequestLogText(data.apiRequestLogs, maskLanIps)
         val redactedLogcat = DiagnosticsRedactor.truncateUtf8Tail(DiagnosticsRedactor.redact(data.rawLogcat, maskLanIps = maskLanIps), maxBytes = maxLogcatBytes)
         ZipOutputStream(BufferedOutputStream(FileOutputStream(outputFile))).use { zos ->
             writeZipTextEntry(zos, ENTRY_SUMMARY, summaryJson); writeZipTextEntry(zos, ENTRY_ENGINES, enginesJson); writeZipTextEntry(zos, ENTRY_API_REQUESTS, apiLogText)
@@ -180,14 +171,9 @@ object DiagnosticsExporter {
             put("has_hexagon_fastrpc", caps.hasHexagonFastRpc); put("recommended_threads", caps.recommendedThreads)
         }
         val localApiJson = JSONObject().apply { put("running", data.localApiRunning); put("port", data.localApiPort); put("auth_required", data.localApiAuthRequired) }
-        return JSONObject().apply {
-            put("ready_models", modelsArray); put("gguf_capabilities", capsJson); put("active_compute_backend", data.activeComputeBackend); put("local_api", localApiJson)
-        }
+        return JSONObject().apply { put("ready_models", modelsArray); put("gguf_capabilities", capsJson); put("active_compute_backend", data.activeComputeBackend); put("local_api", localApiJson) }
     }
-    internal fun buildApiRequestLogText(
-        entries: List<DiagnosticsApiLogEntry>,
-        maskLanIps: Boolean = true
-    ): String {
+    internal fun buildApiRequestLogText(entries: List<DiagnosticsApiLogEntry>, maskLanIps: Boolean = true): String {
         if (entries.isEmpty()) { return "# No recent Local API requests recorded.\n" }
         val sb = StringBuilder()
         for (entry in entries) {
@@ -211,9 +197,7 @@ object DiagnosticsExporter {
         val llmPrefs = context.getSharedPreferences("llm-settings", Context.MODE_PRIVATE)
         val activeBackend = GgufComputeBackend.fromPref(raw = llmPrefs.getString("ggufBackend", null), legacyGpuFlag = llmPrefs.getBoolean("ggufUseVulkanGpu", false)).prefKey
         val apiStatus = LocalApiServerController.status.value; val apiConfig = runCatching { LocalApiPreferences.load(context) }.getOrNull()
-        val apiLogs = apiStatus.recentLogs.map { log ->
-            DiagnosticsApiLogEntry(timestampMs = log.timestampMs, statusCode = log.statusCode, method = log.method, path = log.path, durationMs = log.durationMs)
-        }
+        val apiLogs = apiStatus.recentLogs.map { log -> DiagnosticsApiLogEntry(timestampMs = log.timestampMs, statusCode = log.statusCode, method = log.method, path = log.path, durationMs = log.durationMs) }
         return DiagnosticsBundleData(generatedAtIso = formatIsoUtc(System.currentTimeMillis()), appVersionName = versionName, appVersionCode = versionCode,
             androidSdkInt = Build.VERSION.SDK_INT, androidRelease = Build.VERSION.RELEASE.orEmpty(), deviceBrand = Build.BRAND.orEmpty(), deviceModel = Build.MODEL.orEmpty(),
             socModel = socModel, primaryAbi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty(), totalRamMb = totalRamMb, availRamMb = availRamMb, storageRootType = storageRootType,
@@ -249,9 +233,7 @@ object DiagnosticsExporter {
     }.getOrElse { err ->
         "# Unable to capture logcat: ${err.javaClass.simpleName}\n"
     }
-    private fun writeZipTextEntry(zos: ZipOutputStream, name: String, content: String) {
-        val entry = ZipEntry(name); zos.putNextEntry(entry); zos.write(content.toByteArray(StandardCharsets.UTF_8)); zos.closeEntry()
-    }
+    private fun writeZipTextEntry(zos: ZipOutputStream, name: String, content: String) { val entry = ZipEntry(name); zos.putNextEntry(entry); zos.write(content.toByteArray(StandardCharsets.UTF_8)); zos.closeEntry() }
     private fun pruneOldArchives(dir: File, keep: File) {
         runCatching {
             val files = dir.listFiles { f -> f.isFile && f.extension.equals("zip", ignoreCase = true) }
@@ -260,8 +242,6 @@ object DiagnosticsExporter {
             for (stale in files.drop(MAX_RETAINED_ZIPS)) { if (stale.absolutePath != keep.absolutePath) { stale.delete() } }
         }
     }
-    private fun formatIsoUtc(epochMs: Long): String {
-        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US); sdf.timeZone = TimeZone.getTimeZone("UTC"); return sdf.format(Date(epochMs))
-    }
+    private fun formatIsoUtc(epochMs: Long): String { val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US); sdf.timeZone = TimeZone.getTimeZone("UTC"); return sdf.format(Date(epochMs)) }
     private fun utcFilenameTimestamp(): String { val sdf = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US); sdf.timeZone = TimeZone.getTimeZone("UTC"); return sdf.format(Date()) }
 }

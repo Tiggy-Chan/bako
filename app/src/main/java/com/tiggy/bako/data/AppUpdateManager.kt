@@ -14,33 +14,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 
-data class AppReleaseInfo(
-    val tagName: String,
-    val versionName: String,
-    val apkName: String,
-    val apkUrl: String,
-    val apkSizeBytes: Long,
-    val expectedSha256: String?,
-    val sumsUrl: String?,
-    val releaseNotesEn: String,
-    val releaseNotesZh: String
-) {
+data class AppReleaseInfo(val tagName: String, val versionName: String, val apkName: String, val apkUrl: String, val apkSizeBytes: Long, val expectedSha256: String?, val sumsUrl: String?, val releaseNotesEn: String,
+    val releaseNotesZh: String) {
     fun localizedNotes(preferChinese: Boolean): String = if (preferChinese && releaseNotesZh.isNotBlank()) releaseNotesZh else releaseNotesEn.ifBlank { releaseNotesZh }
 }
 
-data class AppUpdateUiState(
-    val currentVersion: String = "",
-    val checking: Boolean = false,
-    val latest: AppReleaseInfo? = null,
-    val hasUpdate: Boolean = false,
-    val showDialog: Boolean = false,
-    val downloading: Boolean = false,
-    val downloadedBytes: Long = 0L,
-    val totalBytes: Long = 0L,
-    val readyApkPath: String? = null,
-    val upToDateNotice: Boolean = false,
-    val error: String? = null
-) {
+data class AppUpdateUiState(val currentVersion: String = "", val checking: Boolean = false, val latest: AppReleaseInfo? = null, val hasUpdate: Boolean = false, val showDialog: Boolean = false,
+    val downloading: Boolean = false, val downloadedBytes: Long = 0L, val totalBytes: Long = 0L, val readyApkPath: String? = null, val upToDateNotice: Boolean = false, val error: String? = null) {
     val progress: Float
         get() = if (totalBytes > 0L) (downloadedBytes.toDouble() / totalBytes.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
 }
@@ -84,13 +64,9 @@ object AppUpdateManager {
                 _state.update { it.copy(checking = false, error = if (manual) "检查更新失败，请稍后重试" else null) }
                 return@launch
             }
-            val newer = isNewerVersion(release.versionName, current); val ignored = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(KEY_IGNORED_VERSION, null)
+            val newer = isNewerVersion(release.versionName, current); val ignored = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_IGNORED_VERSION, null)
             val shouldPop = newer && (manual || ignored != release.versionName)
-            _state.update {
-                it.copy(currentVersion = current, checking = false, latest = release, hasUpdate = newer, showDialog = shouldPop || it.showDialog, upToDateNotice = manual && !newer,
-                    error = null)
-            }
+            _state.update { it.copy(currentVersion = current, checking = false, latest = release, hasUpdate = newer, showDialog = shouldPop || it.showDialog, upToDateNotice = manual && !newer, error = null) }
         }
     }
     fun openUpdateDialog() { if (_state.value.latest != null && _state.value.hasUpdate) { _state.update { it.copy(showDialog = true, error = null) } } }
@@ -114,8 +90,7 @@ object AppUpdateManager {
             scope.launch {
                 val expected = release.expectedSha256 ?: fetchExpectedSha256Silent(release)
                 if (expected == null || sha256File(targetApk).equals(expected, ignoreCase = true)) {
-                    _state.update { it.copy(readyApkPath = targetApk.absolutePath, downloading = false, error = null) }
-                    withContext(Dispatchers.Main) { launchApkInstaller(appContext, targetApk) }
+                    _state.update { it.copy(readyApkPath = targetApk.absolutePath, downloading = false, error = null) }; withContext(Dispatchers.Main) { launchApkInstaller(appContext, targetApk) }
                     return@launch
                 }
                 targetApk.delete(); launchDownloadJob(appContext, release, targetApk)
@@ -131,13 +106,9 @@ object AppUpdateManager {
             val partFile = File(targetApk.path + ".part")
             try {
                 // Clean up stale update APKs from previous versions.
-                targetApk.parentFile?.listFiles()?.forEach { f ->
-                    if (f.name != targetApk.name && f.name != partFile.name && f.name.endsWith(".apk")) { f.delete() }
-                }
+                targetApk.parentFile?.listFiles()?.forEach { f -> if (f.name != targetApk.name && f.name != partFile.name && f.name.endsWith(".apk")) { f.delete() } }
                 val expectedSha = release.expectedSha256 ?: fetchExpectedSha256Silent(release)
-                downloadApkWithSilentFallback(release, partFile) { done, total ->
-                    _state.update { it.copy(downloadedBytes = done, totalBytes = if (total > 0L) total else it.totalBytes) }
-                }
+                downloadApkWithSilentFallback(release, partFile) { done, total -> _state.update { it.copy(downloadedBytes = done, totalBytes = if (total > 0L) total else it.totalBytes) } }
                 if (!expectedSha.isNullOrBlank()) {
                     val actualSha = sha256File(partFile)
                     if (!actualSha.equals(expectedSha, ignoreCase = true)) {
@@ -147,9 +118,7 @@ object AppUpdateManager {
                 }
                 if (targetApk.exists()) targetApk.delete()
                 check(partFile.renameTo(targetApk)) { "无法保存更新安装包" }
-                _state.update {
-                    it.copy(downloading = false, downloadedBytes = targetApk.length(), totalBytes = targetApk.length(), readyApkPath = targetApk.absolutePath, error = null)
-                }
+                _state.update { it.copy(downloading = false, downloadedBytes = targetApk.length(), totalBytes = targetApk.length(), readyApkPath = targetApk.absolutePath, error = null) }
                 withContext(Dispatchers.Main) { launchApkInstaller(appContext, targetApk) }
             } catch (_: CancellationException) {
                 partFile.delete(); _state.update { it.copy(downloading = false) }
@@ -165,9 +134,7 @@ object AppUpdateManager {
             runCatching { context.startActivity(permIntent) }; return false
         }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive"); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+        val installIntent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(uri, "application/vnd.android.package-archive"); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
         return runCatching {
             context.startActivity(installIntent)
             true
@@ -196,11 +163,7 @@ object AppUpdateManager {
         }
         return null
     }
-    private suspend fun downloadApkWithSilentFallback(
-        release: AppReleaseInfo,
-        partFile: File,
-        onProgress: (done: Long, total: Long) -> Unit
-    ) {
+    private suspend fun downloadApkWithSilentFallback(release: AppReleaseInfo, partFile: File, onProgress: (done: Long, total: Long) -> Unit) {
         val urls = buildCandidateUrls(release.apkUrl); var lastError: Throwable? = null
         for ((idx, urlStr) in urls.withIndex()) {
             val isPrimary = idx == 0; val hasFallback = idx < urls.lastIndex
@@ -217,17 +180,10 @@ object AppUpdateManager {
         }
         throw lastError ?: IOException("下载失败，请检查网络后重试")
     }
-    private suspend fun downloadSingleAttempt(
-        urlStr: String,
-        partFile: File,
-        expectedTotal: Long,
-        abortIfSlow: Boolean,
-        onProgress: (done: Long, total: Long) -> Unit
-    ) {
+    private suspend fun downloadSingleAttempt(urlStr: String, partFile: File, expectedTotal: Long, abortIfSlow: Boolean, onProgress: (done: Long, total: Long) -> Unit) {
         val existingOffset = if (partFile.isFile && partFile.length() > 0L && (expectedTotal <= 0L || partFile.length() < expectedTotal)) partFile.length() else 0L
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            connectTimeout = if (abortIfSlow) 5_000 else 10_000; readTimeout = if (abortIfSlow) 10_000 else 20_000; instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Bako-Android")
+            connectTimeout = if (abortIfSlow) 5_000 else 10_000; readTimeout = if (abortIfSlow) 10_000 else 20_000; instanceFollowRedirects = true; setRequestProperty("User-Agent", "Bako-Android")
             if (existingOffset > 0L) { setRequestProperty("Range", "bytes=$existingOffset-") }
         }
         try {
@@ -266,8 +222,7 @@ object AppUpdateManager {
     }
     private fun httpGetText(urlStr: String, connectMs: Int, readMs: Int): String {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            connectTimeout = connectMs; readTimeout = readMs; instanceFollowRedirects = true; setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "Bako-Android")
+            connectTimeout = connectMs; readTimeout = readMs; instanceFollowRedirects = true; setRequestProperty("Accept", "application/vnd.github+json"); setRequestProperty("User-Agent", "Bako-Android")
         }
         return try {
             if (conn.responseCode !in 200..299) throw IOException("HTTP ${conn.responseCode}")
@@ -286,8 +241,7 @@ object AppUpdateManager {
         var apkSha: String? = null; var sumsUrl: String? = null
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i); val name = a.optString("name"); val dlUrl = a.optString("browser_download_url")
-            if (name.endsWith("-arm64-v8a.apk", ignoreCase = true) || (apkUrl == null && name.endsWith(".apk", ignoreCase = true))
-            ) {
+            if (name.endsWith("-arm64-v8a.apk", ignoreCase = true) || (apkUrl == null && name.endsWith(".apk", ignoreCase = true))) {
                 apkName = name; apkUrl = dlUrl; apkSize = a.optLong("size", 0L); val digest = a.optString("digest")
                 if (digest.startsWith("sha256:", ignoreCase = true)) { apkSha = digest.substringAfter(':').trim().lowercase(Locale.ROOT).takeIf { it.matches(Regex("[0-9a-f]{64}")) } }
             } else if (name.equals("SHA256SUMS.txt", ignoreCase = true)) {
@@ -320,9 +274,7 @@ object AppUpdateManager {
         } else body
         fun cleanBullets(src: String): String = src.lineSequence().map { it.trim() }
             .filter { it.startsWith("- ") }
-            .map { line ->
-                line.replace(Regex("\\*\\*([^*]+)\\*\\*"), "$1").replace("`", "")
-            }
+            .map { line -> line.replace(Regex("\\*\\*([^*]+)\\*\\*"), "$1").replace("`", "") }
             .take(6).joinToString("\n").take(600)
         return cleanBullets(enBlock) to cleanBullets(zhBlock)
     }

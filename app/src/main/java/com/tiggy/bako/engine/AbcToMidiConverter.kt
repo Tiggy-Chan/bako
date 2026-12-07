@@ -14,8 +14,7 @@ object AbcToMidiConverter {
     private const val DEFAULT_VELOCITY = 92
     private val MUSIC_LINE_REGEX = Regex("""[A-Ga-g][,']?[0-9/]*""")
     private val WS_REGEX = Regex("\\s+")
-    private val MAJOR_FIFTHS = mapOf("Cb" to -7, "Gb" to -6, "Db" to -5, "Ab" to -4, "Eb" to -3, "Bb" to -2, "F" to -1,
-        "C" to 0, "G" to 1, "D" to 2, "A" to 3, "E" to 4, "B" to 5, "F#" to 6, "C#" to 7)
+    private val MAJOR_FIFTHS = mapOf("Cb" to -7, "Gb" to -6, "Db" to -5, "Ab" to -4, "Eb" to -3, "Bb" to -2, "F" to -1, "C" to 0, "G" to 1, "D" to 2, "A" to 3, "E" to 4, "B" to 5, "F#" to 6, "C#" to 7)
     private val SHARP_ORDER = charArrayOf('F', 'C', 'G', 'D', 'A', 'E', 'B')
     private val FLAT_ORDER = charArrayOf('B', 'E', 'A', 'D', 'G', 'C', 'F')
     data class MidiConversionResult(val bytes: ByteArray, val noteCount: Int, val trackCount: Int, val bpm: Int)
@@ -25,18 +24,8 @@ object AbcToMidiConverter {
         val isMinor: Boolean,
         val accidentals: Map<Char, Int> // uppercase 'A'..'G' -> -1/0/+1
     )
-    private class VoiceState(
-        val name: String,
-        var cursorTick: Long = 0L,
-        val events: MutableList<NoteEvent> = mutableListOf(),
-        val measureAccidentals: IntArray = IntArray(128) { Int.MIN_VALUE },
-        var pendingTieLo: Long = 0L,
-        var pendingTieHi: Long = 0L,
-        val lastEventByPitch: IntArray = IntArray(128) { -1 },
-        var brokenRatio: Double = 1.0,
-        var tupletRemaining: Int = 0,
-        var tupletFactor: Double = 1.0
-    ) {
+    private class VoiceState(val name: String, var cursorTick: Long = 0L, val events: MutableList<NoteEvent> = mutableListOf(), val measureAccidentals: IntArray = IntArray(128) { Int.MIN_VALUE },
+        var pendingTieLo: Long = 0L, var pendingTieHi: Long = 0L, val lastEventByPitch: IntArray = IntArray(128) { -1 }, var brokenRatio: Double = 1.0, var tupletRemaining: Int = 0, var tupletFactor: Double = 1.0) {
         fun clearMeasureAccidentals() = java.util.Arrays.fill(measureAccidentals, Int.MIN_VALUE)
         fun isPendingTie(pitch: Int): Boolean = if (pitch < 64) ((pendingTieLo ushr pitch) and 1L) != 0L else ((pendingTieHi ushr (pitch - 64)) and 1L) != 0L
         fun clearTies() { pendingTieLo = 0L; pendingTieHi = 0L }
@@ -83,9 +72,7 @@ object AbcToMidiConverter {
                 onInlineField = { f, valStr ->
                     when (f) {
                         'K' -> key = parseKey(valStr)
-                        'L' -> parseFraction(valStr)?.let { (n, d) ->
-                            if (n > 0 && d > 0) { unitNum = n; unitDen = d; explicitUnit = true }
-                        }
+                        'L' -> parseFraction(valStr)?.let { (n, d) -> if (n > 0 && d > 0) { unitNum = n; unitDen = d; explicitUnit = true } }
                         'M' -> { val parsed = parseMeter(valStr); meterNum = parsed.first; meterDen = parsed.second }
                         'Q' -> parseTempo(valStr, unitNum, unitDen)?.let { bpm = it.coerceIn(30, 300) }
                         'V' -> { val vid = valStr.substringBefore(' ').trim().ifEmpty { "1" }; activeVoiceId = vid; voice(vid) }
@@ -97,13 +84,7 @@ object AbcToMidiConverter {
         val smf = buildSmf(title = title, bpm = bpm, meterNum = meterNum, meterDen = meterDen, key = key, voices = populatedVoices)
         return MidiConversionResult(bytes = smf, noteCount = populatedVoices.sumOf { it.events.size }, trackCount = populatedVoices.size + 1, bpm = bpm)
     }
-    private fun parseMusicLine(
-        line: String,
-        voice: VoiceState,
-        key: KeyInfo,
-        unitQuarterRatio: Double,
-        onInlineField: (Char, String) -> Unit
-    ) {
+    private fun parseMusicLine(line: String, voice: VoiceState, key: KeyInfo, unitQuarterRatio: Double, onInlineField: (Char, String) -> Unit) {
         var i = 0; val n = line.length
         while (i < n) {
             val ch = line[i]
@@ -136,10 +117,7 @@ object AbcToMidiConverter {
                     // Tuplet e.g. (3 or slur (
                     if (i + 1 < n && line[i + 1].isDigit()) {
                         val p = line[i + 1] - '0'; voice.tupletRemaining = p
-                        voice.tupletFactor = when (p) {
-                            2 -> 3.0 / 2.0; 3 -> 2.0 / 3.0; 4 -> 3.0 / 4.0; 5 -> 4.0 / 5.0; 6 -> 4.0 / 6.0; 7 -> 4.0 / 7.0; else -> 2.0 / p.coerceAtLeast(2).toDouble()
-                        }
-                        i += 2
+                        voice.tupletFactor = when (p) { 2 -> 3.0 / 2.0; 3 -> 2.0 / 3.0; 4 -> 3.0 / 4.0; 5 -> 4.0 / 5.0; 6 -> 4.0 / 6.0; 7 -> 4.0 / 7.0; else -> 2.0 / p.coerceAtLeast(2).toDouble() }; i += 2
                     } else { i++ }
                 }
                 ch == '[' -> {
@@ -155,8 +133,7 @@ object AbcToMidiConverter {
                             val chordBody = line.substring(i + 1, closeIdx); i = closeIdx + 1; val (durMult, nextIdx) = parseDurationMultiplier(line, i); i = nextIdx
                             val (brokenApplied, nextBroken, afterBrokenIdx) = consumeBrokenRhythm(line, i); i = afterBrokenIdx; val hasTie = i < n && line[i] == '-'
                             if (hasTie) i++
-                            val chordPitches = parseChordPitches(chordBody, voice, key); val ticks = computeTicks(unitQuarterRatio, durMult, voice, brokenApplied)
-                            voice.brokenRatio = nextBroken
+                            val chordPitches = parseChordPitches(chordBody, voice, key); val ticks = computeTicks(unitQuarterRatio, durMult, voice, brokenApplied); voice.brokenRatio = nextBroken
                             if (chordPitches.isNotEmpty() && ticks > 0L) { emitNotes(voice, chordPitches, ticks, hasTie) }
                             voice.cursorTick += ticks
                         } else { i++ }
@@ -185,12 +162,7 @@ object AbcToMidiConverter {
             }
         }
     }
-    private fun computeTicks(
-        unitQuarterRatio: Double,
-        durMult: Double,
-        voice: VoiceState,
-        brokenApplied: Double
-    ): Long {
+    private fun computeTicks(unitQuarterRatio: Double, durMult: Double, voice: VoiceState, brokenApplied: Double): Long {
         var factor = unitQuarterRatio * durMult * voice.brokenRatio * brokenApplied
         if (voice.tupletRemaining > 0) {
             factor *= voice.tupletFactor
@@ -249,8 +221,7 @@ object AbcToMidiConverter {
             i < n && text[i] == '=' -> { explicitAcc = 0; i++ }
         }
         if (i >= n) return null
-        val letter = text[i]; val upper = letter.uppercaseChar()
-        val semitone = when (upper) { 'C' -> 0; 'D' -> 2; 'E' -> 4; 'F' -> 5; 'G' -> 7; 'A' -> 9; 'B' -> 11; else -> return null }
+        val letter = text[i]; val upper = letter.uppercaseChar(); val semitone = when (upper) { 'C' -> 0; 'D' -> 2; 'E' -> 4; 'F' -> 5; 'G' -> 7; 'A' -> 9; 'B' -> 11; else -> return null }
         i++
         var octave = if (letter.isLowerCase()) 5 else 4
         while (i < n && (text[i] == '\'' || text[i] == ',')) {
@@ -319,13 +290,10 @@ object AbcToMidiConverter {
         val t = raw.trim().replace("\"", "")
         if (t.contains('=')) {
             val left = t.substringBefore('=').trim(); val right = t.substringAfter('=').trim().takeWhile { it.isDigit() }.toIntOrNull() ?: return null; val frac = parseFraction(left)
-            if (frac != null && frac.first > 0 && frac.second > 0) {
-                val quarterRatio = (frac.first.toDouble() / frac.second.toDouble()) * 4.0; return (right * quarterRatio).roundToInt()
-            }
+            if (frac != null && frac.first > 0 && frac.second > 0) { val quarterRatio = (frac.first.toDouble() / frac.second.toDouble()) * 4.0; return (right * quarterRatio).roundToInt() }
             return right
         }
-        val plain = t.takeWhile { it.isDigit() }.toIntOrNull() ?: return null; val quarterRatio = (unitNum.toDouble() / unitDen.toDouble()) * 4.0
-        return if (quarterRatio > 0.0 && plain in 20..400) plain else null
+        val plain = t.takeWhile { it.isDigit() }.toIntOrNull() ?: return null; val quarterRatio = (unitNum.toDouble() / unitDen.toDouble()) * 4.0; return if (quarterRatio > 0.0 && plain in 20..400) plain else null
     }
     private fun parseKey(raw: String): KeyInfo {
         val token = raw.trim().split(WS_REGEX).firstOrNull().orEmpty()
@@ -356,14 +324,7 @@ object AbcToMidiConverter {
         }
         return KeyInfo(sf, isMinor, accMap)
     }
-    private fun buildSmf(
-        title: String,
-        bpm: Int,
-        meterNum: Int,
-        meterDen: Int,
-        key: KeyInfo,
-        voices: List<VoiceState>
-    ): ByteArray {
+    private fun buildSmf(title: String, bpm: Int, meterNum: Int, meterDen: Int, key: KeyInfo, voices: List<VoiceState>): ByteArray {
         val tracks = mutableListOf<ByteArray>()
         // Track 0: Conductor track (title, tempo, meter, key signature)
         val conductor = ByteArrayOutputStream(); writeMetaText(conductor, 0L, 0x03, title); val usPerQuarter = (60_000_000L / bpm.coerceIn(30, 300)).toInt(); writeVarLen(conductor, 0L)
@@ -373,22 +334,19 @@ object AbcToMidiConverter {
         conductor.write(byteArrayOf(0xFF.toByte(), 0x59, 0x02, key.sharpsFlats.toByte(), if (key.isMinor) 1 else 0)); writeEndOfTrack(conductor, 0L); tracks += conductor.toByteArray()
         // Track 1..N: One MIDI track per ABC voice (skipping drum channel 9)
         voices.forEachIndexed { idx, voice ->
-            val channel = if (idx < 9) idx else (idx + 1).coerceAtMost(15); val trk = ByteArrayOutputStream()
-            writeMetaText(trk, 0L, 0x03, if (voices.size == 1) title else "Voice ${voice.name}")
+            val channel = if (idx < 9) idx else (idx + 1).coerceAtMost(15); val trk = ByteArrayOutputStream(); writeMetaText(trk, 0L, 0x03, if (voices.size == 1) title else "Voice ${voice.name}")
             // Acoustic Grand Piano program change (0)
             writeVarLen(trk, 0L); trk.write(byteArrayOf((0xC0 or channel).toByte(), 0x00))
             // Pack (tick:47b | order:1b | pitch:8b | vel:8b) into primitive LongArray (zero per-event heap allocs)
             val packed = LongArray(voice.events.size * 2); var pIdx = 0
             for (ev in voice.events) {
                 val pitch = ev.midiPitch.coerceIn(0, 127).toLong(); val vel = ev.velocity.coerceIn(1, 127).toLong(); val tOn = ev.startTick.coerceIn(0L, 0x3FFF_FFFF_FFFFL)
-                val tOff = (ev.startTick + ev.durationTicks).coerceIn(0L, 0x3FFF_FFFF_FFFFL); packed[pIdx++] = (tOn shl 17) or (1L shl 16) or (pitch shl 8) or vel
-                packed[pIdx++] = (tOff shl 17) or (pitch shl 8)
+                val tOff = (ev.startTick + ev.durationTicks).coerceIn(0L, 0x3FFF_FFFF_FFFFL); packed[pIdx++] = (tOn shl 17) or (1L shl 16) or (pitch shl 8) or vel; packed[pIdx++] = (tOff shl 17) or (pitch shl 8)
             }
             java.util.Arrays.sort(packed); val noteOnStatus = 0x90 or channel; val noteOffStatus = 0x80 or channel; var lastTick = 0L
             for (entry in packed) {
                 val tick = entry ushr 17; val isOn = ((entry ushr 16) and 1L) != 0L; val pitch = ((entry ushr 8) and 0x7FL).toInt(); val vel = (entry and 0x7FL).toInt()
-                writeVarLen(trk, (tick - lastTick).coerceAtLeast(0L)); trk.write(if (isOn) noteOnStatus else noteOffStatus); trk.write(pitch); trk.write(if (isOn) vel else 0)
-                lastTick = tick
+                writeVarLen(trk, (tick - lastTick).coerceAtLeast(0L)); trk.write(if (isOn) noteOnStatus else noteOffStatus); trk.write(pitch); trk.write(if (isOn) vel else 0); lastTick = tick
             }
             writeEndOfTrack(trk, 0L); tracks += trk.toByteArray()
         }
@@ -410,8 +368,6 @@ object AbcToMidiConverter {
         while (v > 0L) { buf[pos++] = ((v and 0x7F) or 0x80).toByte(); v = v ushr 7 }
         for (i in pos - 1 downTo 0) { out.write(buf[i].toInt()) }
     }
-    private fun writeInt32BE(out: ByteArrayOutputStream, v: Int) {
-        out.write((v ushr 24) and 0xFF); out.write((v ushr 16) and 0xFF); out.write((v ushr 8) and 0xFF); out.write(v and 0xFF)
-    }
+    private fun writeInt32BE(out: ByteArrayOutputStream, v: Int) { out.write((v ushr 24) and 0xFF); out.write((v ushr 16) and 0xFF); out.write((v ushr 8) and 0xFF); out.write(v and 0xFF) }
     private fun writeInt16BE(out: ByteArrayOutputStream, v: Int) { out.write((v ushr 8) and 0xFF); out.write(v and 0xFF) }
 }

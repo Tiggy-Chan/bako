@@ -20,26 +20,18 @@ import java.util.concurrent.ConcurrentHashMap
  */
 data class McpHttpOutcome(val statusCode: Int, val jsonBody: String? = null, val extraHeaders: Map<String, String> = emptyMap(), val logDetail: String = "")
 
-class McpServerHandler(
-    private val backend: LocalApiBackend,
-    private val workspaceDirProvider: () -> File?,
-    private val serverVersion: String = "0.2.5"
-) {
+class McpServerHandler(private val backend: LocalApiBackend, private val workspaceDirProvider: () -> File?, private val serverVersion: String = "0.2.5") {
     private val sessions = ConcurrentHashMap<String, Long>()
     fun closeSession(sessionId: String?) { if (!sessionId.isNullOrBlank()) { sessions.remove(sessionId.trim()) } }
     suspend fun handlePost(request: HttpRequest): McpHttpOutcome {
         val rawBody = String(request.body, Charsets.UTF_8).trim()
-        if (rawBody.isEmpty()) {
-            return McpHttpOutcome(statusCode = 400, jsonBody = jsonRpcError(JSONObject.NULL, -32700, "Empty JSON-RPC body").toString(), logDetail = "mcp:parse_error")
-        }
+        if (rawBody.isEmpty()) { return McpHttpOutcome(statusCode = 400, jsonBody = jsonRpcError(JSONObject.NULL, -32700, "Empty JSON-RPC body").toString(), logDetail = "mcp:parse_error") }
         // JSON-RPC 2.0 batch array support
         if (rawBody.startsWith("[")) {
             val batch = runCatching { JSONArray(rawBody) }.getOrElse {
                 return McpHttpOutcome(statusCode = 400, jsonBody = jsonRpcError(JSONObject.NULL, -32700, "Invalid JSON batch: ${it.message}").toString(), logDetail = "mcp:parse_error")
             }
-            if (batch.length() == 0) {
-                return McpHttpOutcome(statusCode = 400, jsonBody = jsonRpcError(JSONObject.NULL, -32600, "Empty JSON-RPC batch").toString(), logDetail = "mcp:invalid_batch")
-            }
+            if (batch.length() == 0) { return McpHttpOutcome(statusCode = 400, jsonBody = jsonRpcError(JSONObject.NULL, -32600, "Empty JSON-RPC batch").toString(), logDetail = "mcp:invalid_batch") }
             val responses = JSONArray(); val extraHeaders = linkedMapOf<String, String>(); val methods = mutableListOf<String>()
             for (i in 0 until batch.length()) {
                 val item = batch.optJSONObject(i)
@@ -60,9 +52,7 @@ class McpServerHandler(
             McpHttpOutcome(statusCode = 202, jsonBody = null, extraHeaders = hdrs, logDetail = label.ifBlank { "mcp:notification" })
         } else { McpHttpOutcome(statusCode = 200, jsonBody = respObj.toString(), extraHeaders = hdrs, logDetail = label) }
     }
-    private suspend fun handleSingleMessage(
-        msg: JSONObject
-    ): Triple<JSONObject?, Map<String, String>, String> {
+    private suspend fun handleSingleMessage(msg: JSONObject): Triple<JSONObject?, Map<String, String>, String> {
         val hasId = msg.has("id") && !msg.isNull("id"); val id: Any = if (hasId) msg.get("id") else JSONObject.NULL; val method = msg.optString("method").trim()
         if (method.isEmpty()) { val err = if (hasId) jsonRpcError(id, -32600, "Missing JSON-RPC method") else null; return Triple(err, emptyMap(), "mcp:invalid") }
         // Notifications have no `id` and expect HTTP 202 with no response body
@@ -76,8 +66,7 @@ class McpServerHandler(
                     val cutoff = nowMs - SESSION_TTL_MS; sessions.entries.removeIf { it.value < cutoff }
                     while (sessions.size >= MAX_SESSIONS) { val oldest = sessions.entries.minByOrNull { it.value }?.key ?: break; sessions.remove(oldest) }
                 }
-                sessions[sessionId] = nowMs; val result = JSONObject().put("protocolVersion", negotiated).put("capabilities",
-                    JSONObject().put("tools", JSONObject().put("listChanged", false))).put("serverInfo",
+                sessions[sessionId] = nowMs; val result = JSONObject().put("protocolVersion", negotiated).put("capabilities", JSONObject().put("tools", JSONObject().put("listChanged", false))).put("serverInfo",
                     JSONObject().put("name", "bako").put("title", "Bako On-Device Multimodal AI").put("version", serverVersion)).put("instructions",
                     "Bako local on-device multimodal AI server. Call list_local_capabilities first to see installed offline models. Supports local image generation/upscale/cutout, music (YuE2), video (Wan2.2), speech TTS & voice cloning, SenseVoice ASR transcription, PaddleOCR-VL document scan, Elephant-1 decision analysis, local SQLite RAG search, and sandboxed workspace file tools."
                     )
@@ -88,9 +77,7 @@ class McpServerHandler(
                 val includeWorkspace = workspaceDirProvider() != null; val specs = OmniAgentTools.allToolSpecs(includeWorkspace = includeWorkspace)
                 val toolsArr = JSONArray().apply {
                     specs.forEach { spec ->
-                        val toolObj = JSONObject().put("name", spec.name).put("description", spec.description).put("inputSchema", spec.inputSchemaJson)
-                            .put("annotations", buildToolAnnotations(spec.name))
-                        put(toolObj)
+                        val toolObj = JSONObject().put("name", spec.name).put("description", spec.description).put("inputSchema", spec.inputSchemaJson).put("annotations", buildToolAnnotations(spec.name)); put(toolObj)
                     }
                 }
                 Triple(jsonRpcResult(id, JSONObject().put("tools", toolsArr)), emptyMap(), "mcp:tools/list(${specs.size})")
@@ -105,12 +92,10 @@ class McpServerHandler(
                 }
                 val call = ParsedToolCall(id = "mcp_${UUID.randomUUID().toString().take(8)}", name = toolName, arguments = argsObj)
                 val outcome = OmniAgentTools.execute(backend = backend, call = call, contextImagePath = null, workspaceDir = workspaceDirProvider())
-                val contentArr = JSONArray().put(JSONObject().put("type", "text").put("text", outcome.observationText)); val callResult = JSONObject().put("content", contentArr)
-                    .put("isError", outcome.isError)
+                val contentArr = JSONArray().put(JSONObject().put("type", "text").put("text", outcome.observationText)); val callResult = JSONObject().put("content", contentArr).put("isError", outcome.isError)
                 val structured = JSONObject()
                 outcome.artifact?.let { art ->
-                    structured.put("artifact", JSONObject() .put("kind", art.kind.wire) .put("file_path", art.filePath) .put("mime_type", art.mimeType) .put("label", art.label)
-                        .put("summary", art.summary))
+                    structured.put("artifact", JSONObject() .put("kind", art.kind.wire) .put("file_path", art.filePath) .put("mime_type", art.mimeType) .put("label", art.label).put("summary", art.summary))
                 }
                 if (outcome.diff.isNotBlank()) { structured.put("diff", outcome.diff) }
                 if (structured.length() > 0) { callResult.put("structuredContent", structured) }
@@ -130,10 +115,8 @@ class McpServerHandler(
         const val HEADER_PROTOCOL_VERSION = "MCP-Protocol-Version"
         private const val MAX_SESSIONS = 128
         private const val SESSION_TTL_MS = 24L * 60L * 60L * 1000L
-        private val READ_ONLY_TOOLS = setOf("list_local_capabilities", "search_knowledge_base", "run_decision_analysis",
-            "scan_document_ocr", "transcribe_audio", "list_files", "read_file", "grep_search")
+        private val READ_ONLY_TOOLS = setOf("list_local_capabilities", "search_knowledge_base", "run_decision_analysis", "scan_document_ocr", "transcribe_audio", "list_files", "read_file", "grep_search")
         fun jsonRpcResult(id: Any, result: JSONObject): JSONObject = JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result)
-        fun jsonRpcError(id: Any, code: Int, message: String): JSONObject = JSONObject().put("jsonrpc", "2.0").put("id", id).put("error",
-            JSONObject().put("code", code).put("message", message))
+        fun jsonRpcError(id: Any, code: Int, message: String): JSONObject = JSONObject().put("jsonrpc", "2.0").put("id", id).put("error", JSONObject().put("code", code).put("message", message))
     }
 }

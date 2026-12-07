@@ -11,8 +11,7 @@ import kotlin.concurrent.write
 
 fun interface LlmStreamCallback { fun onToken(token: String): Boolean }
 
-data class NativeLlmResult(val finish: Int, val text: String, val error: String, val promptTokens: Int, val generatedTokens: Int, val droppedMessages: Int, val prefillUs: Long,
-    val decodeUs: Long)
+data class NativeLlmResult(val finish: Int, val text: String, val error: String, val promptTokens: Int, val generatedTokens: Int, val droppedMessages: Int, val prefillUs: Long, val decodeUs: Long)
 
 data class ChatSamplingParams(val temperature: Float = 0.7f, val topP: Float = 0.9f, val topK: Int = 40, val repeatPenalty: Float = 1.1f)
 
@@ -40,11 +39,7 @@ enum class ReasoningEffort(val nativeCode: Int, val apiValue: String) {
 data class ModelEffortOption(val effort: ReasoningEffort, val label: String)
 
 /** Per-model native capabilities derived from GGUF header metadata (context_length + tokenizer.chat_template) or engine defaults. */
-data class ModelCapabilityProfile(
-    val nativeContextLength: Int? = null,
-    val effortOptions: List<ModelEffortOption> = listOf(ModelEffortOption(ReasoningEffort.Off, "off")),
-    val architecture: String? = null
-) {
+data class ModelCapabilityProfile(val nativeContextLength: Int? = null, val effortOptions: List<ModelEffortOption> = listOf(ModelEffortOption(ReasoningEffort.Off, "off")), val architecture: String? = null) {
     val supportsThinking: Boolean get() = effortOptions.any { it.effort != ReasoningEffort.Off }
     fun normalize(effort: ReasoningEffort): ReasoningEffort {
         if (effortOptions.any { it.effort == effort }) return effort
@@ -66,8 +61,7 @@ data class ModelCapabilityProfile(
     }
     companion object {
         val OFF_ONLY = ModelCapabilityProfile(nativeContextLength = null, effortOptions = listOf(ModelEffortOption(ReasoningEffort.Off, "off")))
-        val BINARY_THINKING = ModelCapabilityProfile(nativeContextLength = null, effortOptions = listOf(ModelEffortOption(ReasoningEffort.Off, "off"),
-            ModelEffortOption(ReasoningEffort.High, "on")))
+        val BINARY_THINKING = ModelCapabilityProfile(nativeContextLength = null, effortOptions = listOf(ModelEffortOption(ReasoningEffort.Off, "off"), ModelEffortOption(ReasoningEffort.High, "on")))
     }
 }
 
@@ -89,17 +83,8 @@ enum class GgufComputeBackend(val nativeCode: Int, val prefKey: String) {
     }
 }
 
-data class GgufBackendCapabilities(
-    val hasKleidiAi: Boolean = false,
-    val hasVulkan: Boolean = false,
-    val vulkanName: String = "",
-    val hasOpenCl: Boolean = false,
-    val openClName: String = "",
-    val hasHexagonCompiled: Boolean = false,
-    val hasHexagonRuntime: Boolean = false,
-    val hasHexagonFastRpc: Boolean = false,
-    val recommendedThreads: Int = 4
-) {
+data class GgufBackendCapabilities(val hasKleidiAi: Boolean = false, val hasVulkan: Boolean = false, val vulkanName: String = "", val hasOpenCl: Boolean = false, val openClName: String = "",
+    val hasHexagonCompiled: Boolean = false, val hasHexagonRuntime: Boolean = false, val hasHexagonFastRpc: Boolean = false, val recommendedThreads: Int = 4) {
     fun isSelectable(backend: GgufComputeBackend): Boolean = when (backend) {
         GgufComputeBackend.Auto, GgufComputeBackend.Cpu -> true; GgufComputeBackend.Vulkan -> hasVulkan; GgufComputeBackend.OpenCl -> hasOpenCl
         GgufComputeBackend.HexagonNpu -> hasHexagonRuntime; GgufComputeBackend.HeteroNpuGpuCpu -> hasHexagonRuntime && hasOpenCl
@@ -140,14 +125,8 @@ class LocalLlmEngine(private val cacheDirectory: File) : AutoCloseable {
         val previous = handle; handle = next; loadedKey = null
         if (previous != next) nativeDestroy(previous)
     }
-    suspend fun generate(
-        conversationId: String,
-        messages: List<Pair<String, String>>,
-        maxNewTokens: Int,
-        thinking: Boolean,
-        sampling: ChatSamplingParams = ChatSamplingParams(),
-        callback: LlmStreamCallback
-    ): NativeLlmResult = execution.withLock {
+    suspend fun generate(conversationId: String, messages: List<Pair<String, String>>, maxNewTokens: Int, thinking: Boolean, sampling: ChatSamplingParams = ChatSamplingParams(), callback: LlmStreamCallback
+        ): NativeLlmResult = execution.withLock {
         withContext(Dispatchers.Default) {
             lifecycle.readLock().lock()
             try {

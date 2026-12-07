@@ -26,9 +26,7 @@ class AsrEngine(private val context: Context) {
     private val workDir: File get() = File(context.cacheDir, "omni_asr_work").apply { mkdirs() }
     fun loadHistory(): List<AsrRecord> {
         if (!historyFile.isFile) return emptyList()
-        return runCatching {
-            val arr = JSONArray(historyFile.readText()); buildList { for (i in 0 until arr.length()) { arr.optJSONObject(i)?.let(AsrRecord::fromJson)?.let(::add) } }
-        }.getOrDefault(emptyList())
+        return runCatching { val arr = JSONArray(historyFile.readText()); buildList { for (i in 0 until arr.length()) { arr.optJSONObject(i)?.let(AsrRecord::fromJson)?.let(::add) } } }.getOrDefault(emptyList())
     }
     fun saveHistory(records: List<AsrRecord>) {
         runCatching {
@@ -45,16 +43,7 @@ class AsrEngine(private val context: Context) {
     }
     fun newRecordingFile(): File = File(rootDir, "rec_${System.currentTimeMillis()}.wav")
     fun cancelActive() { workerClient.cancel() }
-    suspend fun transcribe(
-        audioFile: File,
-        title: String,
-        modelFile: File,
-        modelId: String,
-        modelName: String,
-        family: AsrFamily,
-        settings: AsrSettings,
-        onUpdate: (EngineUpdate) -> Unit
-    ): AsrRecord = runMutex.withLock {
+    suspend fun transcribe(audioFile: File, title: String, modelFile: File, modelId: String, modelName: String, family: AsrFamily, settings: AsrSettings, onUpdate: (EngineUpdate) -> Unit): AsrRecord = runMutex.withLock {
         withContext(Dispatchers.IO) {
             check(modelFile.isFile && modelFile.length() > 1_000_000L) { "转写模型权重缺失或不完整：${modelFile.name}" }; check(audioFile.isFile && audioFile.length() > 100L) { "音频文件不存在或为空" }
             if (family == AsrFamily.Lfm3Audio) { ensureLfm3SpecStaged(modelFile) }
@@ -72,23 +61,12 @@ class AsrEngine(private val context: Context) {
             val textOut = File(runTmp, "transcript.txt"); val segmentsOut = if (family == AsrFamily.MossTranscribeDiarize) File(runTmp, "segments.json") else null
             val turnsOut = if (family == AsrFamily.MossTranscribeDiarize) File(runTmp, "turns.json") else null
             val args = buildAudioCppAsrCommand(AudioCppAsrOptions(modelFile = modelFile, audioFile = normalizedAudio, textOutFile = textOut, segmentsOutFile = segmentsOut,
-                turnsOutFile = turnsOut, family = family, language = settings.language, backend = effBackend, threads = settings.threads, enableItn = settings.enableItn,
-                chunkSeconds = settings.chunkSeconds))
+                turnsOutFile = turnsOut, family = family, language = settings.language, backend = effBackend, threads = settings.threads, enableItn = settings.enableItn, chunkSeconds = settings.chunkSeconds))
             val parser = AsrProgressParser(); val tailLock = Any(); var outputTail = ""; val startedMs = System.currentTimeMillis()
             val effectiveWorkDir = (modelFile.parentFile ?: runTmp).absolutePath; onUpdate(EngineUpdate(0.08f, "正在加载 ${family.displayName}…", "启动离线转写引擎"))
             val exitCode = runCatching {
-                workerClient.run(
-                    jobId = "asr-$runId",
-                    engine = InferenceWorkerProtocol.ENGINE_YUE2,
-                    args = args,
-                    workDir = effectiveWorkDir
-                ) { chunk ->
-                    synchronized(tailLock) {
-                        outputTail = (outputTail + chunk).takeLast(4_000)
-                        chunk.lineSequence().forEach { line ->
-                            parser.feed(line)?.let { (p, s) -> onUpdate(EngineUpdate(p, s, line)) }
-                        }
-                    }
+                workerClient.run(jobId = "asr-$runId", engine = InferenceWorkerProtocol.ENGINE_YUE2, args = args, workDir = effectiveWorkDir) { chunk ->
+                    synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); chunk.lineSequence().forEach { line -> parser.feed(line)?.let { (p, s) -> onUpdate(EngineUpdate(p, s, line)) } } }
                 }
             }.getOrElse { err ->
                 if (err is kotlinx.coroutines.CancellationException) {
@@ -108,18 +86,8 @@ class AsrEngine(private val context: Context) {
                 val cpuArgs = buildAudioCppAsrCommand(AudioCppAsrOptions(modelFile = modelFile, audioFile = normalizedAudio, textOutFile = textOut, segmentsOutFile = segmentsOut,
                     turnsOutFile = turnsOut, family = family, language = settings.language, backend = SpeechComputeBackend.Cpu, threads = settings.threads,
                     enableItn = settings.enableItn, chunkSeconds = settings.chunkSeconds))
-                workerClient.run(
-                    jobId = "asr-$runId-cpu",
-                    engine = InferenceWorkerProtocol.ENGINE_YUE2,
-                    args = cpuArgs,
-                    workDir = effectiveWorkDir
-                ) { chunk ->
-                    synchronized(tailLock) {
-                        outputTail = (outputTail + chunk).takeLast(4_000)
-                        chunk.lineSequence().forEach { line ->
-                            parser.feed(line)?.let { (p, s) -> onUpdate(EngineUpdate(p, s, line)) }
-                        }
-                    }
+                workerClient.run(jobId = "asr-$runId-cpu", engine = InferenceWorkerProtocol.ENGINE_YUE2, args = cpuArgs, workDir = effectiveWorkDir) { chunk ->
+                    synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); chunk.lineSequence().forEach { line -> parser.feed(line)?.let { (p, s) -> onUpdate(EngineUpdate(p, s, line)) } } }
                 }
             } else exitCode
             val elapsedSec = ((System.currentTimeMillis() - startedMs) / 1000f).coerceAtLeast(0.1f)
@@ -132,11 +100,7 @@ class AsrEngine(private val context: Context) {
                 if (turnsOut != null && turnsOut.isFile) { addAll(parseAsrSegmentsJson(turnsOut.readText())) }
                 if (isEmpty() && segmentsOut != null && segmentsOut.isFile) { addAll(parseAsrSegmentsJson(segmentsOut.readText())) }
             }
-            val finalText = cleaned.ifBlank {
-                segments.joinToString("\n") { seg ->
-                    if (!seg.speaker.isNullOrBlank()) "[${seg.speaker}] ${seg.text}" else seg.text
-                }.trim()
-            }
+            val finalText = cleaned.ifBlank { segments.joinToString("\n") { seg -> if (!seg.speaker.isNullOrBlank()) "[${seg.speaker}] ${seg.text}" else seg.text }.trim() }
             val durationSec = probeDurationSec(audioFile); runTmp.deleteRecursively()
             onUpdate(EngineUpdate(progress = 1f, stage = "转写完成", log = "时长 ${String.format(Locale.US, "%.1f", durationSec)}s · 用时 ${String.format(Locale.US, "%.1f", elapsedSec)}s"))
             AsrRecord(id = UUID.randomUUID().toString(), title = title.ifBlank { audioFile.nameWithoutExtension }, audioPath = audioFile.absolutePath, durationSec = durationSec,
@@ -145,15 +109,8 @@ class AsrEngine(private val context: Context) {
         }
     }
     /** Runs native end-to-end Speech-to-Speech (audio-in -> reply audio + text) via audio.cpp. */
-    suspend fun runNativeS2sTurn(
-        inputWav: File,
-        modelFile: File,
-        family: AsrFamily,
-        backend: SpeechComputeBackend = SpeechComputeBackend.Auto,
-        threads: Int = 6,
-        voiceId: String = "",
-        onUpdate: (EngineUpdate) -> Unit
-    ): NativeS2sTurnResult = runMutex.withLock {
+    suspend fun runNativeS2sTurn(inputWav: File, modelFile: File, family: AsrFamily, backend: SpeechComputeBackend = SpeechComputeBackend.Auto, threads: Int = 6, voiceId: String = "", onUpdate: (EngineUpdate) -> Unit
+        ): NativeS2sTurnResult = runMutex.withLock {
         withContext(Dispatchers.IO) {
             check(modelFile.isFile && modelFile.length() > 1_000_000L) { "端到端语音通话模型未就绪：${modelFile.name}" }
             if (family == AsrFamily.Lfm3Audio) { ensureLfm3SpecStaged(modelFile) }
@@ -164,12 +121,7 @@ class AsrEngine(private val context: Context) {
             val startedMs = System.currentTimeMillis(); val tailLock = Any(); var outputTail = ""; val effectiveWorkDir = (modelFile.parentFile ?: workDir).absolutePath
             onUpdate(EngineUpdate(0.15f, "正在理解并生成语音回复…", "运行 ${family.displayName} S2S"))
             var exitCode = runCatching {
-                workerClient.run(
-                    jobId = "s2s-$runId",
-                    engine = InferenceWorkerProtocol.ENGINE_YUE2,
-                    args = args,
-                    workDir = effectiveWorkDir
-                ) { chunk ->
+                workerClient.run(jobId = "s2s-$runId", engine = InferenceWorkerProtocol.ENGINE_YUE2, args = args, workDir = effectiveWorkDir) { chunk ->
                     synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000) }
                 }
             }.getOrElse { err ->
@@ -181,12 +133,7 @@ class AsrEngine(private val context: Context) {
                 onUpdate(EngineUpdate(0.25f, "切换 CPU 继续生成回复…", "Vulkan 回退 CPU"))
                 val cpuArgs = buildAudioCppS2sCommand(AudioCppS2sOptions(modelFile = modelFile, audioFile = inputWav, replyWavFile = outWav, replyTextFile = outTxt, family = family,
                     backend = SpeechComputeBackend.Cpu, threads = threads, voiceId = voiceId))
-                exitCode = workerClient.run(
-                    jobId = "s2s-$runId-cpu",
-                    engine = InferenceWorkerProtocol.ENGINE_YUE2,
-                    args = cpuArgs,
-                    workDir = effectiveWorkDir
-                ) { chunk ->
+                exitCode = workerClient.run(jobId = "s2s-$runId-cpu", engine = InferenceWorkerProtocol.ENGINE_YUE2, args = cpuArgs, workDir = effectiveWorkDir) { chunk ->
                     synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000) }
                 }
             }
@@ -196,8 +143,7 @@ class AsrEngine(private val context: Context) {
                 throw IllegalStateException("端到端语音回复失败：$diag")
             }
             val replyText = if (outTxt.isFile) outTxt.readText().trim() else ""; outTxt.delete(); val durationSec = probeDurationSec(outWav)
-            onUpdate(EngineUpdate(1f, "回复完成", "耗时 ${String.format(Locale.US, "%.1f", elapsedSec)}s"))
-            NativeS2sTurnResult(replyText = replyText, replyWavFile = outWav, durationSec = durationSec, elapsedSec = elapsedSec)
+            onUpdate(EngineUpdate(1f, "回复完成", "耗时 ${String.format(Locale.US, "%.1f", elapsedSec)}s")); NativeS2sTurnResult(replyText = replyText, replyWavFile = outWav, durationSec = durationSec, elapsedSec = elapsedSec)
         }
     }
     /**

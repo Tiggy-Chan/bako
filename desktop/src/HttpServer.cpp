@@ -317,9 +317,7 @@ void HttpServer::HandleClient(int clientFd) {
         chatReq.maxNewTokens = std::clamp(payload.value("max_tokens", 512), 1, std::max(1, runtimeInfo_.effectiveContext - 64));
         chatReq.temperature = payload.value("temperature", 0.7f); chatReq.topP = payload.value("top_p", 0.9f); chatReq.topK = payload.value("top_k", 40);
         chatReq.repeatPenalty = payload.value("repeat_penalty", 1.1f);
-        if (payload.contains("reasoning_effort") && payload["reasoning_effort"].is_string()) {
-            chatReq.reasoningEffort = ParseReasoningEffort(payload["reasoning_effort"].get<std::string>());
-        }
+        if (payload.contains("reasoning_effort") && payload["reasoning_effort"].is_string()) { chatReq.reasoningEffort = ParseReasoningEffort(payload["reasoning_effort"].get<std::string>()); }
         for (const auto& m : payload["messages"]) {
             if (!m.is_object()) continue;
             const std::string role = m.value("role", std::string("user"));
@@ -327,9 +325,7 @@ void HttpServer::HandleClient(int clientFd) {
             if (m.contains("content") && m["content"].is_string()) { content = m["content"].get<std::string>(); }
             chatReq.messages.emplace_back(role, content);
         }
-        if (chatReq.messages.empty() || chatReq.messages.front().first != "system") {
-            chatReq.messages.insert(chatReq.messages.begin(), {"system", "You are Bako, a helpful local AI assistant."});
-        }
+        if (chatReq.messages.empty() || chatReq.messages.front().first != "system") { chatReq.messages.insert(chatReq.messages.begin(), {"system", "You are Bako, a helpful local AI assistant."}); }
         if (chatReq.messages.back().first != "user") {
             WriteHttpResponse(clientFd, 400, json{{"error", {{"message", "The last message must have role 'user'"}, {"type", "invalid_request_error"}}}}.dump());
             return;

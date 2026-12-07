@@ -18,15 +18,11 @@ import com.tiggy.bako.pets.room.CompanionRoomStore
  */
 class CompanionAppWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        PetRepository.ensureInitialized(context); CompanionRoomStore.ensureInitialized(context)
-        appWidgetIds.forEach { widgetId ->
-            updateSingleWidget(context, appWidgetManager, widgetId)
-        }
+        PetRepository.ensureInitialized(context); CompanionRoomStore.ensureInitialized(context); appWidgetIds.forEach { widgetId -> updateSingleWidget(context, appWidgetManager, widgetId) }
     }
     companion object {
         fun requestRefresh(context: Context) {
-            val ctx = context.applicationContext; val mgr = AppWidgetManager.getInstance(ctx) ?: return
-            val ids = mgr.getAppWidgetIds(ComponentName(ctx, CompanionAppWidgetProvider::class.java))
+            val ctx = context.applicationContext; val mgr = AppWidgetManager.getInstance(ctx) ?: return; val ids = mgr.getAppWidgetIds(ComponentName(ctx, CompanionAppWidgetProvider::class.java))
             if (ids.isEmpty()) return
             ids.forEach { id -> updateSingleWidget(ctx, mgr, id) }
         }
@@ -49,9 +45,7 @@ class CompanionAppWidgetProvider : AppWidgetProvider() {
                 val bmp = PetBitmapCache.loadBitmapSync(context, pet, pet.resolveSpriteRef(live.mood), maxSidePx = 220)
                 if (bmp != null) { views.setImageViewBitmap(R.id.widget_pet_avatar, bmp) }
             }
-            val openIntent = Intent(context, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP); putExtra(MainActivity.EXTRA_OPEN_DOMAIN, "CompanionRoom")
-            }
+            val openIntent = Intent(context, MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP); putExtra(MainActivity.EXTRA_OPEN_DOMAIN, "CompanionRoom") }
             val pending = PendingIntent.getActivity(context, widgetId, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             views.setOnClickPendingIntent(R.id.widget_companion_root, pending); mgr.updateAppWidget(widgetId, views)
         }

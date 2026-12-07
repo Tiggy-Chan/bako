@@ -37,11 +37,7 @@ import kotlin.math.min
  * Canvas for MOSS layout mode: drag to move a box, drag its bottom-right corner to resize, with a
  * list of the elements below. [settings] supplies the canvas aspect ratio and the layout.
  */
-@Composable internal fun MossLayoutEditor(
-    settings: MossSettings,
-    onSettings: ((MossSettings) -> MossSettings) -> Unit,
-    modifier: Modifier = Modifier
-) {
+@Composable internal fun MossLayoutEditor(settings: MossSettings, onSettings: ((MossSettings) -> MossSettings) -> Unit, modifier: Modifier = Modifier) {
     var selected by remember { mutableStateOf<Int?>(null) }; val items = settings.layout.items; val currentSettings by rememberUpdatedState(settings)
     val currentOnSettings by rememberUpdatedState(onSettings); var canvasSize by remember { mutableStateOf(IntSize.Zero) }; var resizing by remember { mutableStateOf(false) }
     val accent = OmniColors.Accent; val ink = OmniColors.Ink; val muted = OmniColors.Muted; val shape = RoundedCornerShape(12.dp); val textLabel = tr(R.string.moss_label_text)
@@ -49,12 +45,10 @@ import kotlin.math.min
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LayoutAddButton(textLabel) {
-                val next = items + defaultLayoutItem(MossLayoutLabel.Text, items.size, textLabel, objectLabel); selected = items.size
-                currentOnSettings { it.copy(layout = it.layout.copy(items = next)) }
+                val next = items + defaultLayoutItem(MossLayoutLabel.Text, items.size, textLabel, objectLabel); selected = items.size; currentOnSettings { it.copy(layout = it.layout.copy(items = next)) }
             }
             LayoutAddButton(objectLabel) {
-                val next = items + defaultLayoutItem(MossLayoutLabel.Object, items.size, textLabel, objectLabel); selected = items.size
-                currentOnSettings { it.copy(layout = it.layout.copy(items = next)) }
+                val next = items + defaultLayoutItem(MossLayoutLabel.Object, items.size, textLabel, objectLabel); selected = items.size; currentOnSettings { it.copy(layout = it.layout.copy(items = next)) }
             }
         }
         Canvas(
@@ -63,28 +57,21 @@ import kotlin.math.min
                 .pointerInput(settings.local.width, settings.local.height) {
                     detectDragGestures(
                         onDragStart = { offset ->
-                            val currentItems = currentSettings.layout.items
-                            val index = currentItems.indexOfLast { item ->
-                                item.rect(canvasSize).contains(offset)
-                            }.takeIf { it >= 0 }
+                            val currentItems = currentSettings.layout.items; val index = currentItems.indexOfLast { item -> item.rect(canvasSize).contains(offset) }.takeIf { it >= 0 }
                             selected = index; resizing = index != null && offset.distanceTo(currentItems[index].rect(canvasSize).bottomRight) < 56f
                         },
                         onDrag = { change, amount ->
                             val index = selected ?: return@detectDragGestures; val currentItems = currentSettings.layout.items
                             val item = currentItems.getOrNull(index) ?: return@detectDragGestures; val dx = (amount.x / canvasSize.width.coerceAtLeast(1)).toDouble()
                             val dy = (amount.y / canvasSize.height.coerceAtLeast(1)).toDouble(); val updated = if (resizing) item.resized(dx, dy) else item.moved(dx, dy)
-                            currentOnSettings { state ->
-                                state.copy(layout = state.layout.copy(items = state.layout.items.mapIndexed { i, value -> if (i == index) updated else value }))
-                            }
-                            change.consume()
+                            currentOnSettings { state -> state.copy(layout = state.layout.copy(items = state.layout.items.mapIndexed { i, value -> if (i == index) updated else value })) }; change.consume()
                         }
                     )
                 }
                 .semantics { contentDescription = canvasCd }
         ) {
             currentSettings.layout.items.forEachIndexed { index, item ->
-                val rect = item.rect(size); val color = if (item.label == MossLayoutLabel.Text) accent else muted; val isSelected = selected == index
-                drawRect(color.copy(alpha = 0.14f), rect.topLeft, rect.size)
+                val rect = item.rect(size); val color = if (item.label == MossLayoutLabel.Text) accent else muted; val isSelected = selected == index; drawRect(color.copy(alpha = 0.14f), rect.topLeft, rect.size)
                 drawRect(if (isSelected) ink else color, rect.topLeft, rect.size, style = Stroke(width = if (isSelected) 3f else 2f))
                 if (isSelected) drawCircle(ink, radius = 8f, center = rect.bottomRight)
             }
@@ -92,12 +79,8 @@ import kotlin.math.min
         Text(tr(R.string.moss_items_count, items.size), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
         items.forEachIndexed { index, item ->
             val isSelected = selected == index
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
-                    .background(if (isSelected) OmniColors.Selected else Color.Transparent).clickable(role = Role.Button) { selected = index }
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)) .background(if (isSelected) OmniColors.Selected else Color.Transparent).clickable(role = Role.Button) { selected = index }
+                .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${index + 1}. ${if (item.label == MossLayoutLabel.Text) textLabel else objectLabel} · ${item.caption}", modifier = Modifier.weight(1f), maxLines = 1,
                     overflow = TextOverflow.Ellipsis, color = if (isSelected) OmniColors.Ink else OmniColors.Muted, style = MaterialTheme.typography.bodyMedium)
             }
@@ -107,9 +90,7 @@ import kotlin.math.min
                 OmniTextField(
                     value = item.caption,
                     onValueChange = { value ->
-                        currentOnSettings { state ->
-                            state.copy(layout = state.layout.copy(items = state.layout.items.mapIndexed { i, old -> if (i == index) old.copy(caption = value) else old }))
-                        }
+                        currentOnSettings { state -> state.copy(layout = state.layout.copy(items = state.layout.items.mapIndexed { i, old -> if (i == index) old.copy(caption = value) else old })) }
                     },
                     label = tr(R.string.moss_desc_hint),
                     minLines = 2,
@@ -119,24 +100,15 @@ import kotlin.math.min
                     OmniTextField(
                         value = item.text,
                         onValueChange = { value ->
-                            currentOnSettings { state ->
-                                state.copy(layout = state.layout.copy(items = state.layout.items.mapIndexed { i, old -> if (i == index) old.copy(text = value) else old }))
-                            }
+                            currentOnSettings { state -> state.copy(layout = state.layout.copy(items = state.layout.items.mapIndexed { i, old -> if (i == index) old.copy(text = value) else old })) }
                         },
                         label = tr(R.string.moss_text_hint),
                         minLines = 2,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                TextButton(
-                    onClick = {
-                        currentOnSettings { state ->
-                            state.copy(layout = state.layout.copy(items = state.layout.items.filterIndexed { i, _ -> i != index }))
-                        }
-                        selected = null
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = OmniColors.Danger)
-                ) {
+                TextButton(onClick = { currentOnSettings { state -> state.copy(layout = state.layout.copy(items = state.layout.items.filterIndexed { i, _ -> i != index })) }; selected = null },
+                    colors = ButtonDefaults.textButtonColors(contentColor = OmniColors.Danger)) {
                     Icon(Icons.Outlined.DeleteOutline, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr(R.string.common_delete))
                 }
             }
@@ -145,18 +117,9 @@ import kotlin.math.min
 }
 
 @Composable private fun LayoutAddButton(label: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = OmniColors.Field,
-        modifier = Modifier.heightIn(min = 40.dp)
-    ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp).heightIn(min = 40.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Outlined.Add, null, tint = OmniColors.Muted, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
-            Text(label, color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
+    Surface(onClick = onClick, shape = RoundedCornerShape(10.dp), color = OmniColors.Field, modifier = Modifier.heightIn(min = 40.dp)) {
+        Row(Modifier.padding(horizontal = 12.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Add, null, tint = OmniColors.Muted, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(label, color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -176,7 +139,6 @@ private fun MossLayoutItem.moved(dx: Double, dy: Double): MossLayoutItem {
     return copy(left = newLeft, top = newTop, right = newLeft + width, bottom = newTop + height)
 }
 
-private fun MossLayoutItem.resized(dx: Double, dy: Double): MossLayoutItem = copy(right = (right + dx).coerceIn(min(1.0, left + 0.02), 1.0),
-    bottom = (bottom + dy).coerceIn(min(1.0, top + 0.02), 1.0))
+private fun MossLayoutItem.resized(dx: Double, dy: Double): MossLayoutItem = copy(right = (right + dx).coerceIn(min(1.0, left + 0.02), 1.0), bottom = (bottom + dy).coerceIn(min(1.0, top + 0.02), 1.0))
 
 private fun Offset.distanceTo(other: Offset): Float = hypot(x - other.x, y - other.y)

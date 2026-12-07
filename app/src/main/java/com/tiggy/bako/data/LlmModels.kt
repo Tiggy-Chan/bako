@@ -13,17 +13,8 @@ enum class LlmModelKind(val json: String) { Chat("chat"), Decision("decision") }
 
 enum class LlmModelEngine(val json: String) { Mnn("mnn"), LlamaGguf("llama_gguf") }
 
-data class LlmModelSpec(
-    val id: String,
-    val name: String,
-    val repo: String,
-    val revision: String,
-    val artifacts: List<LlmModelArtifact>,
-    val kind: LlmModelKind = LlmModelKind.Chat,
-    val localOnly: Boolean = kind == LlmModelKind.Decision,
-    val family: String = "qwen3_5",
-    val engine: LlmModelEngine = LlmModelEngine.Mnn
-) {
+data class LlmModelSpec(val id: String, val name: String, val repo: String, val revision: String, val artifacts: List<LlmModelArtifact>, val kind: LlmModelKind = LlmModelKind.Chat,
+    val localOnly: Boolean = kind == LlmModelKind.Decision, val family: String = "qwen3_5", val engine: LlmModelEngine = LlmModelEngine.Mnn) {
     val totalBytes: Long get() = artifacts.sumOf { it.size }; val isGgufChat: Boolean get() = kind == LlmModelKind.Chat && engine == LlmModelEngine.LlamaGguf
     val ggufEntryFile: String?
         get() {
@@ -37,9 +28,7 @@ data class LlmModelSpec(
         if (engine != LlmModelEngine.Mnn) put("engine", engine.json)
         put("kind", kind.json); put("repo", repo); put("revision", revision); put("localOnly", localOnly)
         put("files", JSONArray().apply {
-            artifacts.forEach { artifact ->
-                put(JSONObject().put("path", artifact.path).put("size", artifact.size).put("sha256", artifact.sha256).put("url", artifact.url))
-            }
+            artifacts.forEach { artifact -> put(JSONObject().put("path", artifact.path).put("size", artifact.size).put("sha256", artifact.sha256).put("url", artifact.url)) }
         })
     }
     companion object {
@@ -56,27 +45,20 @@ data class LlmModelSpec(
             }
             val id = json.getString("id")
             val idValid = when (kind) {
-                LlmModelKind.Chat -> when (engine) {
-                    LlmModelEngine.Mnn -> id.matches(Regex("qwen35-(0\\.8b|2b|4b)")); LlmModelEngine.LlamaGguf -> id.matches(Regex("inkling2-mini|qwen4-35b-a3b"))
-                }
+                LlmModelKind.Chat -> when (engine) { LlmModelEngine.Mnn -> id.matches(Regex("qwen35-(0\\.8b|2b|4b)")); LlmModelEngine.LlamaGguf -> id.matches(Regex("inkling2-mini|qwen4-35b-a3b")) }
                 LlmModelKind.Decision -> id == "elephant-1"
             }
             require(idValid) { "模型 ID 与类型不匹配" }; val family = json.optString("family", "qwen3_5"); require(family in SUPPORTED_FAMILIES) { "不支持的模型架构：$family" }
             val name = json.getString("name"); val repo = json.getString("repo"); val revision = json.getString("revision")
             val localOnly = json.optBoolean("localOnly", kind == LlmModelKind.Decision); require(localOnly == (kind == LlmModelKind.Decision)) { "模型本地导入属性无效" }
             require(name.isNotBlank() && name.length <= 80) { "模型名称无效" }; require(repo.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))) { "模型来源无效" }
-            require(revision.matches(Regex("[0-9a-f]{40}"))) { "模型必须固定到完整提交哈希" }; val files = json.getJSONArray("files")
-            val isGgufBuiltInChat = kind == LlmModelKind.Chat && engine == LlmModelEngine.LlamaGguf
+            require(revision.matches(Regex("[0-9a-f]{40}"))) { "模型必须固定到完整提交哈希" }; val files = json.getJSONArray("files"); val isGgufBuiltInChat = kind == LlmModelKind.Chat && engine == LlmModelEngine.LlamaGguf
             val requiredFiles = if (kind == LlmModelKind.Decision) DECISION_REQUIRED_FILES else REQUIRED_FILES
             if (isGgufBuiltInChat) { require(files.length() in 1..8) { "内置 GGUF 模型文件数量错误" } } else { require(files.length() == requiredFiles.size) { "LLM 清单文件数量错误" } }
             val artifacts = (0 until files.length()).map { index ->
                 val file = files.getJSONObject(index); val path = file.getString("path"); val sha256 = file.getString("sha256").lowercase(); val url = file.getString("url")
                 if (isGgufBuiltInChat) {
-                    require(
-                        path.matches(Regex("[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*\\.gguf")) && !path.contains("..") && !path.startsWith("/")
-                    ) {
-                        "未知 GGUF 模型文件：$path"
-                    }
+                    require(path.matches(Regex("[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*\\.gguf")) && !path.contains("..") && !path.startsWith("/")) { "未知 GGUF 模型文件：$path" }
                 } else { require(path in requiredFiles) { "未知 LLM 文件：$path" } }
                 require(file.getLong("size") > 0 && sha256.matches(Regex("[0-9a-f]{64}"))) { "模型文件缺少有效大小或 SHA-256" }
                 val expectedUrl = if (localOnly) "" else "https://huggingface.co/$repo/resolve/$revision/$path"; require(url == expectedUrl) { "模型 URL 与固定来源不一致" }
@@ -95,8 +77,7 @@ data class LlmModelStatus(val spec: LlmModelSpec, val directory: File, val prese
 
 object LlmCatalog {
     fun parse(text: String): List<LlmModelSpec> {
-        val json = JSONObject(text); require(json.getInt("schemaVersion") == 1) { "不支持的 LLM 清单版本" }; val models = json.getJSONArray("models")
-        require(models.length() in 1..8) { "LLM 清单数量异常" }
+        val json = JSONObject(text); require(json.getInt("schemaVersion") == 1) { "不支持的 LLM 清单版本" }; val models = json.getJSONArray("models"); require(models.length() in 1..8) { "LLM 清单数量异常" }
         return (0 until models.length()).map { LlmModelSpec.fromJson(models.getJSONObject(it)) }.also { require(it.map(LlmModelSpec::id).distinct().size == it.size) { "LLM 清单出现重复模型" } }
     }
     fun manifest(spec: LlmModelSpec) = JSONObject().put("schemaVersion", 1).put("models", JSONArray().put(spec.toJson())).toString()
@@ -104,31 +85,15 @@ object LlmCatalog {
 
 enum class LlmMessageStatus { Complete, Streaming, Cancelled, Interrupted, MaxTokens, Failed }
 
-data class LlmCitation(
-    val docName: String,
-    val chunkIndex: Int,
-    val snippet: String,
-    val score: Float
-) {
+data class LlmCitation(val docName: String, val chunkIndex: Int, val snippet: String, val score: Float) {
     fun toJson() = JSONObject().apply { put("docName", docName); put("chunkIndex", chunkIndex); put("snippet", snippet.take(400)); put("score", score.toDouble()) }
     companion object {
-        fun fromJson(json: JSONObject) = LlmCitation(docName = json.optString("docName"), chunkIndex = json.optInt("chunkIndex"), snippet = json.optString("snippet"),
-            score = json.optDouble("score", 0.0).toFloat())
+        fun fromJson(json: JSONObject) = LlmCitation(docName = json.optString("docName"), chunkIndex = json.optInt("chunkIndex"), snippet = json.optString("snippet"), score = json.optDouble("score", 0.0).toFloat())
     }
 }
 
-data class LlmMessage(
-    val id: String,
-    val role: String,
-    val content: String,
-    val reasoning: String = "",
-    val status: LlmMessageStatus = LlmMessageStatus.Complete,
-    val createdAt: Long = System.currentTimeMillis(),
-    val citations: List<LlmCitation> = emptyList(),
-    val imagePath: String? = null,
-    val toolTraces: List<AgentToolTrace> = emptyList(),
-    val artifacts: List<AgentArtifact> = emptyList()
-) {
+data class LlmMessage(val id: String, val role: String, val content: String, val reasoning: String = "", val status: LlmMessageStatus = LlmMessageStatus.Complete, val createdAt: Long = System.currentTimeMillis(),
+    val citations: List<LlmCitation> = emptyList(), val imagePath: String? = null, val toolTraces: List<AgentToolTrace> = emptyList(), val artifacts: List<AgentArtifact> = emptyList()) {
     init { require(role == "user" || role == "assistant") { "不支持的对话角色" } }
     fun contextContent(): String = if (role == "assistant") content else content
     fun toJson() = JSONObject().apply {
@@ -139,23 +104,12 @@ data class LlmMessage(
         if (artifacts.isNotEmpty()) { put("artifacts", JSONArray().apply { artifacts.forEach { put(it.toJson()) } }) }
     }
     companion object {
-        fun fromJson(json: JSONObject) = LlmMessage(
-            id = json.getString("id"), role = json.getString("role"), content = json.getString("content"),
-            reasoning = json.optString("reasoning"),
-            status = runCatching { LlmMessageStatus.valueOf(json.optString("status")) }
-                .getOrDefault(LlmMessageStatus.Complete),
-            createdAt = json.optLong("createdAt"),
-            citations = json.optJSONArray("citations")?.let { arr ->
-                (0 until arr.length()).map { LlmCitation.fromJson(arr.getJSONObject(it)) }
-            }.orEmpty(),
+        fun fromJson(json: JSONObject) = LlmMessage(id = json.getString("id"), role = json.getString("role"), content = json.getString("content"), reasoning = json.optString("reasoning"),
+            status = runCatching { LlmMessageStatus.valueOf(json.optString("status")) } .getOrDefault(LlmMessageStatus.Complete), createdAt = json.optLong("createdAt"),
+            citations = json.optJSONArray("citations")?.let { arr -> (0 until arr.length()).map { LlmCitation.fromJson(arr.getJSONObject(it)) } }.orEmpty(),
             imagePath = json.optString("imagePath").takeIf { it.isNotBlank() },
-            toolTraces = json.optJSONArray("toolTraces")?.let { arr ->
-                (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentToolTrace::fromJson) }
-            }.orEmpty(),
-            artifacts = json.optJSONArray("artifacts")?.let { arr ->
-                (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentArtifact::fromJson) }
-            }.orEmpty()
-        )
+            toolTraces = json.optJSONArray("toolTraces")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentToolTrace::fromJson) } }.orEmpty(),
+            artifacts = json.optJSONArray("artifacts")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentArtifact::fromJson) } }.orEmpty())
     }
 }
 
@@ -195,8 +149,7 @@ data class LlmConversation(
         }
     }
     fun toJson() = JSONObject().apply {
-        put("id", id); put("title", title); put("modelId", modelId); put("thinking", reasoningEffort.isEnabled); put("reasoningEffort", reasoningEffort.apiValue)
-        put("createdAt", createdAt); put("updatedAt", updatedAt)
+        put("id", id); put("title", title); put("modelId", modelId); put("thinking", reasoningEffort.isEnabled); put("reasoningEffort", reasoningEffort.apiValue); put("createdAt", createdAt); put("updatedAt", updatedAt)
         if (!systemPrompt.isNullOrBlank()) put("systemPrompt", systemPrompt)
         if (pinned) put("pinned", true)
         put("messages", JSONArray().apply { messages.forEach { put(it.toJson()) } })
@@ -208,19 +161,11 @@ data class LlmConversation(
             "translator", "你是专业翻译与文字润色助手。请准确自然地在中文、英文及其他语言之间互译，保留原意、语气与专业术语，不要擅自扩写。"), SystemPromptPreset("coding", "你是严谨的软件工程助手。先简明说明思路，再给出清晰、可维护的代码实现，并指出关键边界条件或潜在风险。"),
             SystemPromptPreset("analyst", "请结构化拆解问题，清楚区分确定事实与推测假设，客观对比各方案的利弊与权衡。"))
         fun fromJson(json: JSONObject): LlmConversation {
-            val legacyThinking = json.optBoolean("thinking")
-            val effort = ReasoningEffort.fromRaw(json.optString("reasoningEffort").takeIf { it.isNotBlank() }, fallback = ReasoningEffort.fromLegacy(legacyThinking))
-            return LlmConversation(
-                id = json.getString("id"), title = json.optString("title", "新对话"),
-                modelId = json.getString("modelId"), thinking = effort.isEnabled,
-                messages = (json.optJSONArray("messages") ?: JSONArray()).let { array ->
-                    (0 until array.length()).map { LlmMessage.fromJson(array.getJSONObject(it)) }
-                },
-                createdAt = json.optLong("createdAt"), updatedAt = json.optLong("updatedAt"),
-                systemPrompt = json.optString("systemPrompt").takeIf { it.isNotBlank() }?.take(MAX_SYSTEM_PROMPT_CHARS),
-                pinned = json.optBoolean("pinned", false),
-                reasoningEffort = effort
-            )
+            val legacyThinking = json.optBoolean("thinking"); val effort = ReasoningEffort.fromRaw(json.optString("reasoningEffort").takeIf { it.isNotBlank() }, fallback = ReasoningEffort.fromLegacy(legacyThinking))
+            return LlmConversation(id = json.getString("id"), title = json.optString("title", "新对话"), modelId = json.getString("modelId"), thinking = effort.isEnabled,
+                messages = (json.optJSONArray("messages") ?: JSONArray()).let { array -> (0 until array.length()).map { LlmMessage.fromJson(array.getJSONObject(it)) } },
+                createdAt = json.optLong("createdAt"), updatedAt = json.optLong("updatedAt"), systemPrompt = json.optString("systemPrompt").takeIf { it.isNotBlank() }?.take(MAX_SYSTEM_PROMPT_CHARS),
+                pinned = json.optBoolean("pinned", false), reasoningEffort = effort)
         }
     }
 }

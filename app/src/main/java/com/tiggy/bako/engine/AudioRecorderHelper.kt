@@ -29,12 +29,7 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
         private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
         private const val MAX_IMPORT_DURATION_SEC = 1800 // 30 minutes safety cap
         /** Decodes any Android-supported audio/video URI into a 16 kHz mono PCM16 WAV file. */
-        suspend fun decodeAudioUriToMono16kWav(
-            context: Context,
-            uri: Uri,
-            destWav: File,
-            maxDurationSec: Int = MAX_IMPORT_DURATION_SEC
-        ): Float = withContext(Dispatchers.IO) {
+        suspend fun decodeAudioUriToMono16kWav(context: Context, uri: Uri, destWav: File, maxDurationSec: Int = MAX_IMPORT_DURATION_SEC): Float = withContext(Dispatchers.IO) {
             val extractor = MediaExtractor()
             try {
                 extractor.setDataSource(context, uri, null); var audioTrackIndex = -1; var format: MediaFormat? = null
@@ -98,9 +93,7 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
                 }
                 check(totalOutSamples > 0L) { "音频解码结果为空" }; val dataBytes = totalOutSamples * 2L
                 destWav.parentFile?.mkdirs()
-                FileOutputStream(destWav).use { out ->
-                    out.write(buildWavHeader(dataBytes, SAMPLE_RATE, 1, 16)); rawPcmFile.inputStream().use { it.copyTo(out) }
-                }
+                FileOutputStream(destWav).use { out -> out.write(buildWavHeader(dataBytes, SAMPLE_RATE, 1, 16)); rawPcmFile.inputStream().use { it.copyTo(out) } }
                 rawPcmFile.delete(); totalOutSamples.toFloat() / SAMPLE_RATE.toFloat()
             } finally {
                 runCatching { extractor.release() }
@@ -111,8 +104,7 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
          * can ingest without resampling.
          */
         fun isMono16kPcm16Wav(file: File): Boolean {
-            val info = parseWavInfo(file) ?: return false
-            return info.audioFormat == 1 && info.channels == 1 && info.sampleRate == SAMPLE_RATE && info.bitsPerSample == 16 && info.dataSize > 0
+            val info = parseWavInfo(file) ?: return false; return info.audioFormat == 1 && info.channels == 1 && info.sampleRate == SAMPLE_RATE && info.bitsPerSample == 16 && info.dataSize > 0
         }
         /**
          * Pure-Kotlin PCM16 / IEEE-Float32 WAV resampler -> 16 kHz mono 16-bit PCM WAV.
@@ -121,15 +113,11 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
          */
         fun resamplePcmWavToMono16k(src: File, dest: File, maxDurationSec: Int = MAX_IMPORT_DURATION_SEC): Boolean {
             if (maxDurationSec <= 0) return false
-            val info = parseWavInfo(src) ?: return false; val isPcm16 = info.audioFormat == 1 && info.bitsPerSample == 16
-            val isFloat32 = info.audioFormat == 3 && info.bitsPerSample == 32
+            val info = parseWavInfo(src) ?: return false; val isPcm16 = info.audioFormat == 1 && info.bitsPerSample == 16; val isFloat32 = info.audioFormat == 3 && info.bitsPerSample == 32
             if ((!isPcm16 && !isFloat32) || info.channels !in 1..8 || info.sampleRate <= 0 || info.dataSize <= 0) { return false }
             val bytesPerSample = info.bitsPerSample / 8; val frameBytes = bytesPerSample * info.channels; val totalFrames = (info.dataSize / frameBytes)
             if (totalFrames <= 0) return false
-            val raw = ByteArray(totalFrames * frameBytes)
-            RandomAccessFile(src, "r").use { raf ->
-                raf.seek(info.dataOffset.toLong()); raf.readFully(raw)
-            }
+            val raw = ByteArray(totalFrames * frameBytes); RandomAccessFile(src, "r").use { raf -> raf.seek(info.dataOffset.toLong()); raf.readFully(raw) }
             val bb = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN); val mono = FloatArray(totalFrames)
             for (f in 0 until totalFrames) {
                 var sum = 0f
@@ -147,14 +135,10 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
             val outCount = ((totalFrames.toDouble() / ratio).toLong()).coerceIn(1L, maxOutSamples).toInt(); val outPcm = ByteArray(outCount * 2)
             for (i in 0 until outCount) {
                 val pos = i * ratio; val i0 = pos.toInt().coerceIn(0, totalFrames - 1); val i1 = (i0 + 1).coerceAtMost(totalFrames - 1); val frac = (pos - i0).toFloat()
-                val v = mono[i0] * (1f - frac) + mono[i1] * frac; val s16 = v.toInt().coerceIn(-32768, 32767); outPcm[i * 2] = (s16 and 0xFF).toByte()
-                outPcm[i * 2 + 1] = ((s16 ushr 8) and 0xFF).toByte()
+                val v = mono[i0] * (1f - frac) + mono[i1] * frac; val s16 = v.toInt().coerceIn(-32768, 32767); outPcm[i * 2] = (s16 and 0xFF).toByte(); outPcm[i * 2 + 1] = ((s16 ushr 8) and 0xFF).toByte()
             }
             dest.parentFile?.mkdirs()
-            FileOutputStream(dest).use { out ->
-                out.write(buildWavHeader(outPcm.size.toLong(), SAMPLE_RATE, 1, 16)); out.write(outPcm)
-            }
-            return true
+            FileOutputStream(dest).use { out -> out.write(buildWavHeader(outPcm.size.toLong(), SAMPLE_RATE, 1, 16)); out.write(outPcm) }; return true
         }
         /** Ensures [srcFile] is normalized to 16 kHz mono PCM16 WAV (returns [srcFile] directly if already compatible). */
         suspend fun ensureMono16kWav(context: Context, srcFile: File, destWav: File): File {
@@ -170,8 +154,7 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
                 RandomAccessFile(file, "r").use { raf ->
                     val riff = ByteArray(12); raf.readFully(riff)
                     if (String(riff, 0, 4, Charsets.US_ASCII) != "RIFF" || String(riff, 8, 4, Charsets.US_ASCII) != "WAVE") return@use null
-                    var audioFormat = -1; var channels = 0; var sampleRate = 0; var bitsPerSample = 0; var dataOffset = -1; var dataSize = 0; val hdr = ByteArray(8)
-                    val fileLen = raf.length()
+                    var audioFormat = -1; var channels = 0; var sampleRate = 0; var bitsPerSample = 0; var dataOffset = -1; var dataSize = 0; val hdr = ByteArray(8); val fileLen = raf.length()
                     while (raf.filePointer + 8 <= fileLen) {
                         raf.readFully(hdr); val tag = String(hdr, 0, 4, Charsets.US_ASCII); val chunkLen = ByteBuffer.wrap(hdr, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
                         if (chunkLen < 0) break
@@ -202,8 +185,7 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
             return ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
                 put("RIFF".toByteArray(Charsets.US_ASCII)); putInt(riffSize); put("WAVE".toByteArray(Charsets.US_ASCII)); put("fmt ".toByteArray(Charsets.US_ASCII)); putInt(16)
                 putShort(1) // PCM
-                putShort(channels.toShort()); putInt(sampleRate); putInt(byteRate); putShort(blockAlign); putShort(bitsPerSample.toShort()); put("data".toByteArray(Charsets.US_ASCII))
-                putInt(dataInt)
+                putShort(channels.toShort()); putInt(sampleRate); putInt(byteRate); putShort(blockAlign); putShort(bitsPerSample.toShort()); put("data".toByteArray(Charsets.US_ASCII)); putInt(dataInt)
             }.array()
         }
         /** Writes 16 kHz mono float32 PCM (`[-1f..1f]`) to a standard 16-bit PCM WAV file. */
@@ -212,9 +194,7 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
             val dataBytes = samples.size.toLong() * 2L
             FileOutputStream(outputWav).use { out ->
                 out.write(buildWavHeader(dataBytes, SAMPLE_RATE, 1, 16)); val buf = ByteArray(samples.size * 2)
-                for (i in samples.indices) {
-                    val v = (samples[i].coerceIn(-1f, 1f) * 32767f).toInt().coerceIn(-32768, 32767); buf[i * 2] = (v and 0xFF).toByte(); buf[i * 2 + 1] = ((v ushr 8) and 0xFF).toByte()
-                }
+                for (i in samples.indices) { val v = (samples[i].coerceIn(-1f, 1f) * 32767f).toInt().coerceIn(-32768, 32767); buf[i * 2] = (v and 0xFF).toByte(); buf[i * 2 + 1] = ((v ushr 8) and 0xFF).toByte() }
                 out.write(buf); out.flush()
             }
             return outputWav
@@ -233,13 +213,7 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
     @Volatile private var recordedSamples = 0L
     @Volatile private var activeSampleRate = SAMPLE_RATE
     @SuppressLint("MissingPermission")
-    fun start(
-        outputWav: File,
-        sampleRate: Int = SAMPLE_RATE,
-        chunkSamples: Int = 0,
-        enableVoiceEffects: Boolean = false,
-        onPcmChunk: ((ShortArray, Int) -> Unit)? = null
-    ): Result<Unit> {
+    fun start(outputWav: File, sampleRate: Int = SAMPLE_RATE, chunkSamples: Int = 0, enableVoiceEffects: Boolean = false, onPcmChunk: ((ShortArray, Int) -> Unit)? = null): Result<Unit> {
         if (_isRecording.value) return Result.failure(IllegalStateException("正在录音中"))
         var chosenRate = sampleRate.coerceIn(16_000, 48_000); var minBuf = AudioRecord.getMinBufferSize(chosenRate, CHANNEL_CONFIG, AUDIO_FORMAT)
         if (minBuf <= 0 && chosenRate != SAMPLE_RATE) { chosenRate = SAMPLE_RATE; minBuf = AudioRecord.getMinBufferSize(chosenRate, CHANNEL_CONFIG, AUDIO_FORMAT) }
@@ -261,8 +235,7 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
             runCatching { NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true } }.getOrNull()
         } else null
         outputWav.parentFile?.mkdirs()
-        currentOutputFile = outputWav; activeSampleRate = chosenRate; recordedSamples = 0L; recordingActive = true; _isRecording.value = true; _amplitude.value = 0f
-        _elapsedSec.value = 0
+        currentOutputFile = outputWav; activeSampleRate = chosenRate; recordedSamples = 0L; recordingActive = true; _isRecording.value = true; _amplitude.value = 0f; _elapsedSec.value = 0
         recordJob = scope.launch(Dispatchers.IO) {
             val readSize = if (chunkSamples > 0) chunkSamples else (chosenRate / 10).coerceAtLeast(1600); val shortBuf = ShortArray(readSize); val byteBuf = ByteArray(shortBuf.size * 2)
             try {
@@ -272,10 +245,7 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
                         val read = recorder.read(shortBuf, 0, shortBuf.size)
                         if (read > 0) {
                             var sumSq = 0.0
-                            for (i in 0 until read) {
-                                val s = shortBuf[i].toInt(); sumSq += s.toDouble() * s.toDouble(); byteBuf[i * 2] = (s and 0xFF).toByte()
-                                byteBuf[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte()
-                            }
+                            for (i in 0 until read) { val s = shortBuf[i].toInt(); sumSq += s.toDouble() * s.toDouble(); byteBuf[i * 2] = (s and 0xFF).toByte(); byteBuf[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte() }
                             out.write(byteBuf, 0, read * 2); recordedSamples += read.toLong(); val rms = sqrt(sumSq / read.toDouble()) / 12_000.0
                             _amplitude.value = rms.toFloat().coerceIn(0f, 1f); _elapsedSec.value = ((System.currentTimeMillis() - startedAt) / 1000L).toInt()
                             onPcmChunk?.invoke(shortBuf, read)
@@ -306,10 +276,6 @@ class AudioRecorderHelper(private val scope: CoroutineScope) {
     }
     private fun patchWavHeader(wavFile: File, dataBytes: Long, sampleRate: Int) {
         if (!wavFile.isFile || wavFile.length() < 44L) return
-        runCatching {
-            RandomAccessFile(wavFile, "rw").use { raf ->
-                raf.seek(0L); raf.write(buildWavHeader(dataBytes, sampleRate, 1, 16))
-            }
-        }
+        runCatching { RandomAccessFile(wavFile, "rw").use { raf -> raf.seek(0L); raf.write(buildWavHeader(dataBytes, sampleRate, 1, 16)) } }
     }
 }

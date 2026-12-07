@@ -59,13 +59,8 @@ object LocalApiServerController {
                     val meta = PeerHostMetadata(serverId = ComputeTargetManager.localDeviceId(appCtx), deviceName = ComputeTargetManager.localDeviceDisplayName(),
                         soc = detectDeviceSoc(), appVersion = AppUpdateManager.currentAppVersion(appCtx))
                     val savedTokens = PeerPairingManager.deserializeTokens(EncryptedSecretStore.getSecret(appCtx, SECRET_HOST_PAIRED_PEERS))
-                    val pm = PeerPairingManager(
-                        initialMetadata = meta,
-                        initialTokens = savedTokens,
-                        onTokensChanged = { list ->
-                            EncryptedSecretStore.putSecret(appCtx, SECRET_HOST_PAIRED_PEERS, PeerPairingManager.serializeTokens(list))
-                        }
-                    )
+                    val pm = PeerPairingManager(initialMetadata = meta, initialTokens = savedTokens,
+                        onTokensChanged = { list -> EncryptedSecretStore.putSecret(appCtx, SECRET_HOST_PAIRED_PEERS, PeerPairingManager.serializeTokens(list)) })
                     pairingManager = pm; nsdAdvertiser = NsdPeerAdvertiser(appCtx)
                     val srv = LocalApiServer(backend = LocalMultimodalRuntime.get(appCtx), tempDir = java.io.File(appCtx.cacheDir, "local-api-tmp"),
                         workspaceDirProvider = { AgentWorkspaceManager.get(appCtx).activeWorkspaceDir() }, pairingManager = pm)
@@ -77,12 +72,7 @@ object LocalApiServerController {
                     pendingCollectorJob?.cancel()
                     pendingCollectorJob = scope.launch { pm.pendingRequests.collect { _pendingPairRequests.value = it } }
                     pairCodeCollectorJob?.cancel()
-                    pairCodeCollectorJob = scope.launch {
-                        pm.activePairCode.collect { code ->
-                            _activePairCode.value = code; syncNfcPairingPayload()
-                        }
-                    }
-                    initialized = true
+                    pairCodeCollectorJob = scope.launch { pm.activePairCode.collect { code -> _activePairCode.value = code; syncNfcPairingPayload() } }; initialized = true
                 }
             }
         }
@@ -98,8 +88,7 @@ object LocalApiServerController {
     fun buildActiveConnectUri(): BakoConnectUri? {
         val st = _status.value; val cfg = _config.value
         if (!st.running) return null
-        val host = if (cfg.allowLan) { _lanIps.value.firstOrNull() ?: return null } else { "127.0.0.1" }
-        val pm = pairingManager ?: return null; val code = pm.currentOrNewPairCode().code; val meta = pm.metadata()
+        val host = if (cfg.allowLan) { _lanIps.value.firstOrNull() ?: return null } else { "127.0.0.1" }; val pm = pairingManager ?: return null; val code = pm.currentOrNewPairCode().code; val meta = pm.metadata()
         return BakoConnectUri(host = host, port = st.port, pairCode = code, deviceName = meta.deviceName, serverId = meta.serverId)
     }
     private fun syncDiscoveryAndNfc() {
@@ -133,8 +122,7 @@ object LocalApiServerController {
     }
     fun rotateToken(context: Context) { updateConfig(context) { it.copy(apiToken = LocalApiPreferences.generateToken()) } }
     fun start(context: Context) {
-        ensureInitialized(context); val appCtx = context.applicationContext
-        val intent = Intent(appCtx, LocalApiForegroundService::class.java).apply { action = LocalApiForegroundService.ACTION_START }
+        ensureInitialized(context); val appCtx = context.applicationContext; val intent = Intent(appCtx, LocalApiForegroundService::class.java).apply { action = LocalApiForegroundService.ACTION_START }
         runCatching {
             ContextCompat.startForegroundService(appCtx, intent)
         }.onFailure {
@@ -170,8 +158,7 @@ class LocalApiForegroundService : Service() {
     private fun syncInferenceWakeLock(active: Boolean) {
         runCatching {
             if (active) {
-                val wl = inferenceWakeLock ?: getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Bako:LocalApiInference")
-                    ?.apply { setReferenceCounted(false) }
+                val wl = inferenceWakeLock ?: getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Bako:LocalApiInference")?.apply { setReferenceCounted(false) }
                     ?.also { inferenceWakeLock = it }
                 if (wl != null && !wl.isHeld) wl.acquire(30L * 60L * 1000L)
             } else { inferenceWakeLock?.let { if (it.isHeld) it.release() } }
@@ -215,21 +202,15 @@ class LocalApiForegroundService : Service() {
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java) ?: return
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Bako Local API",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
+            val channel = NotificationChannel(CHANNEL_ID, "Bako Local API", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Keeps the local on-device AI API server running in the background"; setShowBadge(false)
             }
             nm.createNotificationChannel(channel)
         }
     }
     private fun buildNotification(status: LocalApiServerStatus, config: LocalApiConfig): Notification {
-        val openIntent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val stopIntent = PendingIntent.getService(this, 1, Intent(this, LocalApiForegroundService::class.java).apply { action = ACTION_STOP },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val openIntent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val stopIntent = PendingIntent.getService(this, 1, Intent(this, LocalApiForegroundService::class.java).apply { action = ACTION_STOP }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val displayHost = if (config.allowLan) { LocalApiServerController.lanIps.value.firstOrNull() ?: "0.0.0.0" } else { "127.0.0.1" }
         val title = getString(R.string.local_api_notif_title); val detail = getString(R.string.local_api_notif_detail, "$displayHost:${status.port}", status.totalRequests)
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

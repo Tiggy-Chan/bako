@@ -9,19 +9,9 @@ import java.util.zip.ZipInputStream
 
 enum class PetMood(val spriteKey: String) { Idle("idle"), Thinking("thinking"), Working("working"), Approval("approval"), Happy("happy"), Sleepy("sleepy"), Error("approval") }
 
-data class PetQuotes(
-    val idle: List<String> = emptyList(),
-    val tapHead: List<String> = emptyList(),
-    val tapFace: List<String> = emptyList(),
-    val tapBody: List<String> = emptyList(),
-    val dizzy: List<String> = emptyList(),
-    val shake: List<String> = emptyList(),
-    val thinking: List<String> = emptyList(),
-    val working: List<String> = emptyList(),
-    val approval: List<String> = emptyList(),
-    val happy: List<String> = emptyList(),
-    val sleepy: List<String> = emptyList()
-) {
+data class PetQuotes(val idle: List<String> = emptyList(), val tapHead: List<String> = emptyList(), val tapFace: List<String> = emptyList(), val tapBody: List<String> = emptyList(), val dizzy: List<String> = emptyList(),
+    val shake: List<String> = emptyList(), val thinking: List<String> = emptyList(), val working: List<String> = emptyList(), val approval: List<String> = emptyList(), val happy: List<String> = emptyList(),
+    val sleepy: List<String> = emptyList()) {
     fun pick(bucket: List<String>, fallback: String = ""): String = bucket.randomOrNull()?.takeIf { it.isNotBlank() } ?: fallback
     fun quoteForMood(mood: PetMood): String = when (mood) {
         PetMood.Idle -> pick(idle, "随时待命。"); PetMood.Thinking -> pick(thinking, "思考中…"); PetMood.Working -> pick(working, "工具运行中…"); PetMood.Approval -> pick(approval, "需要你确认一下哦。")
@@ -63,12 +53,7 @@ data class PetPack(
     fun resolveSpriteRef(mood: PetMood): String { val file = sprites[mood.spriteKey] ?: sprites["idle"] ?: sprites.values.firstOrNull() ?: portraitFile; return "$basePath/$file" }
 }
 
-data class PetCustomization(
-    val personaPromptOverride: String? = null,
-    val voiceIdOverride: String? = null,
-    val emotionOverride: String? = null,
-    val voiceProfileId: String? = null
-) {
+data class PetCustomization(val personaPromptOverride: String? = null, val voiceIdOverride: String? = null, val emotionOverride: String? = null, val voiceProfileId: String? = null) {
     fun toJson(): JSONObject = JSONObject().apply {
         if (personaPromptOverride != null) put("personaPromptOverride", personaPromptOverride)
         if (voiceIdOverride != null) put("voiceIdOverride", voiceIdOverride)
@@ -88,16 +73,8 @@ data class PetCustomization(
 
 data class PetVoiceBinding(val voiceId: String, val emotion: String, val voiceProfileId: String)
 
-data class PetSettings(
-    val enabledInApp: Boolean = true,
-    val activePetId: String = DEFAULT_PET_ID,
-    val scale: Float = 1.0f,
-    val horizontalBias: Float = 0.84f,
-    val quietMode: Boolean = false,
-    val personaPromptEnabled: Boolean = true,
-    val snoozeUntilMs: Long = 0L,
-    val autoSpeakInRoom: Boolean = false
-) {
+data class PetSettings(val enabledInApp: Boolean = true, val activePetId: String = DEFAULT_PET_ID, val scale: Float = 1.0f, val horizontalBias: Float = 0.84f, val quietMode: Boolean = false,
+    val personaPromptEnabled: Boolean = true, val snoozeUntilMs: Long = 0L, val autoSpeakInRoom: Boolean = false) {
     fun isSnoozed(nowMs: Long = System.currentTimeMillis()): Boolean = snoozeUntilMs > nowMs
     fun toJson(): JSONObject = JSONObject().apply {
         put("enabledInApp", enabledInApp); put("activePetId", activePetId); put("scale", scale.toDouble()); put("horizontalBias", horizontalBias.toDouble()); put("quietMode", quietMode)
@@ -132,14 +109,8 @@ object PetPackParser {
     private const val MAX_ZIP_TOTAL_BYTES = 25L * 1024L * 1024L
     private val ALLOWED_IMAGE_EXTS = setOf("webp", "png", "jpg", "jpeg")
     private val SANITIZE_ID_REGEX = Regex("[^a-z0-9\\-_]")
-    private val RESERVED_PET_IDS = setOf(PetSettings.DEFAULT_PET_ID, "gemini-chan", "deepseek-chan", "claude-chan", "gpt-chan",
-        "kimi-chan", "glm-chan", "minimax-chan", "qwen-chan", "jev-chan")
-    fun parseManifest(
-        jsonText: String,
-        isAssetBacked: Boolean,
-        basePath: String,
-        fallbackId: String
-    ): PetPack? {
+    private val RESERVED_PET_IDS = setOf(PetSettings.DEFAULT_PET_ID, "gemini-chan", "deepseek-chan", "claude-chan", "gpt-chan", "kimi-chan", "glm-chan", "minimax-chan", "qwen-chan", "jev-chan")
+    fun parseManifest(jsonText: String, isAssetBacked: Boolean, basePath: String, fallbackId: String): PetPack? {
         val o = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null; val id = sanitizeId(o.optString("id").ifBlank { fallbackId })
         if (id.isEmpty()) return null
         val spritesObj = o.optJSONObject("sprites"); val sprites = linkedMapOf<String, String>()
@@ -160,19 +131,8 @@ object PetPackParser {
             defaultEmotion = o.optString("defaultEmotion", "温柔"), defaultPersonaPrompt = o.optString("defaultPersonaPrompt").take(1200),
             quotes = PetQuotes.fromJson(o.optJSONObject("quotes")), isAssetBacked = isAssetBacked, basePath = basePath)
     }
-    fun buildManifestJson(
-        id: String,
-        name: String,
-        subtitle: String,
-        packSource: String,
-        artist: String,
-        license: String,
-        portraitFile: String,
-        sprites: Map<String, String>,
-        personaPrompt: String,
-        voiceId: String = "US_Emma",
-        emotion: String = "温柔"
-    ): String = JSONObject().apply {
+    fun buildManifestJson(id: String, name: String, subtitle: String, packSource: String, artist: String, license: String, portraitFile: String, sprites: Map<String, String>, personaPrompt: String,
+        voiceId: String = "US_Emma", emotion: String = "温柔"): String = JSONObject().apply {
         put("id", sanitizeId(id)); put("name", name.take(32)); put("nameEn", name.take(32)); put("subtitle", subtitle.take(80)); put("subtitleEn", subtitle.take(80))
         put("packSource", packSource); put("nonCommercialOnly", false); put("accentHex", "#3A6FE0"); put("artist", artist); put("license", license); put("sourceUrl", "")
         put("portrait", portraitFile); put("sprites", JSONObject().apply { sprites.forEach { (k, v) -> put(k, v) } }); put("defaultVoiceId", voiceId); put("defaultEmotion", emotion)
@@ -229,9 +189,7 @@ object PetPackParser {
                 val finalManifestText = manifestJson ?: run {
                     val portrait = extractedImages.firstOrNull { it.startsWith("portrait", true) } ?: extractedImages.first()
                     val idle = extractedImages.firstOrNull { it.startsWith("idle", true) } ?: portrait; val sprites = linkedMapOf("idle" to idle)
-                    for (state in listOf("thinking", "working", "happy", "approval", "sleepy")) {
-                        extractedImages.firstOrNull { it.startsWith(state, true) }?.let { sprites[state] = it }
-                    }
+                    for (state in listOf("thinking", "working", "happy", "approval", "sleepy")) { extractedImages.firstOrNull { it.startsWith(state, true) }?.let { sprites[state] = it } }
                     buildManifestJson(id = fallbackId, name = fallbackDisplayName.substringBeforeLast('.').ifBlank { "自定义角色" }, subtitle = "用户导入角色包", packSource = "imported",
                         artist = "User Imported", license = "User Imported", portraitFile = portrait, sprites = sprites, personaPrompt = "你是用户导入的桌面伙伴，说话自然简洁、真诚可靠。")
                 }

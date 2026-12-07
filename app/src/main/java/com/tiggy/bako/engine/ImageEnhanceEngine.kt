@@ -71,13 +71,7 @@ class ImageEnhanceEngine(private val context: Context) {
         return dest
     }
     /** Runs 4x Real-ESRGAN super-resolution inside the isolated `:engine` process via `libsd_jni.so`. */
-    suspend fun upscaleEsrgan(
-        inputPng: File,
-        upscalerModelFile: File,
-        tileSize: Int = 128,
-        threads: Int = 6,
-        onUpdate: (EngineUpdate) -> Unit
-    ): ImageEnhanceResult = runMutex.withLock {
+    suspend fun upscaleEsrgan(inputPng: File, upscalerModelFile: File, tileSize: Int = 128, threads: Int = 6, onUpdate: (EngineUpdate) -> Unit): ImageEnhanceResult = runMutex.withLock {
         withContext(Dispatchers.IO) {
             check(upscalerModelFile.isFile && upscalerModelFile.length() > 1_000_000L) { "超分模型尚未下载：${upscalerModelFile.name}" }
             check(inputPng.isFile) { "输入图片不存在" }; val outFile = File(outputDir, "upscale4x_${System.currentTimeMillis()}.png")
@@ -86,13 +80,7 @@ class ImageEnhanceEngine(private val context: Context) {
                 repeats = 1, threads = threads, useOpenCl = false))
             val openClCacheDir = File(context.cacheDir, "opencl-kernels").apply { mkdirs() }.absolutePath; val startedMs = System.currentTimeMillis(); val tailLock = Any()
             var outputTail = ""; onUpdate(EngineUpdate(0.12f, "正在加载 Real-ESRGAN 4× 超分模型…", "启动离线超分"))
-            val exit = workerClient.run(
-                jobId = "upscale-${startedMs % 100000}",
-                engine = InferenceWorkerProtocol.ENGINE_SD,
-                args = args,
-                openClCacheDir = openClCacheDir,
-                workDir = workDir.absolutePath
-            ) { chunk ->
+            val exit = workerClient.run(jobId = "upscale-${startedMs % 100000}", engine = InferenceWorkerProtocol.ENGINE_SD, args = args, openClCacheDir = openClCacheDir, workDir = workDir.absolutePath) { chunk ->
                 synchronized(tailLock) {
                     outputTail = (outputTail + chunk).takeLast(4_000)
                     chunk.lineSequence().forEach { line ->
@@ -118,12 +106,7 @@ class ImageEnhanceEngine(private val context: Context) {
      * Runs offline hair-level background removal / subject matting via ONNX Runtime
      * (`BiRefNet-lite` / `RMBG-1.4` / `MODNet`) and outputs a transparent ARGB_8888 PNG.
      */
-    suspend fun removeBackground(
-        inputImageFile: File,
-        onnxModelFile: File,
-        threads: Int = 4,
-        onUpdate: (EngineUpdate) -> Unit
-    ): ImageEnhanceResult = runMutex.withLock {
+    suspend fun removeBackground(inputImageFile: File, onnxModelFile: File, threads: Int = 4, onUpdate: (EngineUpdate) -> Unit): ImageEnhanceResult = runMutex.withLock {
         withContext(Dispatchers.IO) {
             check(onnxModelFile.isFile && onnxModelFile.length() > 1_000_000L) { "抠图模型尚未下载：${onnxModelFile.name}" }
             val srcBitmap = BitmapFactory.decodeFile(inputImageFile.absolutePath) ?: throw IllegalStateException("无法读取图片：${inputImageFile.name}")
@@ -138,8 +121,7 @@ class ImageEnhanceEngine(private val context: Context) {
                 onUpdate(EngineUpdate(0.15f, "正在加载离线抠图模型…", onnxModelFile.name)); val env = OrtEnvironment.getEnvironment()
                 val opts = OrtSession.SessionOptions().apply { setIntraOpNumThreads(threads.coerceIn(2, 6)); setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT) }
                 val resized = Bitmap.createScaledBitmap(srcBitmap, targetSize, targetSize, true); val pixels = IntArray(targetSize * targetSize)
-                resized.getPixels(pixels, 0, targetSize, 0, 0, targetSize, targetSize); resized.recycle(); val planeSize = targetSize * targetSize
-                val inputFloats = FloatArray(3 * planeSize)
+                resized.getPixels(pixels, 0, targetSize, 0, 0, targetSize, targetSize); resized.recycle(); val planeSize = targetSize * targetSize; val inputFloats = FloatArray(3 * planeSize)
                 for (i in 0 until planeSize) {
                     val px = pixels[i]; val r = ((px ushr 16) and 0xFF) / 255f; val g = ((px ushr 8) and 0xFF) / 255f; val b = (px and 0xFF) / 255f
                     inputFloats[i] = (r - mean[0]) / std[0]; inputFloats[planeSize + i] = (g - mean[1]) / std[1]; inputFloats[2 * planeSize + i] = (b - mean[2]) / std[2]
@@ -166,8 +148,7 @@ class ImageEnhanceEngine(private val context: Context) {
                 }
                 val span = (maxV - minV).takeIf { it > 1e-4f } ?: 1f
                 val alphaPixels = IntArray(maskW * maskH) { idx ->
-                    val norm = if (needsSigmoid || isModnet) { prob[idx].coerceIn(0f, 1f) } else { ((prob[idx] - minV) / span).coerceIn(0f, 1f) }
-                    val a = (norm * 255f + 0.5f).toInt().coerceIn(0, 255)
+                    val norm = if (needsSigmoid || isModnet) { prob[idx].coerceIn(0f, 1f) } else { ((prob[idx] - minV) / span).coerceIn(0f, 1f) }; val a = (norm * 255f + 0.5f).toInt().coerceIn(0, 255)
                     (a shl 24) or 0x00FFFFFF
                 }
                 val smallMask = Bitmap.createBitmap(alphaPixels, maskW, maskH, Bitmap.Config.ARGB_8888)
@@ -178,11 +159,9 @@ class ImageEnhanceEngine(private val context: Context) {
                 fullMask.getPixels(maskPx, 0, w, 0, 0, w, h); fullMask.recycle()
                 for (i in srcPx.indices) { val alpha = (maskPx[i] ushr 24) and 0xFF; srcPx[i] = (alpha shl 24) or (srcPx[i] and 0x00FFFFFF) }
                 val resultBmp = Bitmap.createBitmap(srcPx, w, h, Bitmap.Config.ARGB_8888); val outFile = File(outputDir, "cutout_${System.currentTimeMillis()}.png")
-                FileOutputStream(outFile).use { resultBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }; resultBmp.recycle()
-                val elapsed = ((System.currentTimeMillis() - startedMs) / 1000f).coerceAtLeast(0.1f)
+                FileOutputStream(outFile).use { resultBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }; resultBmp.recycle(); val elapsed = ((System.currentTimeMillis() - startedMs) / 1000f).coerceAtLeast(0.1f)
                 onUpdate(EngineUpdate(1f, "智能抠图完成（${w}×${h} 透明 PNG）", "用时 ${String.format(Locale.US, "%.1f", elapsed)}s"))
-                ImageEnhanceResult(outputFile = outFile, width = w, height = h, elapsedSec = elapsed, summary = "智能抠图 · ${w}×${h} 透明 PNG · ${String.format(Locale.US, "%.1f", elapsed)}s"
-                    )
+                ImageEnhanceResult(outputFile = outFile, width = w, height = h, elapsedSec = elapsed, summary = "智能抠图 · ${w}×${h} 透明 PNG · ${String.format(Locale.US, "%.1f", elapsed)}s")
             } finally {
                 srcBitmap.recycle()
             }
@@ -193,21 +172,13 @@ class ImageEnhanceEngine(private val context: Context) {
          * Rasterizes user finger-painted [strokes] into a grayscale PNG mask compatible with
          * `stable-diffusion.cpp --mask` (white = regenerate region, black = preserve original).
          */
-        fun renderInpaintMaskPng(
-            width: Int,
-            height: Int,
-            strokes: List<MaskStroke>,
-            invert: Boolean,
-            destFile: File
-        ): File {
+        fun renderInpaintMaskPng(width: Int, height: Int, strokes: List<MaskStroke>, invert: Boolean, destFile: File): File {
             val w = width.coerceIn(64, 2048); val h = height.coerceIn(64, 2048); val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val canvas = Canvas(bitmap)
-            canvas.drawColor(if (invert) Color.WHITE else Color.BLACK)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+            canvas.drawColor(if (invert) Color.WHITE else Color.BLACK); val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
             val minSide = minOf(w, h).toFloat()
             for (stroke in strokes) {
                 if (stroke.points.isEmpty()) continue
-                val drawWhite = if (invert) stroke.erase else !stroke.erase; paint.color = if (drawWhite) Color.WHITE else Color.BLACK
-                paint.strokeWidth = (stroke.brushFraction * minSide).coerceAtLeast(6f)
+                val drawWhite = if (invert) stroke.erase else !stroke.erase; paint.color = if (drawWhite) Color.WHITE else Color.BLACK; paint.strokeWidth = (stroke.brushFraction * minSide).coerceAtLeast(6f)
                 if (stroke.points.size == 1) {
                     val (nx, ny) = stroke.points[0]; paint.style = Paint.Style.FILL; canvas.drawCircle(nx * w, ny * h, paint.strokeWidth / 2f, paint); paint.style = Paint.Style.STROKE
                 } else {

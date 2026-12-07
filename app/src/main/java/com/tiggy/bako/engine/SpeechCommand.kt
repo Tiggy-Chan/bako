@@ -96,18 +96,14 @@ internal fun buildAudioCppTtsCommand(options: AudioCppTtsOptions): List<String> 
                 // Ming-3.0-tts prompt builder enforces strictly separate template modes;
                 // never mix structured controls (`ip`/`dialect`/`emotion`/`basic`) with raw `instruct`.
                 when (effectiveTask) {
-                    "vdes" -> {
-                        addAll(listOf("--request-option", "template_name=voice_design")); addAll(listOf("--request-option", "instruct=$instruct"))
-                        addAll(listOf("--request-option", "language=$resolvedLang"))
-                    }
+                    "vdes" -> { addAll(listOf("--request-option", "template_name=voice_design")); addAll(listOf("--request-option", "instruct=$instruct")); addAll(listOf("--request-option", "language=$resolvedLang")) }
                     "clon" -> {
                         addAll(listOf("--voice-ref", refFile!!.absolutePath))
                         if (refText.isNotEmpty()) { addAll(listOf("--request-option", "reference_text=$refText")) }
                         if (dialect.isNotEmpty()) {
                             addAll(listOf("--request-option", "template_name=dialect")); addAll(listOf("--request-option", "dialect=$dialect"))
                         } else if (emotion.isNotEmpty()) {
-                            addAll(listOf("--request-option", "template_name=emotion")); addAll(listOf("--request-option", "emotion=$emotion"))
-                            addAll(listOf("--request-option", "language=$resolvedLang"))
+                            addAll(listOf("--request-option", "template_name=emotion")); addAll(listOf("--request-option", "emotion=$emotion")); addAll(listOf("--request-option", "language=$resolvedLang"))
                         } else if (speed.isNotEmpty() || pitch.isNotEmpty()) {
                             addAll(listOf("--request-option", "template_name=basic"))
                             if (speed.isNotEmpty()) addAll(listOf("--request-option", "speed=$speed"))
@@ -122,8 +118,7 @@ internal fun buildAudioCppTtsCommand(options: AudioCppTtsOptions): List<String> 
                         when {
                             dialect.isNotEmpty() -> { addAll(listOf("--request-option", "template_name=dialect")); addAll(listOf("--request-option", "dialect=$dialect")) }
                             emotion.isNotEmpty() -> {
-                                addAll(listOf("--request-option", "template_name=emotion")); addAll(listOf("--request-option", "emotion=$emotion"))
-                                addAll(listOf("--request-option", "language=$resolvedLang"))
+                                addAll(listOf("--request-option", "template_name=emotion")); addAll(listOf("--request-option", "emotion=$emotion")); addAll(listOf("--request-option", "language=$resolvedLang"))
                             }
                             speed.isNotEmpty() || pitch.isNotEmpty() -> {
                                 addAll(listOf("--request-option", "template_name=basic"))
@@ -132,18 +127,15 @@ internal fun buildAudioCppTtsCommand(options: AudioCppTtsOptions): List<String> 
                                 addAll(listOf("--request-option", "language=$resolvedLang"))
                             }
                             voiceId.isNotEmpty() -> {
-                                addAll(listOf("--request-option", "template_name=ip")); addAll(listOf("--request-option", "voice_id=$voiceId"))
-                                addAll(listOf("--request-option", "language=$resolvedLang"))
+                                addAll(listOf("--request-option", "template_name=ip")); addAll(listOf("--request-option", "voice_id=$voiceId")); addAll(listOf("--request-option", "language=$resolvedLang"))
                             }
                             instruct.isNotEmpty() -> {
-                                addAll(listOf("--request-option", "template_name=freeform")); addAll(listOf("--request-option", "instruct=$instruct"))
-                                addAll(listOf("--request-option", "language=$resolvedLang"))
+                                addAll(listOf("--request-option", "template_name=freeform")); addAll(listOf("--request-option", "instruct=$instruct")); addAll(listOf("--request-option", "language=$resolvedLang"))
                             }
                             resolvedLang == "en" -> {
                                 // Ming-3.0-tts zero-speaker English can drift without a built-in IP voice;
                                 // default to US_Emma for crisp out-of-the-box English synthesis.
-                                addAll(listOf("--request-option", "template_name=ip")); addAll(listOf("--request-option", "voice_id=US_Emma"))
-                                addAll(listOf("--request-option", "language=en"))
+                                addAll(listOf("--request-option", "template_name=ip")); addAll(listOf("--request-option", "voice_id=US_Emma")); addAll(listOf("--request-option", "language=en"))
                             }
                             else -> { addAll(listOf("--request-option", "template_name=tts")); addAll(listOf("--request-option", "language=$resolvedLang")) }
                         }
@@ -253,9 +245,7 @@ internal class SpeechProgressParser {
     private var pending = ""
     private var totalChunks = 0
     private var currentChunk = 0
-    fun feed(chunk: String): List<SpeechProgressEvent> {
-        val text = pending + chunk; val lines = text.split('\n'); pending = lines.last(); return lines.dropLast(1).mapNotNull(::parseLine)
-    }
+    fun feed(chunk: String): List<SpeechProgressEvent> { val text = pending + chunk; val lines = text.split('\n'); pending = lines.last(); return lines.dropLast(1).mapNotNull(::parseLine) }
     fun finish(): List<SpeechProgressEvent> = parseLine(pending).let { pending = ""; listOfNotNull(it) }
     private fun parseLine(raw: String): SpeechProgressEvent? {
         val line = raw.trim()
@@ -264,12 +254,8 @@ internal class SpeechProgressParser {
         if (traceMatch != null) {
             val key = traceMatch.groupValues[1]; val value = traceMatch.groupValues[2]
             return when {
-                key.endsWith(".text.chunk_count") -> {
-                    totalChunks = value.toIntOrNull()?.coerceAtLeast(1) ?: 1; currentChunk = 0; SpeechProgressEvent(SpeechStage.Synthesizing, chunkIndex = 0, chunkCount = totalChunks)
-                }
-                key.endsWith(".text.chunk") -> {
-                    currentChunk += 1; SpeechProgressEvent(SpeechStage.Synthesizing, chunkIndex = currentChunk, chunkCount = totalChunks.coerceAtLeast(currentChunk))
-                }
+                key.endsWith(".text.chunk_count") -> { totalChunks = value.toIntOrNull()?.coerceAtLeast(1) ?: 1; currentChunk = 0; SpeechProgressEvent(SpeechStage.Synthesizing, chunkIndex = 0, chunkCount = totalChunks) }
+                key.endsWith(".text.chunk") -> { currentChunk += 1; SpeechProgressEvent(SpeechStage.Synthesizing, chunkIndex = currentChunk, chunkCount = totalChunks.coerceAtLeast(currentChunk)) }
                 key.contains("reference") && key.endsWith(".frames") -> SpeechProgressEvent(SpeechStage.Reference)
                 else -> null
             }
