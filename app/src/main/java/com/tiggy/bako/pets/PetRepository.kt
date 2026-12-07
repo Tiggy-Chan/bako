@@ -80,7 +80,10 @@ object PetRepository {
                 val manifestFile = File(dir, "pet.json")
                 if (!manifestFile.isFile) return@forEach
                 val raw = runCatching { manifestFile.readText() }.getOrNull() ?: return@forEach
-                val pack = PetPackParser.parseManifest(raw, isAssetBacked = false, basePath = dir.absolutePath, fallbackId = dir.name) ?: return@forEach; loaded += pack
+                val parsed = PetPackParser.parseManifest(raw, isAssetBacked = false, basePath = dir.absolutePath, fallbackId = dir.name) ?: return@forEach
+                val safeId = if (parsed.id in PetPackParser.RESERVED_PET_IDS) "user_${dir.name.take(32)}" else parsed.id
+                val safeSource = if (parsed.packSource == "diy") "diy" else "imported"
+                loaded += parsed.copy(id = safeId, packSource = safeSource, nonCommercialOnly = false)
             }
         }
         // Keep Bako-chan pinned first, then official/custom, then community alphabetical

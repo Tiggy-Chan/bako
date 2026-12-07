@@ -1,5 +1,7 @@
 package com.tiggy.bako
 
+import com.tiggy.bako.agent.ExternalLlmClient
+import com.tiggy.bako.agent.ExternalMcpServerConfig
 import com.tiggy.bako.agent.WorkspaceFileOps
 import com.tiggy.bako.api.HttpRequest
 import com.tiggy.bako.api.LocalApiProtocol
@@ -692,6 +694,77 @@ class HistoricalBugPropertyTest {
             assertEquals(m1, m2)
             assertTrue(m1.size in 21..57)
         }
+
+        // Dual-audit regressions & security fixes:
+        // 1. CE-5 disk persistence: pet.json written to disk must rewrite reserved ID & packSource="imported"
+        val evilPetZip = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(ZipEntry("pet.json"))
+                zos.write("""{"id":"bako-chan","name":"!Evil","packSource":"official","portrait":"p.png","sprites":{"idle":"p.png"}}""".toByteArray())
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("p.png"))
+                zos.write(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47))
+                zos.closeEntry()
+            }
+        }.toByteArray()
+        val petsRoot = tempFolder.newFolder("pets_ce5_disk")
+        val extracted = PetPackParser.extractZipPack(ByteArrayInputStream(evilPetZip), petsRoot, "evil.zip").getOrThrow()
+        assertTrue("Reserved id bako-chan must be remapped", extracted.id != "bako-chan")
+        assertEquals("imported", extracted.packSource)
+        val reloadedJson = File(File(petsRoot, extracted.id), "pet.json").readText()
+        val reloaded = PetPackParser.parseManifest(reloadedJson, isAssetBacked = false, basePath = File(petsRoot, extracted.id).absolutePath, fallbackId = extracted.id)!!
+        assertEquals("Persisted pet.json must not retain reserved id", extracted.id, reloaded.id)
+        assertEquals("Persisted pet.json must force imported packSource", "imported", reloaded.packSource)
+
+        // 2. ExternalMcpServerConfig strict host validation (rejects http://10.evil.com/mcp, http://192.168.evil.com/mcp)
+        for (badUrl in listOf("http://10.evil.com/mcp", "http://192.168.evil.com/mcp", "http://172.16.evil.com/mcp", "http://u:p@127.0.0.1:8080/mcp")) {
+            var rejected = false
+            try { ExternalMcpServerConfig("id1", "bad", badUrl).validate() } catch (_: IllegalArgumentException) { rejected = true }
+            assertTrue("ExternalMcpServerConfig must reject $badUrl", rejected)
+        }
+        ExternalMcpServerConfig("id2", "lan", "http://192.168.1.10:8080/mcp").validate()
+        ExternalMcpServerConfig("id3", "tls", "https://10.evil.com/mcp").validate()
+        assertEquals("http://[::1]:11435", BakoConnectUri("::1", 11435).baseUrl)
+
+        // 3. DocumentTextExtractor.stripHtml regressions: unclosed '<', self-closing <script/>, leading comment
+        assertEquals("Hello", DocumentTextExtractor.stripHtml("<!-- banner -->Hello"))
+        assertEquals("Price: 3 < 5 and x < 10", DocumentTextExtractor.stripHtml("Price: 3 < 5 and x < 10"))
+        assertEquals("Visible Text", DocumentTextExtractor.stripHtml("<script src='a.js'/>Visible Text"))
+        assertEquals("Visible", DocumentTextExtractor.stripHtml("<style type='text/css'/>Visible"))
+
+        // 4. KnowledgeBaseSearch CorpusIndex exactness on substrings, zero/NaN/huge vectors, and mixed dimensions
+        val advChunks = listOf(
+            KnowledgeChunkRecord("c0", "k", "d", "a.md", 0, "androidx hello_world pre-android", floatArrayOf(1f, 0f, 0f, 0f)),
+            KnowledgeChunkRecord("c1", "k", "d", "a.md", 1, "android zero vector", floatArrayOf(0f, 0f, 0f, 0f)),
+            KnowledgeChunkRecord("c2", "k", "d", "a.md", 2, "android nan vector", floatArrayOf(Float.NaN, 1f, 0f, 0f)),
+            KnowledgeChunkRecord("c3", "k", "d", "a.md", 3, "android huge vector", floatArrayOf(1e20f, 0f, 0f, 0f)),
+            KnowledgeChunkRecord("c4", "k", "d", "a.md", 4, "android mixed dim", floatArrayOf(1f, 0f)),
+            KnowledgeChunkRecord("c5", "k", "d", "a.md", 5, "纯中文本地检索测试 android", null),
+        )
+        val advIdx = KnowledgeBaseSearch.buildCorpusIndex(advChunks)
+        for ((q, qv) in listOf(
+            "android" to floatArrayOf(1f, 0f, 0f, 0f),
+            "hello" to null,
+            "本地检索" to floatArrayOf(1f, 0f),
+            "android" to floatArrayOf(0f, 1f, 0f, 0f),
+        )) {
+            val expected = KnowledgeBaseSearch.rankHybridHits(q, qv, advChunks, topK = 6, minScore = 0.01f)
+            val actual = advIdx.search(q, qv, topK = 6, minScore = 0.01f)
+            assertEquals("Mismatch for query='$q' dim=${qv?.size}", expected.map { it.chunkId }, actual.map { it.chunkId })
+            for (k in expected.indices) {
+                assertTrue("Score delta > 1e-4 for ${expected[k].chunkId}", abs(expected[k].score - actual[k].score) < 1e-4f)
+            }
+        }
+        assertTrue("Huge vector [1e20f] must stay finite and rank top", advIdx.search("android", floatArrayOf(1f, 0f, 0f, 0f), topK = 6).any { it.chunkId == "c3" && it.vectorScore > 0.99f })
+
+        // 5. ExternalLlmProvider.parseGeminiSse must throw on stream error payload instead of returning empty success
+        var geminiErrThrown = false
+        try {
+            ExternalLlmClient.parseGeminiSse(java.io.BufferedReader(java.io.StringReader("data: {\"error\":{\"code\":429,\"message\":\"Quota exceeded\"}}\n\n")))
+        } catch (e: java.io.IOException) {
+            geminiErrThrown = e.message.orEmpty().contains("Quota exceeded")
+        }
+        assertTrue("parseGeminiSse must surface SSE error payload", geminiErrThrown)
     }
 
     // -------------------------------------------------------------------------

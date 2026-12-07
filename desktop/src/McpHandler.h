@@ -2,10 +2,11 @@
 
 #include <bako/LlamaChatSession.h>
 
+#include <chrono>
 #include <filesystem>
 #include <mutex>
 #include <string>
-#include <unordered_set>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -31,9 +32,10 @@ public:
     McpHttpResponse HandlePost(const std::string& rawBody);
     void CloseSession(const std::string& sessionId);
 private:
+    static constexpr size_t kMaxSessions = 128;
     ServerRuntimeInfo runtimeInfo_;
     std::mutex sessionMutex_;
-    std::unordered_set<std::string> sessions_;
+    std::unordered_map<std::string, std::chrono::steady_clock::time_point> sessions_;
     uint64_t sessionCounter_ = 0;
     std::string CreateSessionId();
 };

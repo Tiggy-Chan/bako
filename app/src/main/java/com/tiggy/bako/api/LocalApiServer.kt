@@ -14,6 +14,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.UUID
@@ -98,9 +99,16 @@ class LocalApiServer(private val backend: LocalApiBackend, private val tempDir: 
         try {
             socket.soTimeout = 15_000; val input = BufferedInputStream(socket.getInputStream()); val output = BufferedOutputStream(socket.getOutputStream())
             val request = LocalApiProtocol.parseHttpRequest(input) ?: return; reqMethod = request.method; reqPath = request.path
+            // Block cross-origin browser CSRF from public websites while permitting CLI/native clients and loopback/LAN origins.
+            val reqOrigin = request.header("origin")?.trim().orEmpty()
+            if (reqOrigin.isNotEmpty() && !isAllowedBrowserOrigin(reqOrigin, config.allowLan)) {
+                statusCode = 403; writeJson(output, 403, LocalApiProtocol.buildOpenAiError("Cross-origin browser request blocked", "permission_error", "forbidden_origin"))
+                return
+            }
+            val corsOrigin = reqOrigin.takeIf { it.isNotEmpty() }
             // CORS preflight support for local web tools
             if (request.method == "OPTIONS") {
-                statusCode = 204; writeEmptyResponse(output, 204, "No Content")
+                statusCode = 204; writeEmptyResponse(output, 204, "No Content", corsOrigin = corsOrigin)
                 return
             }
             if (request.path == "/health" && request.method == "GET") {
@@ -594,7 +602,7 @@ class LocalApiServer(private val backend: LocalApiBackend, private val tempDir: 
                 ?: throw IllegalArgumentException("Missing multipart 'file' audio field")
             model = parts.firstOrNull { it.name == "model" }?.let { String(it.data, StandardCharsets.UTF_8).trim() }.orEmpty()
             language = parts.firstOrNull { it.name == "language" }?.let { String(it.data, StandardCharsets.UTF_8).trim() } ?: "auto"
-            val ext = filePart.filename?.substringAfterLast('.', "wav")?.takeIf { it.length in 2..5 } ?: "wav"
+            val ext = filePart.filename?.substringAfterLast('.', "wav")?.lowercase()?.takeIf { it.length in 2..5 && it.all(Char::isLetterOrDigit) } ?: "wav"
             tempAudio = File(tempDir, "asr_${UUID.randomUUID().toString().take(8)}.$ext").apply { writeBytes(filePart.data) }
         } else {
             val json = JSONObject(request.bodyUtf8()); model = json.optString("model").trim(); language = json.optString("language", "auto").trim()
@@ -846,23 +854,33 @@ class LocalApiServer(private val backend: LocalApiBackend, private val tempDir: 
             writeBytes(bytes)
         }
     }
+    private fun isAllowedBrowserOrigin(origin: String, allowLan: Boolean): Boolean {
+        val uri = runCatching { URI(origin) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        if (scheme != "http" && scheme != "https") return false
+        val host = uri.host?.lowercase()?.removePrefix("[")?.removeSuffix("]").orEmpty()
+        if (host == "localhost" || host == "127.0.0.1" || host == "::1") return true
+        return allowLan && BakoConnectUri.isAllowedPeerHost(host, "http")
+    }
     private fun writeJson(out: OutputStream, status: Int, json: JSONObject, extraHeaders: Map<String, String> = emptyMap()) {
         writeBinary(out = out, status = status, contentType = "application/json; charset=utf-8", bytes = json.toString().toByteArray(StandardCharsets.UTF_8), extraHeaders = extraHeaders)
     }
-    private fun writeBinary(out: OutputStream, status: Int, contentType: String, bytes: ByteArray, extraHeaders: Map<String, String> = emptyMap()) {
+    private fun writeBinary(out: OutputStream, status: Int, contentType: String, bytes: ByteArray, extraHeaders: Map<String, String> = emptyMap(), corsOrigin: String? = null) {
         val reason = httpReason(status)
         val header = buildString {
             append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n"); append("Content-Type: ").append(contentType).append("\r\n")
-            append("Content-Length: ").append(bytes.size).append("\r\n"); append("Access-Control-Allow-Origin: *\r\n")
+            append("Content-Length: ").append(bytes.size).append("\r\n")
+            if (!corsOrigin.isNullOrBlank()) { append("Access-Control-Allow-Origin: ").append(corsOrigin).append("\r\nVary: Origin\r\n") }
             append("Access-Control-Allow-Headers: Authorization, Content-Type, x-api-key, anthropic-version, Mcp-Session-Id, MCP-Protocol-Version\r\n")
             append("Access-Control-Expose-Headers: Mcp-Session-Id, MCP-Protocol-Version\r\n"); append("Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n")
             extraHeaders.forEach { (k, v) -> append(k).append(": ").append(v).append("\r\n") }; append("Connection: close\r\n\r\n")
         }
         out.write(header.toByteArray(StandardCharsets.ISO_8859_1)); out.write(bytes); out.flush()
     }
-    private fun writeEmptyResponse(out: OutputStream, status: Int, reason: String, extraHeaders: Map<String, String> = emptyMap()) {
+    private fun writeEmptyResponse(out: OutputStream, status: Int, reason: String, extraHeaders: Map<String, String> = emptyMap(), corsOrigin: String? = null) {
         val header = buildString {
-            append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n"); append("Access-Control-Allow-Origin: *\r\n")
+            append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n")
+            if (!corsOrigin.isNullOrBlank()) { append("Access-Control-Allow-Origin: ").append(corsOrigin).append("\r\nVary: Origin\r\n") }
             append("Access-Control-Allow-Headers: Authorization, Content-Type, x-api-key, anthropic-version, Mcp-Session-Id, MCP-Protocol-Version\r\n")
             append("Access-Control-Expose-Headers: Mcp-Session-Id, MCP-Protocol-Version\r\n"); append("Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n")
             extraHeaders.forEach { (k, v) -> append(k).append(": ").append(v).append("\r\n") }; append("Content-Length: 0\r\n"); append("Connection: close\r\n\r\n")
@@ -872,7 +890,7 @@ class LocalApiServer(private val backend: LocalApiBackend, private val tempDir: 
     private fun writeSseHeaders(out: OutputStream) {
         val header = buildString {
             append("HTTP/1.1 200 OK\r\n"); append("Content-Type: text/event-stream; charset=utf-8\r\n"); append("Cache-Control: no-cache\r\n")
-            append("Access-Control-Allow-Origin: *\r\n"); append("Connection: close\r\n\r\n")
+            append("Connection: close\r\n\r\n")
         }
         out.write(header.toByteArray(StandardCharsets.ISO_8859_1)); out.flush()
     }

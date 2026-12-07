@@ -69,7 +69,7 @@ sealed interface PairPollOutcome {
 }
 
 data class BakoConnectUri(val host: String, val port: Int, val pairCode: String? = null, val deviceName: String? = null, val serverId: String? = null, val scheme: String = "http") {
-    val baseUrl: String get() = "$scheme://$host:$port"
+    val baseUrl: String get() { val h = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host; return "$scheme://$h:$port" }
     fun toUriString(): String {
         val params = mutableListOf("host=${encode(host)}", "port=$port")
         if (!pairCode.isNullOrBlank()) params += "code=${encode(pairCode)}"
@@ -244,7 +244,12 @@ class PeerPairingManager(initialMetadata: PeerHostMetadata = PeerHostMetadata(),
             pendingEntries[requestId] = entry.copy(status = PendingStatus.Denied); publishPending()
         }
     }
-    fun revokePeer(peerId: String): Boolean { val existing = tokensById[peerId] ?: return false; tokensById[peerId] = existing.copy(revoked = true); peerIdByToken.remove(existing.token); publishTokens(); return true }
+    fun revokePeer(peerId: String): Boolean {
+        var revokedToken: String? = null
+        val updated = tokensById.computeIfPresent(peerId) { _, cur -> revokedToken = cur.token; cur.copy(revoked = true) } ?: return false
+        revokedToken?.let { peerIdByToken.remove(it) }
+        publishTokens(); return updated.revoked
+    }
     fun removePeer(peerId: String): Boolean { val removed = tokensById.remove(peerId) ?: return false; peerIdByToken.remove(removed.token); publishTokens(); return true }
     fun isAuthorizedPeerToken(candidate: String?): Boolean {
         if (candidate.isNullOrBlank() || !candidate.startsWith(PEER_TOKEN_PREFIX)) return false
@@ -252,7 +257,12 @@ class PeerPairingManager(initialMetadata: PeerHostMetadata = PeerHostMetadata(),
         if (entry.revoked) return false
         if (!MessageDigest.isEqual(candidate.toByteArray(StandardCharsets.UTF_8), entry.token.toByteArray(StandardCharsets.UTF_8))) { return false }
         val now = clockMs()
-        if (now - entry.lastSeenMs > 5_000L) { tokensById[entry.peerId] = entry.copy(lastSeenMs = now); publishTokens(persist = false) }
+        if (now - entry.lastSeenMs > 5_000L) {
+            // Atomic CAS preserves revoked=true as an absorbing state (INV-16).
+            val after = tokensById.computeIfPresent(entry.peerId) { _, cur -> if (cur.revoked) cur else cur.copy(lastSeenMs = now) }
+            if (after == null || after.revoked) return false
+            publishTokens(persist = false)
+        }
         return true
     }
     /**

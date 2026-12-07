@@ -109,7 +109,7 @@ object PetPackParser {
     private const val MAX_ZIP_TOTAL_BYTES = 25L * 1024L * 1024L
     private val ALLOWED_IMAGE_EXTS = setOf("webp", "png", "jpg", "jpeg")
     private val SANITIZE_ID_REGEX = Regex("[^a-z0-9\\-_]")
-    private val RESERVED_PET_IDS = setOf(PetSettings.DEFAULT_PET_ID, "gemini-chan", "deepseek-chan", "claude-chan", "gpt-chan", "kimi-chan", "glm-chan", "minimax-chan", "qwen-chan", "jev-chan")
+    internal val RESERVED_PET_IDS = setOf(PetSettings.DEFAULT_PET_ID, "gemini-chan", "deepseek-chan", "claude-chan", "gpt-chan", "kimi-chan", "glm-chan", "minimax-chan", "qwen-chan", "jev-chan")
     fun parseManifest(jsonText: String, isAssetBacked: Boolean, basePath: String, fallbackId: String): PetPack? {
         val o = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null; val id = sanitizeId(o.optString("id").ifBlank { fallbackId })
         if (id.isEmpty()) return null
@@ -198,7 +198,9 @@ object PetPackParser {
                 require(File(stagingDir, parsedPreview.portraitFile).isFile) { "角色包缺少立绘文件：${parsedPreview.portraitFile}" }
                 val targetId = if (parsedPreview.id in RESERVED_PET_IDS) fallbackId else parsedPreview.id; val finalDir = File(customPetsRoot, targetId)
                 if (finalDir.exists()) finalDir.deleteRecursively()
-                File(stagingDir, "pet.json").writeText(finalManifestText); check(stagingDir.renameTo(finalDir)) { "无法保存角色包目录" }
+                // CE-5 disk persistence: rewrite manifest JSON so reserved IDs / official packSource can never survive reload.
+                val persistedManifestText = JSONObject(finalManifestText).apply { put("id", targetId); put("packSource", "imported") }.toString(2)
+                File(stagingDir, "pet.json").writeText(persistedManifestText); check(stagingDir.renameTo(finalDir)) { "无法保存角色包目录" }
                 parseManifest(jsonText = File(finalDir, "pet.json").readText(), isAssetBacked = false, basePath = finalDir.absolutePath, fallbackId = targetId
                     )?.copy(id = targetId, packSource = "imported") ?: throw IllegalStateException("角色包保存后解析失败")
             } catch (t: Throwable) {

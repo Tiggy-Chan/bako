@@ -736,6 +736,18 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
                 htpDevs.size(), preload.activeTrunkBytes, preload.hexagonSupportedBytes,
                 preload.blockCount, preload.expertCount, openClDev != nullptr, allowOverflow
             });
+            if (!hexPlan.valid || hexPlan.neededSessions == 0) {
+                BAKO_LOGW(kLogTag, "Hexagon plan refused unsafe offload (trunk=%.2f GiB, blocks=%d); falling back safely",
+                    static_cast<double>(preload.activeTrunkBytes) / kGiB, preload.blockCount);
+                if (allowOverflow && openClDev) {
+                    selectedDevs = {openClDev, nullptr}; modelParams.devices = selectedDevs.data(); modelParams.n_gpu_layers = -1; visionDev = openClDev; offloadActive = true;
+                    backendLabel = "OpenCL + CPU · " + DeviceDisplayLabel(openClDev, "OpenCL");
+                } else {
+                    if (auto cpuDev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU)) { selectedDevs = {cpuDev, nullptr}; modelParams.devices = selectedDevs.data(); }
+                    modelParams.n_gpu_layers = 0; offloadActive = false;
+                }
+                return;
+            }
             for (size_t i = 0; i < hexPlan.neededSessions; ++i) selectedDevs.push_back(htpDevs[i]);
             if (hexPlan.spillDenseToOpenCl && openClDev) {
                 selectedDevs.push_back(openClDev); tensorSplits.assign(llama_max_devices(), 0.0f);

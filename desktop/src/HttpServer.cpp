@@ -66,13 +66,29 @@ bool SendAll(int fd, const std::string& data) {
     }
     return true;
 }
+bool IsLoopbackOrigin(const std::string& origin) {
+    if (origin.empty()) return false;
+    auto checkPrefix = [&](const char* prefix) {
+        const size_t n = std::strlen(prefix);
+        if (origin.size() < n || origin.compare(0, n, prefix) != 0) return false;
+        if (origin.size() == n) return true;
+        const char next = origin[n];
+        return next == ':' || next == '/';
+    };
+    return checkPrefix("http://127.0.0.1") || checkPrefix("http://localhost") || checkPrefix("http://[::1]") ||
+           checkPrefix("https://127.0.0.1") || checkPrefix("https://localhost") || checkPrefix("https://[::1]");
+}
 void WriteHttpResponse(int fd,
                        int statusCode,
                        const std::string& body,
-                       const std::vector<std::pair<std::string, std::string>>& extraHeaders = {}) {
+                       const std::vector<std::pair<std::string, std::string>>& extraHeaders = {},
+                       const std::string& requestOrigin = "") {
     std::ostringstream oss;
     oss << "HTTP/1.1 " << statusCode << " " << StatusReason(statusCode) << "\r\n";
-    oss << "Access-Control-Allow-Origin: *\r\n";
+    if (IsLoopbackOrigin(requestOrigin)) {
+        oss << "Access-Control-Allow-Origin: " << requestOrigin << "\r\n";
+        oss << "Vary: Origin\r\n";
+    }
     oss << "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n";
     oss << "Access-Control-Allow-Headers: Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version\r\n";
     oss << "Access-Control-Expose-Headers: Mcp-Session-Id, MCP-Protocol-Version\r\n";
@@ -83,8 +99,10 @@ void WriteHttpResponse(int fd,
     oss << body;
     SendAll(fd, oss.str());
 }
-bool DecodeChunked(const std::string& raw, std::string& decoded) {
+// Strict hex parser + subtraction bounds check (immune to 64-bit size_t wraparound & negative stoul).
+bool DecodeChunked(const std::string& raw, std::string& decoded, bool& malformed) {
     decoded.clear();
+    malformed = false;
     size_t pos = 0;
     while (pos < raw.size()) {
         const size_t crlf = raw.find("\r\n", pos);
@@ -92,15 +110,23 @@ bool DecodeChunked(const std::string& raw, std::string& decoded) {
         std::string sizeHex = raw.substr(pos, crlf - pos);
         const size_t semi = sizeHex.find(';');
         if (semi != std::string::npos) sizeHex.resize(semi);
+        sizeHex = TrimAscii(sizeHex);
+        if (sizeHex.empty() || sizeHex.size() > 8) { malformed = true; return false; }
         size_t chunkLen = 0;
-        try {
-            chunkLen = std::stoul(TrimAscii(sizeHex), nullptr, 16);
-        } catch (...) {
-            return false;
+        for (char ch : sizeHex) {
+            size_t digit = 0;
+            if (ch >= '0' && ch <= '9') digit = static_cast<size_t>(ch - '0');
+            else if (ch >= 'a' && ch <= 'f') digit = static_cast<size_t>(10 + (ch - 'a'));
+            else if (ch >= 'A' && ch <= 'F') digit = static_cast<size_t>(10 + (ch - 'A'));
+            else { malformed = true; return false; }
+            chunkLen = (chunkLen << 4) | digit;
+            if (chunkLen > kMaxHttpRequestBytes) { malformed = true; return false; }
         }
         pos = crlf + 2;
         if (chunkLen == 0) return true;
-        if (pos + chunkLen + 2 > raw.size()) return false;
+        if (chunkLen > kMaxHttpRequestBytes - decoded.size()) { malformed = true; return false; }
+        if (raw.size() - pos < chunkLen + 2) return false;
+        if (raw[pos + chunkLen] != '\r' || raw[pos + chunkLen + 1] != '\n') { malformed = true; return false; }
         decoded.append(raw, pos, chunkLen); pos += chunkLen + 2;
     }
     return false;
@@ -144,7 +170,9 @@ bool ReadHttpRequest(int fd, RawHttpRequest& outReq, int& outErrStatus) {
     const bool isChunked = (teIt != outReq.headers.end() && ToLower(teIt->second).find("chunked") != std::string::npos);
     if (isChunked) {
         std::string decoded;
-        while (!DecodeChunked(bodyBuf, decoded)) {
+        bool malformed = false;
+        while (!DecodeChunked(bodyBuf, decoded, malformed)) {
+            if (malformed) { outErrStatus = 400; return false; }
             if (bodyBuf.size() > kMaxHttpRequestBytes) { outErrStatus = 413; return false; }
             struct pollfd pfd{};
             pfd.fd = fd; pfd.events = POLLIN;
@@ -256,8 +284,13 @@ void HttpServer::HandleClient(int clientFd) {
         WriteHttpResponse(clientFd, errStatus, json{{"error", "Invalid HTTP request"}}.dump());
         return;
     }
+    const std::string origin = req.headers.count("origin") ? req.headers["origin"] : "";
+    if (!origin.empty() && !IsLoopbackOrigin(origin)) {
+        WriteHttpResponse(clientFd, 403, json{{"error", "Cross-origin browser requests are forbidden"}}.dump());
+        return;
+    }
     if (req.method == "OPTIONS") {
-        WriteHttpResponse(clientFd, 204, "");
+        WriteHttpResponse(clientFd, 204, "", {}, origin);
         return;
     }
     if (req.method == "GET" && req.path == "/health") {

@@ -300,7 +300,9 @@ class RemoteBakoClient(rawBaseUrl: String, private val apiToken: String, private
                 onProgress(progText, progFrac)
                 when (status) {
                     "completed" -> {
-                        val artifactUrl = j.optString("artifact_url").ifBlank { "/v1/jobs/$jobId/artifact" }; val (artCode, artMime, bytes) = requestBinary("GET", artifactUrl, readTimeoutMs = 180_000)
+                        val rawArtifactUrl = j.optString("artifact_url").trim().ifBlank { "/v1/jobs/$jobId/artifact" }
+                        val artifactPath = validateSameOriginArtifactPath(rawArtifactUrl, "/v1/jobs/$jobId/artifact")
+                        val (artCode, artMime, bytes) = requestBinary("GET", artifactPath, readTimeoutMs = 180_000)
                         if (artCode !in 200..299) { throw IOException("Failed to fetch remote artifact ($artCode)") }
                         val resolvedMime = j.optString("artifact_mime").ifBlank { artMime.ifBlank { defaultMime } }
                         val ext = when {
@@ -311,7 +313,10 @@ class RemoteBakoClient(rawBaseUrl: String, private val apiToken: String, private
                             resolvedMime.contains("jpeg", true) || resolvedMime.contains("jpg", true) -> ".jpg"
                             else -> defaultExt
                         }
-                        cacheDir.mkdirs(); val outFile = File(cacheDir, "remote_${jobId}$ext"); outFile.writeBytes(bytes)
+                        cacheDir.mkdirs(); val safeJobId = jobId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(48).ifBlank { "job" }
+                        val outFile = File(cacheDir, "remote_${safeJobId}$ext")
+                        require(outFile.canonicalFile.parentFile == cacheDir.canonicalFile) { "Invalid remote job artifact path" }
+                        outFile.writeBytes(bytes)
                         return LocalArtifactOutput(file = outFile, mimeType = resolvedMime, modelId = j.optString("model").ifBlank { "remote-bako" }, summary = j.optString("summary").ifBlank { "Remote artifact" })
                     }
                     "failed", "cancelled" -> { throw IOException(j.optString("error").ifBlank { "Remote job $status" }) }
@@ -324,10 +329,22 @@ class RemoteBakoClient(rawBaseUrl: String, private val apiToken: String, private
             activeJobId.compareAndSet(jobId, null)
         }
     }
+    private fun validateSameOriginArtifactPath(rawUrl: String, fallbackPath: String): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed
+        val baseUri = runCatching { URI(baseUrl) }.getOrNull() ?: return fallbackPath
+        val targetUri = runCatching { URI(trimmed) }.getOrNull() ?: throw IOException("Rejected invalid remote artifact_url")
+        val sameScheme = targetUri.scheme.equals(baseUri.scheme, ignoreCase = true)
+        val sameHost = targetUri.host.equals(baseUri.host, ignoreCase = true)
+        val samePort = targetUri.port == baseUri.port
+        if (!sameScheme || !sameHost || !samePort) { throw IOException("Rejected cross-origin remote artifact_url") }
+        val p = targetUri.rawPath.orEmpty()
+        return if (p.startsWith("/")) p + (targetUri.rawQuery?.let { "?$it" }.orEmpty()) else fallbackPath
+    }
     private fun openConnection(method: String, path: String, connectTimeoutMs: Int = 10_000, readTimeoutMs: Int = 60_000): HttpURLConnection {
-        val fullUrl = if (path.startsWith("http://") || path.startsWith("https://")) path else "$baseUrl$path"
-        val conn = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = method; connectTimeout = connectTimeoutMs; readTimeout = readTimeoutMs; useCaches = false; setRequestProperty("Accept", "application/json")
+        require(path.startsWith("/") && !path.startsWith("//")) { "RemoteBakoClient only permits same-origin relative paths" }
+        val conn = (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = method; instanceFollowRedirects = false; connectTimeout = connectTimeoutMs; readTimeout = readTimeoutMs; useCaches = false; setRequestProperty("Accept", "application/json")
             if (apiToken.isNotBlank()) { setRequestProperty("Authorization", "Bearer $apiToken") }
         }
         return conn

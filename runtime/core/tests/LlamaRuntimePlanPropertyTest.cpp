@@ -366,12 +366,38 @@ static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
             }
         }
     }
-    // Huge-finite float check for bitwise IEEE-754 SelectMtpDraftCandidate (no sum overflow)
+    // Huge-finite float check for SelectMtpDraftCandidate (no sum overflow & no FP32 `top1 - 16 == top1` tie bypass)
     {
         std::vector<float> huge(64, 1.0e35f);
         huge[7] = 1.0e35f + 1.0e34f;
         const auto d = SelectMtpDraftCandidate(huge.data(), static_cast<int32_t>(huge.size()), 0.5f);
         assert(d.accepted && d.tokenId == 7);
+        // Audit regression: tied large logits {1e9f, 1e9f} have true softmax prob = 0.5 (MUST reject at minProb=0.6)
+        const float tied1e9[2] = {1.0e9f, 1.0e9f};
+        assert(!SelectMtpDraftCandidate(tied1e9, 2, 0.6f).accepted);
+        const auto tiedOk = SelectMtpDraftCandidate(tied1e9, 2, 0.4f);
+        assert(tiedOk.accepted && std::fabs(tiedOk.prob - 0.5f) < 1e-4f);
+        const float tied1e35[2] = {1.0e35f, 1.0e35f};
+        assert(!SelectMtpDraftCandidate(tied1e35, 2, 0.6f).accepted);
+    }
+    // Audit regression: PromptNgramIndex with n > 8 (n = 12) must remain sound and exact
+    {
+        PromptNgramIndex idx;
+        std::vector<int32_t> hist = {1,2,3,4,5,6,7,8,9,10,11,12, 99, 100, 1,2,3,4,5,6,7,8,9,10,11};
+        const auto d = idx.LookupWithNext(hist, 12, 2, 12);
+        assert(d.size() == 2 && d[0] == 99 && d[1] == 100);
+        // Mismatch at index 9 (beyond 8) MUST NOT produce a false match!
+        std::vector<int32_t> histBad = {1,2,3,4,5,6,7,8,77,10,11,12, 99, 100, 1,2,3,4,5,6,7,8,9,10,11};
+        idx.Reset();
+        assert(idx.LookupWithNext(histBad, 12, 2, 12).empty());
+    }
+    // CE-19 / INV-1c: EstimateKvCacheBytes must NEVER wrap to 0 on saturation (bypassing ShouldOffloadKqvToHexagon)
+    {
+        for (int kvMode = 0; kvMode <= 2; ++kvMode) {
+            const uint64_t sat = EstimateKvCacheBytes(INT32_MAX, INT32_MAX, INT32_MAX, INT32_MAX, INT32_MAX, kvMode);
+            assert(sat > kHexagonSessionVmemSafeBytes * kMaxHexagonSessions);
+            assert(!ShouldOffloadKqvToHexagon(4096, true, sat, 4, 0, 0));
+        }
     }
 
     // CE-18 / INV-1b real-hardware counterexample (Snapdragon 8 Gen 3 HTP v75):

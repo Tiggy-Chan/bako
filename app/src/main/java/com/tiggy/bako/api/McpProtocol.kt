@@ -91,7 +91,7 @@ class McpServerHandler(private val backend: LocalApiBackend, private val workspa
                     null -> JSONObject(); else -> return Triple(jsonRpcError(id, -32602, "params.arguments must be a JSON object"), emptyMap(), "mcp:tools/call($toolName)")
                 }
                 val call = ParsedToolCall(id = "mcp_${UUID.randomUUID().toString().take(8)}", name = toolName, arguments = argsObj)
-                val outcome = OmniAgentTools.execute(backend = backend, call = call, contextImagePath = null, workspaceDir = workspaceDirProvider())
+                val outcome = OmniAgentTools.execute(backend = backend, call = call, contextImagePath = null, workspaceDir = workspaceDirProvider(), restrictPathsToWorkspace = true)
                 val contentArr = JSONArray().put(JSONObject().put("type", "text").put("text", outcome.observationText)); val callResult = JSONObject().put("content", contentArr).put("isError", outcome.isError)
                 val structured = JSONObject()
                 outcome.artifact?.let { art ->

@@ -5,7 +5,7 @@ This document extends [`docs/qwen4-formal-invariants.md`](qwen4-formal-invariant
 ## Verification Runners
 
 ```bash
-# 1. Z3 SMT-LIB2 machine-checked proofs & pre-fix counterexample witnesses (25/25 checks)
+# 1. Z3 SMT-LIB2 machine-checked proofs & pre-fix counterexample witnesses (27/27 checks)
 python3 tools/verify/verify_invariants.py
 
 # 2. C++17 ASan + UBSan exhaustive & 50,000+ randomized invariant proofs
@@ -18,7 +18,7 @@ clang++ -std=c++17 -O2 -fsanitize=address,undefined -Iruntime/core/include \
 
 ---
 
-## Newly Discovered Real Counterexamples Fixed & Formally Proved (`CE-1..CE-18`)
+## Newly Discovered Real Counterexamples Fixed & Formally Proved (`CE-1..CE-19`)
 
 | Counterexample | Location | Pre-Fix Failure Mode (Z3 Witness / Concrete Input) | Post-Fix Proof |
 | :--- | :--- | :--- | :--- |
@@ -40,6 +40,7 @@ clang++ -std=c++17 -O2 -fsanitize=address,undefined -Iruntime/core/include \
 | **CE-16** | `ResumableHttpDownloader.kt` (`readLimited`, `openWithRedirects`) | `Int` length accumulator overflow risk + non-HTTP(S) redirect caused `ClassCastException` | `Long` accumulator + explicit `http`/`https` redirect scheme guard |
 | **CE-17** | `KnowledgeBaseSearch.kt` & `DocumentSummaryPipeline.kt` (`findSplitBoundary`) | **Discovered directly by Z3** (`textLen=161, limit=160, para=159 -> endPos=161 > hardEnd=160`): `lastIndexOf("\n\n", hardEnd)` could match at `hardEnd-1` or `hardEnd`, emitting a chunk exceeding `maxChunkChars` | Searches `lastIndexOf("\n\n", hardEnd - 2)` and `lastIndexOf('\n'/' ', hardEnd - 1)`; **Z3 INV-18 UNSAT** |
 | **CE-18** | `runtime/core/include/bako/LlamaRuntimePlan.h` & `LlamaChatSession.cpp` (`ShouldOffloadKqvToHexagon`) | **Discovered on real Snapdragon 8 Gen 3 hardware**: `Qwen3-0.6B` (28 dense layers, FP16 KV @ 40960 ctx = `4480 MiB`) on 1× `HTP0` overflowed HTP v75 3192 MiB FastRPC IOVA (`fastrpc_mmap failed`), then crashed `SIGABRT` during `~llama_context()` | `EstimateKvCacheBytes` + per-session IOVA budget (`wPerSess + comp + max(kvPerSess, 200 MiB) <= 3000 MiB`) keeps oversized KV on host RAM; **Z3 INV-1b UNSAT** + verified on real device |
+| **CE-19** | `runtime/core/include/bako/LlamaRuntimePlan.h` (`EstimateKvCacheBytes`) | **Discovered by post-refactor differential fuzzing**: `kMaxSafe = UINT64_MAX / 34` wrapped `(kMaxSafe * 34 + 31) / 32` modulo `2^64` to `0ULL`, bypassing `ShouldOffloadKqvToHexagon` (`if (kvCacheBytes == 0ULL) return true`) | `kMaxSafe = (UINT64_MAX - 31ULL) / 34ULL` guarantees non-wrapping positive saturation; **Z3 BV64 INV-1c UNSAT** |
 
 ---
 

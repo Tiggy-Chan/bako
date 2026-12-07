@@ -167,30 +167,37 @@ object DocumentTextExtractor {
         while (i < n) {
             val c = html[i]
             if (c == '<') {
-                if (i + 3 < n && html[i + 1] == '!' && html[i + 2] == '-' && html[i + 3] == '-') { val end = html.indexOf("-->", i + 4); i = if (end >= 0) end + 3 else n; pendingSpace = true; continue }
+                if (i + 3 < n && html[i + 1] == '!' && html[i + 2] == '-' && html[i + 3] == '-') {
+                    val end = html.indexOf("-->", i + 4); i = if (end >= 0) end + 3 else n
+                    if (outLen > 0 && out[outLen - 1] != '\n') pendingSpace = true
+                    continue
+                }
                 val gt = html.indexOf('>', i + 1)
-                if (gt < 0) break
+                if (gt < 0) { emitChar('<'); i++; continue }
                 var tStart = i + 1
                 while (tStart < gt && html[tStart] <= ' ') tStart++
                 var tEnd = tStart
                 if (tEnd < gt && html[tEnd] == '/') tEnd++
                 while (tEnd < gt && html[tEnd] > ' ' && html[tEnd] != '/' && html[tEnd] != '>') tEnd++
                 val tLen = tEnd - tStart
+                var scPos = gt - 1
+                while (scPos > tEnd && html[scPos] <= ' ') scPos--
+                val isSelfClosing = scPos >= tEnd && html[scPos] == '/'
                 if (tLen == 6 && html.regionMatches(tStart, "script", 0, 6, ignoreCase = true)) {
-                    val closeIdx = html.indexOf("</script", gt + 1, ignoreCase = true)
-                    i = if (closeIdx >= 0) {
-                        val closeGt = html.indexOf('>', closeIdx + 8)
-                        if (closeGt >= 0) closeGt + 1 else n
-                    } else n
-                    pendingSpace = true; continue
+                    i = if (isSelfClosing) gt + 1 else {
+                        val closeIdx = html.indexOf("</script", gt + 1, ignoreCase = true)
+                        if (closeIdx >= 0) { val closeGt = html.indexOf('>', closeIdx + 8); if (closeGt >= 0) closeGt + 1 else n } else n
+                    }
+                    if (outLen > 0 && out[outLen - 1] != '\n') pendingSpace = true
+                    continue
                 }
                 if (tLen == 5 && html.regionMatches(tStart, "style", 0, 5, ignoreCase = true)) {
-                    val closeIdx = html.indexOf("</style", gt + 1, ignoreCase = true)
-                    i = if (closeIdx >= 0) {
-                        val closeGt = html.indexOf('>', closeIdx + 7)
-                        if (closeGt >= 0) closeGt + 1 else n
-                    } else n
-                    pendingSpace = true; continue
+                    i = if (isSelfClosing) gt + 1 else {
+                        val closeIdx = html.indexOf("</style", gt + 1, ignoreCase = true)
+                        if (closeIdx >= 0) { val closeGt = html.indexOf('>', closeIdx + 7); if (closeGt >= 0) closeGt + 1 else n } else n
+                    }
+                    if (outLen > 0 && out[outLen - 1] != '\n') pendingSpace = true
+                    continue
                 }
                 if (tLen == 2 && html.regionMatches(tStart, "li", 0, 2, ignoreCase = true)) {
                     emitNewline(); out[outLen++] = '•'; out[outLen++] = ' '; nlCount = 0
@@ -278,9 +285,11 @@ object DocumentTextExtractor {
     }
     private fun extractDocx(fileName: String, bytes: ByteArray): ExtractedDocument {
         var documentXml: ByteArray? = null
+        var entryCount = 0
         ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
             while (true) {
                 val entry = zis.nextEntry ?: break
+                entryCount++; require(entryCount <= 256) { "DOCX archive has too many entries" }
                 if (entry.name == "word/document.xml") { documentXml = readBounded(zis, MAX_DOCX_XML_BYTES); break }
             }
         }
@@ -393,8 +402,8 @@ object DocumentTextExtractor {
             pageCount = pageCount, likelyScanned = likelyScanned)
     }
     private fun extractPdfStreams(bytes: ByteArray, rawLatin: String): List<String> {
-        val results = ArrayList<String>(); var searchPos = 0
-        while (searchPos < bytes.size) {
+        val results = ArrayList<String>(); var searchPos = 0; var totalDecodedBytes = 0L; val maxTotalPdfBytes = 16L * 1024L * 1024L
+        while (searchPos < bytes.size && totalDecodedBytes < maxTotalPdfBytes) {
             val streamIdx = rawLatin.indexOf("stream", searchPos)
             if (streamIdx < 0) break
             // Verify word boundary before "stream" (not "endstream")
@@ -412,16 +421,18 @@ object DocumentTextExtractor {
             if (isImage || dataEnd <= dataStart) continue
             val isFlate = dict.contains("/FlateDecode"); val isUnsupportedFilter = dict.contains("/DCTDecode") || dict.contains("/JPXDecode") || dict.contains("/CCITTFaxDecode") || dict.contains("/JBIG2Decode")
             if (isUnsupportedFilter) continue
-            val slice = bytes.copyOfRange(dataStart, dataEnd); val decoded = if (isFlate) inflateSafely(slice) else slice
-            if (decoded != null && decoded.isNotEmpty()) { results.add(String(decoded, Charsets.ISO_8859_1)) }
+            val remainingBudget = (maxTotalPdfBytes - totalDecodedBytes).coerceAtMost(4L * 1024L * 1024L).toInt()
+            if (remainingBudget <= 0) break
+            val slice = bytes.copyOfRange(dataStart, dataEnd); val decoded = if (isFlate) inflateSafely(slice, remainingBudget) else slice
+            if (decoded != null && decoded.isNotEmpty()) { totalDecodedBytes += decoded.size; results.add(String(decoded, Charsets.ISO_8859_1)) }
         }
         return results
     }
-    private fun inflateSafely(data: ByteArray): ByteArray? {
+    private fun inflateSafely(data: ByteArray, maxInflated: Int = 4 * 1024 * 1024): ByteArray? {
         fun runInflater(nowrap: Boolean): ByteArray? = runCatching {
             val inflater = Inflater(nowrap)
             try {
-                inflater.setInput(data); val out = ByteArrayOutputStream(); val buf = ByteArray(16 * 1024); var total = 0; val maxInflated = 4 * 1024 * 1024
+                inflater.setInput(data); val out = ByteArrayOutputStream(); val buf = ByteArray(16 * 1024); var total = 0
                 while (!inflater.finished() && total < maxInflated) {
                     val count = inflater.inflate(buf)
                     if (count <= 0) {

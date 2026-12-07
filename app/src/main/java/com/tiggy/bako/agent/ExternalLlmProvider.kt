@@ -318,6 +318,7 @@ object ExternalLlmClient {
     internal fun parseGeminiSse(reader: BufferedReader, onTextDelta: (String) -> Unit = {}, onReasoningDelta: (String) -> Unit = {}): AgentBrainTurnResult {
         val textBuf = StringBuilder(); val reasonBuf = StringBuilder(); var thoughtSig = ""; val calls = mutableListOf<ParsedToolCall>(); var inputTokens = 0; var outputTokens = 0
         forEachSseEvent(reader) { evt, _ ->
+            evt.optJSONObject("error")?.let { err -> throw IOException("Gemini API error: ${err.optString("message").ifBlank { err.toString() }}") }
             evt.optJSONObject("usageMetadata")?.let { inputTokens = it.optInt("promptTokenCount", inputTokens); outputTokens = it.optInt("candidatesTokenCount", outputTokens) }
             val parts = evt.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: return@forEachSseEvent
             for (i in 0 until parts.length()) {

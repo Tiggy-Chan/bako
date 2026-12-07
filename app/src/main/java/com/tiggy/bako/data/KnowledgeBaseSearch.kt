@@ -123,52 +123,90 @@ object KnowledgeBaseSearch {
     }
     private fun isCjk(ch: Char): Boolean { val code = ch.code; return code in 0x4E00..0x9FFF || code in 0x3400..0x4DBF || code in 0x3040..0x30FF || code in 0xAC00..0xD7AF }
     private fun fastCosineWithUnitQuery(unitQ: FloatArray, b: FloatArray): Float {
-        val n = unitQ.size; var dot0 = 0f; var dot1 = 0f; var dot2 = 0f; var dot3 = 0f; var nb0 = 0f; var nb1 = 0f; var nb2 = 0f; var nb3 = 0f; var i = 0; val limit4 = n - 3
+        val n = unitQ.size; var dot0 = 0.0; var dot1 = 0.0; var dot2 = 0.0; var dot3 = 0.0; var nb0 = 0.0; var nb1 = 0.0; var nb2 = 0.0; var nb3 = 0.0; var i = 0; val limit4 = n - 3
         while (i < limit4) {
-            val b0 = b[i]; val b1 = b[i + 1]; val b2 = b[i + 2]; val b3 = b[i + 3]; dot0 += unitQ[i] * b0; nb0 += b0 * b0; dot1 += unitQ[i + 1] * b1; nb1 += b1 * b1
-            dot2 += unitQ[i + 2] * b2; nb2 += b2 * b2; dot3 += unitQ[i + 3] * b3; nb3 += b3 * b3; i += 4
+            val b0 = b[i].toDouble(); val b1 = b[i + 1].toDouble(); val b2 = b[i + 2].toDouble(); val b3 = b[i + 3].toDouble()
+            dot0 += unitQ[i].toDouble() * b0; nb0 += b0 * b0; dot1 += unitQ[i + 1].toDouble() * b1; nb1 += b1 * b1
+            dot2 += unitQ[i + 2].toDouble() * b2; nb2 += b2 * b2; dot3 += unitQ[i + 3].toDouble() * b3; nb3 += b3 * b3; i += 4
         }
         var dot = (dot0 + dot1) + (dot2 + dot3); var nb = (nb0 + nb1) + (nb2 + nb3)
         while (i < n) {
-            val bv = b[i]; dot += unitQ[i] * bv; nb += bv * bv
+            val bv = b[i].toDouble(); dot += unitQ[i].toDouble() * bv; nb += bv * bv
             i++
         }
-        if (!dot.isFinite() || !nb.isFinite() || nb <= 1e-24f) return 0f
-        val res = dot / sqrt(nb); return if (res.isFinite()) res.coerceIn(-1f, 1f) else 0f
+        if (!dot.isFinite() || !nb.isFinite() || nb <= 1e-24) return 0f
+        val res = (dot / sqrt(nb)).toFloat(); return if (res.isFinite()) res.coerceIn(-1f, 1f) else 0f
     }
+    private fun packBigram(a: Char, b: Char): Int = (a.code shl 16) or b.code
     /**
-     * Pre-indexed Structure-of-Arrays (SoA) corpus for O(1)-overhead hybrid RAG search:
+     * Exact pre-indexed Structure-of-Arrays (SoA) corpus for hybrid RAG search:
      * - Contiguous L2-normalized float matrix (`N * dim`) eliminates per-chunk `normB` & `sqrt()`
-     * - Inverted term posting index skips all non-matching passages in O(matching_chunks)
+     * - Two-tier Latin vocabulary bigram index + CJK postings guarantees 100% substring equivalence with linear scan
+     * - Per-chunk `embDim` matches zero/NaN and mixed-dimension semantics of [rankHybridHits]
      */
-    class CorpusIndex internal constructor(internal val chunks: List<KnowledgeChunkRecord>, internal val dim: Int, internal val unitMatrix: FloatArray, internal val hasEmbedding: BooleanArray,
-        internal val postings: HashMap<String, IntArray>) {
+    class CorpusIndex internal constructor(
+        internal val chunks: List<KnowledgeChunkRecord>,
+        internal val dim: Int,
+        internal val unitMatrix: FloatArray,
+        internal val hasEmbedding: BooleanArray,
+        internal val embDim: IntArray,
+        internal val cjkPostings: HashMap<String, IntArray>,
+        internal val latinVocab: Array<String>,
+        internal val latinPostings: Array<IntArray>,
+        internal val bigramToVocab: HashMap<Int, IntArray>,
+    ) {
         fun search(query: String, queryEmbedding: FloatArray?, topK: Int = 4, minScore: Float = 0.08f): List<KnowledgeHit> {
             val n = chunks.size
             if (n == 0 || topK <= 0) return emptyList()
-            val compiled = CompiledQuery(extractSearchTerms(query)); val unitQ = normalizeQuery(queryEmbedding, dim)
-            // 1. Accumulate exact lexical scores ONLY for chunks hit by inverted postings (zero string scans!)
+            val compiled = CompiledQuery(extractSearchTerms(query)); val unitQ = normalizeQuery(queryEmbedding, 0)
+            // 1. Exact lexical scores (including Latin substrings) via two-tier bigram->vocab->postings & CJK postings.
             val lexHits = FloatArray(n)
             if (compiled.invTotalWeight > 0f) {
+                val seenStamp = IntArray(n); var stamp = 0
                 for (ti in compiled.tokens.indices) {
-                    val posting = postings[compiled.tokens[ti]] ?: continue; val w = compiled.weights[ti]
-                    for (p in posting) lexHits[p] += w
+                    val tok = compiled.tokens[ti]; val w = compiled.weights[ti]
+                    if (tok.isEmpty()) continue
+                    if (isCjk(tok[0])) {
+                        val posting = cjkPostings[tok] ?: continue
+                        for (p in posting) lexHits[p] += w
+                    } else if (tok.length >= 2) {
+                        var rarest: IntArray? = null
+                        for (bi in 0 until tok.length - 1) {
+                            val cand = bigramToVocab[packBigram(tok[bi], tok[bi + 1])]
+                            if (cand == null) { rarest = null; break }
+                            if (rarest == null || cand.size < rarest.size) rarest = cand
+                        }
+                        val vocabCands = rarest ?: continue
+                        stamp++
+                        for (vi in vocabCands) {
+                            if (latinVocab[vi].contains(tok)) {
+                                for (p in latinPostings[vi]) {
+                                    if (seenStamp[p] != stamp) { seenStamp[p] = stamp; lexHits[p] += w }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             val invLexTotal = compiled.invTotalWeight; val topHits = ArrayList<KnowledgeHit>(minOf(topK + 1, n)); var threshold = minScore
-            if (unitQ != null && dim > 0) {
-                val d = dim; val dLim4 = d - 3; val mat = unitMatrix
+            if (unitQ != null) {
+                val qDim = unitQ.size; val useFastMat = (dim > 0 && qDim == dim); val dLim4 = qDim - 3; val mat = unitMatrix
                 for (ci in 0 until n) {
-                    val lexRaw = lexHits[ci] * invLexTotal; val lex = if (lexRaw > 1f) 1f else lexRaw; val hasVec = hasEmbedding[ci]; val combined: Float; val vec: Float
-                    if (hasVec) {
-                        val base = ci * d; var s0 = 0f; var s1 = 0f; var s2 = 0f; var s3 = 0f; var k = 0
-                        while (k < dLim4) { s0 += unitQ[k] * mat[base + k]; s1 += unitQ[k + 1] * mat[base + k + 1]; s2 += unitQ[k + 2] * mat[base + k + 2]; s3 += unitQ[k + 3] * mat[base + k + 3]; k += 4 }
-                        var dot = (s0 + s1) + (s2 + s3)
-                        while (k < d) {
-                            dot += unitQ[k] * mat[base + k]
-                            k++
+                    val lexRaw = lexHits[ci] * invLexTotal; val lex = if (lexRaw > 1f) 1f else lexRaw
+                    val hasMatchingDim = embDim[ci] == qDim; val combined: Float; val vec: Float
+                    if (hasMatchingDim) {
+                        if (useFastMat) {
+                            if (hasEmbedding[ci]) {
+                                val base = ci * qDim; var s0 = 0f; var s1 = 0f; var s2 = 0f; var s3 = 0f; var k = 0
+                                while (k < dLim4) { s0 += unitQ[k] * mat[base + k]; s1 += unitQ[k + 1] * mat[base + k + 1]; s2 += unitQ[k + 2] * mat[base + k + 2]; s3 += unitQ[k + 3] * mat[base + k + 3]; k += 4 }
+                                var dot = (s0 + s1) + (s2 + s3)
+                                while (k < qDim) { dot += unitQ[k] * mat[base + k]; k++ }
+                                vec = if (dot > 0f) (if (dot > 1f) 1f else dot) else 0f
+                            } else { vec = 0f }
+                        } else {
+                            vec = max(0f, fastCosineWithUnitQuery(unitQ, chunks[ci].embedding!!))
                         }
-                        vec = if (dot > 0f) (if (dot > 1f) 1f else dot) else 0f; combined = 0.72f * vec + 0.28f * lex
+                        combined = 0.72f * vec + 0.28f * lex
                     } else { vec = 0f; combined = lex }
                     if (combined < minScore || (topHits.size == topK && combined <= threshold)) continue
                     val chunk = chunks[ci]; val hit = KnowledgeHit(chunk.id, chunk.docId, chunk.docName, chunk.chunkIndex, chunk.text, combined, vec, lex); var pos = topHits.size
@@ -208,9 +246,14 @@ object KnowledgeBaseSearch {
     }
     fun buildCorpusIndex(chunks: List<KnowledgeChunkRecord>): CorpusIndex {
         val n = chunks.size; val dim = chunks.firstOrNull { it.embedding != null && it.embedding.isNotEmpty() }?.embedding?.size ?: 0; val matrix = FloatArray(n * dim)
-        val hasEmb = BooleanArray(n); val postingLists = HashMap<String, MutableList<Int>>()
+        val hasEmb = BooleanArray(n); val embDim = IntArray(n)
+        val cjkLists = HashMap<String, MutableList<Int>>()
+        val latinLists = HashMap<String, MutableList<Int>>()
+        val seenLatin = HashSet<String>()
+        val seenCjk = HashSet<String>()
+        val cjkRun = StringBuilder()
         for (ci in 0 until n) {
-            val chunk = chunks[ci]; val emb = chunk.embedding
+            val chunk = chunks[ci]; val emb = chunk.embedding; embDim[ci] = emb?.size ?: 0
             if (dim > 0 && emb != null && emb.size == dim) {
                 var normSq = 0.0; var finite = true
                 for (v in emb) {
@@ -219,29 +262,49 @@ object KnowledgeBaseSearch {
                 }
                 val norm = sqrt(normSq)
                 if (finite && norm.isFinite() && norm > 1e-12) {
-                    hasEmb[ci] = true; val inv = (1.0 / norm).toFloat(); val base = ci * dim
-                    for (k in 0 until dim) matrix[base + k] = emb[k] * inv
+                    hasEmb[ci] = true; val inv = 1.0 / norm; val base = ci * dim
+                    for (k in 0 until dim) matrix[base + k] = (emb[k].toDouble() * inv).toFloat()
                 }
             }
-            // Index all Latin terms & CJK unigrams/bigrams into postings
-            for (term in extractSearchTerms(chunk.text)) { postingLists.getOrPut(term) { ArrayList() }.add(ci) }
+            val lower = chunk.text.lowercase(Locale.ROOT)
+            seenLatin.clear()
+            LATIN_TOKEN_REGEX.findAll(lower).forEach { m ->
+                val raw = m.value
+                if (raw.length >= 2 && seenLatin.add(raw)) { latinLists.getOrPut(raw) { ArrayList() }.add(ci) }
+            }
+            seenCjk.clear(); cjkRun.setLength(0)
+            fun flushCjk() {
+                val s = cjkRun.toString(); cjkRun.setLength(0)
+                if (s.isEmpty()) return
+                for (ch in s) { val u = ch.toString(); if (seenCjk.add(u)) cjkLists.getOrPut(u) { ArrayList() }.add(ci) }
+                for (i in 0 until s.length - 1) { val bi = s.substring(i, i + 2); if (seenCjk.add(bi)) cjkLists.getOrPut(bi) { ArrayList() }.add(ci) }
+            }
+            for (ch in lower) { if (isCjk(ch)) cjkRun.append(ch) else flushCjk() }
+            flushCjk()
         }
-        val compactPostings = HashMap<String, IntArray>(postingLists.size * 2)
-        postingLists.forEach { (k, list) ->
-            val arr = IntArray(list.size)
-            for (i in list.indices) arr[i] = list[i]
-            compactPostings[k] = arr
+        val compactCjk = HashMap<String, IntArray>(cjkLists.size * 2)
+        cjkLists.forEach { (k, list) -> compactCjk[k] = IntArray(list.size) { list[it] } }
+        val vocabSize = latinLists.size
+        val latinVocab = Array(vocabSize) { "" }
+        val latinPostings = Array(vocabSize) { IntArray(0) }
+        val bigramTmp = HashMap<Int, MutableList<Int>>()
+        val seenBi = HashSet<Int>()
+        var vi = 0
+        latinLists.forEach { (word, list) ->
+            latinVocab[vi] = word; latinPostings[vi] = IntArray(list.size) { list[it] }
+            seenBi.clear()
+            for (bi in 0 until word.length - 1) {
+                val packed = packBigram(word[bi], word[bi + 1])
+                if (seenBi.add(packed)) bigramTmp.getOrPut(packed) { ArrayList() }.add(vi)
+            }
+            vi++
         }
-        return CorpusIndex(chunks, dim, matrix, hasEmb, compactPostings)
+        val bigramToVocab = HashMap<Int, IntArray>(bigramTmp.size * 2)
+        bigramTmp.forEach { (k, list) -> bigramToVocab[k] = IntArray(list.size) { list[it] } }
+        return CorpusIndex(chunks, dim, matrix, hasEmb, embDim, compactCjk, latinVocab, latinPostings, bigramToVocab)
     }
-    // Weak per-corpus index cache so repeated queries over the same loaded KB list run on the SoA index automatically.
-    private val corpusIndexCache = java.util.Collections.synchronizedMap(java.util.WeakHashMap<List<KnowledgeChunkRecord>, CorpusIndex>())
     fun rankHybridHits(query: String, queryEmbedding: FloatArray?, chunks: List<KnowledgeChunkRecord>, topK: Int = 4, minScore: Float = 0.08f): List<KnowledgeHit> {
         if (chunks.isEmpty() || topK <= 0) return emptyList()
-        if (chunks.size >= 64) {
-            val idx = corpusIndexCache[chunks]
-            if (idx != null && idx.chunks.size == chunks.size) { return idx.search(query, queryEmbedding, topK, minScore) }
-        }
         val compiledQuery = CompiledQuery(extractSearchTerms(query)); val unitQuery: FloatArray? = normalizeQuery(queryEmbedding, 0)
         // Maintain bounded top-K array in descending score order (zero full-list allocation/sort).
         val topHits = ArrayList<KnowledgeHit>(minOf(topK + 1, chunks.size)); var threshold = minScore

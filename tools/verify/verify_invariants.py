@@ -38,6 +38,48 @@ def run_z3(smt2: str) -> tuple[str, str]:
     return first, out + ("\n" + proc.stderr.strip() if proc.stderr.strip() else "")
 PROOFS: List[ProofTask] = [
     ProofTask(
+        "CE-19 (Pre-fix INV-1c)",
+        "Pre-fix EstimateKvCacheBytes kMaxSafe=UINT64_MAX/34 wraps (kMaxSafe*34+31)/32 to 0 in 64-bit unsigned arithmetic",
+        "sat",
+        """
+        (set-logic QF_BV)
+        (declare-const maxU64 (_ BitVec 64))
+        (declare-const kMaxSafe (_ BitVec 64))
+        (declare-const res (_ BitVec 64))
+        (assert (= maxU64 #xffffffffffffffff))
+        (assert (= kMaxSafe (bvudiv maxU64 (_ bv34 64))))
+        (assert (= res (bvudiv (bvadd (bvmul kMaxSafe (_ bv34 64)) (_ bv31 64)) (_ bv32 64))))
+        ; Witness: saturated Q8_0 byte count wraps modulo 2^64 to 0!
+        (assert (= res (_ bv0 64)))
+        (check-sat)
+        (get-model)
+        """,
+    ),
+    ProofTask(
+        "INV-1c (Post-fix)",
+        "Post-fix EstimateKvCacheBytes with kMaxSafe=(UINT64_MAX-31)/34 never overflows and returns > 0 for all elems in [1, kMaxSafe]",
+        "unsat",
+        """
+        (set-logic QF_BV)
+        (declare-const maxU64 (_ BitVec 64))
+        (declare-const kMaxSafe (_ BitVec 64))
+        (declare-const elems (_ BitVec 64))
+        (declare-const prod (_ BitVec 64))
+        (declare-const num (_ BitVec 64))
+        (declare-const res (_ BitVec 64))
+        (assert (= maxU64 #xffffffffffffffff))
+        (assert (= kMaxSafe (bvudiv (bvsub maxU64 (_ bv31 64)) (_ bv34 64))))
+        (assert (bvuge elems (_ bv1 64)))
+        (assert (bvule elems kMaxSafe))
+        (assert (= prod (bvmul elems (_ bv34 64))))
+        (assert (= num (bvadd prod (_ bv31 64))))
+        (assert (= res (bvudiv num (_ bv32 64))))
+        ; Negated invariant: overflow occurs (num < prod) OR result wraps to 0
+        (assert (or (bvult num prod) (= res (_ bv0 64))))
+        (check-sat)
+        """,
+    ),
+    ProofTask(
         "CE-18 (Pre-fix INV-1b)",
         "Pre-fix ShouldOffloadKqvToHexagon(ctx<=65536) offloads 4480 MiB FP16 KV onto 1x HTP0, overflowing 3000 MiB IOVA",
         "sat",

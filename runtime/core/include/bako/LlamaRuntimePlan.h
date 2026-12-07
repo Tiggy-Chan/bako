@@ -24,11 +24,12 @@ constexpr uint64_t kHexagonOverheadBytes = 200ULL * kMiB;       // KV + RS + MTP
 constexpr uint64_t kHexagonComputeUbatch128Bytes = 1080ULL * kMiB;
 constexpr uint64_t kHexagonComputeUbatch64Bytes = 180ULL * kMiB;
 // Exact ggml block-size KV cache footprint estimator (FP16=2 B, Q8_0=34/32 B, Q4_0=18/32 B per element).
+// CE-19: kMaxSafe leaves room for `+ 31ULL` so `(elems * 34ULL + 31ULL)` NEVER wraps to 0ULL.
 constexpr uint64_t EstimateKvCacheBytes(int32_t kvLayers, int32_t nHeadKv, int32_t headDimK, int32_t headDimV, int32_t ctxLen, int kvQuantMode) {
     if (kvLayers <= 0 || nHeadKv <= 0 || ctxLen <= 0 || headDimK < 0 || headDimV < 0) return 0ULL;
     const uint64_t dimSum = static_cast<uint64_t>(headDimK) + static_cast<uint64_t>(headDimV);
     if (dimSum == 0ULL) return 0ULL;
-    constexpr uint64_t kMaxSafe = std::numeric_limits<uint64_t>::max() / 34ULL;
+    constexpr uint64_t kMaxSafe = (std::numeric_limits<uint64_t>::max() - 31ULL) / 34ULL;
     auto mulSat = [&](uint64_t a, uint64_t b) -> uint64_t { return (b != 0ULL && a > kMaxSafe / b) ? kMaxSafe : a * b; };
     uint64_t elems = mulSat(static_cast<uint64_t>(kvLayers), static_cast<uint64_t>(nHeadKv));
     elems = mulSat(elems, dimSum); elems = mulSat(elems, static_cast<uint64_t>(ctxLen));
@@ -264,20 +265,22 @@ inline MtpDraftDecision SelectMtpDraftCandidate(const float* logits, int32_t nVo
     if (badMask != 0u) return out;
     if (nVocab == 1) { out.accepted = true; out.tokenId = 0; out.prob = 1.0f; return out; }
     int32_t bestId = -1;
-    const float minMargin = std::log(minProb / (1.0f - minProb));
-    const float top2Limit = top1 - minMargin;
-    const float cutoff = top1 - 16.0f;
+    const double top1D = static_cast<double>(top1);
+    const double minMarginD = std::log(static_cast<double>(minProb) / (1.0 - static_cast<double>(minProb)));
     const double maxSumExp = 1.0 / static_cast<double>(minProb);
     double sumExp = 0.0;
-    // Fused pass 2 with immediate algebraic early-exit on top2 > top1 - minMargin OR sumExp > 1/minProb.
+    // Fused pass 2 in double precision: immune to FP32 `top1 - 16.0f == top1` cancellation at large |top1|.
     for (int32_t i = 0; i < nVocab; ++i) {
         const float x = logits[i];
         if (x == top1 && bestId < 0) {
             bestId = i; sumExp += 1.0;
-        } else if (x > cutoff) {
-            if (x > top2Limit) return out; // Guaranteed softmax(top1) < minProb
-            sumExp += std::exp(static_cast<double>(x - top1));
-            if (sumExp > maxSumExp) return out;
+        } else {
+            const double diff = static_cast<double>(x) - top1D;
+            if (diff > -16.0) {
+                if (diff > -minMarginD) return out; // Guaranteed softmax(top1) < minProb
+                sumExp += std::exp(diff);
+                if (sumExp > maxSumExp) return out;
+            }
         }
     }
     if (bestId < 0) return out;
@@ -313,18 +316,20 @@ public:
         const size_t syncLimit = (history.size() >= static_cast<size_t>(n)) ? (history.size() - static_cast<size_t>(n) + 1) : 0;
         const size_t cappedLimit = std::min(syncLimit, suffixStart);
         Sync(history, cappedLimit, n);
-        // Build n-token suffix on stack (zero heap allocation).
-        int32_t suffix[8];
-        const int effN = std::min(n, 8);
-        for (int k = 0; k < effN - 1; ++k) suffix[k] = history[suffixStart + static_cast<size_t>(k)];
-        suffix[effN - 1] = nextToken;
-        const int32_t candSigned = lastPos_[HashNgram(suffix, effN) & kMask];
+        // Build full n-token suffix (zero heap alloc for n <= 8; dynamic fallback for n > 8).
+        int32_t stackBuf[8];
+        std::vector<int32_t> heapBuf;
+        int32_t* suffix = stackBuf;
+        if (n > 8) { heapBuf.resize(static_cast<size_t>(n)); suffix = heapBuf.data(); }
+        for (int k = 0; k < n - 1; ++k) suffix[k] = history[suffixStart + static_cast<size_t>(k)];
+        suffix[n - 1] = nextToken;
+        const int32_t candSigned = lastPos_[HashNgram(suffix, n) & kMask];
         if (candSigned < 0) return drafts;
         const size_t cand = static_cast<size_t>(candSigned);
-        if (cand >= suffixStart || cand + static_cast<size_t>(effN) > history.size()) return drafts;
+        if (cand >= suffixStart || cand + static_cast<size_t>(n) > history.size()) return drafts;
         if (total > 2048 && cand < total - 2048) return drafts;
-        for (int k = 0; k < effN; ++k) { if (history[cand + static_cast<size_t>(k)] != suffix[k]) return drafts; }
-        const size_t contStart = cand + static_cast<size_t>(effN);
+        for (int k = 0; k < n; ++k) { if (history[cand + static_cast<size_t>(k)] != suffix[k]) return drafts; }
+        const size_t contStart = cand + static_cast<size_t>(n);
         const size_t avail = std::min<size_t>(static_cast<size_t>(maxDrafts), total - contStart);
         drafts.reserve(avail);
         for (size_t j = 0; j < avail; ++j) {

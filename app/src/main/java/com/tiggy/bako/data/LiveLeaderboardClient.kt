@@ -158,7 +158,11 @@ object LiveLeaderboardClient {
             try {
                 val code = conn.responseCode
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                    val loc = conn.getHeaderField("Location") ?: throw IOException("Redirect missing location"); currentUrl = URL(URL(currentUrl), loc).toString(); continue
+                    val loc = conn.getHeaderField("Location") ?: throw IOException("Redirect missing location")
+                    val prev = URL(currentUrl); val next = URL(prev, loc); val nextProto = next.protocol.lowercase()
+                    if (nextProto != "http" && nextProto != "https") throw IOException("Unsupported redirect scheme: $nextProto")
+                    if (prev.protocol.equals("https", ignoreCase = true) && nextProto != "https") throw IOException("Refused HTTPS-to-HTTP redirect downgrade")
+                    currentUrl = next.toString(); continue
                 }
                 if (code !in 200..299) throw IOException("HTTP $code")
                 return conn.inputStream.use { ResumableHttpDownloader.readLimited(it, MAX_RESPONSE_BYTES) }

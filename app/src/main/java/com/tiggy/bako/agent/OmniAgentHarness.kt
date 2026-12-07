@@ -115,7 +115,8 @@ object OmniAgentTools {
         "search_knowledge_base" -> AgentToolCategory.Knowledge; "run_decision_analysis" -> AgentToolCategory.Decision
         "list_files", "read_file", "write_file", "edit_file", "grep_search", "delete_file" -> AgentToolCategory.Workspace; else -> AgentToolCategory.Multimodal
     }
-    suspend fun execute(backend: LocalApiBackend, call: ParsedToolCall, contextImagePath: String?, onProgress: (String) -> Unit = {}, workspaceDir: File? = null): AgentToolOutcome {
+    suspend fun execute(backend: LocalApiBackend, call: ParsedToolCall, contextImagePath: String?, onProgress: (String) -> Unit = {}, workspaceDir: File? = null,
+        restrictPathsToWorkspace: Boolean = false): AgentToolOutcome {
         val args = call.arguments
         return runCatching {
             when (call.name) {
@@ -135,13 +136,15 @@ object OmniAgentTools {
                         artifact = AgentArtifact(AgentArtifactKind.Image, out.file.absolutePath, out.mimeType, prompt.take(36), out.summary))
                 }
                 "upscale_image" -> {
-                    val path = args.optString("image_path").ifBlank { contextImagePath.orEmpty() }; val file = File(path).takeIf { path.isNotBlank() && it.isFile }
+                    val path = args.optString("image_path").ifBlank { contextImagePath.orEmpty() }
+                    val file = resolveReadableLocalFile(path, workspaceDir, restrictPathsToWorkspace)
                         ?: throw IllegalArgumentException("请先附加一张图片或先生成图片再进行 4× 超分")
                     val out = backend.upscaleImage(file, onProgress = onProgress)
                     AgentToolOutcome(observationText = "Upscaled image 4x locally (${out.summary}).", artifact = AgentArtifact(AgentArtifactKind.Image, out.file.absolutePath, out.mimeType, "4× 超分结果", out.summary))
                 }
                 "remove_background" -> {
-                    val path = args.optString("image_path").ifBlank { contextImagePath.orEmpty() }; val file = File(path).takeIf { path.isNotBlank() && it.isFile }
+                    val path = args.optString("image_path").ifBlank { contextImagePath.orEmpty() }
+                    val file = resolveReadableLocalFile(path, workspaceDir, restrictPathsToWorkspace)
                         ?: throw IllegalArgumentException("请先附加一张图片或先生成图片再进行智能抠图")
                     val out = backend.cutoutImage(file, onProgress = onProgress)
                     AgentToolOutcome(observationText = "Removed background locally into transparent PNG (${out.summary}).",
@@ -155,12 +158,12 @@ object OmniAgentTools {
                 }
                 "transcribe_audio" -> {
                     val audioPath = args.optString("audio_path").trim(); require(audioPath.isNotEmpty()) { "Missing audio_path" }
-                    val file = resolveReadableLocalFile(audioPath, workspaceDir) ?: throw IllegalArgumentException("Audio file not found: $audioPath")
+                    val file = resolveReadableLocalFile(audioPath, workspaceDir, restrictPathsToWorkspace) ?: throw IllegalArgumentException("Audio file not found: $audioPath")
                     val lang = args.optString("language", "auto"); val rec = backend.transcribeAudio(file, language = lang, onProgress = onProgress)
                     AgentToolOutcome(observationText = "ASR (${rec.modelName}, ${String.format(Locale.US, "%.1fs", rec.elapsedSec)}):\n${rec.text.take(4000)}")
                 }
                 "scan_document_ocr" -> {
-                    val path = args.optString("image_path").ifBlank { contextImagePath.orEmpty() }; val file = resolveReadableLocalFile(path, workspaceDir) ?: throw IllegalArgumentException("请先在聊天输入框附带需要扫描的文档/表格图片")
+                    val path = args.optString("image_path").ifBlank { contextImagePath.orEmpty() }; val file = resolveReadableLocalFile(path, workspaceDir, restrictPathsToWorkspace) ?: throw IllegalArgumentException("请先在聊天输入框附带需要扫描的文档/表格图片")
                     val mode = OcrTaskMode.fromWire(args.optString("mode", OcrTaskMode.DocumentMarkdown.wire)); val rec = backend.recognizeDocument(file, mode = mode, onProgress = onProgress)
                     AgentToolOutcome(observationText = "OCR (${rec.modelName}, ${String.format(Locale.US, "%.1fs", rec.elapsedSec)}):\n${rec.content.take(4000)}")
                 }
@@ -230,9 +233,14 @@ object OmniAgentTools {
         }
     }
     private fun requireWorkspaceDir(workspaceDir: File?): File = workspaceDir ?: throw IllegalStateException("Workspace tools are not enabled for this session.")
-    private fun resolveReadableLocalFile(rawPath: String, workspaceDir: File?): File? {
+    private fun resolveReadableLocalFile(rawPath: String, workspaceDir: File?, restrictToWorkspace: Boolean = false): File? {
         val trimmed = rawPath.trim()
         if (trimmed.isEmpty()) return null
+        if (restrictToWorkspace) {
+            val root = workspaceDir ?: return null
+            val wsFile = runCatching { WorkspaceFileOps.resolveSafe(root, trimmed, allowRoot = false) }.getOrNull() ?: return null
+            return wsFile.takeIf { it.isFile }
+        }
         if (workspaceDir != null && !trimmed.startsWith("/")) {
             val wsFile = runCatching { WorkspaceFileOps.resolveSafe(workspaceDir, trimmed, allowRoot = false) }.getOrNull()
             if (wsFile != null && wsFile.isFile) return wsFile

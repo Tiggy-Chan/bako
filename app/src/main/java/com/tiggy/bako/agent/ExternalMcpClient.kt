@@ -2,6 +2,8 @@ package com.tiggy.bako.agent
 
 import android.content.Context
 import com.tiggy.bako.api.ParsedToolSpec
+import com.tiggy.bako.data.ResumableHttpDownloader
+import com.tiggy.bako.peer.BakoConnectUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -21,8 +23,10 @@ data class ExternalMcpServerConfig(val id: String, val name: String, val url: St
         require(name.isNotBlank()) { "MCP server name cannot be empty" }; val u = url.trim()
         val parsed = runCatching { URI(u) }.getOrNull() ?: throw IllegalArgumentException("Invalid MCP URL: $u"); val scheme = parsed.scheme?.lowercase(Locale.US).orEmpty()
         val host = parsed.host?.lowercase(Locale.US).orEmpty(); require(host.isNotBlank()) { "MCP URL must include a host" }
-        val isLocal = host == "127.0.0.1" || host == "localhost" || host.startsWith("192.168.") || host.startsWith("10.") || Regex("^172\\.(1[6-9]|2[0-9]|3[0-1])\\.").containsMatchIn(host)
-        require(scheme == "https" || (scheme == "http" && isLocal)) { "Remote MCP servers must use https:// (plain http:// is allowed only for loopback or LAN addresses)." }
+        require(parsed.userInfo == null) { "MCP URL must not embed credentials" }
+        require(scheme == "https" || (scheme == "http" && BakoConnectUri.isAllowedPeerHost(host, "http"))) {
+            "Remote MCP servers must use https:// (plain http:// is allowed only for loopback or LAN addresses)."
+        }
     }
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("url", url).put("enabled", enabled)
     companion object {
@@ -110,7 +114,7 @@ object ExternalMcpClient {
     }
     private fun postJsonRpc(url: String, bearerToken: String, sessionId: String?, body: JSONObject): Pair<Map<String, String>, JSONObject?> {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"; connectTimeout = 10_000; readTimeout = 45_000; doOutput = true; setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            requestMethod = "POST"; instanceFollowRedirects = false; connectTimeout = 10_000; readTimeout = 45_000; doOutput = true; setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Accept", "application/json, text/event-stream")
             if (bearerToken.isNotBlank()) setRequestProperty("Authorization", "Bearer $bearerToken")
             if (!sessionId.isNullOrBlank()) setRequestProperty("Mcp-Session-Id", sessionId)
@@ -118,7 +122,7 @@ object ExternalMcpClient {
         return try {
             conn.outputStream.use { it.write(body.toString().toByteArray(StandardCharsets.UTF_8)) }; val code = conn.responseCode; val respHeaders = mutableMapOf<String, String>()
             conn.headerFields.forEach { (k, v) -> if (k != null && v != null && v.isNotEmpty()) respHeaders[k.lowercase(Locale.US)] = v.first() }
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream; val raw = stream?.use { it.readBytes().toString(StandardCharsets.UTF_8) }.orEmpty().trim()
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream; val raw = stream?.use { ResumableHttpDownloader.readLimited(it, 4 * 1024 * 1024) }.orEmpty().trim()
             if (code !in 200..299) { throw IOException("MCP HTTP $code: ${raw.take(240)}") }
             if (raw.isEmpty() || code == 202 || code == 204) { return respHeaders to null }
             // Handle either direct application/json or text/event-stream response framing
