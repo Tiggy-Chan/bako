@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 data class McpHttpOutcome(val statusCode: Int, val jsonBody: String? = null, val extraHeaders: Map<String, String> = emptyMap(), val logDetail: String = "")
 
-class McpServerHandler(private val backend: LocalApiBackend, private val workspaceDirProvider: () -> File?, private val serverVersion: String = "0.2.5") {
+class McpServerHandler(private val backend: LocalApiBackend, private val workspaceDirProvider: () -> File?, private val serverVersion: String = "0.2.6") {
     private val sessions = ConcurrentHashMap<String, Long>()
     fun closeSession(sessionId: String?) { if (!sessionId.isNullOrBlank()) { sessions.remove(sessionId.trim()) } }
     suspend fun handlePost(request: HttpRequest): McpHttpOutcome {

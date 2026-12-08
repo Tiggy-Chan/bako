@@ -106,7 +106,7 @@ object ExternalMcpClient {
     }
     private fun initializeSession(server: ExternalMcpServerConfig, bearerToken: String): String? {
         val req = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "initialize").put("params", JSONObject() .put("protocolVersion", CLIENT_PROTOCOL) .put("capabilities", JSONObject())
-                .put("clientInfo", JSONObject().put("name", "bako-agent").put("version", "0.2.5")))
+                .put("clientInfo", JSONObject().put("name", "bako-agent").put("version", "0.2.6")))
         val (hdrs, _) = postJsonRpc(server.url, bearerToken, null, req); return hdrs["mcp-session-id"]
     }
     private fun sendInitializedNotification(server: ExternalMcpServerConfig, bearerToken: String, sessionId: String?) {

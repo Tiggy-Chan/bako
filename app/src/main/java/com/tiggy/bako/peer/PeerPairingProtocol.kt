@@ -13,7 +13,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.*
 
-data class PeerHostMetadata(val serverId: String = "bako-local", val deviceName: String = "Bako", val soc: String = "", val appVersion: String = "0.2.5")
+data class PeerHostMetadata(val serverId: String = "bako-local", val deviceName: String = "Bako", val soc: String = "", val appVersion: String = "0.2.6")
 
 data class PeerDeviceInfo(val serverId: String, val deviceName: String, val soc: String, val appVersion: String, val port: Int, val readyModelsCount: Int, val modalities: List<String>, val authRequired: Boolean,
     val pairingEnabled: Boolean = true, val apiVersion: Int = 1) {
