@@ -64,6 +64,42 @@
 
 ## v0.2.6 相比 v0.2.5 的核心跃升
 
+<table>
+  <tr>
+    <td align="center" width="22%">
+      <img src="docs/assets/showcase/demo-v026-tour-zh.gif" width="100%" alt="Bako v0.2.6 动态交互演示" /><br />
+      <strong>v0.2.6 动态实录</strong><br />
+      <sub>伙伴小屋 · 互联 · 本机 API</sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-companion-room-zh.png" width="100%" alt="伙伴小屋：Bako 娘全身立绘与互动" /><br />
+      <strong>伙伴小屋</strong><br />
+      <sub>Bako 娘 · 好感度 · 本机记忆</sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-pet-switcher-zh.png" width="100%" alt="角色切换器与社区 AI 娘角色包" /><br />
+      <strong>角色切换器</strong><br />
+      <sub>Bako 娘 · 社区角色 · 自制包</sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-local-api-mcp-zh.png" width="100%" alt="本机 API、MCP 接入与扫码配对二维码" /><br />
+      <strong>本机 API &amp; MCP</strong><br />
+      <sub>配对二维码 · <code>POST /mcp</code></sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-agent-workbench-zh.png" width="100%" alt="Omni Agent 多模态编排与 17 项本地工具" /><br />
+      <strong>Agent 工作台</strong><br />
+      <sub>17 项本地工具 · 离线/外脑</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/assets/showcase/ui-peer-connect-zh.png" width="22%" alt="远端运行设备切换器：mDNS 发现与 NFC 碰一碰/扫码配对" />
+  <br />
+  <sub><strong>零配置远端算力互联</strong> — 局域网 mDNS 自动发现、NFC 碰一碰与扫码一键切换「本机 / 远端设备」</sub>
+</p>
+
 - **标准 Streamable HTTP MCP 服务端（`POST /mcp`）与统一本机 API**：复用统一工具注册表对外暴露全部 8 种本地模态与沙盒工作区代码工具（并存 OpenAI `/v1/*` 与 Anthropic `/v1/messages` SSE），内置一行接入配置示例与 [`docs/skills/bako-local-multimodal/SKILL.md`](docs/skills/bako-local-multimodal/SKILL.md)，支持 `Origin` 跨站 CSRF 防护与可撤销对端 Token。
 - **零 PRoot 的 Agent-First 代码与多模态工作台**：内置沙盒工作区文件工具（`list_files`、`read_file`、`write_file`、`edit_file`、`grep_search`、`delete_file`）、删文件/高耗时模态内联审批卡、紧凑 Diff 卡片、离线 HTML/SVG/JS WebView 沙盒预览、`SKILL.md` 加载器、轻量化外部 HTTP MCP 客户端，以及支持流式思考与多轮 `tool_result` 的外部大脑（Anthropic / OpenAI 兼容 / Gemini）与一键离线切回本地 `Qwen4-35B-A3B`（1M 原生上下文）/ `Inkling-2-Mini`。
 - **Bako 远端设备零配置算力互联**：另一台零模型手机无需手输 IP/端口/Key，可通过 **mDNS 局域网自动发现**、**NFC 碰一碰（HCE Type 4 NDEF）** 或 **扫码 / `bako://connect` 口令** 一键直连主机 Bako，无缝使用主机全部 8 种模态，并支持顶部/侧栏「运行设备：本机 / 远端」切换与随时撤销授权。

@@ -64,6 +64,42 @@
 
 ## What's New in v0.2.6
 
+<table>
+  <tr>
+    <td align="center" width="22%">
+      <img src="docs/assets/showcase/demo-v026-tour-en.gif" width="100%" alt="Live Bako v0.2.6 interactive walkthrough" /><br />
+      <strong>v0.2.6 Live Tour</strong><br />
+      <sub>Companion Room · Peer · MCP</sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-companion-room-en.png" width="100%" alt="Companion Room with Bako-chan" /><br />
+      <strong>Companion Room</strong><br />
+      <sub>Bako-chan · Affinity · Memories</sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-pet-switcher-en.png" width="100%" alt="Character pack switcher" /><br />
+      <strong>Character Packs</strong><br />
+      <sub>Bako-chan · Community · DIY</sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-local-api-mcp-en.png" width="100%" alt="Local API, MCP snippets, and Peer Pairing QR Code" /><br />
+      <strong>Local API &amp; MCP</strong><br />
+      <sub>QR Pairing · <code>POST /mcp</code></sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-agent-workbench-en.png" width="100%" alt="Omni Agent Harness with 17 local tools" /><br />
+      <strong>Agent Workbench</strong><br />
+      <sub>17 Local Tools · Cloud/Offline</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/assets/showcase/ui-peer-connect-en.png" width="22%" alt="Compute Device Switcher with mDNS and NFC/QR pairing" />
+  <br />
+  <sub><strong>Zero-Config Peer Compute Switcher</strong> — mDNS LAN auto-discovery, NFC tap-to-pair, QR scan, and 1-tap Local / Remote switching</sub>
+</p>
+
 - **Streamable HTTP MCP Server (`POST /mcp`) & Unified Local API**: expose all 8 on-device modalities plus sandboxed workspace tools directly to external MCP clients (alongside OpenAI `/v1/*` and Anthropic `/v1/messages` SSE) with 1-line setup snippets, `Origin` CSRF protection, and revocable peer tokens. See [`docs/skills/bako-local-multimodal/SKILL.md`](docs/skills/bako-local-multimodal/SKILL.md).
 - **Agent-First Code & Multimodal Workbench (Zero PRoot)**: sandboxed workspace file tools (`list_files`, `read_file`, `write_file`, `edit_file`, `grep_search`, `delete_file`), inline approval cards for destructive/long-running actions, compact diffs, offline HTML/SVG/JS WebView sandbox preview, built-in `SKILL.md` loader, external HTTP MCP client, and streaming external providers (Anthropic / OpenAI Compatible / Gemini) with 1-tap offline switch back to local `Qwen4-35B-A3B` (1M native context) or `Inkling-2-Mini`.
 - **Zero-Config Remote Bako Device Sharing**: let a zero-model phone transparently invoke all 8 modalities on another Bako phone over LAN via **NsdManager mDNS auto-discovery**, **NFC tap-to-pair (HCE Type 4 NDEF)**, or **QR / `bako://connect`**, backed by revocable per-peer tokens and a quiet `Local / Remote` compute-target switcher.
