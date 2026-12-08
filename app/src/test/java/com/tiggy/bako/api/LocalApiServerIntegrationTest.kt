@@ -706,4 +706,219 @@ class LocalApiServerIntegrationTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    private fun httpWithHeaders(
+        port: Int,
+        method: String,
+        path: String,
+        headers: Map<String, String> = emptyMap(),
+        body: String? = null
+    ): Triple<Int, Map<String, String>, String> {
+        val conn = (URL("http://127.0.0.1:$port$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 5_000
+            readTimeout = 5_000
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
+            }
+        }
+        val code = conn.responseCode
+        val respHeaders = mutableMapOf<String, String>()
+        conn.headerFields.forEach { (k, v) ->
+            if (k != null && v != null && v.isNotEmpty()) {
+                respHeaders[k.lowercase()] = v.first()
+            }
+        }
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val resp = stream?.use { it.readBytes().toString(StandardCharsets.UTF_8) }.orEmpty()
+        conn.disconnect()
+        return Triple(code, respHeaders, resp)
+    }
+
+    @Test
+    fun servesStreamableHttpMcpProtocolAcrossAllModalitiesAndWorkspace() {
+        val tmpDir = createTempDir("local-api-mcp-test")
+        val wsDir = File(tmpDir, "workspace-demo").apply { mkdirs() }
+        val audioFixture = File(wsDir, "voice.wav").apply { writeBytes("RIFFFAKE".toByteArray()) }
+        val server = LocalApiServer(
+            backend = FakeBackend(tmpDir),
+            tempDir = tmpDir,
+            workspaceDirProvider = { wsDir }
+        )
+        try {
+            val token = "bako-mcp-secret"
+            val port = server.start(LocalApiConfig(port = 0, requireAuth = true, apiToken = token)).getOrThrow()
+            val auth = mapOf("Authorization" to "Bearer $token")
+
+            // Unauthorized MCP call is rejected when requireAuth=true
+            val (unauthCode, _, _) = httpWithHeaders(
+                port,
+                "POST",
+                "/mcp",
+                body = """{"jsonrpc":"2.0","id":0,"method":"ping"}"""
+            )
+            assertEquals(401, unauthCode)
+
+            // GET /mcp returns 405 Method Not Allowed with Allow header
+            val (getCode, getHdrs, _) = httpWithHeaders(port, "GET", "/mcp", auth)
+            assertEquals(405, getCode)
+            assertTrue(getHdrs["allow"].orEmpty().contains("POST"))
+
+            // 1. initialize
+            val (initCode, initHdrs, initBody) = httpWithHeaders(
+                port,
+                "POST",
+                "/mcp",
+                auth,
+                """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}"""
+            )
+            assertEquals(200, initCode)
+            val sessionId = initHdrs["mcp-session-id"].orEmpty()
+            assertTrue("Expected Mcp-Session-Id header", sessionId.startsWith("bako-mcp-"))
+            val initJson = JSONObject(initBody)
+            assertEquals("2.0", initJson.getString("jsonrpc"))
+            assertEquals(1, initJson.getInt("id"))
+            val initRes = initJson.getJSONObject("result")
+            assertEquals("2025-03-26", initRes.getString("protocolVersion"))
+            assertEquals("bako", initRes.getJSONObject("serverInfo").getString("name"))
+            assertTrue(initRes.getJSONObject("capabilities").has("tools"))
+
+            // 2. notifications/initialized -> 202 Accepted empty body
+            val (notifCode, _, notifBody) = httpWithHeaders(
+                port,
+                "POST",
+                "/mcp",
+                auth + ("Mcp-Session-Id" to sessionId),
+                """{"jsonrpc":"2.0","method":"notifications/initialized"}"""
+            )
+            assertEquals(202, notifCode)
+            assertEquals("", notifBody)
+
+            // 3. tools/list exposes all 8 local modalities + RAG + Decision + 6 workspace tools
+            val (listCode, _, listBody) = httpWithHeaders(
+                port,
+                "POST",
+                "/mcp",
+                auth + ("Mcp-Session-Id" to sessionId),
+                """{"jsonrpc":"2.0","id":2,"method":"tools/list"}"""
+            )
+            assertEquals(200, listCode)
+            val toolsArr = JSONObject(listBody).getJSONObject("result").getJSONArray("tools")
+            val toolNames = (0 until toolsArr.length()).map { toolsArr.getJSONObject(it).getString("name") }.toSet()
+            listOf(
+                "list_local_capabilities",
+                "generate_image",
+                "upscale_image",
+                "remove_background",
+                "synthesize_speech",
+                "transcribe_audio",
+                "scan_document_ocr",
+                "compose_music",
+                "generate_video",
+                "search_knowledge_base",
+                "run_decision_analysis",
+                "list_files",
+                "read_file",
+                "write_file",
+                "edit_file",
+                "grep_search",
+                "delete_file"
+            ).forEach { expected ->
+                assertTrue("Missing MCP tool '$expected' in $toolNames", expected in toolNames)
+            }
+
+            // 4. tools/call: list_local_capabilities
+            val (capCode, _, capBody) = httpWithHeaders(
+                port,
+                "POST",
+                "/mcp",
+                auth,
+                """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_local_capabilities","arguments":{}}}"""
+            )
+            assertEquals(200, capCode)
+            val capRes = JSONObject(capBody).getJSONObject("result")
+            assertEquals(false, capRes.getBoolean("isError"))
+            assertTrue(capRes.getJSONArray("content").getJSONObject(0).getString("text").contains("inkling2-mini"))
+
+            // 5. tools/call: transcribe_audio + run_decision_analysis + search_knowledge_base
+            val (asrCode, _, asrBody) = httpWithHeaders(
+                port,
+                "POST",
+                "/mcp",
+                auth,
+                JSONObject()
+                    .put("jsonrpc", "2.0")
+                    .put("id", 4)
+                    .put("method", "tools/call")
+                    .put("params", JSONObject().put("name", "transcribe_audio").put("arguments", JSONObject().put("audio_path", audioFixture.name)))
+                    .toString()
+            )
+            assertEquals(200, asrCode)
+            assertTrue(JSONObject(asrBody).getJSONObject("result").getJSONArray("content").getJSONObject(0).getString("text").contains("离线转写成功"))
+
+            val (decCode, _, decBody) = httpWithHeaders(
+                port,
+                "POST",
+                "/mcp",
+                auth,
+                """{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"run_decision_analysis","arguments":{"state":"Revenue up 40%","question":"Should we launch?"}}}"""
+            )
+            assertEquals(200, decCode)
+            assertTrue(JSONObject(decBody).getJSONObject("result").getJSONArray("content").getJSONObject(0).getString("text").contains("85.0%"))
+
+            // 6. tools/call: sandboxed workspace write -> read -> edit -> grep -> traversal rejection -> delete
+            val (wCode, _, wBody) = httpWithHeaders(
+                port,
+                "POST",
+                "/mcp",
+                auth,
+                """{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"write_file","arguments":{"path":"app.html","content":"<h1>Bako MCP</h1>\n"}}}"""
+            )
+            assertEquals(200, wCode)
+            val wRes = JSONObject(wBody).getJSONObject("result")
+            assertEquals(false, wRes.getBoolean("isError"))
+            assertEquals("text/html", wRes.getJSONObject("structuredContent").getJSONObject("artifact").getString("mime_type"))
+
+            val (eCode, _, eBody) = httpWithHeaders(
+                port,
+                "POST",
+                "/mcp",
+                auth,
+                """{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"edit_file","arguments":{"path":"app.html","target":"Bako MCP","replacement":"Bako Local Studio"}}}"""
+            )
+            assertEquals(200, eCode)
+            assertTrue(JSONObject(eBody).getJSONObject("result").getJSONObject("structuredContent").getString("diff").contains("+<h1>Bako Local Studio</h1>"))
+
+            val (travCode, _, travBody) = httpWithHeaders(
+                port,
+                "POST",
+                "/mcp",
+                auth,
+                """{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"read_file","arguments":{"path":"../escape.txt"}}}"""
+            )
+            assertEquals(200, travCode)
+            assertEquals(true, JSONObject(travBody).getJSONObject("result").getBoolean("isError"))
+
+            // 7. Unknown JSON-RPC method -> -32601
+            val (unkCode, _, unkBody) = httpWithHeaders(
+                port,
+                "POST",
+                "/mcp",
+                auth,
+                """{"jsonrpc":"2.0","id":9,"method":"resources/nonexistent"}"""
+            )
+            assertEquals(200, unkCode)
+            assertEquals(-32601, JSONObject(unkBody).getJSONObject("error").getInt("code"))
+
+            // 8. DELETE /mcp closes session -> 204
+            val (delCode, _, _) = httpWithHeaders(port, "DELETE", "/mcp", auth + ("Mcp-Session-Id" to sessionId))
+            assertEquals(204, delCode)
+        } finally {
+            server.stop()
+            tmpDir.deleteRecursively()
+        }
+    }
 }

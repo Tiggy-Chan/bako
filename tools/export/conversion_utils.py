@@ -1,7 +1,6 @@
 import os
 import subprocess
 
-
 def run_mnnconvert(args, output_path, reference_path=None):
     previous_mtime = os.stat(output_path).st_mtime_ns if os.path.exists(output_path) else None
     result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

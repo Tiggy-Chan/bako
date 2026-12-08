@@ -11,7 +11,12 @@ and remain **Copyright (c) 2026 Tiggy-Chan. All rights reserved.**:
 | :--- | :--- |
 | **Bako** name and legacy **Omni Pocket** brand name | Repository metadata, app display names, store listings |
 | **Bako Logo & Emblem** (frosted glass vessel + blue orb mark) | `docs/assets/logo.svg`, `docs/assets/logo-dark.svg`, `docs/assets/logo-mark.svg`, `docs/assets/logo.png`, `docs/assets/logo-dark.png`, and Android launcher icons under `app/src/main/res/mipmap-*/` and `app/src/main/res/drawable/` |
+| **Bako-chan Official Mascot & Sprites** (full-body portrait + 6-state chibi sprites) | `app/src/main/assets/pets/bako-chan/` (`portrait.webp`, `idle.webp`, `thinking.webp`, `working.webp`, `happy.webp`, `approval.webp`, `sleepy.webp`, `pet.json`) |
 | **Showcase Media & Community QR Assets** | `docs/assets/showcase/*`, `docs/assets/community-qr.jpg`, `docs/assets/donate-*.png/.jpg` |
+
+## Community Flavor Non-Commercial Character Packs
+
+Curated community AI-girl companion packs under `app/src/community/assets/pets/` are **strictly non-commercial**, bundled **only** in the `community` distribution flavor (physically excluded from `playStore`), and remain copyrighted by their respective original artists with required attribution listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and each pack's `pet.json`.
 
 ## Permitted Use of Assets
 

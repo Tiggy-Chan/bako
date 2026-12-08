@@ -12,4 +12,5 @@ __pycache__/
 .kotlin/
 app/src/main/jniLibs/
 app/src/main/assets/hexagon/
+app/src/community/assets/hexagon/
 dist/

@@ -5,13 +5,22 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Upper sphere rising out of the pocket (separated by clean negative-space curve) -->
+    <!-- Outer rounded crystal cube silhouette -->
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M38.24,46.65 A15.8,15.8 0 1,1 69.76,46.65 Q54,48.75 38.24,46.65 Z" />
+        android:pathData="M 49.05,31.35 Q 54.00,29.20 58.95,31.35 L 73.45,37.65 Q 78.40,39.80 78.40,45.20 L 78.40,62.80 Q 78.40,68.20 73.45,70.35 L 58.95,76.65 Q 54.00,78.80 49.05,76.65 L 34.55,70.35 Q 29.60,68.20 29.60,62.80 L 29.60,45.20 Q 29.60,39.80 34.55,37.65 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineJoin="round" />
 
-    <!-- Pocket silhouette -->
+    <!-- Subtle cube facet corner ticks preserving negative space around the orb -->
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M31,54.5 A5.5,5.5 0 0,1 36.5,49 Q54,51.6 71.5,49 A5.5,5.5 0 0,1 77,54.5 L77,60 A18.5,18.5 0 0,1 58.5,78.5 L49.5,78.5 A18.5,18.5 0 0,1 31,60 Z" />
+        android:pathData="M 32.0,40.9 L 41.2,44.9 M 76.0,40.9 L 66.8,44.9 M 54.0,76.8 L 54.0,69.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round" />
+
+    <!-- Suspended core orb -->
+    <path
+        android:pathData="M 54.00,44.20 A 10.60,10.60 0 1,0 54.00,65.40 A 10.60,10.60 0 1,0 54.00,44.20 Z"
+        android:fillColor="#FFFFFFFF" />
 </vector>

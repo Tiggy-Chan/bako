@@ -1,9 +1,9 @@
 package com.tiggy.bako.engine
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
@@ -26,91 +26,42 @@ class LocalLlamaChatEngine : AutoCloseable {
         private set
     @Volatile var hasVisionLoaded: Boolean = false
         private set
-
-    suspend fun load(
-        modelFile: File,
-        modelKey: String,
-        threads: Int,
-        contextTokens: Int,
-        kvPrecision: KvCachePrecision = KvCachePrecision.Fp16,
-        backend: GgufComputeBackend = GgufComputeBackend.Auto,
-        mmprojFile: File? = null
-    ): String? =
+    suspend fun load(modelFile: File, modelKey: String, threads: Int, contextTokens: Int, kvPrecision: KvCachePrecision = KvCachePrecision.Fp16,
+        backend: GgufComputeBackend = GgufComputeBackend.Auto, mmprojFile: File? = null): String? =
         execution.withLock {
             withContext(Dispatchers.Default) {
-                val mmprojPath = mmprojFile?.takeIf { it.isFile }?.absolutePath.orEmpty()
-                val effectiveKey = "$modelKey:$mmprojPath:$threads:$contextTokens:${kvPrecision.nativeMode}:${backend.nativeCode}"
+                val mmprojPath = mmprojFile?.takeIf { it.isFile }?.absolutePath.orEmpty(); val effectiveKey = "$modelKey:$mmprojPath:$threads:$contextTokens:${kvPrecision.nativeMode}:${backend.nativeCode}"
                 if (handle != 0L && loadedKey == effectiveKey) return@withContext null
-                replaceHandle(0L)
-                val created = nativeCreate()
-                check(created != 0L) { "无法创建 GGUF 对话会话" }
-                replaceHandle(created)
-                val error = lifecycle.read {
-                    nativeLoad(created, modelFile.absolutePath, mmprojPath, threads, contextTokens, kvPrecision.nativeMode, backend.nativeCode)
-                }
+                replaceHandle(0L); val created = nativeCreate(); check(created != 0L) { "无法创建 GGUF 对话会话" }; replaceHandle(created)
+                val error = lifecycle.read { nativeLoad(created, modelFile.absolutePath, mmprojPath, threads, contextTokens, kvPrecision.nativeMode, backend.nativeCode) }
                 if (error != null) {
                     replaceHandle(0L)
                 } else {
-                    loadedKey = effectiveKey
-                    effectiveContextTokens = lifecycle.read { if (handle != 0L) nativeEffectiveContext(handle) else 0 }
+                    loadedKey = effectiveKey; effectiveContextTokens = lifecycle.read { if (handle != 0L) nativeEffectiveContext(handle) else 0 }
                     modelTrainContextTokens = lifecycle.read { if (handle != 0L) nativeTrainContext(handle) else 0 }
-                    activeBackendLabel = lifecycle.read { if (handle != 0L) nativeActiveBackendLabel(handle).orEmpty() else "" }
-                    hasVisionLoaded = lifecycle.read { if (handle != 0L) nativeHasVision(handle) else false }
+                    activeBackendLabel = lifecycle.read { if (handle != 0L) nativeActiveBackendLabel(handle).orEmpty() else "" }; hasVisionLoaded = lifecycle.read { if (handle != 0L) nativeHasVision(handle) else false }
                 }
                 error
             }
         }
-
     private fun replaceHandle(next: Long) = lifecycle.write {
-        val previous = handle
-        handle = next
-        loadedKey = null
-        if (next == 0L) {
-            effectiveContextTokens = 0
-            modelTrainContextTokens = 0
-            activeBackendLabel = ""
-            hasVisionLoaded = false
-        }
+        val previous = handle; handle = next; loadedKey = null
+        if (next == 0L) { effectiveContextTokens = 0; modelTrainContextTokens = 0; activeBackendLabel = ""; hasVisionLoaded = false }
         if (previous != next) nativeDestroy(previous)
     }
-
-    suspend fun generate(
-        conversationId: String,
-        messages: List<Pair<String, String>>,
-        maxNewTokens: Int,
-        thinking: Boolean,
-        sampling: ChatSamplingParams = ChatSamplingParams(),
-        imagePaths: List<String> = emptyList(),
-        reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking),
-        thinkingBudgetTokens: Int = 0,
-        callback: LlmStreamCallback
-    ): NativeLlmResult = execution.withLock {
+    suspend fun generate(conversationId: String, messages: List<Pair<String, String>>, maxNewTokens: Int, thinking: Boolean, sampling: ChatSamplingParams = ChatSamplingParams(), imagePaths: List<String> = emptyList(),
+        reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking), thinkingBudgetTokens: Int = 0, callback: LlmStreamCallback): NativeLlmResult = execution.withLock {
         withContext(Dispatchers.Default) {
             lifecycle.readLock().lock()
             try {
-                val current = handle
-                check(current != 0L) { "GGUF 模型尚未加载" }
-                nativeGenerate(
-                    current,
-                    conversationId,
-                    messages.map { it.first }.toTypedArray(),
-                    messages.map { it.second }.toTypedArray(),
-                    imagePaths.toTypedArray(),
-                    maxNewTokens,
-                    reasoningEffort.nativeCode,
-                    thinkingBudgetTokens,
-                    sampling.temperature,
-                    sampling.topP,
-                    sampling.topK,
-                    sampling.repeatPenalty,
-                    callback
-                )
+                val current = handle; check(current != 0L) { "GGUF 模型尚未加载" }
+                nativeGenerate(current, conversationId, messages.map { it.first }.toTypedArray(), messages.map { it.second }.toTypedArray(), imagePaths.toTypedArray(), maxNewTokens,
+                    reasoningEffort.nativeCode, thinkingBudgetTokens, sampling.temperature, sampling.topP, sampling.topK, sampling.repeatPenalty, callback)
             } finally {
                 lifecycle.readLock().unlock()
             }
         }
     }
-
     fun cancel() {
         lifecycle.readLock().lock()
         try {
@@ -119,57 +70,29 @@ class LocalLlamaChatEngine : AutoCloseable {
             lifecycle.readLock().unlock()
         }
     }
-
-    suspend fun unload() = execution.withLock {
-        withContext(Dispatchers.IO) { close() }
-    }
-
+    suspend fun unload() = execution.withLock { withContext(Dispatchers.IO) { close() } }
     override fun close() = replaceHandle(0L)
-
     companion object {
         init { System.loadLibrary("omni_decision") }
-
-        private val failedBackends: MutableSet<GgufComputeBackend> =
-            java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
-
+        private val failedBackends: MutableSet<GgufComputeBackend> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
         /**
          * Remembers a GPU/NPU backend that failed at load or first-decode (e.g. Adreno Vulkan shader
          * link error) for the remainder of the process so we never re-initialize a poisoned driver
          * and keep the working CPU model warm in memory across consecutive turns/API requests.
          */
-        fun recordFailedBackend(backend: GgufComputeBackend) {
-            if (backend != GgufComputeBackend.Cpu && backend != GgufComputeBackend.Auto) {
-                failedBackends.add(backend)
-            }
-        }
-
-        fun resolveEffectiveBackend(requested: GgufComputeBackend): GgufComputeBackend =
-            if (requested in failedBackends) GgufComputeBackend.Cpu else requested
-
-        fun configureCacheDir(cacheDir: File) {
-            runCatching {
-                cacheDir.mkdirs()
-                nativeSetCacheDir(cacheDir.absolutePath)
-            }
-        }
-
-        fun configureKvCacheDir(cacheDir: File) {
-            runCatching {
-                cacheDir.mkdirs()
-                nativeSetKvCacheDir(cacheDir.absolutePath)
-            }
-        }
-
+        fun recordFailedBackend(backend: GgufComputeBackend) { if (backend != GgufComputeBackend.Cpu && backend != GgufComputeBackend.Auto) { failedBackends.add(backend) } }
+        fun resolveEffectiveBackend(requested: GgufComputeBackend): GgufComputeBackend = if (requested in failedBackends) GgufComputeBackend.Cpu else requested
+        fun configureCacheDir(cacheDir: File) { runCatching { cacheDir.mkdirs(); nativeSetCacheDir(cacheDir.absolutePath) } }
+        fun configureKvCacheDir(cacheDir: File) { runCatching { cacheDir.mkdirs(); nativeSetKvCacheDir(cacheDir.absolutePath) } }
         /**
          * Extracts bundled Qualcomm Hexagon DSP skels (`assets/hexagon/libggml-htp-v*.so`) to a
          * private readable directory and sets `ADSP_LIBRARY_PATH` + `GGML_HEXAGON_POWER_MODE`
          * before backend initialization. Safe no-op if no skels are packaged in the APK.
          */
         fun configureHexagonSkels(context: android.content.Context, powerMode: String = "balanced") {
+            if (!com.tiggy.bako.BuildConfig.ENABLE_HEXAGON_NPU) return
             runCatching {
-                val assetManager = context.assets
-                val skelFiles = assetManager.list("hexagon").orEmpty()
-                    .filter { it.startsWith("libggml-htp-") && it.endsWith(".so") }
+                val assetManager = context.assets; val skelFiles = assetManager.list("hexagon").orEmpty().filter { it.startsWith("libggml-htp-") && it.endsWith(".so") }
                 if (skelFiles.isEmpty()) return
                 val outDir = File(context.filesDir, "hexagon-skels").apply { mkdirs() }
                 for (name in skelFiles) {
@@ -177,8 +100,7 @@ class LocalLlamaChatEngine : AutoCloseable {
                     assetManager.open("hexagon/$name").use { input ->
                         val bytes = input.readBytes()
                         if (!dest.isFile || dest.length() != bytes.size.toLong()) {
-                            val tmp = File(outDir, "$name.tmp")
-                            tmp.writeBytes(bytes)
+                            val tmp = File(outDir, "$name.tmp"); tmp.writeBytes(bytes)
                             if (dest.exists()) dest.delete()
                             tmp.renameTo(dest)
                         }
@@ -187,33 +109,21 @@ class LocalLlamaChatEngine : AutoCloseable {
                 nativeConfigureHexagon(outDir.absolutePath, powerMode)
             }
         }
-
-        fun probeBackends(): GgufBackendCapabilities =
-            runCatching { nativeProbeBackends() }.getOrNull() ?: GgufBackendCapabilities()
-
+        fun probeBackends(): GgufBackendCapabilities = runCatching { nativeProbeBackends() }.getOrNull() ?: GgufBackendCapabilities()
         fun hasGpuBackend(): Boolean = runCatching { nativeHasGpuBackend() }.getOrDefault(false)
-
         fun gpuDeviceName(): String = runCatching { nativeGpuDeviceName().orEmpty() }.getOrDefault("")
-
         @JvmStatic private external fun nativeSetCacheDir(cacheDir: String)
         @JvmStatic private external fun nativeSetKvCacheDir(cacheDir: String)
         @JvmStatic private external fun nativeConfigureHexagon(skelDir: String, powerMode: String)
-        @JvmStatic private external fun nativeProbeBackends(): GgufBackendCapabilities?
-        @JvmStatic private external fun nativeHasGpuBackend(): Boolean
-        @JvmStatic private external fun nativeGpuDeviceName(): String?
-        @JvmStatic private external fun nativeCreate(): Long
-        @JvmStatic private external fun nativeLoad(
-            handle: Long, modelPath: String, mmprojPath: String, threads: Int, contextTokens: Int, kvQuantMode: Int, backendPref: Int
-        ): String?
+        @JvmStatic private external fun nativeProbeBackends(): GgufBackendCapabilities? @JvmStatic private external fun nativeHasGpuBackend(): Boolean
+        @JvmStatic private external fun nativeGpuDeviceName(): String? @JvmStatic private external fun nativeCreate(): Long
+        @JvmStatic private external fun nativeLoad(handle: Long, modelPath: String, mmprojPath: String, threads: Int, contextTokens: Int, kvQuantMode: Int, backendPref: Int): String?
         @JvmStatic private external fun nativeHasVision(handle: Long): Boolean
         @JvmStatic private external fun nativeEffectiveContext(handle: Long): Int
         @JvmStatic private external fun nativeTrainContext(handle: Long): Int
         @JvmStatic private external fun nativeActiveBackendLabel(handle: Long): String?
-        @JvmStatic private external fun nativeGenerate(
-            handle: Long, conversationId: String, roles: Array<String>, contents: Array<String>,
-            imagePaths: Array<String>, maxNewTokens: Int, reasoningEffort: Int, thinkingBudgetTokens: Int,
-            temperature: Float, topP: Float, topK: Int, repeatPenalty: Float, callback: LlmStreamCallback
-        ): NativeLlmResult
+        @JvmStatic private external fun nativeGenerate(handle: Long, conversationId: String, roles: Array<String>, contents: Array<String>,
+            imagePaths: Array<String>, maxNewTokens: Int, reasoningEffort: Int, thinkingBudgetTokens: Int, temperature: Float, topP: Float, topK: Int, repeatPenalty: Float, callback: LlmStreamCallback): NativeLlmResult
         @JvmStatic private external fun nativeCancel(handle: Long)
         @JvmStatic private external fun nativeDestroy(handle: Long)
     }

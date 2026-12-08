@@ -4,10 +4,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-
 import numpy as np
 from gguf import constants
-
 from elephant_convert import (
     Replacement,
     activate,
@@ -19,14 +17,11 @@ from elephant_convert import (
     validate_structure,
 )
 
-
 def tensor(name, shape, kind=constants.GGMLQuantizationType.F32, data=None):
     return SimpleNamespace(name=name, shape=shape, tensor_type=kind, data=data)
 
-
 def operation(name, kind, **kwargs):
     return {"name": name, "type": kind, "main": {}, **kwargs}
-
 
 class ElephantMappingTest(unittest.TestCase):
     def graph(self):
@@ -50,7 +45,6 @@ class ElephantMappingTest(unittest.TestCase):
         ops[10]["main"] = {"dataType": "DT_FLOAT", "dims": [8192, 1, 4], "float32s": [0.0]}
         ops[12]["main"] = {"dataType": "DT_FLOAT", "float32s": [0.0] * 32}
         return {"oplists": ops}
-
     def test_all_parameter_categories_map_exactly_once(self):
         expected = {
             "blk.0.attn_qkv.weight", "blk.0.ffn_gate.weight", "output.weight",
@@ -61,7 +55,6 @@ class ElephantMappingTest(unittest.TestCase):
         plan = build_parameter_plan(self.graph(), expected)
         self.assertEqual(expected, {item.tensor_name for item in plan})
         self.assertEqual(len(expected), len(plan))
-
     def test_unexpected_or_missing_tensor_is_fatal(self):
         graph = self.graph()
         expected = {item.tensor_name for item in build_parameter_plan(graph)}
@@ -69,18 +62,15 @@ class ElephantMappingTest(unittest.TestCase):
             build_parameter_plan(graph, expected | {"unexpected.weight"})
         with self.assertRaisesRegex(ValueError, "tensor coverage mismatch"):
             build_parameter_plan(graph, expected - {"token_embd.weight"})
-
     def test_unknown_large_constant_is_fatal(self):
         graph = self.graph()
         graph["oplists"].append(operation("untrained_looking_but_unknown", "Const"))
         graph["oplists"][-1]["main"] = {"dataType": "DT_FLOAT", "float32s": [0.0] * 32}
         with self.assertRaisesRegex(ValueError, "unmapped learned constant"):
             build_parameter_plan(graph)
-
     def test_structure_rejects_wrong_graph(self):
         with self.assertRaisesRegex(ValueError, "LinearAttention count"):
             validate_structure({"oplists": []}, {}, {})
-
     def test_softplus_chain_uses_native_bnll(self):
         exp = operation("exp", "UnaryOp", inputIndexes=[0], outputIndexes=[2])
         exp["main"] = {"opType": "EXP", "T": "DT_INVALID"}
@@ -95,13 +85,11 @@ class ElephantMappingTest(unittest.TestCase):
         self.assertEqual(1, fold_softplus(graph))
         self.assertEqual([0], log["inputIndexes"])
         self.assertEqual({"opType": "BNLL", "T": "DT_FLOAT"}, log["main"])
-
     def test_gguf_tiled_head_order_is_explicit(self):
         graph = {"oplists": [operation("gdn", "LinearAttention")]}
         graph["oplists"][0]["main"] = {"attn_type": "gated_delta_rule"}
         self.assertEqual(1, set_tiled_head_order(graph))
         self.assertEqual("gated_delta_rule_tiled", graph["oplists"][0]["main"]["attn_type"])
-
     def test_decay_preserves_gguf_negative_exponential(self):
         replacement = next(item for item in build_parameter_plan(self.graph())
                            if item.tensor_name == "blk.0.ssm_a")
@@ -109,11 +97,9 @@ class ElephantMappingTest(unittest.TestCase):
         source = tensor("blk.0.ssm_a", (2,), data=np.array([-0.07021102, -0.00892633], dtype=np.float32))
         values = tensor_values(source, replacement.transform, [2])
         np.testing.assert_array_equal(values, source.data)
-
     def test_recurrent_convolution_keeps_mnn_layout(self):
         source = tensor("blk.0.ssm_conv1d.weight", (4, 2), data=np.arange(8, dtype=np.float32))
         self.assertEqual(list(range(8)), tensor_values(source, "const", [2, 1, 4]))
-
     def test_linear_shape_mismatch_is_fatal(self):
         graph = {"oplists": [{
             "name": "/layers.0/self_attn/q_proj/Linear", "type": "Convolution",
@@ -124,7 +110,6 @@ class ElephantMappingTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, self.assertRaisesRegex(ValueError, "shape mismatch"):
             with open(Path(directory) / "weight", "wb") as output:
                 apply_replacement(replacement, graph, {source.name: source}, output, 0, {})
-
     def convert_embedding(self, source):
         replacement = Replacement(None, source.name, "embedding")
         config = {}
@@ -133,7 +118,6 @@ class ElephantMappingTest(unittest.TestCase):
             with open(path, "wb") as output:
                 apply_replacement(replacement, {"oplists": []}, {source.name: source}, output, 0, config)
             return path.read_bytes(), config
-
     def test_q4k_embedding_preserves_gguf_weight_order(self):
         data = np.zeros((1, 144), dtype=np.uint8)
         data[0, :4] = [0, 60, 0, 0]
@@ -158,7 +142,6 @@ class ElephantMappingTest(unittest.TestCase):
         self.assertEqual(4, tie["quant_bit"])
         self.assertEqual(32, tie["quant_block"])
         np.testing.assert_array_equal(np.asarray(expected, dtype=np.float32), np.asarray(actual, dtype=np.float32))
-
     def test_q4_0_embedding_preserves_gguf_weight_order(self):
         data = np.zeros((1, 18), dtype=np.uint8)
         data[0, :2] = [0, 60]
@@ -173,7 +156,6 @@ class ElephantMappingTest(unittest.TestCase):
         expected[::2] = np.arange(16)
         expected[1::2] = 0
         np.testing.assert_array_equal(expected, actual)
-
     def test_q8_0_embedding_preserves_gguf_weight_order(self):
         data = np.zeros((1, 34), dtype=np.uint8)
         data[0, :2] = [0, 60]
@@ -183,7 +165,6 @@ class ElephantMappingTest(unittest.TestCase):
         tie = config["tie_embeddings"]
         values = np.frombuffer(content[tie["weight_offset"]:tie["weight_offset"] + 32], dtype=np.uint8)
         np.testing.assert_array_equal(np.arange(32), values.astype(np.int16) - 128)
-
     def test_q6k_embedding_is_rejected_instead_of_misdecoding(self):
         source = tensor("token_embd.weight", (256, 1), constants.GGMLQuantizationType.Q6_K,
                         np.zeros((1, 210), dtype=np.uint8))
@@ -192,7 +173,6 @@ class ElephantMappingTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unsupported embedding quantization"):
                     apply_replacement(Replacement(None, source.name, "embedding"),
                                       {"oplists": []}, {source.name: source}, output, 0, {})
-
 
 class ElephantActivationTest(unittest.TestCase):
     def test_failed_activation_restores_previous_model(self):
@@ -205,19 +185,15 @@ class ElephantActivationTest(unittest.TestCase):
             (staging / "new").write_text("new")
             (output / "old").write_text("old")
             original_replace = os.replace
-
             def fail_activation(src, dst):
                 if Path(src) == staging:
                     raise OSError("simulated activation failure")
                 return original_replace(src, dst)
-
             with patch("elephant_convert.os.replace", side_effect=fail_activation):
                 with self.assertRaisesRegex(OSError, "simulated"):
                     activate(staging, output)
             self.assertEqual("old", (output / "old").read_text())
             self.assertTrue(staging.exists())
             self.assertFalse((root / ".elephant-1.backup").exists())
-
-
 if __name__ == "__main__":
     unittest.main()

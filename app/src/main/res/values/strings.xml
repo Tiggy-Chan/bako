@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Bako</string>
-    <string name="nav_workspaces">Workspaces</string>
     <string name="nav_chat">Chat</string>
     <string name="nav_decision">Decision</string>
     <string name="nav_image">Image</string>
@@ -12,7 +11,6 @@
     <string name="nav_settings">Settings</string>
     <string name="nav_about">About</string>
     <string name="sidebar_new_chat">New chat</string>
-    <string name="sidebar_recent_chats">Recent chats</string>
     <string name="sidebar_chat_actions">Conversation actions</string>
     <string name="sidebar_rename_title">Rename</string>
     <string name="sidebar_delete_chat_title">Delete this conversation?</string>
@@ -601,7 +599,6 @@
     <string name="chat_doc_reading">Reading document…</string>
     <string name="chat_doc_summarize">Summarize</string>
     <string name="chat_doc_keypoints">Key points</string>
-    <string name="chat_doc_ask_placeholder">Ask about this document</string>
     <string name="chat_doc_remove">Remove document</string>
     <string name="chat_doc_chars_fmt">%1$d chars extracted</string>
     <string name="chat_doc_scanned_pdf_warn">No extractable text found (possibly a scanned PDF)</string>
@@ -747,7 +744,6 @@
     <string name="voice_pick_ref">Reference</string>
     <string name="voice_ref_decoding">Decoding reference audio…</string>
     <string name="voice_ref_selected_fmt">Reference: %1$s</string>
-    <string name="voice_ref_pick_hint">Tap to pick a 3–15s reference audio (WAV / MP3 / M4A)</string>
     <string name="voice_ref_text_optional">Reference transcript (optional, improves cloning)</string>
     <string name="voice_ref_text_required">Reference transcript (required for this model)</string>
     <string name="voice_ref_text_hint">Type the exact words spoken in the reference clip</string>
@@ -1049,4 +1045,98 @@
     <string name="agent_chip_cloud">Cloud</string>
     <string name="agent_trace_header_fmt">Local tool calls (%1$d)</string>
     <string name="agent_manage_providers">Configure providers in Settings → Agent</string>
+
+    <string name="peer_nfc_hce_desc">Bako Tap-to-Pair</string>
+    <string name="peer_sheet_title">Compute Device</string>
+    <string name="peer_sheet_subtitle">Switch between on-device inference and a paired Bako phone on your LAN. Zero local models required when using a remote Bako peer.</string>
+    <string name="peer_section_active">Execution Target</string>
+    <string name="peer_local_device">This Phone (Local)</string>
+    <string name="peer_local_device_desc">Run models directly on this device</string>
+    <string name="peer_section_saved">Paired Bako Devices</string>
+    <string name="peer_section_nearby">Nearby Bako Devices (LAN)</string>
+    <string name="peer_nearby_empty">Searching for nearby Bako devices with LAN API enabled…</string>
+    <string name="peer_section_manual">Tap / QR / Connect Link</string>
+    <string name="peer_nfc_qr_hint">Tap phones back-to-back via NFC, scan the QR code from another Bako phone, or paste a bako://connect link below.</string>
+    <string name="peer_manual_input_label">Connect link or LAN IP:Port</string>
+    <string name="peer_connect_action">Connect</string>
+    <string name="peer_pairing_requesting">Connecting to %1$s…</string>
+    <string name="peer_pairing_waiting_approval">Waiting for %1$s owner to tap Allow…</string>
+    <string name="peer_pairing_connected">Connected to %1$s</string>
+    <string name="peer_sidebar_label">Compute</string>
+    <string name="peer_sidebar_local">Local</string>
+    <string name="peer_sidebar_remote_fmt">Remote · %1$s</string>
+    <string name="peer_host_section_title">Bako Device Pairing (Tap / QR)</string>
+    <string name="peer_host_enable_lan_hint">Turn on Local API and Allow LAN access above to broadcast via mDNS, NFC tap-to-pair, and pairing QR code.</string>
+    <string name="peer_host_ready_hint">mDNS auto-discovery and NFC tap-to-pair are active on this LAN.</string>
+    <string name="peer_host_code_fmt">One-time pair code: %1$s</string>
+    <string name="peer_host_refresh_code">Refresh Code</string>
+    <string name="peer_host_copy_link">Copy Link</string>
+    <string name="peer_host_authorized_list">Authorized Devices (%1$d)</string>
+    <string name="peer_host_revoke">Revoke</string>
+    <string name="peer_approve_dialog_title">Pairing Request</string>
+    <string name="peer_approve_dialog_body">%1$s (%2$s) wants to use this phone\'s local Bako inference engines. You can revoke access anytime.</string>
+    <string name="peer_approve_allow">Allow</string>
+    <string name="peer_approve_deny">Deny</string>
+    <string name="peer_incoming_uri_title">Connect to Bako Device</string>
+    <string name="peer_incoming_uri_body">Pair with %1$s (%2$s:%3$d) to run multimodal inference remotely?</string>
+
+    <string name="pet_settings_section">Companion &amp; Pet</string>
+    <string name="pet_settings_title">Companion Pet Settings</string>
+    <string name="pet_status_shown">Visible in Chat</string>
+    <string name="pet_status_hidden">Hidden</string>
+    <string name="pet_picker_title">Choose Companion</string>
+    <string name="pet_menu_switch">Switch Character</string>
+    <string name="pet_menu_snooze_1h">Hide for 1 Hour</string>
+    <string name="pet_menu_settings">Pet Settings</string>
+    <string name="pet_enable_in_app">Show In-App Pet</string>
+    <string name="pet_enable_in_app_desc">Display your companion above the Chat composer with live status cues</string>
+    <string name="pet_snoozed_notice">Companion is currently snoozed</string>
+    <string name="pet_wake_now">Show Now</string>
+    <string name="pet_active_character">Current Character</string>
+    <string name="pet_scale_label" formatted="false">Pet Size (50%–300%)</string>
+    <string name="pet_quiet_mode">Quiet Mode</string>
+    <string name="pet_quiet_mode_desc">Hide casual chat bubbles while keeping tool-approval alerts</string>
+    <string name="pet_persona_enable">Apply Character Persona Prompt</string>
+    <string name="pet_persona_enable_desc">Append this character\'s personality to Chat\'s System Prompt</string>
+    <string name="pet_persona_prompt_label">%1$s Persona System Prompt</string>
+    <string name="pet_reset_default">Reset</string>
+    <string name="pet_voice_binding_title">Local Ming-3 TTS Voice Binding</string>
+    <string name="pet_voice_test">Test Voice</string>
+    <string name="pet_import_zip">Import .zip Pack</string>
+    <string name="pet_diy_create">DIY Local Pet</string>
+    <string name="pet_playstore_pack_hint">Store edition bundles Bako-chan only. Import any standard .zip companion pack or generate your own offline with local Image + BiRefNet cutout.</string>
+    <string name="pet_community_attribution_note">Community AI-girl packs are strictly non-commercial community fan-art (credits: ZipZipPipe, 上善无形 CC BY-NC-SA 4.0; see About → Notices).</string>
+    <string name="pet_diy_dialog_title">Create Companion Locally</string>
+    <string name="pet_diy_dialog_desc">Generate a full-body chibi character with Bako\'s local Image engine and cut out a transparent background via BiRefNet-lite automatically.</string>
+    <string name="pet_diy_name_label">Character Name</string>
+    <string name="pet_diy_visual_label">Appearance Prompt</string>
+    <string name="pet_diy_persona_label">Persona System Prompt (Optional)</string>
+    <string name="pet_diy_start">Generate</string>
+
+    <string name="pet_overlay_section">System Floating Pet (Outside App)</string>
+    <string name="pet_overlay_enable">Enable Floating Overlay Pet</string>
+    <string name="pet_overlay_enable_desc">Off by default. Snaps to screen edge when Bako runs in background (Wan2.2, YuE2, Agent, or tool approvals) and hides automatically while Bako is open.</string>
+    <string name="pet_overlay_grant_btn">Grant Overlay</string>
+    <string name="pet_overlay_app_info_btn">App Info</string>
+    <string name="pet_overlay_mode_active">Show When Active</string>
+    <string name="pet_overlay_mode_always">Always Show</string>
+    <string name="pet_overlay_hidden_today">Floating pet is hidden for today</string>
+
+    <string name="nav_companion_room">Companion</string>
+    <string name="mode_desc_companion_room">Interactive portrait stage, local memories &amp; voice chat</string>
+    <string name="widget_companion_desc">Shows your Bako companion status and latest quote; tap to open Companion Room.</string>
+    <string name="room_auto_tts_toggle">Auto Voice Read-Aloud</string>
+    <string name="room_memories_title">Things She Remembers</string>
+    <string name="room_memories_short">Memories</string>
+    <string name="room_memories_sheet_title">What %1$s Remembers</string>
+    <string name="room_memories_desc">Stored strictly on this device. Added notes help your companion remember your preferences in chat.</string>
+    <string name="room_memories_empty">No local notes yet. Add a preference or fact above.</string>
+    <string name="room_memory_edit_title">Edit Note</string>
+    <string name="room_prop_tea">Offer Tea</string>
+    <string name="room_transcript_title">Conversation (%1$d)</string>
+    <string name="room_transcript_empty">No messages yet. Say hello below.</string>
+    <string name="room_open_drawer">History (%1$d)</string>
+    <string name="room_expand_full">Full Screen</string>
+    <string name="room_collapse_drawer">Back to Stage</string>
+    <string name="room_input_placeholder">Talk to %1$s…</string>
 </resources>

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Bako</string>
-    <string name="nav_workspaces">工作区</string>
     <string name="nav_chat">对话</string>
     <string name="nav_decision">决策</string>
     <string name="nav_image">图像</string>
@@ -12,7 +11,6 @@
     <string name="nav_settings">设置</string>
     <string name="nav_about">关于</string>
     <string name="sidebar_new_chat">新对话</string>
-    <string name="sidebar_recent_chats">最近对话</string>
     <string name="sidebar_chat_actions">对话操作</string>
     <string name="sidebar_rename_title">重命名</string>
     <string name="sidebar_delete_chat_title">删除这个对话？</string>
@@ -601,7 +599,6 @@
     <string name="chat_doc_reading">正在解析文档…</string>
     <string name="chat_doc_summarize">生成摘要</string>
     <string name="chat_doc_keypoints">提炼要点</string>
-    <string name="chat_doc_ask_placeholder">围绕此文档提问</string>
     <string name="chat_doc_remove">移除文档</string>
     <string name="chat_doc_chars_fmt">已提取 %1$d 字</string>
     <string name="chat_doc_scanned_pdf_warn">未提取到文字（可能是扫描版 PDF）</string>
@@ -747,7 +744,6 @@
     <string name="voice_pick_ref">参考音</string>
     <string name="voice_ref_decoding">正在解码参考音频…</string>
     <string name="voice_ref_selected_fmt">参考音色：%1$s</string>
-    <string name="voice_ref_pick_hint">点击选择 3–15 秒清晰人声（WAV / MP3 / M4A）</string>
     <string name="voice_ref_text_optional">参考音频字幕（可选，填写可显著提升克隆还原度）</string>
     <string name="voice_ref_text_required">参考音频字幕（当前模型克隆模式必填）</string>
     <string name="voice_ref_text_hint">输入参考录音中实际说出的文字内容</string>
@@ -1049,4 +1045,98 @@
     <string name="agent_chip_cloud">云端</string>
     <string name="agent_trace_header_fmt">本机工具调用（%1$d 步）</string>
     <string name="agent_manage_providers">前往「设置 → Agent」管理外部模型</string>
+
+    <string name="peer_nfc_hce_desc">Bako 碰一碰配对</string>
+    <string name="peer_sheet_title">运行设备</string>
+    <string name="peer_sheet_subtitle">在本机算力与局域网内的远端 Bako 手机之间一键切换。切到远端设备后，即使本机未下载任何模型也可无缝使用全部模态。</string>
+    <string name="peer_section_active">当前执行端</string>
+    <string name="peer_local_device">本机</string>
+    <string name="peer_local_device_desc">在本台手机上直接运行本地模型</string>
+    <string name="peer_section_saved">已配对的远端 Bako 设备</string>
+    <string name="peer_section_nearby">附近 Bako 设备（局域网自动发现）</string>
+    <string name="peer_nearby_empty">正在同一局域网内搜索开启了局域网 API 的 Bako 设备…</string>
+    <string name="peer_section_manual">碰一碰 / 扫码 / 连接口令</string>
+    <string name="peer_nfc_qr_hint">两台手机开启 NFC 背靠背轻碰，或用相机扫对方 Bako 二维码，也可直接粘贴 bako://connect 口令。</string>
+    <string name="peer_manual_input_label">连接口令或局域网 IP:端口</string>
+    <string name="peer_connect_action">连接</string>
+    <string name="peer_pairing_requesting">正在连接 %1$s…</string>
+    <string name="peer_pairing_waiting_approval">等待 %1$s 机主点击「允许」…</string>
+    <string name="peer_pairing_connected">已连接到 %1$s</string>
+    <string name="peer_sidebar_label">运行设备</string>
+    <string name="peer_sidebar_local">本机</string>
+    <string name="peer_sidebar_remote_fmt">远端 · %1$s</string>
+    <string name="peer_host_section_title">Bako 设备互联（碰一碰 / 二维码）</string>
+    <string name="peer_host_enable_lan_hint">开启上方本机 API 并允许局域网访问后，即可通过局域网自动发现、NFC 碰一碰或扫码让另一台 Bako 手机零配置接入。</string>
+    <string name="peer_host_ready_hint">局域网自动发现与 NFC 碰一碰已就绪，另一台手机轻碰或扫码即可直连。</string>
+    <string name="peer_host_code_fmt">一次性配对码：%1$s</string>
+    <string name="peer_host_refresh_code">刷新配对码</string>
+    <string name="peer_host_copy_link">复制口令</string>
+    <string name="peer_host_authorized_list">已授权设备（%1$d 台）</string>
+    <string name="peer_host_revoke">撤销权限</string>
+    <string name="peer_approve_dialog_title">收到算力共享请求</string>
+    <string name="peer_approve_dialog_body">「%1$s」（%2$s）请求使用本机 Bako 推理引擎。授权后可随时在 API 设置中撤销。</string>
+    <string name="peer_approve_allow">允许</string>
+    <string name="peer_approve_deny">拒绝</string>
+    <string name="peer_incoming_uri_title">连接远端 Bako 设备</string>
+    <string name="peer_incoming_uri_body">是否与 %1$s（%2$s:%3$d）配对并切换为远端推理？</string>
+
+    <string name="pet_settings_section">伙伴与桌宠</string>
+    <string name="pet_settings_title">桌宠与人设设置</string>
+    <string name="pet_status_shown">对话页已显示</string>
+    <string name="pet_status_hidden">已隐藏</string>
+    <string name="pet_picker_title">选择伙伴角色</string>
+    <string name="pet_menu_switch">切换角色</string>
+    <string name="pet_menu_snooze_1h">隐藏 1 小时</string>
+    <string name="pet_menu_settings">宠物设置</string>
+    <string name="pet_enable_in_app">在对话页显示桌宠</string>
+    <string name="pet_enable_in_app_desc">在输入框上方实时反映思考、工具调用、审批与完成状态</string>
+    <string name="pet_snoozed_notice">桌宠当前处于临时隐藏状态</string>
+    <string name="pet_wake_now">立即唤醒</string>
+    <string name="pet_active_character">当前角色</string>
+    <string name="pet_scale_label" formatted="false">桌宠大小（50%–300%）</string>
+    <string name="pet_quiet_mode">安静模式</string>
+    <string name="pet_quiet_mode_desc">隐藏日常闲聊气泡，仅保留工具审批等重要提醒</string>
+    <string name="pet_persona_enable">启用角色性格提示词</string>
+    <string name="pet_persona_enable_desc">自动将该角色的人设追加到对话 System Prompt 中</string>
+    <string name="pet_persona_prompt_label">%1$s 性格 System Prompt</string>
+    <string name="pet_reset_default">恢复默认</string>
+    <string name="pet_voice_binding_title">本地 Ming-3 音色与情绪绑定</string>
+    <string name="pet_voice_test">试听音色</string>
+    <string name="pet_import_zip">导入 .zip 角色包</string>
+    <string name="pet_diy_create">本地生图自制</string>
+    <string name="pet_playstore_pack_hint">商店版仅内置 Bako 娘，支持导入任意标准 .zip 角色包或使用本地生图 + BiRefNet 抠图一键自制专属桌宠。</string>
+    <string name="pet_community_attribution_note">社区 AI 娘形象均为非商业社区同人创作（画师署名：ZipZipPipe、上善无形 CC BY-NC-SA 4.0，详见「关于 → 开源与素材声明」）。</string>
+    <string name="pet_diy_dialog_title">用本地生图 + 抠图自制桌宠</string>
+    <string name="pet_diy_dialog_desc">调用本机（或已连远端 Bako）生图模型绘制角色，再通过 BiRefNet-lite 自动去除背景并打包安装为专属角色。</string>
+    <string name="pet_diy_name_label">角色名称</string>
+    <string name="pet_diy_visual_label">外观画面描述</string>
+    <string name="pet_diy_persona_label">性格人设提示词（可选）</string>
+    <string name="pet_diy_start">开始生成</string>
+
+    <string name="pet_overlay_section">桌面悬浮窗桌宠（App 外）</string>
+    <string name="pet_overlay_enable">开启系统悬浮窗桌宠</string>
+    <string name="pet_overlay_enable_desc">默认关闭。在 Bako 切到后台跑 Wan2.2 视频 / YuE2 音乐 / Agent 时贴边提醒并支持气泡内直接审批；回到 Bako 前台自动隐藏。</string>
+    <string name="pet_overlay_grant_btn">授予悬浮窗权限</string>
+    <string name="pet_overlay_app_info_btn">打开应用信息</string>
+    <string name="pet_overlay_mode_active">有事时显示</string>
+    <string name="pet_overlay_mode_always">一直显示</string>
+    <string name="pet_overlay_hidden_today">悬浮窗桌宠今天已隐藏</string>
+
+    <string name="nav_companion_room">伙伴小屋</string>
+    <string name="mode_desc_companion_room">高清立绘互动、本地记忆与轻量语音陪伴</string>
+    <string name="widget_companion_desc">在桌面展示伙伴状态与最近一句话，点击直达伙伴小屋。</string>
+    <string name="room_auto_tts_toggle">自动本地语音播报</string>
+    <string name="room_memories_title">她记得的事</string>
+    <string name="room_memories_short">记忆</string>
+    <string name="room_memories_sheet_title">%1$s 记得的事</string>
+    <string name="room_memories_desc">全部记忆仅保存在本机，可随时新增、编辑或删除，会在对话时温和融入语境。</string>
+    <string name="room_memories_empty">还没有记录任何事项，可以在上方添加你的习惯或偏好。</string>
+    <string name="room_memory_edit_title">编辑记忆</string>
+    <string name="room_prop_tea">递杯热茶</string>
+    <string name="room_transcript_title">对话记录（%1$d 条）</string>
+    <string name="room_transcript_empty">还没有对话记录，在下方和她打个招呼吧。</string>
+    <string name="room_open_drawer">展开对话（%1$d）</string>
+    <string name="room_expand_full">全屏记录</string>
+    <string name="room_collapse_drawer">收起看立绘</string>
+    <string name="room_input_placeholder">和 %1$s 说点什么…</string>
 </resources>

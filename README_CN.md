@@ -9,11 +9,11 @@
 
 <p align="center">
   <strong>八种模态，装进一个本地 AI 盒子。全端本地离线，零云端依赖。</strong><br />
-  运行在 Android 手机端（<code>arm64-v8a</code>）的本地多模态 AI 对话（含离线语音通话）、决策、图像与精修、音乐、视频、语音（TTS）、转写（ASR）与文档扫描（OCR）工作台。
+  运行在 Android 手机端（<code>arm64-v8a</code>）的本地多模态 AI 对话与 Agent 工作台（含离线语音通话与伙伴小屋）、决策、图像与精修、音乐、视频、语音（TTS）、转写（ASR）与文档扫描（OCR）应用。
 </p>
 
 <p align="center">
-  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.5-3A6FE0?style=flat-square" alt="Releases" /></a>
+  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.6-3A6FE0?style=flat-square" alt="Releases" /></a>
   <img src="https://img.shields.io/badge/Android-9%2B%20(arm64--v8a)-1F2328?style=flat-square" alt="Android 9+ arm64-v8a" />
   <img src="https://img.shields.io/badge/推理方式-100%25%20手机本地-2E7D32?style=flat-square" alt="100% 手机本地" />
   <img src="https://img.shields.io/badge/界面语言-14%20种-5B6678?style=flat-square" alt="14 种语言" />
@@ -28,7 +28,84 @@
   <img src="docs/assets/showcase/hero-zh.png" width="100%" alt="Bako — 对话、决策、图像、音乐、视频五模态全端本地实机运行界面" />
 </p>
 
-**Bako**（原 Omni Pocket）把你的设备变成完全独立的离线多模态 AI 工作台。每一段流式思考、每一次概率决策、每一幅图像、每一首 48 kHz 立体声乐曲、每一帧视频，都直接在你的设备本机完成计算 —— **无需云端账号、无需 API Key、无需远程电脑工作站，下载权重后开飞行模式也能全程使用**。
+**Bako**（原 Omni Pocket）把你的设备变成完全独立的离线多模态 AI 工作台 —— 并在 `v0.2.6` 全面进化为集 **本地代码与多模态 Agent 工作台**、**标准 Streamable HTTP MCP 服务端**、**手机间零配置碰一碰/局域网算力互联** 与 **招牌看板娘 Bako 娘陪伴生态** 于一体的口袋 AI 终端。每一段流式思考、每一次概率决策、每一幅图像、每一首 48 kHz 立体声乐曲、每一帧视频，都直接在你的设备本机完成计算 —— **无需云端账号、无需 API Key、无需远程电脑工作站，下载权重后开飞行模式也能全程使用**。
+
+---
+
+## 招牌看板娘 · Bako 娘与伙伴生态
+
+<table>
+  <tr>
+    <td align="center" width="32%">
+      <img src="app/src/main/assets/pets/bako-chan/portrait.webp" width="210" alt="Bako 娘官方立绘" /><br />
+      <strong>Bako 娘（Bako-chan）</strong><br />
+      <sub>Bako 官方招牌看板娘 · 全渠道内置</sub>
+    </td>
+    <td valign="top" width="68%">
+      <p><strong>Bako 娘</strong> 是 Bako 的原创口袋终端伙伴，全渠道（<code>community</code> 社区版与 <code>playStore</code> 商店版）原生内置全身立绘与 6 态 Q 版动态精灵，实时呼应你的思考、工具调用、内联审批、任务完成与小憩状态：</p>
+      <p align="center">
+        <img src="app/src/main/assets/pets/bako-chan/idle.webp" width="15%" alt="待机" />
+        <img src="app/src/main/assets/pets/bako-chan/thinking.webp" width="15%" alt="思考" />
+        <img src="app/src/main/assets/pets/bako-chan/working.webp" width="15%" alt="执行中" />
+        <img src="app/src/main/assets/pets/bako-chan/happy.webp" width="15%" alt="开心" />
+        <img src="app/src/main/assets/pets/bako-chan/approval.webp" width="15%" alt="等待审批" />
+        <img src="app/src/main/assets/pets/bako-chan/sleepy.webp" width="15%" alt="小憩" />
+      </p>
+      <ul>
+        <li><strong>伙伴小屋（Companion Room）</strong>：独立互动空间，支持立绘轻触互动、本地好感度成长、可编辑本机记忆、道具互动与可选自动本地 TTS 语音播报。</li>
+        <li><strong>应用内桌宠 + 可选桌面悬浮窗 + 桌面小组件</strong>：后台跑 Wan2.2 视频 / YuE2 作曲 / Agent 时贴边实时反馈，支持径向快捷菜单、离线快速语音提问与内联工具审批。</li>
+        <li><strong>开放角色包体系</strong>：支持导入 <code>.zip</code> 自定义角色包或用本机生图自制角色；<code>community</code> 社区版额外内置社区非商 AI 角色包（完整保留画师署名），<code>playStore</code> 版严格仅包含官方 Bako 娘以符合商店合规要求。</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+---
+
+## v0.2.6 相比 v0.2.5 的核心跃升
+
+<table>
+  <tr>
+    <td align="center" width="22%">
+      <img src="docs/assets/showcase/demo-v026-tour-zh.gif" width="100%" alt="Bako v0.2.6 动态交互演示" /><br />
+      <strong>v0.2.6 动态实录</strong><br />
+      <sub>伙伴小屋 · 互联 · 本机 API</sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-companion-room-zh.png" width="100%" alt="伙伴小屋：Bako 娘全身立绘与互动" /><br />
+      <strong>伙伴小屋</strong><br />
+      <sub>Bako 娘 · 好感度 · 本机记忆</sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-pet-switcher-zh.png" width="100%" alt="角色切换器与社区 AI 娘角色包" /><br />
+      <strong>角色切换器</strong><br />
+      <sub>Bako 娘 · 社区角色 · 自制包</sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-local-api-mcp-zh.png" width="100%" alt="本机 API、MCP 接入与扫码配对二维码" /><br />
+      <strong>本机 API &amp; MCP</strong><br />
+      <sub>配对二维码 · <code>POST /mcp</code></sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-agent-workbench-zh.png" width="100%" alt="Omni Agent 多模态编排与 17 项本地工具" /><br />
+      <strong>Agent 工作台</strong><br />
+      <sub>17 项本地工具 · 离线/外脑</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/assets/showcase/ui-peer-connect-zh.png" width="22%" alt="远端运行设备切换器：mDNS 发现与 NFC 碰一碰/扫码配对" />
+  <br />
+  <sub><strong>零配置远端算力互联</strong> — 局域网 mDNS 自动发现、NFC 碰一碰与扫码一键切换「本机 / 远端设备」</sub>
+</p>
+
+- **标准 Streamable HTTP MCP 服务端（`POST /mcp`）与统一本机 API**：复用统一工具注册表对外暴露全部 8 种本地模态与沙盒工作区代码工具（并存 OpenAI `/v1/*` 与 Anthropic `/v1/messages` SSE），内置一行接入配置示例与 [`docs/skills/bako-local-multimodal/SKILL.md`](docs/skills/bako-local-multimodal/SKILL.md)，支持 `Origin` 跨站 CSRF 防护与可撤销对端 Token。
+- **零 PRoot 的 Agent-First 代码与多模态工作台**：内置沙盒工作区文件工具（`list_files`、`read_file`、`write_file`、`edit_file`、`grep_search`、`delete_file`）、删文件/高耗时模态内联审批卡、紧凑 Diff 卡片、离线 HTML/SVG/JS WebView 沙盒预览、`SKILL.md` 加载器、轻量化外部 HTTP MCP 客户端，以及支持流式思考与多轮 `tool_result` 的外部大脑（Anthropic / OpenAI 兼容 / Gemini）与一键离线切回本地 `Qwen4-35B-A3B`（1M 原生上下文）/ `Inkling-2-Mini`。
+- **Bako 远端设备零配置算力互联**：另一台零模型手机无需手输 IP/端口/Key，可通过 **mDNS 局域网自动发现**、**NFC 碰一碰（HCE Type 4 NDEF）** 或 **扫码 / `bako://connect` 口令** 一键直连主机 Bako，无缝使用主机全部 8 种模态，并支持顶部/侧栏「运行设备：本机 / 远端」切换与随时撤销授权。
+- **神经离线语音通话与移动端体验升级**：离线语音通话升级 **Silero VAD v6.2 + Smart-Turn v3.2** 智能语义断句防抢话；新增生成中指令插队排队（Steering/Queue）、小米澎湃 OS 焦点通知、平板双栏布局、分享卡生成与脱敏诊断 ZIP 导出。
+- **双渠道构建与跨平台内核骨架**：正式拆分 `community` 与 `playStore` 双渠道，抽离共享 C++17 [`runtime/core/`](runtime/core/) 核心，新增 macOS Metal [`desktop/`](desktop/) 桌面 MVP 与 [`ios/`](ios/) SwiftUI 骨架，详见 [`docs/architecture.md`](docs/architecture.md)。
+- **核心热路径提速、形式化证明与安全加固**：C++ N-gram 推测起草加速高达 **227×**（零拷贝 `PromptNgramIndex`）、本地知识库词法检索提速 **116×**（精确双层索引）、新增 **27/27** 项 Z3 SMT 机器核验不变量证明（[`docs/formal-invariants.md`](docs/formal-invariants.md)）与覆盖全部 38 个历史修复提交的性质测试（[`docs/bug-property-ledger.md`](docs/bug-property-ledger.md)），并彻底根治骁龙 8 Gen 3 HTP 单会话 KV IOVA 溢出问题。
 
 ---
 
@@ -67,7 +144,7 @@
 
 | 模态 | 内置与社区模型生态 | 本机推理引擎与加速 | 核心能力 |
 | :--- | :--- | :--- | :--- |
-| **对话与语音通话** | 内置 `Qwen3.5 0.8B / 2B / 4B`（MNN）、`Inkling-2-Mini`（MoE · 识图）、**LFM3-Audio 2B**（原生 S2S）+ 任意单文件 **GGUF**（`Qwen3.5`、`Qwen3-VL`、`MiniCPM5`、`Gemma 4`、`Qwen3`、`Llama 3`、`DeepSeek-R1`）及 **`mmproj`**、社区 MNN 包与 GGUF 嵌入模型 | `libMNN.so` + `llama.cpp`（`mtmd` 识图 + **Arm KleidiAI** + Hexagon NPU / Vulkan / OpenCL）+ `libyue2_jni.so`（`audio.cpp`） | 流式输出、`<think>` 折叠、单会话系统提示词、多模态识图、**对话离线语音输入**、**离线语音通话**（任意对话模型级联或原生 `LFM3-Audio` S2S）、文档摘要、**本地知识库 RAG**、Markdown / PDF 导出 |
+| **对话与语音通话** | 内置 **Qwen4-35B-A3B**（1M 上下文 + 识图 + MTP）、`Inkling-2-Mini`（MoE · 识图）、`Qwen3.5 0.8B / 2B / 4B`（MNN）、**LFM3-Audio 2B**（原生 S2S）+ 任意单文件 **GGUF**（`Qwen3.5`、`Qwen3-VL`、`MiniCPM5`、`Gemma 4`、`Qwen3`、`Llama 3`、`DeepSeek-R1`）及 **`mmproj`**、社区 MNN 包与 GGUF 嵌入模型 | `libMNN.so` + `llama.cpp`（`mtmd` 识图 + **Arm KleidiAI** + 4× Hexagon NPU / Vulkan / OpenCL）+ `libyue2_jni.so`（`audio.cpp`）+ `Silero VAD v6.2` / `Smart-Turn v3.2` | 流式输出、`<think>` 折叠、**Agent-First 代码与多模态工作台**（沙盒文件工具 + 离线 HTML/SVG 预览 + MCP 客户端）、**离线语音通话**、**本地知识库 RAG**、Markdown / PDF / 分享卡导出 |
 | **决策** | 内置 [`baselabs/elephant-1`](https://huggingface.co/baselabs/elephant-1) 9B（`Q4_K_M`）+ 社区 **OneJev 1.6（0.8B / 4B / 9B）** 与 **Elephant-1** 单文件 GGUF（`qev-labels-v2`） | `llama.cpp` + Arm KleidiAI（块双向全注意力、ARMv8.2 dotprod+fp16、可调 CPU 线程） | 单次前向输出 **选择（Choice）**、**判断（Yes/No）**、**评分（Score）** 的校准概率分布与置信度，支持 Markdown / PDF 导出 |
 | **图像与精修** | **Qwen-Image 2.1**、**MOSS-Image SFT**、**Real-ESRGAN 4×**（17 MB）、**BiRefNet-lite**（109 MB · MIT），以及社区 **FLUX.3/2-Klein**、**ERNIE-Image-Turbo**、**Z-Image-Turbo**、**SD 1.5 / SDXL** | MNN + 统一 16KB 页对齐 `libsd_jni.so`（`stable-diffusion.cpp` OpenCL + `--mmap` + 磁盘流式 + ESRGAN 超分）+ 16KB 页对齐 `onnxruntime-android` | 文生图、图生图与参考图编辑、**4× 超分放大**、**离线发丝级智能抠图（透明 PNG）**、**局部涂抹重绘（Inpaint Mask）**、**线稿控制（ControlNet Canny）**、多区域布局 |
 | **音乐** | 内置 **YuE2-3B** + 可下载 **ACE-Step 1.5 Turbo/Base**、**HeartMuLa 3B**、**Stable Audio 3 Small/Medium** GGUF | 统一 16KB 页对齐 `libyue2_jni.so`（[audio.cpp](https://github.com/0xShug0/audio.cpp)，`armv8.2-a+dotprod` CPU + **Vulkan GPU**，独立 `:engine` 进程运行） | 48 kHz 立体声 WAV 合成，支持人声/纯音乐/音效，旋律思考链同步输出可读 **ABC 乐谱** 并支持一键导出 **`.abc` 与标准 MIDI（`.mid`）** 进 DAW 二次编曲，支持原生 `MediaCodec` 导出 `.m4a` |
@@ -91,7 +168,7 @@
 - **全模态实时能力榜单（`能力参考`）**：直接拉取并展示 [Artificial Analysis](https://artificialanalysis.ai/) 9 大赛道公开排行榜（`开源 LLM`、`Decision Index v2.1`、`图像 T2I` 与 `图像编辑`、`视频 T2V`、`音乐人声与纯音乐`、`语音 TTS 同音色克隆与原生音色`、`端到端语音通话 S2S`、`语音转写 STT AA-WER`），同时接入 [Jev Decision Index](https://huggingface.co/spaces/multimodalart/jev-decision-index) 与 [Hugging Face Open LLM Leaderboard (≤10B)](https://huggingface.co/spaces/open-llm-leaderboard/open_llm_leaderboard)；清晰标注原始数据来源与原文链接，支持本地磁盘缓存、离线端侧精选降级、按当前手机内存实时评估流畅度，并可一键跳转到 Hugging Face 搜索下载。
 - **Hugging Face 与国内镜像无缝切换**：在 **模型 → 切换源** 或 **设置 → 模型下载镜像** 中一键切换 `Hugging Face (https://huggingface.co)`、`HF-Mirror 国内镜像 (https://hf-mirror.com)`（中国大陆语言环境默认启用）或自定义 HTTPS 镜像，支持填写受限仓库 Access Token 与延迟测速。数 GB 权重通过 `ModelDownloadService` 前台服务后台稳定下载，支持断点续传、严格 `Content-Range` 校验与 SHA-256 / LFS OID 完整性校验。
 - **自定义共享模型目录、零复制外部挂载与原生导出分享**：默认免权限使用应用私有目录，也可在 **模型 → 存储目录** 或 **设置 → 模型存储与共享目录** 切换至 `/sdcard/Download/Bako/models` 或自定义文件夹（卸载不丢失，自动兼容读取旧版 `Download/OmniPocket/models`），并支持**零复制扫描挂载**其他本地 AI 应用（如 IRIDIS / Nightmare / Local Dream）的共享目录（自动配对同目录 `mmproj*.gguf`，移除不删源文件）；同时保留 SAF 零权限导入、本地 RAG、文档摘要，以及原生 `MediaCodec` / `PdfDocument` / MIDI 导出（`.mp4`、`.m4a`、`.abc`、`.mid`、Markdown、PDF）。
-- **合规 16KB 原生架构、R8 轻量瘦身与 Android 16 实时胶囊**：全部推理引擎封装为 16KB ELF 页对齐原生 JNI 动态库，无任何命令行子进程调用，隔离运行于私有 `:engine` 进程，经 R8 裁剪后包体仅约 41 MB，支持 APK v1 + v2 + v3 完整签名与后台保活通知（Android 16+ 自动升级为 Live Updates 实时进度胶囊）。
+- **合规 16KB 原生架构、双渠道构建与 Android 16 实时胶囊**：全部推理引擎封装为 16KB ELF 页对齐原生 JNI 动态库，无任何命令行子进程调用，隔离运行于私有 `:engine` 进程，经 R8 裁剪后包体约 70 MB（社区版）/ 68 MB（Play Store 版），支持 APK v1 + v2 + v3 完整签名与后台保活通知（适配 Android 16+ Live Updates 与小米澎湃 OS 焦点胶囊）。
 - **安静克制的玻璃界面、分页设置与 14 种语言**：采用真实 backdrop blur 与高光折射的浅色/深色玻璃界面（老版本 Android 平滑降级），按模态清晰分页的设置页，默认跟随系统并支持即时切换 **14 种常用语言**（`English`、`简体中文`、`繁體中文`、`日本語`、`한국어`、`Deutsch`、`Français`、`Español`、`Italiano`、`Português (Brasil)`、`Русский`、`Nederlands`、`Polski`、`Türkçe`）。
 
 ---
@@ -119,9 +196,9 @@ git -C third_party/stable-diffusion.cpp submodule update --init --depth 1 ggml t
 ANDROID_HOME=<sdk> JOBS=4 bash scripts/build_sd_android.sh
 ANDROID_HOME=<sdk> JOBS=4 bash scripts/build_yue2_android.sh
 
-# 运行单元测试并打包 Debug APK
-./gradlew :app:testDebugUnitTest :app:assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+# 运行双渠道单元测试并打包社区版 Debug APK
+./gradlew :app:testCommunityDebugUnitTest :app:testPlayStoreDebugUnitTest :app:assembleCommunityDebug
+adb install -r app/build/outputs/apk/community/debug/app-community-debug.apk
 ```
 
 ### 正式签名打包与 GitHub Actions 自动发布
@@ -131,10 +208,11 @@ OMNI_KEYSTORE_PATH=/path/to/release.jks \
 OMNI_KEYSTORE_PASSWORD='...' \
 OMNI_KEY_ALIAS='...' \
 OMNI_KEY_PASSWORD='...' \
-./gradlew :app:testDebugUnitTest :app:assembleRelease
+./gradlew :app:testCommunityDebugUnitTest :app:testPlayStoreDebugUnitTest \
+  :app:assembleCommunityRelease :app:bundlePlayStoreRelease
 ```
 
-推送 `v*` 版本标签后，[`.github/workflows/build.yml`](.github/workflows/build.yml) 会基于锁定版本自动编译全部原生推理引擎、执行测试、使用仓库 Secrets（`RELEASE_KEYSTORE_BASE64`、`RELEASE_KEYSTORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`）签发 `bako-<tag>-arm64-v8a.apk` 与 `SHA256SUMS.txt` 并上传至 GitHub Release。
+推送 `v*` 版本标签后，[`.github/workflows/build.yml`](.github/workflows/build.yml) 会基于锁定版本自动编译全部原生推理引擎、执行 C++17 ASan/UBSan 性质测试、多语言校验与双渠道单测，使用仓库 Secrets（`RELEASE_KEYSTORE_BASE64`、`RELEASE_KEYSTORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`）签发社区版 `bako-<tag>-arm64-v8a.apk`、`SHA256SUMS.txt` 与 Play Store AAB，并将社区版自动上传至 GitHub Release。
 
 <details>
 <summary><strong>可选：电脑端 USB 推送模型与主机校验脚本</strong></summary>
@@ -155,7 +233,12 @@ bash scripts/push_video_models.sh <serial>
 主机与导出校验：
 
 ```bash
+python3 tools/verify/verify_invariants.py
+python3 tools/check_l10n.py
 python3 -m unittest discover -s tools/export -p 'test_conversion_utils.py'
+clang++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -I runtime/core/include runtime/core/tests/LlamaRuntimePlanPropertyTest.cpp \
+  -o /tmp/bako_core_plan_test && /tmp/bako_core_plan_test
 bash scripts/test_llm_host.sh
 bash scripts/test_decision_host.sh
 ```

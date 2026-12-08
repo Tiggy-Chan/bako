@@ -2,7 +2,6 @@ package com.tiggy.bako.data
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.util.UUID
 
 enum class AppDomain(val title: String, val subtitle: String) {
@@ -13,20 +12,13 @@ enum class AppDomain(val title: String, val subtitle: String) {
     VideoStudio("视频", "Wan2.2 本机"),
     VoiceStudio("语音", "Ming-3.0 本机"),
     TranscribeStudio("转写", "SenseVoice / Qwen3-ASR 本机"),
-    OcrStudio("扫描", "PaddleOCR-VL 本机")
+    OcrStudio("扫描", "PaddleOCR-VL 本机"),
+    CompanionRoom("伙伴小屋", "立绘互动与轻陪伴对话")
 }
 
-enum class MusicStudioTab(val label: String) {
-    Compose("创作"),
-    Playlist("曲库"),
-    Score("乐谱")
-}
+enum class MusicStudioTab(val label: String) { Compose("创作"), Playlist("曲库"), Score("乐谱") }
 
-enum class CoTMode(val tag: String, val label: String, val description: String) {
-    Melody("melody", "旋律", "先规划旋律"),
-    Full("full", "旋律与和声", "规划旋律及和弦"),
-    Off("off", "直接生成", "跳过符号规划")
-}
+enum class CoTMode(val tag: String, val label: String, val description: String) { Melody("melody", "旋律", "先规划旋律"), Full("full", "旋律与和声", "规划旋律及和弦"), Off("off", "直接生成", "跳过符号规划") }
 
 data class MusicSettings(
     val title: String = "",
@@ -44,87 +36,32 @@ data class MusicSettings(
     val modelId: String = ""
 ) {
     fun validate() {
-        require(style.isNotBlank()) { "请输入音乐风格描述 (Style)" }
-        require(bpm in 50..220) { "BPM 范围应在 50 至 220 之间" }
-        require(odeSteps in 4..32) { "ODE 步数必须在 4 至 32 之间" }
-        require(targetDurationSec in 10..240) { "时长必须在 10 至 240 秒之间" }
-        require(threads in 2..8) { "线程数必须在 2 至 8 之间" }
+        require(style.isNotBlank()) { "请输入音乐风格描述 (Style)" }; require(bpm in 50..220) { "BPM 范围应在 50 至 220 之间" }; require(odeSteps in 4..32) { "ODE 步数必须在 4 至 32 之间" }
+        require(targetDurationSec in 10..240) { "时长必须在 10 至 240 秒之间" }; require(threads in 2..8) { "线程数必须在 2 至 8 之间" }
     }
-
     fun toJson(): JSONObject = JSONObject().apply {
-        put("title", title)
-        put("style", style)
-        put("lyrics", lyrics)
-        put("bpm", bpm)
-        put("cotMode", cotMode.name)
-        put("seed", seed)
-        put("targetDurationSec", targetDurationSec)
-        put("odeSteps", odeSteps)
-        put("guidanceScale", guidanceScale.toDouble())
-        put("useVulkan", useVulkan)
-        put("threads", threads)
-        put("modelId", modelId)
+        put("title", title); put("style", style); put("lyrics", lyrics); put("bpm", bpm); put("cotMode", cotMode.name); put("seed", seed); put("targetDurationSec", targetDurationSec)
+        put("odeSteps", odeSteps); put("guidanceScale", guidanceScale.toDouble()); put("useVulkan", useVulkan); put("threads", threads); put("modelId", modelId)
     }
-
     companion object {
-        fun fromJson(o: JSONObject): MusicSettings = MusicSettings(
-            title = o.optString("title", ""),
-            style = o.optString("style", ""),
-            lyrics = o.optString("lyrics", ""),
-            bpm = o.optInt("bpm", 112).coerceIn(50, 220),
-            cotMode = runCatching { CoTMode.valueOf(o.optString("cotMode")) }.getOrDefault(CoTMode.Melody),
-            seed = o.optLong("seed", 42L),
-            targetDurationSec = o.optInt("targetDurationSec", 30).coerceIn(10, 240),
-            odeSteps = o.optInt("odeSteps", 8).coerceIn(4, 32),
-            guidanceScale = o.optDouble("guidanceScale", 1.0).toFloat(),
-            useVulkan = o.optBoolean("useVulkan", false),
-            threads = o.optInt("threads", 6).coerceIn(2, 8),
-            modelId = o.optString("modelId", "")
-        )
+        fun fromJson(o: JSONObject): MusicSettings = MusicSettings(title = o.optString("title", ""), style = o.optString("style", ""), lyrics = o.optString("lyrics", ""),
+            bpm = o.optInt("bpm", 112).coerceIn(50, 220), cotMode = runCatching { CoTMode.valueOf(o.optString("cotMode")) }.getOrDefault(CoTMode.Melody), seed = o.optLong("seed", 42L),
+            targetDurationSec = o.optInt("targetDurationSec", 30).coerceIn(10, 240), odeSteps = o.optInt("odeSteps", 8).coerceIn(4, 32),
+            guidanceScale = o.optDouble("guidanceScale", 1.0).toFloat(), useVulkan = o.optBoolean("useVulkan", false), threads = o.optInt("threads", 6).coerceIn(2, 8), modelId = o.optString("modelId", ""))
     }
 }
 
-data class MusicTrack(
-    val id: String = UUID.randomUUID().toString(),
-    val title: String,
-    val style: String,
-    val lyrics: String,
-    val cotMode: CoTMode,
-    val abcScore: String? = null,
-    val audioPath: String,
-    val durationSec: Float,
-    val sampleRate: Int = 0,
-    val bpm: Int = 112,
-    val createdAt: Long = System.currentTimeMillis()
-) {
+data class MusicTrack(val id: String = UUID.randomUUID().toString(), val title: String, val style: String, val lyrics: String, val cotMode: CoTMode, val abcScore: String? = null, val audioPath: String,
+    val durationSec: Float, val sampleRate: Int = 0, val bpm: Int = 112, val createdAt: Long = System.currentTimeMillis()) {
     fun toJson(): JSONObject = JSONObject().apply {
-        put("id", id)
-        put("title", title)
-        put("style", style)
-        put("lyrics", lyrics)
-        put("cotMode", cotMode.name)
-        put("abcScore", abcScore ?: "")
-        put("audioPath", audioPath)
-        put("durationSec", durationSec.toDouble())
-        put("sampleRate", sampleRate)
-        put("bpm", bpm)
-        put("createdAt", createdAt)
+        put("id", id); put("title", title); put("style", style); put("lyrics", lyrics); put("cotMode", cotMode.name); put("abcScore", abcScore ?: ""); put("audioPath", audioPath)
+        put("durationSec", durationSec.toDouble()); put("sampleRate", sampleRate); put("bpm", bpm); put("createdAt", createdAt)
     }
-
     companion object {
-        fun fromJson(o: JSONObject): MusicTrack = MusicTrack(
-            id = o.optString("id", UUID.randomUUID().toString()),
-            title = o.optString("title", "未命名曲目"),
-            style = o.optString("style", ""),
-            lyrics = o.optString("lyrics", ""),
-            cotMode = runCatching { CoTMode.valueOf(o.optString("cotMode")) }.getOrDefault(CoTMode.Melody),
-            abcScore = o.optString("abcScore").takeIf { it.isNotBlank() },
-            audioPath = o.optString("audioPath", ""),
-            durationSec = o.optDouble("durationSec", 0.0).toFloat(),
-            sampleRate = o.optInt("sampleRate", 0),
-            bpm = o.optInt("bpm", 112),
-            createdAt = o.optLong("createdAt", System.currentTimeMillis())
-        )
+        fun fromJson(o: JSONObject): MusicTrack = MusicTrack(id = o.optString("id", UUID.randomUUID().toString()), title = o.optString("title", "未命名曲目"),
+            style = o.optString("style", ""), lyrics = o.optString("lyrics", ""), cotMode = runCatching { CoTMode.valueOf(o.optString("cotMode")) }.getOrDefault(CoTMode.Melody),
+            abcScore = o.optString("abcScore").takeIf { it.isNotBlank() }, audioPath = o.optString("audioPath", ""), durationSec = o.optDouble("durationSec", 0.0).toFloat(),
+            sampleRate = o.optInt("sampleRate", 0), bpm = o.optInt("bpm", 112), createdAt = o.optLong("createdAt", System.currentTimeMillis()))
     }
 }
 
@@ -142,19 +79,9 @@ data class MusicJob(
     val createdAt: Long = System.currentTimeMillis()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
-        put("id", id)
-        put("title", title)
-        put("settings", settings.toJson())
-        put("state", state)
-        put("progress", progress.toDouble())
-        put("stageDescription", stageDescription)
-        put("liveLogs", JSONArray(liveLogs))
-        put("abcScore", abcScore ?: "")
-        put("resultAudioPath", resultAudioPath ?: "")
-        put("error", error ?: "")
-        put("createdAt", createdAt)
+        put("id", id); put("title", title); put("settings", settings.toJson()); put("state", state); put("progress", progress.toDouble()); put("stageDescription", stageDescription)
+        put("liveLogs", JSONArray(liveLogs)); put("abcScore", abcScore ?: ""); put("resultAudioPath", resultAudioPath ?: ""); put("error", error ?: ""); put("createdAt", createdAt)
     }
-
     companion object {
         fun fromJson(o: JSONObject): MusicJob = MusicJob(
             id = o.optString("id", UUID.randomUUID().toString()),

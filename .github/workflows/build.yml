@@ -68,14 +68,15 @@ jobs:
           fi
           echo "hash=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Run Python conversion, l10n & script syntax checks
+      - name: Run C++17 runtime/core property tests, Python conversion, l10n & script syntax checks
         run: |
+          clang++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -I runtime/core/include runtime/core/tests/LlamaRuntimePlanPropertyTest.cpp -o /tmp/bako_core_plan_test && /tmp/bako_core_plan_test
           python3 -m unittest discover -s tools/export -p 'test_conversion_utils.py'
           python3 tools/check_l10n.py
           bash -n scripts/prepare_llama.sh scripts/build_sd_android.sh scripts/build_yue2_android.sh scripts/build_hexagon_android.sh scripts/push_models.sh scripts/push_llm_models.sh scripts/push_moss_models.sh scripts/push_music_models.sh scripts/push_video_models.sh scripts/push_h3_models.sh
 
-      - name: Run Android unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+      - name: Run Android unit tests (community + playStore)
+        run: ./gradlew :app:testCommunityDebugUnitTest :app:testPlayStoreDebugUnitTest --max-workers=1 --no-daemon
 
       - name: Prepare release signing keystore (if configured)
         id: sign
@@ -95,7 +96,7 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build APK
+      - name: Build Community APK & Play Store AAB
         env:
           OMNI_KEYSTORE_PATH: ${{ steps.sign.outputs.keystore }}
           OMNI_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
@@ -103,9 +104,9 @@ jobs:
           OMNI_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           if [[ "${{ steps.sign.outputs.signed }}" == "true" ]]; then
-            ./gradlew :app:assembleRelease --no-daemon
+            ./gradlew :app:assembleCommunityRelease :app:bundlePlayStoreRelease --max-workers=1 --no-daemon
           else
-            ./gradlew :app:assembleDebug --no-daemon
+            ./gradlew :app:assembleCommunityDebug :app:assemblePlayStoreDebug --max-workers=1 --no-daemon
           fi
 
       - name: Package build outputs and SHA-256 checksums
@@ -117,7 +118,7 @@ jobs:
           H="${{ steps.v.outputs.hash }}"
           if [[ "${{ steps.sign.outputs.signed }}" == "true" ]]; then
             apk="out/bako-${V}-arm64-v8a.apk"
-            cp app/build/outputs/apk/release/app-release.apk "$apk"
+            cp app/build/outputs/apk/community/release/app-community-release.apk "$apk"
             APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
             ZIPALIGN="$(ls "$ANDROID_HOME"/build-tools/*/zipalign | sort -V | tail -n 1)"
             "$ZIPALIGN" -c -P 16 4 "$apk"
@@ -129,7 +130,7 @@ jobs:
             grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" <<<"$VERIFY_OUT"
           else
             apk="out/bako-${V}-${H}-debug.apk"
-            cp app/build/outputs/apk/debug/app-debug.apk "$apk"
+            cp app/build/outputs/apk/community/debug/app-community-debug.apk "$apk"
           fi
           (cd out && sha256sum "$(basename "$apk")" > SHA256SUMS.txt)
           cat out/SHA256SUMS.txt

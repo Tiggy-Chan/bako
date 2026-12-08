@@ -86,24 +86,26 @@ else()
     message(STATUS "Omni Pocket: building llama.cpp without Vulkan (run scripts/build_yue2_android.sh to stage headers)")
 endif()
 
-# Qualcomm Hexagon HTP NPU backend:
+# Qualcomm Hexagon HTP NPU backend (community flavor only; playStore sets -DOMNI_ENABLE_HEXAGON=OFF):
 # 1) Native build when HEXAGON_SDK_ROOT is configured directly on the build host, OR
 # 2) Prebuilt static archives staged by scripts/build_hexagon_android.sh (via official Snapdragon Docker toolchain).
+option(OMNI_ENABLE_HEXAGON "Enable Qualcomm Hexagon HTP NPU backend" ON)
 set(OMNI_LLAMA_HEXAGON OFF)
 set(OMNI_LLAMA_HEXAGON_PREBUILT OFF)
 set(OMNI_HEXAGON_PREBUILT_LIB "${CMAKE_CURRENT_LIST_DIR}/../../../../build/hexagon-android/lib/libggml-hexagon.a")
-if (DEFINED ENV{HEXAGON_SDK_ROOT} AND IS_DIRECTORY "$ENV{HEXAGON_SDK_ROOT}")
+if (OMNI_ENABLE_HEXAGON AND DEFINED ENV{HEXAGON_SDK_ROOT} AND IS_DIRECTORY "$ENV{HEXAGON_SDK_ROOT}")
     set(OMNI_LLAMA_HEXAGON ON)
     set(GGML_HEXAGON ON CACHE BOOL "" FORCE)
     set(HEXAGON_SDK_ROOT "$ENV{HEXAGON_SDK_ROOT}" CACHE PATH "" FORCE)
     message(STATUS "Omni Pocket: enabling ggml-hexagon HTP NPU backend from $ENV{HEXAGON_SDK_ROOT}")
-elseif (EXISTS "${OMNI_HEXAGON_PREBUILT_LIB}")
+elseif (OMNI_ENABLE_HEXAGON AND EXISTS "${OMNI_HEXAGON_PREBUILT_LIB}")
     set(OMNI_LLAMA_HEXAGON ON)
     set(OMNI_LLAMA_HEXAGON_PREBUILT ON)
     set(GGML_HEXAGON OFF CACHE BOOL "" FORCE)
     message(STATUS "Omni Pocket: linking prebuilt Qualcomm Hexagon HTP NPU backend from ${OMNI_HEXAGON_PREBUILT_LIB}")
 else()
     set(GGML_HEXAGON OFF CACHE BOOL "" FORCE)
+    message(STATUS "Omni Pocket: building llama.cpp without Qualcomm Hexagon NPU (OMNI_ENABLE_HEXAGON=${OMNI_ENABLE_HEXAGON})")
 endif()
 
 # Enable ARMv8.2+ dotprod and FP16 vector arithmetic for quantized & FP16 GEMM/attention kernels;
@@ -144,17 +146,21 @@ target_compile_features(omni_llm PRIVATE cxx_std_17)
 target_link_libraries(omni_llm PRIVATE MNN android log)
 target_link_options(omni_llm PRIVATE "LINKER:-z,max-page-size=16384")
 
+set(BAKO_CORE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../../../runtime/core")
+
 add_library(omni_decision SHARED
     decision_jni.cpp
-    DecisionSession.cpp
-    decision_backend.cpp
+    "${BAKO_CORE_DIR}/src/DecisionSession.cpp"
+    "${BAKO_CORE_DIR}/src/decision_backend.cpp"
     llama_chat_jni.cpp
-    LlamaChatSession.cpp
+    "${BAKO_CORE_DIR}/src/LlamaChatSession.cpp"
     llama_embedding_jni.cpp
-    LlamaEmbeddingSession.cpp
+    "${BAKO_CORE_DIR}/src/LlamaEmbeddingSession.cpp"
 )
 target_include_directories(omni_decision PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}"
+    "${BAKO_CORE_DIR}/include"
+    "${BAKO_CORE_DIR}/include/bako"
     "${CMAKE_CURRENT_LIST_DIR}/../../../../runtime/mnn/src/main/cpp/include"
     "${LLAMA_SOURCE}/include"
     "${LLAMA_SOURCE}/ggml/include"

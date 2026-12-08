@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Bako</string>
-    <string name="nav_workspaces">Çalışma alanları</string>
     <string name="nav_chat">Sohbet</string>
     <string name="nav_decision">Karar</string>
     <string name="nav_image">Görsel</string>
@@ -12,7 +11,6 @@
     <string name="nav_settings">Ayarlar</string>
     <string name="nav_about">Hakkında</string>
     <string name="sidebar_new_chat">Yeni sohbet</string>
-    <string name="sidebar_recent_chats">Son sohbetler</string>
     <string name="sidebar_chat_actions">Sohbet işlemleri</string>
     <string name="sidebar_rename_title">Yeniden adlandır</string>
     <string name="sidebar_delete_chat_title">Bu sohbet silinsin mi?</string>
@@ -591,7 +589,6 @@
     <string name="chat_doc_reading">Belge okunuyor…</string>
     <string name="chat_doc_summarize">Özetle</string>
     <string name="chat_doc_keypoints">Önemli noktalar</string>
-    <string name="chat_doc_ask_placeholder">Bu belge hakkında soru sor</string>
     <string name="chat_doc_remove">Belgeyi kaldır</string>
     <string name="chat_doc_chars_fmt">%1$d karakter çıkarıldı</string>
     <string name="chat_doc_scanned_pdf_warn">Çıkarılabilir metin bulunamadı (taranmış PDF olabilir)</string>

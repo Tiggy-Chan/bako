@@ -10,9 +10,7 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Message
 import android.os.Messenger
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -21,25 +19,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  * (`android:process=":engine"`). Streams UTF-8 decoded log output in real time and supports clean
  * cancellation that tears down the isolated `:engine` process without disturbing the UI process.
  */
-internal class InferenceWorkerClient(
-    private val context: Context
-) {
+internal class InferenceWorkerClient(private val context: Context) {
     private val appContext = context.applicationContext
-
     @Volatile private var serviceMessenger: Messenger? = null
     @Volatile private var cancelled = false
     @Volatile private var activeCompletion: CompletableDeferred<Int>? = null
-
     private class WorkerRecycleRaceException(message: String) : IOException(message)
-
-    suspend fun run(
-        jobId: String,
-        engine: String,
-        args: List<String>,
-        openClCacheDir: String = "",
-        workDir: String = "",
-        onOutputChunk: (String) -> Unit
-    ): Int {
+    suspend fun run(jobId: String, engine: String, args: List<String>, openClCacheDir: String = "", workDir: String = "", onOutputChunk: (String) -> Unit): Int {
         cancelled = false
         // Wait for the previous :engine process to finish its idle self-teardown and cgroup reap
         // when two isolated native jobs (e.g. TTS -> ASR or Agent tool chain) run back-to-back.
@@ -48,12 +34,10 @@ internal class InferenceWorkerClient(
             delay(ENGINE_REAP_COOLDOWN_MS - sinceLast)
             if (cancelled) throw CancellationException("已取消生成")
         }
-        val retryDelaysMs = longArrayOf(350L, 1_200L)
-        var attempt = 0
+        val retryDelaysMs = longArrayOf(350L, 1_200L); var attempt = 0
         while (true) {
             try {
-                val suffix = if (attempt == 0) "" else "-r$attempt"
-                return runOnce("$jobId$suffix", engine, args, openClCacheDir, workDir, onOutputChunk)
+                val suffix = if (attempt == 0) "" else "-r$attempt"; return runOnce("$jobId$suffix", engine, args, openClCacheDir, workDir, onOutputChunk)
             } catch (race: WorkerRecycleRaceException) {
                 if (cancelled) throw CancellationException("已取消生成")
                 if (attempt >= retryDelaysMs.size) throw race
@@ -65,156 +49,91 @@ internal class InferenceWorkerClient(
             }
         }
     }
-
-    private suspend fun runOnce(
-        jobId: String,
-        engine: String,
-        args: List<String>,
-        openClCacheDir: String,
-        workDir: String,
-        onOutputChunk: (String) -> Unit
-    ): Int {
-        val startedMs = System.currentTimeMillis()
-        val sawOutput = AtomicBoolean(false)
-        val completion = CompletableDeferred<Int>()
-        activeCompletion = completion
-        val decoder = Utf8StreamDecoder()
-        val replyThread = HandlerThread("omni-ipc-$jobId").apply { start() }
+    private suspend fun runOnce(jobId: String, engine: String, args: List<String>, openClCacheDir: String, workDir: String, onOutputChunk: (String) -> Unit): Int {
+        val startedMs = System.currentTimeMillis(); val sawOutput = AtomicBoolean(false); val completion = CompletableDeferred<Int>(); activeCompletion = completion
+        val decoder = Utf8StreamDecoder(); val replyThread = HandlerThread("omni-ipc-$jobId").apply { start() }
         val replyHandler = object : Handler(replyThread.looper) {
             override fun handleMessage(msg: Message) {
                 when (msg.what) {
                     InferenceWorkerProtocol.MSG_OUTPUT -> {
-                        sawOutput.set(true)
-                        val bytes = msg.data?.getByteArray(InferenceWorkerProtocol.KEY_CHUNK) ?: return
-                        val text = decoder.decode(bytes)
-                        if (text.isNotEmpty()) {
-                            runCatching { onOutputChunk(text) }
-                        }
+                        sawOutput.set(true); val bytes = msg.data?.getByteArray(InferenceWorkerProtocol.KEY_CHUNK) ?: return; val text = decoder.decode(bytes)
+                        if (text.isNotEmpty()) { runCatching { onOutputChunk(text) } }
                     }
                     InferenceWorkerProtocol.MSG_COMPLETED -> {
                         val tail = decoder.finish()
-                        if (tail.isNotEmpty()) {
-                            runCatching { onOutputChunk(tail) }
-                        }
-                        val exitCode = msg.data?.getInt(InferenceWorkerProtocol.KEY_EXIT_CODE, 1) ?: 1
-                        completion.complete(exitCode)
+                        if (tail.isNotEmpty()) { runCatching { onOutputChunk(tail) } }
+                        val exitCode = msg.data?.getInt(InferenceWorkerProtocol.KEY_EXIT_CODE, 1) ?: 1; completion.complete(exitCode)
                     }
                     InferenceWorkerProtocol.MSG_FAILED -> {
                         val tail = decoder.finish()
-                        if (tail.isNotEmpty()) {
-                            runCatching { onOutputChunk(tail) }
-                        }
-                        val error = msg.data?.getString(InferenceWorkerProtocol.KEY_ERROR).orEmpty()
-                            .ifBlank { "本机推理服务执行失败" }
-                        completion.completeExceptionally(IOException(error))
+                        if (tail.isNotEmpty()) { runCatching { onOutputChunk(tail) } }
+                        val error = msg.data?.getString(InferenceWorkerProtocol.KEY_ERROR).orEmpty().ifBlank { "本机推理服务执行失败" }; completion.completeExceptionally(IOException(error))
                     }
                 }
             }
         }
         val replyMessenger = Messenger(replyHandler)
-
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-                val remote = Messenger(service)
-                serviceMessenger = remote
+                val remote = Messenger(service); serviceMessenger = remote
                 if (cancelled) {
-                    sendCancel(remote)
-                    completion.completeExceptionally(CancellationException("已取消生成"))
+                    sendCancel(remote); completion.completeExceptionally(CancellationException("已取消生成"))
                     return
                 }
                 val runMsg = Message.obtain(null, InferenceWorkerProtocol.MSG_RUN).apply {
                     replyTo = replyMessenger
                     data = Bundle(5).apply {
-                        putString(InferenceWorkerProtocol.KEY_JOB_ID, jobId)
-                        putString(InferenceWorkerProtocol.KEY_ENGINE, engine)
-                        putStringArrayList(InferenceWorkerProtocol.KEY_ARGS, ArrayList(args))
-                        putString(InferenceWorkerProtocol.KEY_OPENCL_CACHE_DIR, openClCacheDir)
+                        putString(InferenceWorkerProtocol.KEY_JOB_ID, jobId); putString(InferenceWorkerProtocol.KEY_ENGINE, engine)
+                        putStringArrayList(InferenceWorkerProtocol.KEY_ARGS, ArrayList(args)); putString(InferenceWorkerProtocol.KEY_OPENCL_CACHE_DIR, openClCacheDir)
                         putString(InferenceWorkerProtocol.KEY_WORK_DIR, workDir)
                     }
                 }
                 try {
                     remote.send(runMsg)
                 } catch (error: Throwable) {
-                    completion.completeExceptionally(
-                        if (cancelled) CancellationException("已取消生成")
-                        else WorkerRecycleRaceException("无法向推理服务发送任务：${error.message ?: error.javaClass.simpleName}")
-                    )
+                    completion.completeExceptionally(if (cancelled) CancellationException("已取消生成") else WorkerRecycleRaceException("无法向推理服务发送任务：${error.message ?: error.javaClass.simpleName}"))
                 }
             }
-
             override fun onServiceDisconnected(name: ComponentName?) {
                 serviceMessenger = null
                 if (!completion.isCompleted) {
                     val earlyRecycle = !sawOutput.get() && (System.currentTimeMillis() - startedMs) < 2_500L
                     completion.completeExceptionally(
-                        when {
-                            cancelled -> CancellationException("已取消生成")
-                            earlyRecycle -> WorkerRecycleRaceException("推理进程异常中止（可能因内存不足被系统回收）")
-                            else -> IOException("推理进程异常中止（可能因内存不足被系统回收）")
-                        }
-                    )
+                        when { cancelled -> CancellationException("已取消生成"); earlyRecycle -> WorkerRecycleRaceException("推理进程异常中止（可能因内存不足被系统回收）"); else -> IOException("推理进程异常中止（可能因内存不足被系统回收）") })
                 }
             }
-
             override fun onBindingDied(name: ComponentName?) {
                 serviceMessenger = null
                 if (!completion.isCompleted) {
                     val earlyRecycle = !sawOutput.get() && (System.currentTimeMillis() - startedMs) < 2_500L
-                    completion.completeExceptionally(
-                        when {
-                            cancelled -> CancellationException("已取消生成")
-                            earlyRecycle -> WorkerRecycleRaceException("推理进程已退出")
-                            else -> IOException("推理进程已退出")
-                        }
-                    )
+                    completion.completeExceptionally(when { cancelled -> CancellationException("已取消生成"); earlyRecycle -> WorkerRecycleRaceException("推理进程已退出"); else -> IOException("推理进程已退出") })
                 }
             }
-
             override fun onNullBinding(name: ComponentName?) {
                 serviceMessenger = null
-                if (!completion.isCompleted) {
-                    completion.completeExceptionally(IOException("无法绑定推理服务"))
-                }
+                if (!completion.isCompleted) { completion.completeExceptionally(IOException("无法绑定推理服务")) }
             }
         }
-
-        val intent = Intent(appContext, InferenceWorkerService::class.java)
-        var bound = false
+        val intent = Intent(appContext, InferenceWorkerService::class.java); var bound = false
         try {
             bound = appContext.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-            if (!bound) {
-                throw IOException("无法启动本机推理服务")
-            }
+            if (!bound) { throw IOException("无法启动本机推理服务") }
             return completion.await()
         } catch (error: CancellationException) {
             cancel()
             throw error
         } finally {
-            serviceMessenger = null
-            activeCompletion = null
-            if (bound) {
-                runCatching { appContext.unbindService(connection) }
-                lastWorkerFinishedAtMs = System.currentTimeMillis()
-            }
+            serviceMessenger = null; activeCompletion = null
+            if (bound) { runCatching { appContext.unbindService(connection) }; lastWorkerFinishedAtMs = System.currentTimeMillis() }
             replyThread.quitSafely()
         }
     }
-
     fun cancel() {
-        cancelled = true
-        val remote = serviceMessenger
-        if (remote != null) {
-            sendCancel(remote)
-        }
+        cancelled = true; val remote = serviceMessenger
+        if (remote != null) { sendCancel(remote) }
         activeCompletion?.completeExceptionally(CancellationException("已取消生成"))
     }
-
-    private fun sendCancel(remote: Messenger) {
-        runCatching {
-            remote.send(Message.obtain(null, InferenceWorkerProtocol.MSG_CANCEL))
-        }
-    }
-
+    private fun sendCancel(remote: Messenger) { runCatching { remote.send(Message.obtain(null, InferenceWorkerProtocol.MSG_CANCEL)) } }
     companion object {
         private const val ENGINE_REAP_COOLDOWN_MS = 1_250L
         @Volatile private var lastWorkerFinishedAtMs: Long = 0L

@@ -9,11 +9,11 @@
 
 <p align="center">
   <strong>Eight AI modalities. One local box. Zero cloud.</strong><br />
-  On-device Chat (with Live Voice Call), Decision, Image &amp; Edit, Music, Video, Voice (TTS), Transcribe (ASR) &amp; Scan (OCR) Studio for Android (<code>arm64-v8a</code>).
+  On-device Chat &amp; Agent Workbench (with Offline Voice Call &amp; Companion Room), Decision, Image &amp; Edit, Music, Video, Voice (TTS), Transcribe (ASR) &amp; Scan (OCR) Studio for Android (<code>arm64-v8a</code>).
 </p>
 
 <p align="center">
-  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.5-3A6FE0?style=flat-square" alt="Releases" /></a>
+  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.6-3A6FE0?style=flat-square" alt="Releases" /></a>
   <img src="https://img.shields.io/badge/Android-9%2B%20(arm64--v8a)-1F2328?style=flat-square" alt="Android 9+ arm64-v8a" />
   <img src="https://img.shields.io/badge/Inference-100%25%20On--Device-2E7D32?style=flat-square" alt="100% On-Device" />
   <img src="https://img.shields.io/badge/Languages-14-5B6678?style=flat-square" alt="14 Languages" />
@@ -28,7 +28,84 @@
   <img src="docs/assets/showcase/hero-en.png" width="100%" alt="Bako — Chat, Decision, Image, Music, and Video running locally on Android" />
 </p>
 
-**Bako** *(formerly Omni Pocket)* turns your device into a completely self-contained multimodal AI studio. Every token, probability distribution, painting, 48 kHz audio track, and video frame is computed directly on your device — **no cloud accounts, no API keys, no remote workstation, and no internet connection required after downloading weights**.
+**Bako** *(formerly Omni Pocket)* turns your device into a completely self-contained multimodal AI studio — and now a local **Agent workbench**, **Streamable HTTP MCP server**, **zero-config peer compute hub**, and **on-device companion home** starring our official mascot **Bako-chan**. Every token, probability distribution, painting, 48 kHz audio track, and video frame is computed directly on your device — **no cloud accounts, no API keys, no remote workstation, and no internet connection required after downloading weights**.
+
+---
+
+## Meet Bako-chan & Companion Ecosystem
+
+<table>
+  <tr>
+    <td align="center" width="32%">
+      <img src="app/src/main/assets/pets/bako-chan/portrait.webp" width="210" alt="Bako-chan official mascot portrait" /><br />
+      <strong>Bako-chan (Bako 娘)</strong><br />
+      <sub>Official Bako Mascot · Built into all editions</sub>
+    </td>
+    <td valign="top" width="68%">
+      <p><strong>Bako-chan</strong> is Bako's original pocket companion — built natively into both <code>community</code> and <code>playStore</code> editions with full-body portrait art and a 6-state live sprite set that reacts in real time to thinking, tool execution, inline approvals, completions, and rest:</p>
+      <p align="center">
+        <img src="app/src/main/assets/pets/bako-chan/idle.webp" width="15%" alt="Idle" />
+        <img src="app/src/main/assets/pets/bako-chan/thinking.webp" width="15%" alt="Thinking" />
+        <img src="app/src/main/assets/pets/bako-chan/working.webp" width="15%" alt="Working" />
+        <img src="app/src/main/assets/pets/bako-chan/happy.webp" width="15%" alt="Happy" />
+        <img src="app/src/main/assets/pets/bako-chan/approval.webp" width="15%" alt="Approval" />
+        <img src="app/src/main/assets/pets/bako-chan/sleepy.webp" width="15%" alt="Sleepy" />
+      </p>
+      <ul>
+        <li><strong>Companion Room</strong>: dedicated interactive space with touch petting, local affinity leveling, editable on-device memories, props, and optional auto local TTS read-aloud.</li>
+        <li><strong>In-App Pet, Optional Floating Overlay &amp; Home Widget</strong>: stays synced across foreground chat, background Wan2.2 / YuE2 / Agent tasks, radial quick actions, offline quick-ask ASR, and inline tool approval.</li>
+        <li><strong>Extensible Character Packs</strong>: import custom <code>.zip</code> packs or generate your own locally; the <code>community</code> flavor additionally includes community non-commercial AI character packs with full artist attribution, while <code>playStore</code> ships strictly with official Bako-chan.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+---
+
+## What's New in v0.2.6
+
+<table>
+  <tr>
+    <td align="center" width="22%">
+      <img src="docs/assets/showcase/demo-v026-tour-en.gif" width="100%" alt="Live Bako v0.2.6 interactive walkthrough" /><br />
+      <strong>v0.2.6 Live Tour</strong><br />
+      <sub>Companion Room · Peer · MCP</sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-companion-room-en.png" width="100%" alt="Companion Room with Bako-chan" /><br />
+      <strong>Companion Room</strong><br />
+      <sub>Bako-chan · Affinity · Memories</sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-pet-switcher-en.png" width="100%" alt="Character pack switcher" /><br />
+      <strong>Character Packs</strong><br />
+      <sub>Bako-chan · Community · DIY</sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-local-api-mcp-en.png" width="100%" alt="Local API, MCP snippets, and Peer Pairing QR Code" /><br />
+      <strong>Local API &amp; MCP</strong><br />
+      <sub>QR Pairing · <code>POST /mcp</code></sub>
+    </td>
+    <td align="center" width="19.5%">
+      <img src="docs/assets/showcase/ui-agent-workbench-en.png" width="100%" alt="Omni Agent Harness with 17 local tools" /><br />
+      <strong>Agent Workbench</strong><br />
+      <sub>17 Local Tools · Cloud/Offline</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/assets/showcase/ui-peer-connect-en.png" width="22%" alt="Compute Device Switcher with mDNS and NFC/QR pairing" />
+  <br />
+  <sub><strong>Zero-Config Peer Compute Switcher</strong> — mDNS LAN auto-discovery, NFC tap-to-pair, QR scan, and 1-tap Local / Remote switching</sub>
+</p>
+
+- **Streamable HTTP MCP Server (`POST /mcp`) & Unified Local API**: expose all 8 on-device modalities plus sandboxed workspace tools directly to external MCP clients (alongside OpenAI `/v1/*` and Anthropic `/v1/messages` SSE) with 1-line setup snippets, `Origin` CSRF protection, and revocable peer tokens. See [`docs/skills/bako-local-multimodal/SKILL.md`](docs/skills/bako-local-multimodal/SKILL.md).
+- **Agent-First Code & Multimodal Workbench (Zero PRoot)**: sandboxed workspace file tools (`list_files`, `read_file`, `write_file`, `edit_file`, `grep_search`, `delete_file`), inline approval cards for destructive/long-running actions, compact diffs, offline HTML/SVG/JS WebView sandbox preview, built-in `SKILL.md` loader, external HTTP MCP client, and streaming external providers (Anthropic / OpenAI Compatible / Gemini) with 1-tap offline switch back to local `Qwen4-35B-A3B` (1M native context) or `Inkling-2-Mini`.
+- **Zero-Config Remote Bako Device Sharing**: let a zero-model phone transparently invoke all 8 modalities on another Bako phone over LAN via **NsdManager mDNS auto-discovery**, **NFC tap-to-pair (HCE Type 4 NDEF)**, or **QR / `bako://connect`**, backed by revocable per-peer tokens and a quiet `Local / Remote` compute-target switcher.
+- **Neural Offline Voice Call & Mobile UX Polish**: upgraded live voice call with **Silero VAD v6.2 + Smart-Turn v3.2** semantic turn detection, plus prompt steering/queueing, HyperOS focus notifications, tablet dual-pane layout, share cards, and redacted diagnostics ZIP export.
+- **Dual Flavors & Multi-Platform Core**: clean `community` vs `playStore` product flavors, shared C++17 [`runtime/core/`](runtime/core/), macOS Metal [`desktop/`](desktop/) MVP, and [`ios/`](ios/) SwiftUI skeleton. See [`docs/architecture.md`](docs/architecture.md).
+- **Hot-Path Performance, Formal Proofs & Security Hardening**: up to **227×** faster C++ N-gram speculative drafting (`PromptNgramIndex`), **116×** faster local RAG lexical search (`CorpusIndex` with exact substring & vector equivalence), **27/27** Z3 SMT formal invariant proofs ([`docs/formal-invariants.md`](docs/formal-invariants.md)), property tests covering all 38 historical bug fixes ([`docs/bug-property-ledger.md`](docs/bug-property-ledger.md)), and Snapdragon 8 Gen 3 HTP per-session KV IOVA budgeting.
 
 ---
 
@@ -67,7 +144,7 @@ Every screenshot, animation, image, and video clip below was captured live on a 
 
 | Modality | Built-in & Community Models | Local Runtime & Acceleration | Key Capabilities |
 | :--- | :--- | :--- | :--- |
-| **Chat & Live Voice** | Built-in `Qwen3.5 0.8B / 2B / 4B` (MNN), `Inkling-2-Mini` (MoE + Vision), **LFM3-Audio 2B** (Native S2S) + any single-file **GGUF** (`Qwen3.5`, `Qwen3-VL`, `MiniCPM5`, `Gemma 4`, `Qwen3`, `Llama 3`, `DeepSeek-R1`) with paired **`mmproj`**, MNN bundles, and GGUF Embeddings | `libMNN.so` + `llama.cpp` (`mtmd` vision + **Arm KleidiAI**, Hexagon HTP NPU / Vulkan / OpenCL) + `libyue2_jni.so` (`audio.cpp`) | Streaming replies, `<think>` trace, per-conversation prompts, Vision chat, **1-tap Offline Voice Input**, **Offline Live Voice Call** (Cascaded any-LLM or native `LFM3-Audio` S2S), Reading Summary, **Local RAG**, Markdown / PDF export |
+| **Chat & Live Voice** | Built-in **Qwen4-35B-A3B** (1M ctx + Vision + MTP), `Inkling-2-Mini` (MoE + Vision), `Qwen3.5 0.8B / 2B / 4B` (MNN), **LFM3-Audio 2B** (Native S2S) + any single-file **GGUF** (`Qwen3.5`, `Qwen3-VL`, `MiniCPM5`, `Gemma 4`, `Qwen3`, `Llama 3`, `DeepSeek-R1`) with paired **`mmproj`**, MNN bundles, and GGUF Embeddings | `libMNN.so` + `llama.cpp` (`mtmd` vision + **Arm KleidiAI**, 4× Hexagon HTP NPU / Vulkan / OpenCL) + `libyue2_jni.so` (`audio.cpp`) + `Silero VAD v6.2` / `Smart-Turn v3.2` | Streaming replies, `<think>` trace, **Agent-First Code & Multimodal Workbench** (sandboxed files + offline HTML/SVG preview + MCP client), **Offline Live Voice Call**, **Local RAG**, Markdown / PDF / share-card export |
 | **Decision** | Built-in [`baselabs/elephant-1`](https://huggingface.co/baselabs/elephant-1) 9B (`Q4_K_M`) + community **OneJev 1.6 (0.8B / 4B / 9B)** & **Elephant-1** GGUFs (`qev-labels-v2`) | `llama.cpp` + Arm KleidiAI (block-bidirectional full-attention, ARMv8.2 dotprod+fp16, configurable threads) | Single-pass calibrated probabilities & confidence scores for **Choice**, **Yes/No**, and **Score** prompts, Markdown / PDF export |
 | **Image & Edit** | **Qwen-Image 2.1**, **MOSS-Image SFT**, **Real-ESRGAN 4×** (17 MB), **BiRefNet-lite** (109 MB, MIT), plus community **FLUX.3/2-Klein**, **ERNIE-Image-Turbo**, **Z-Image-Turbo**, and **SD 1.5 / SDXL** | MNN + unified 16KB-aligned `libsd_jni.so` (`stable-diffusion.cpp` OpenCL + `--mmap` + disk streaming + ESRGAN) + 16KB-aligned `onnxruntime-android` | Text-to-image, img2img & reference editing, **4× Super-Resolution**, **Hair-level Smart Cutout (transparent PNG)**, **Finger-Paint Inpaint Mask**, **ControlNet Canny**, JSON layouts |
 | **Music** | Built-in **YuE2-3B** + downloadable **ACE-Step 1.5 Turbo/Base**, **HeartMuLa 3B**, and **Stable Audio 3 Small/Medium** GGUFs | Unified 16KB-aligned `libyue2_jni.so` ([audio.cpp](https://github.com/0xShug0/audio.cpp), `armv8.2-a+dotprod` CPU + **Vulkan GPU** in `:engine` process) | 48 kHz stereo WAV synthesis, vocals/instrumentals/SFX, melody CoT with readable **ABC musical notation**, **`.abc` & Standard MIDI (`.mid`) export** for DAWs, native `MediaCodec` `.m4a` export |
@@ -91,7 +168,7 @@ Every screenshot, animation, image, and video clip below was captured live on a 
 - **Live Multi-Modality Leaderboards (`Reference`)**: pulls live public rankings from [Artificial Analysis](https://artificialanalysis.ai/) across 9 tracks (`Open Weights LLMs`, `Decision Index v2.1`, `Image T2I` & `Image Editing`, `Video T2V`, `Music Vocals / Instrumental`, `Text-to-Speech Controlled / Provider Voice`, `Speech-to-Speech Arena`, and `Speech-to-Text AA-WER`), plus [Jev Decision Index](https://huggingface.co/spaces/multimodalart/jev-decision-index) and [Hugging Face Open LLM Leaderboard (≤10B)](https://huggingface.co/spaces/open-llm-leaderboard/open_llm_leaderboard) — with transparent source attribution, local disk caching, offline curated fallback, real-time device RAM suitability checks, and 1-tap Hugging Face discovery.
 - **Hugging Face & `hf-mirror` Model Hub**: switch seamlessly between `https://huggingface.co`, `https://hf-mirror.com` (default for China locales), or any custom HTTPS mirror, with optional gated-repo Access Token and latency test. Multi-GB weights download in the background via `ModelDownloadService` with HTTP `Range` resume, strict `Content-Range` validation, and SHA-256 / LFS OID verification.
 - **Shared Model Storage, Zero-Copy Mounting & Native Sharing**: stays zero-permission in app-private storage by default, or switch to `/sdcard/Download/Bako/models` / a custom directory (survives uninstall, with automatic read compatibility for legacy `Download/OmniPocket/models`) and **zero-copy mount** shared external model folders (e.g. IRIDIS, Nightmare, Local Dream) with automatic sibling `mmproj` pairing; also supports SAF local import, on-device RAG, document summary, and native sharing as `.mp4` (H.264/AAC), `.m4a`, `.abc`, Standard MIDI (`.mid`), Markdown, or PDF.
-- **Clean 16KB-Aligned Native Architecture & Android 16 Live Updates**: all native runtimes are packaged as 16 KB ELF-aligned JNI shared libraries with zero shell/subprocess execution, isolated inside a private `:engine` worker process, R8-shrunk (~41 MB APK), signed with APK Signature Schemes v1 + v2 + v3, with background keep-alive notifications that upgrade to Android 16+ Live Updates.
+- **Clean 16KB-Aligned Native Architecture, Dual Flavors & Android 16 Live Updates**: all native runtimes are packaged as 16 KB ELF-aligned JNI shared libraries with zero shell/subprocess execution, isolated inside a private `:engine` worker process, R8-shrunk (~70 MB Community / ~68 MB Play Store signed APK), signed with APK Signature Schemes v1 + v2 + v3, with background keep-alive notifications supporting Android 16+ Live Updates and Xiaomi HyperOS focus capsules.
 - **Calm Glass UI, Tabbed Settings & 14 Languages**: restrained Light & Dark themes with translucent backdrop blur (gracefully degraded on older Android versions), modality-tabbed Settings, and live switching across **14 languages** (`English`, `简体中文`, `繁體中文`, `日本語`, `한국어`, `Deutsch`, `Français`, `Español`, `Italiano`, `Português (Brasil)`, `Русский`, `Nederlands`, `Polski`, `Türkçe`).
 
 ---
@@ -119,9 +196,9 @@ git -C third_party/stable-diffusion.cpp submodule update --init --depth 1 ggml t
 ANDROID_HOME=<sdk> JOBS=4 bash scripts/build_sd_android.sh
 ANDROID_HOME=<sdk> JOBS=4 bash scripts/build_yue2_android.sh
 
-# Run unit tests and assemble Debug APK
-./gradlew :app:testDebugUnitTest :app:assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+# Run dual-flavor unit/property tests and assemble Community Debug APK
+./gradlew :app:testCommunityDebugUnitTest :app:testPlayStoreDebugUnitTest :app:assembleCommunityDebug
+adb install -r app/build/outputs/apk/community/debug/app-community-debug.apk
 ```
 
 ### Signed Release Build & GitHub Actions
@@ -131,10 +208,11 @@ OMNI_KEYSTORE_PATH=/path/to/release.jks \
 OMNI_KEYSTORE_PASSWORD='...' \
 OMNI_KEY_ALIAS='...' \
 OMNI_KEY_PASSWORD='...' \
-./gradlew :app:testDebugUnitTest :app:assembleRelease
+./gradlew :app:testCommunityDebugUnitTest :app:testPlayStoreDebugUnitTest \
+  :app:assembleCommunityRelease :app:bundlePlayStoreRelease
 ```
 
-On every `v*` tag push, [`.github/workflows/build.yml`](.github/workflows/build.yml) compiles all native runtimes from pinned commits, executes unit and conversion tests, signs `bako-<tag>-arm64-v8a.apk` using repository secrets (`RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`), generates `SHA256SUMS.txt`, and publishes them to the GitHub Release.
+On every `v*` tag push, [`.github/workflows/build.yml`](.github/workflows/build.yml) compiles all native runtimes from pinned commits, executes C++17 ASan/UBSan property tests, l10n checks, and dual-flavor Android unit tests, signs `bako-<tag>-arm64-v8a.apk` (Community) and the Play Store AAB using repository secrets (`RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`), generates `SHA256SUMS.txt`, and publishes the community APK to the GitHub Release.
 
 <details>
 <summary><strong>Optional: Desktop USB Model Push &amp; Host Verification Scripts</strong></summary>
@@ -155,7 +233,12 @@ bash scripts/push_video_models.sh <serial>
 Host verification:
 
 ```bash
+python3 tools/verify/verify_invariants.py
+python3 tools/check_l10n.py
 python3 -m unittest discover -s tools/export -p 'test_conversion_utils.py'
+clang++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -I runtime/core/include runtime/core/tests/LlamaRuntimePlanPropertyTest.cpp \
+  -o /tmp/bako_core_plan_test && /tmp/bako_core_plan_test
 bash scripts/test_llm_host.sh
 bash scripts/test_decision_host.sh
 ```
