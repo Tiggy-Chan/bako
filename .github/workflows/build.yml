@@ -76,7 +76,7 @@ jobs:
           bash -n scripts/prepare_llama.sh scripts/build_sd_android.sh scripts/build_yue2_android.sh scripts/build_hexagon_android.sh scripts/push_models.sh scripts/push_llm_models.sh scripts/push_moss_models.sh scripts/push_music_models.sh scripts/push_video_models.sh scripts/push_h3_models.sh
 
       - name: Run Android unit tests (community + playStore)
-        run: ./gradlew :app:testCommunityDebugUnitTest :app:testPlayStoreDebugUnitTest --no-daemon
+        run: ./gradlew :app:testCommunityDebugUnitTest :app:testPlayStoreDebugUnitTest --max-workers=1 --no-daemon
 
       - name: Prepare release signing keystore (if configured)
         id: sign
@@ -104,9 +104,9 @@ jobs:
           OMNI_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           if [[ "${{ steps.sign.outputs.signed }}" == "true" ]]; then
-            ./gradlew :app:assembleCommunityRelease :app:bundlePlayStoreRelease --no-daemon
+            ./gradlew :app:assembleCommunityRelease :app:bundlePlayStoreRelease --max-workers=1 --no-daemon
           else
-            ./gradlew :app:assembleCommunityDebug :app:assemblePlayStoreDebug --no-daemon
+            ./gradlew :app:assembleCommunityDebug :app:assemblePlayStoreDebug --max-workers=1 --no-daemon
           fi
 
       - name: Package build outputs and SHA-256 checksums
