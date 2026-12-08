@@ -111,7 +111,7 @@ docker run --rm --platform linux/amd64 \
         for v in ${HEXAGON_ARCHES}; do
             skel=\$(find \"\$HEX_OBJ_DIR\" -name \"libggml-htp-\${v}.so\" | head -n 1)
             [[ -n \"\$skel\" && -f \"\$skel\" ]] || { echo \"Missing HTP skel for \$v\" >&2; exit 1; }
-            cp -f \"\$skel\" \"/workspace/app/src/main/assets/hexagon/libggml-htp-\${v}.so\"
+            cp -f \"\$skel\" \"/workspace/app/src/community/assets/hexagon/libggml-htp-\${v}.so\"
         done
         if [[ \"${KEEP_BUILD_DIR}\" != \"1\" ]]; then
             rm -rf \"\$BUILD_DIR\"
