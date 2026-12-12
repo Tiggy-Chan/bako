@@ -82,7 +82,7 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
     var portraitBitmap by remember(petId) { mutableStateOf<ImageBitmap?>(null) }; LaunchedEffect(activePet?.id) { portraitBitmap = activePet?.let { PetBitmapCache.loadPortraitImage(context, it, maxSidePx = 1152) } }
     val reducedMotion = remember(context) { runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
     val interactionEngine = remember(petId) { CompanionInteractionEngine() }; val scaleAnim = remember { Animatable(1f) }; val rotAnim = remember { Animatable(0f) }
-    val offsetYAnim = remember { Animatable(0f) }; var stageDialogue by remember(petId) { mutableStateOf(activePet?.quotes?.idle?.firstOrNull() ?: "欢迎来到伙伴小屋。") }
+    val offsetYAnim = remember { Animatable(0f) }; var stageDialogue by remember(petId) { mutableStateOf(activePet?.quotes?.idle?.firstOrNull() ?: "你好，欢迎回到 Bako。") }
     var drawerMode by remember { mutableStateOf(RoomDrawerMode.Collapsed) }; var showPicker by remember { mutableStateOf(false) }; var showSettings by remember { mutableStateOf(false) }
     var showMemories by remember { mutableStateOf(false) }; var portraitSize by remember { mutableStateOf(IntSize.Zero) }
     var lastSpokenMessageId by remember { mutableStateOf<String?>(null) }; var dictatingBusy by remember { mutableStateOf(false) }
@@ -171,7 +171,7 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
     }
     Column(Modifier.fillMaxSize().background(OmniColors.Background).imePadding().navigationBarsPadding()) {
         WorkspaceTopBar(
-            title = activePet?.name ?: tr(R.string.nav_companion_room),
+            title = tr(R.string.nav_companion_room),
             subtitle = "${affinity.titleZh} Lv.${affinity.level} · ${affinity.currentPoints}/${affinity.nextThreshold}",
             onMenu = onMenu,
             onTitleClick = onSwitchMode,

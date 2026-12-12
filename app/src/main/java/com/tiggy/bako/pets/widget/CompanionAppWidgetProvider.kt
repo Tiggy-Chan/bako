@@ -40,7 +40,7 @@ class CompanionAppWidgetProvider : AppWidgetProvider() {
             }
             val snippet = live.bubbleText?.takeIf { it.isNotBlank() }
                 ?: live.lastAssistantSnippet?.takeIf { it.isNotBlank() }
-                ?: pet?.quotes?.idle?.firstOrNull() ?: "点我进入伙伴小屋"
+                ?: pet?.quotes?.idle?.firstOrNull() ?: "点我打开 Bako"
             views.setTextViewText(R.id.widget_pet_name, name); views.setTextViewText(R.id.widget_pet_status, statusLabel); views.setTextViewText(R.id.widget_pet_quote, snippet.take(64))
             if (pet != null) {
                 val bmp = PetBitmapCache.loadBitmapSync(context, pet, pet.resolveSpriteRef(live.mood), maxSidePx = 220)

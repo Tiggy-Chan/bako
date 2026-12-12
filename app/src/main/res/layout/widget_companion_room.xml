@@ -57,7 +57,7 @@
             android:layout_marginTop="4dp"
             android:ellipsize="end"
             android:maxLines="2"
-            android:text="点我进入伙伴小屋"
+            android:text="点我打开 Bako"
             android:textColor="#596173"
             android:textSize="12sp" />
     </LinearLayout>

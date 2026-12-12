@@ -1122,9 +1122,9 @@
     <string name="pet_overlay_mode_always">Always Show</string>
     <string name="pet_overlay_hidden_today">Floating pet is hidden for today</string>
 
-    <string name="nav_companion_room">Companion</string>
+    <string name="nav_companion_room">Bako</string>
     <string name="mode_desc_companion_room">Interactive portrait stage, local memories &amp; voice chat</string>
-    <string name="widget_companion_desc">Shows your Bako companion status and latest quote; tap to open Companion Room.</string>
+    <string name="widget_companion_desc">Shows your Bako companion status and latest quote; tap to open Bako.</string>
     <string name="room_auto_tts_toggle">Auto Voice Read-Aloud</string>
     <string name="room_memories_title">Things She Remembers</string>
     <string name="room_memories_short">Memories</string>

@@ -9,7 +9,7 @@
 
 <p align="center">
   <strong>八种模态，装进一个本地 AI 盒子。全端本地离线，零云端依赖。</strong><br />
-  运行在 Android 手机端（<code>arm64-v8a</code>）的本地多模态 AI 对话与 Agent 工作台（含离线语音通话与伙伴小屋）、决策、图像与精修、音乐、视频、语音（TTS）、转写（ASR）与文档扫描（OCR）应用。
+  运行在 Android 手机端（<code>arm64-v8a</code>）的本地多模态 AI 对话与 Agent 工作台（含离线语音通话与 Bako 陪伴空间）、决策、图像与精修、音乐、视频、语音（TTS）、转写（ASR）与文档扫描（OCR）应用。
 </p>
 
 <p align="center">
@@ -52,7 +52,7 @@
         <img src="app/src/main/assets/pets/bako-chan/sleepy.webp" width="15%" alt="小憩" />
       </p>
       <ul>
-        <li><strong>伙伴小屋（Companion Room）</strong>：独立互动空间，支持立绘轻触互动、本地好感度成长、可编辑本机记忆、道具互动与可选自动本地 TTS 语音播报。</li>
+        <li><strong>Bako</strong>：独立互动陪伴空间，支持立绘轻触互动、本地好感度成长、可编辑本机记忆、道具互动与可选自动本地 TTS 语音播报。</li>
         <li><strong>应用内桌宠 + 可选桌面悬浮窗 + 桌面小组件</strong>：后台跑 Wan2.2 视频 / YuE2 作曲 / Agent 时贴边实时反馈，支持径向快捷菜单、离线快速语音提问与内联工具审批。</li>
         <li><strong>开放角色包体系</strong>：支持导入 <code>.zip</code> 自定义角色包或用本机生图自制角色；<code>community</code> 社区版额外内置社区非商 AI 角色包（完整保留画师署名），<code>playStore</code> 版严格仅包含官方 Bako 酱以符合商店合规要求。</li>
       </ul>
@@ -69,11 +69,11 @@
     <td align="center" width="22%">
       <img src="docs/assets/showcase/demo-v026-tour-zh.gif" width="100%" alt="Bako v0.2.6 动态交互演示" /><br />
       <strong>v0.2.6 动态实录</strong><br />
-      <sub>伙伴小屋 · 互联 · 本机 API</sub>
+      <sub>Bako · 互联 · 本机 API</sub>
     </td>
     <td align="center" width="19.5%">
-      <img src="docs/assets/showcase/ui-companion-room-zh.png" width="100%" alt="伙伴小屋：Bako 酱全身立绘与互动" /><br />
-      <strong>伙伴小屋</strong><br />
+      <img src="docs/assets/showcase/ui-companion-room-zh.png" width="100%" alt="Bako：Bako 酱全身立绘与互动" /><br />
+      <strong>Bako</strong><br />
       <sub>Bako 酱 · 好感度 · 本机记忆</sub>
     </td>
     <td align="center" width="19.5%">

@@ -1122,9 +1122,9 @@
     <string name="pet_overlay_mode_always">一直显示</string>
     <string name="pet_overlay_hidden_today">悬浮窗桌宠今天已隐藏</string>
 
-    <string name="nav_companion_room">伙伴小屋</string>
+    <string name="nav_companion_room">Bako</string>
     <string name="mode_desc_companion_room">高清立绘互动、本地记忆与轻量语音陪伴</string>
-    <string name="widget_companion_desc">在桌面展示伙伴状态与最近一句话，点击直达伙伴小屋。</string>
+    <string name="widget_companion_desc">在桌面展示伙伴状态与最近一句话，点击直达 Bako。</string>
     <string name="room_auto_tts_toggle">自动本地语音播报</string>
     <string name="room_memories_title">她记得的事</string>
     <string name="room_memories_short">记忆</string>

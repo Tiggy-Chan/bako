@@ -9,7 +9,7 @@
 
 <p align="center">
   <strong>Eight AI modalities. One local box. Zero cloud.</strong><br />
-  On-device Chat &amp; Agent Workbench (with Offline Voice Call &amp; Companion Room), Decision, Image &amp; Edit, Music, Video, Voice (TTS), Transcribe (ASR) &amp; Scan (OCR) Studio for Android (<code>arm64-v8a</code>).
+  On-device Chat &amp; Agent Workbench (with Offline Voice Call &amp; Bako Companion), Decision, Image &amp; Edit, Music, Video, Voice (TTS), Transcribe (ASR) &amp; Scan (OCR) Studio for Android (<code>arm64-v8a</code>).
 </p>
 
 <p align="center">
@@ -52,7 +52,7 @@
         <img src="app/src/main/assets/pets/bako-chan/sleepy.webp" width="15%" alt="Sleepy" />
       </p>
       <ul>
-        <li><strong>Companion Room</strong>: dedicated interactive space with touch petting, local affinity leveling, editable on-device memories, props, and optional auto local TTS read-aloud.</li>
+        <li><strong>Bako</strong>: dedicated interactive companion space with touch petting, local affinity leveling, editable on-device memories, props, and optional auto local TTS read-aloud.</li>
         <li><strong>In-App Pet, Optional Floating Overlay &amp; Home Widget</strong>: stays synced across foreground chat, background Wan2.2 / YuE2 / Agent tasks, radial quick actions, offline quick-ask ASR, and inline tool approval.</li>
         <li><strong>Extensible Character Packs</strong>: import custom <code>.zip</code> packs or generate your own locally; the <code>community</code> flavor additionally includes community non-commercial AI character packs with full artist attribution, while <code>playStore</code> ships strictly with official Bako-chan.</li>
       </ul>
@@ -69,11 +69,11 @@
     <td align="center" width="22%">
       <img src="docs/assets/showcase/demo-v026-tour-en.gif" width="100%" alt="Live Bako v0.2.6 interactive walkthrough" /><br />
       <strong>v0.2.6 Live Tour</strong><br />
-      <sub>Companion Room · Peer · MCP</sub>
+      <sub>Bako · Peer · MCP</sub>
     </td>
     <td align="center" width="19.5%">
-      <img src="docs/assets/showcase/ui-companion-room-en.png" width="100%" alt="Companion Room with Bako-chan" /><br />
-      <strong>Companion Room</strong><br />
+      <img src="docs/assets/showcase/ui-companion-room-en.png" width="100%" alt="Bako interactive companion space with Bako-chan" /><br />
+      <strong>Bako</strong><br />
       <sub>Bako-chan · Affinity · Memories</sub>
     </td>
     <td align="center" width="19.5%">
