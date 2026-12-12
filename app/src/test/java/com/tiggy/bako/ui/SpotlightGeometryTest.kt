@@ -67,14 +67,14 @@ class SpotlightGeometryTest {
 
     @Test
     fun navigationHandlesBoundsAndMissingTargetSkip() {
-        assertEquals(20, SpotlightGeometry.DefaultSteps.size)
-        assertEquals(1, SpotlightGeometry.nextIndex(0, 20))
-        assertNull(SpotlightGeometry.nextIndex(19, 20))
+        assertEquals(16, SpotlightGeometry.DefaultSteps.size)
+        assertEquals(1, SpotlightGeometry.nextIndex(0, 16))
+        assertNull(SpotlightGeometry.nextIndex(15, 16))
         assertNull(SpotlightGeometry.prevIndex(0))
         assertEquals(4, SpotlightGeometry.prevIndex(5))
-        assertEquals(2, SpotlightGeometry.skipMissingIndex(1, +1, 20))
-        assertEquals(0, SpotlightGeometry.skipMissingIndex(1, -1, 20))
-        assertEquals(1, SpotlightGeometry.skipMissingIndex(0, -1, 20))
-        assertNull(SpotlightGeometry.skipMissingIndex(19, +1, 20))
+        assertEquals(2, SpotlightGeometry.skipMissingIndex(1, +1, 16))
+        assertEquals(0, SpotlightGeometry.skipMissingIndex(1, -1, 16))
+        assertEquals(1, SpotlightGeometry.skipMissingIndex(0, -1, 16))
+        assertNull(SpotlightGeometry.skipMissingIndex(15, +1, 16))
     }
 }

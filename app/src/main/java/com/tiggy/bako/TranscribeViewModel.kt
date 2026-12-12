@@ -201,6 +201,19 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
             rec.text
         }
     }
+    /** Decodes any user-picked audio file URI into mono 16k WAV and runs offline ASR for Chat auto-attachments. */
+    suspend fun transcribeAudioUriDirect(uri: Uri): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val displayName = resolveUriDisplayName(uri) ?: "audio"
+        val tempWav = engine.newRecordingFile()
+        try {
+            AudioRecorderHelper.decodeAudioUriToMono16kWav(getApplication(), uri, tempWav)
+            transcribeAudioDirect(tempWav).map { text -> displayName to text }
+        } catch (t: Throwable) {
+            Result.failure(t)
+        } finally {
+            tempWav.delete()
+        }
+    }
     /** Direct suspend helper used by Native S2S Live Voice Call (LFM3-Audio / Ming-3.0-Audio). */
     suspend fun runNativeS2sDirect(inputWav: File, onStage: (String) -> Unit): Result<NativeS2sTurnResult> {
         refreshModels(); val model = _state.value.activeS2sModel

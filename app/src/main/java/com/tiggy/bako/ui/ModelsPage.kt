@@ -266,18 +266,28 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                     else -> model.repo
                                 }
                                 val hasMmproj = model.type == HubModelType.GgufChat && !model.metadata["mmprojFile"].isNullOrBlank(); val visionSuffix = if (hasMmproj) " · ${tr(R.string.models_vision_badge)}" else ""
+                                val linkedDirHint = if (model.isLinkedExternal && !model.externalRoot.isNullOrBlank()) {
+                                    val dirName = java.io.File(model.externalRoot).name
+                                    if (dirName.isNotBlank() && !model.name.contains(dirName, ignoreCase = true)) " ($dirName)" else ""
+                                } else ""
                                 ModelRow(
                                     name = model.name,
-                                    status = "${model.type.localizedLabel()}$visionSuffix · ${formatBytesCompact(model.totalBytes)} · $sourceLabel",
+                                    status = "${model.type.localizedLabel()}$visionSuffix · ${formatBytesCompact(model.totalBytes)} · $sourceLabel$linkedDirHint",
                                     ready = true,
-                                    trailing = {
-                                        if (model.type == HubModelType.GgufChat) {
-                                            ModelButton(text = if (hasMmproj) tr(R.string.models_replace_mmproj) else tr(R.string.models_bind_mmproj),
-                                                onClick = { bindMmprojTargetModel = model; bindMmprojPicker.launch(arrayOf("*/*")) }, enabled = !hubDeleteBusy)
+                                    below = {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (model.type == HubModelType.GgufChat) {
+                                                ModelButton(text = if (hasMmproj) tr(R.string.models_replace_mmproj) else tr(R.string.models_bind_mmproj),
+                                                    onClick = { bindMmprojTargetModel = model; bindMmprojPicker.launch(arrayOf("*/*")) }, enabled = !hubDeleteBusy)
+                                            }
+                                            ModelButton(tr(R.string.common_use), { onUseHubModel(model) })
+                                            ModelButton(text = if (model.isLinkedExternal) tr(R.string.models_unlink_short) else tr(R.string.common_delete),
+                                                onClick = { deleteHubModel = model }, enabled = !hubDeleteBusy, danger = true)
                                         }
-                                        ModelButton(tr(R.string.common_use), { onUseHubModel(model) })
-                                        ModelButton(text = if (model.isLinkedExternal) tr(R.string.models_unlink_short) else tr(R.string.common_delete),
-                                            onClick = { deleteHubModel = model }, enabled = !hubDeleteBusy, danger = true)
                                     }
                                 )
                             }
@@ -1295,9 +1305,10 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
 
 @Composable private fun ModelRow(name: String, status: String, ready: Boolean, trailing: (@Composable RowScope.() -> Unit)? = null, below: (@Composable () -> Unit)? = null) {
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge); Text(status, color = if (ready) OmniColors.Success else OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = if (trailing != null) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(status, color = if (ready) OmniColors.Success else OmniColors.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (trailing != null) { Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically, content = trailing) }
         }

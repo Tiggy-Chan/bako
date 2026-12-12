@@ -62,8 +62,8 @@ import java.util.Locale
     val state by viewModel.state.collectAsStateWithLifecycle(); val kbState by kbViewModel.state.collectAsStateWithLifecycle()
     val speechState = speechViewModel?.state?.collectAsStateWithLifecycle()?.value; val asrState = transcribeViewModel?.state?.collectAsStateWithLifecycle()?.value
     var picking by remember { mutableStateOf(false) }; var pickingKb by remember { mutableStateOf(false) }; var pickingAgent by remember { mutableStateOf(false) }
-    var editingSystemPrompt by remember { mutableStateOf(false) }; var showExportMenu by remember { mutableStateOf(false) }; var showLiveCall by remember { mutableStateOf(false) }
-    var dictatingBusy by remember { mutableStateOf(false) }; var previewingArtifact by remember { mutableStateOf<AgentArtifact?>(null) }
+    var editingSystemPrompt by remember { mutableStateOf(false) }; var showPlusSheet by remember { mutableStateOf(false) }; var showLiveCall by remember { mutableStateOf(false) }
+    var dictatingBusy by remember { mutableStateOf(false) }; var audioImportBusy by remember { mutableStateOf(false) }; var previewingArtifact by remember { mutableStateOf<AgentArtifact?>(null) }
     var showPetPicker by remember { mutableStateOf(false) }; var showPetSettings by remember { mutableStateOf(false) }; val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope(); val exportShareTitle = tr(R.string.export_share_title); val exportFailedFmt = tr(R.string.export_failed_fmt, "%s")
     val conversation = state.conversation; val selectedModel = state.selectedModelChoice
@@ -74,9 +74,32 @@ import java.util.Locale
     }
     val activeCaps = selectedModel?.capabilities ?: ModelCapabilityProfile.BINARY_THINKING; val rawReasoningEffort = conversation?.reasoningEffort ?: ReasoningEffort.Off
     val effectiveEffort = activeCaps.normalize(rawReasoningEffort); val thinking = effectiveEffort.isEnabled; val activeEffortLabel = activeCaps.labelFor(effectiveEffort)
-    var showEffortMenu by remember { mutableStateOf(false) }; val loading = state.phase == LlmPhase.Loading; val running = loading || state.phase == LlmPhase.Generating
-    val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.attachDocument(uri) }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.attachImage(uri) }; val micDeniedMsg = tr(R.string.asr_mic_permission_denied)
+    val loading = state.phase == LlmPhase.Loading; val running = loading || state.phase == LlmPhase.Generating
+    val anyFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            viewModel.attachFile(uri) { audioUri, fileName ->
+                val tvm = transcribeViewModel
+                if (tvm == null) {
+                    Toast.makeText(context, "当前暂不支持音频转写", Toast.LENGTH_SHORT).show()
+                } else {
+                    scope.launch {
+                        audioImportBusy = true
+                        try {
+                            val res = tvm.transcribeAudioUriDirect(audioUri)
+                            res.onSuccess { (name, text) ->
+                                viewModel.attachTranscriptAsDocument(name.ifBlank { fileName }, text)
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: "音频识别失败", Toast.LENGTH_LONG).show()
+                            }
+                        } finally {
+                            audioImportBusy = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val micDeniedMsg = tr(R.string.asr_mic_permission_denied)
     val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && transcribeViewModel != null) {
             transcribeViewModel.startRecording()
@@ -138,6 +161,55 @@ import java.util.Locale
         "新对话" -> tr(R.string.sidebar_new_chat)
         else -> t
     }
+    if (showPlusSheet) {
+        ChatPlusMenuSheet(
+            state = state,
+            modelName = modelName,
+            activeCaps = activeCaps,
+            effectiveEffort = effectiveEffort,
+            hasCustomPrompt = !conversation?.systemPrompt.isNullOrBlank(),
+            canVoiceInput = transcribeViewModel != null,
+            canVoiceCall = transcribeViewModel != null && speechViewModel != null,
+            canExport = conversation != null && conversation.messages.isNotEmpty(),
+            isRecording = asrState?.isRecording == true,
+            onPickFile = { showPlusSheet = false; anyFilePicker.launch(arrayOf("*/*")) },
+            onToggleVoiceInput = { showPlusSheet = false; toggleVoiceDictation() },
+            onOpenVoiceCall = { showPlusSheet = false; showLiveCall = true },
+            onNewChat = { showPlusSheet = false; viewModel.createConversation() },
+            onSelectEffort = { effort -> viewModel.setReasoningEffort(effort) },
+            onOpenSystemPrompt = { showPlusSheet = false; editingSystemPrompt = true },
+            onOpenKnowledgeBase = { showPlusSheet = false; pickingKb = true },
+            onOpenAgent = { showPlusSheet = false; pickingAgent = true },
+            onOpenModels = { showPlusSheet = false; picking = true },
+            onExportMarkdown = {
+                showPlusSheet = false
+                if (conversation != null) {
+                    val md = ExportFormatters.formatConversationMarkdown(conversation, modelName)
+                    scope.launch {
+                        runCatching {
+                            val file = MediaExportBridge.exportTextToMarkdown(context, conversationTitle, md); shareMediaFile(context, file, "text/markdown", exportShareTitle)
+                        }.onFailure { err ->
+                            Toast.makeText(context, String.format(exportFailedFmt, err.message ?: ""), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            },
+            onExportPdf = {
+                showPlusSheet = false
+                if (conversation != null) {
+                    val md = ExportFormatters.formatConversationMarkdown(conversation, modelName)
+                    scope.launch {
+                        runCatching {
+                            val file = MediaExportBridge.exportTextToPdf(context, conversationTitle, md); shareMediaFile(context, file, "application/pdf", exportShareTitle)
+                        }.onFailure { err ->
+                            Toast.makeText(context, String.format(exportFailedFmt, err.message ?: ""), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            },
+            onDismiss = { showPlusSheet = false }
+        )
+    }
     WorkspaceScaffold(
         title = conversationTitle,
         subtitle = modelName,
@@ -146,86 +218,11 @@ import java.util.Locale
         subtitleDropdownCue = true,
         menuAnchor = SpotlightAnchor.MenuButton,
         headerAnchor = SpotlightAnchor.ChatModelHeader,
-        actions = {
-            if (conversation != null && conversation.messages.isNotEmpty() && !state.busy) {
-                Box {
-                    IconButton(onClick = { showExportMenu = true }, modifier = Modifier.width(42.dp).height(48.dp)) {
-                        Icon(Icons.Outlined.Share, tr(R.string.export_action), tint = OmniColors.Muted, modifier = Modifier.size(20.dp))
-                    }
-                    DropdownMenu(expanded = showExportMenu, onDismissRequest = { showExportMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(tr(R.string.export_markdown)) },
-                            onClick = {
-                                showExportMenu = false; val md = ExportFormatters.formatConversationMarkdown(conversation, modelName)
-                                scope.launch {
-                                    runCatching {
-                                        val file = MediaExportBridge.exportTextToMarkdown(context, conversationTitle, md); shareMediaFile(context, file, "text/markdown", exportShareTitle)
-                                    }.onFailure { err ->
-                                        Toast.makeText(context, String.format(exportFailedFmt, err.message ?: ""), Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(tr(R.string.export_pdf)) },
-                            onClick = {
-                                showExportMenu = false; val md = ExportFormatters.formatConversationMarkdown(conversation, modelName)
-                                scope.launch {
-                                    runCatching {
-                                        val file = MediaExportBridge.exportTextToPdf(context, conversationTitle, md); shareMediaFile(context, file, "application/pdf", exportShareTitle)
-                                    }.onFailure { err ->
-                                        Toast.makeText(context, String.format(exportFailedFmt, err.message ?: ""), Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-            if (transcribeViewModel != null && speechViewModel != null) {
-                IconButton(onClick = { showLiveCall = true }, enabled = !state.busy, modifier = Modifier.width(42.dp).height(48.dp).spotlightAnchor(SpotlightAnchor.ChatVoiceCall)) {
-                    Icon(Icons.Outlined.Call, tr(R.string.live_call_title), tint = OmniColors.Muted.copy(alpha = if (state.busy) 0.5f else 1f), modifier = Modifier.size(20.dp))
-                }
-            }
-            val hasCustomPrompt = !conversation?.systemPrompt.isNullOrBlank()
-            IconButton(onClick = { editingSystemPrompt = true }, enabled = !state.busy, modifier = Modifier.width(42.dp).height(48.dp).spotlightAnchor(SpotlightAnchor.ChatSystemPrompt)) {
-                Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(if (hasCustomPrompt) OmniColors.AccentSoft else Color.Transparent), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Tune, tr(R.string.settings_system_prompt),
-                        tint = (if (hasCustomPrompt) OmniColors.Accent else OmniColors.Muted).copy(alpha = if (state.busy) 0.5f else 1f), modifier = Modifier.size(20.dp))
-                }
-            }
-            Box {
-                if (thinking) {
-                    Surface(onClick = { if (!state.busy) showEffortMenu = true }, enabled = !state.busy, shape = RoundedCornerShape(10.dp), color = OmniColors.AccentSoft,
-                        modifier = Modifier.padding(end = 6.dp).height(34.dp).spotlightAnchor(SpotlightAnchor.ChatDeepThinking)) {
-                        Row(modifier = Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Outlined.Psychology, tr(R.string.chat_deep_thinking), tint = OmniColors.Accent.copy(alpha = if (state.busy) 0.5f else 1f), modifier = Modifier.size(18.dp))
-                            Text(activeEffortLabel, color = OmniColors.Accent.copy(alpha = if (state.busy) 0.5f else 1f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                        }
-                    }
-                } else {
-                    IconButton(onClick = { showEffortMenu = true }, enabled = !state.busy, modifier = Modifier.width(42.dp).height(48.dp).spotlightAnchor(SpotlightAnchor.ChatDeepThinking)) {
-                        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Psychology, tr(R.string.chat_deep_thinking), tint = OmniColors.Muted.copy(alpha = if (state.busy) 0.5f else 1f), modifier = Modifier.size(22.dp))
-                        }
-                    }
-                }
-                DropdownMenu(expanded = showEffortMenu, onDismissRequest = { showEffortMenu = false }, containerColor = OmniColors.Surface) {
-                    val headerMeta = buildList { activeCaps.formatContextShort()?.let { add("$it ctx") }; add(activeCaps.effortOptions.joinToString(" / ") { it.label }) }.joinToString(" · ")
-                    Text(text = headerMeta, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-                    HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
-                    activeCaps.effortOptions.forEach { opt ->
-                        DropdownMenuItem(text = { Text(opt.label, color = if (effectiveEffort == opt.effort) OmniColors.Accent else OmniColors.Ink, style = MaterialTheme.typography.bodyMedium) },
-                            trailingIcon = { RadioButton(selected = effectiveEffort == opt.effort, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent)) },
-                            onClick = { showEffortMenu = false; viewModel.setReasoningEffort(opt.effort) })
-                    }
-                }
-            }
-        },
+        actions = {},
         composer = { haze ->
             val attachedDoc = state.attachedDocument; val attachedImg = state.attachedImagePath; val docProgress = state.documentProgress; val pendingApproval = state.pendingApproval
-            val queuedFollowUp = state.queuedFollowUp; val showMidGenControls = state.busy && state.draft.isNotBlank()
-            val hasStatus = loading || state.documentLoading || attachedImg != null || attachedDoc != null || docProgress != null || pendingApproval != null || queuedFollowUp != null || showMidGenControls || state.error != null
+            val queuedFollowUp = state.queuedFollowUp; val showMidGenControls = state.busy && state.draft.isNotBlank(); val isRecording = asrState?.isRecording == true
+            val hasStatus = loading || state.documentLoading || audioImportBusy || dictatingBusy || isRecording || attachedImg != null || attachedDoc != null || docProgress != null || pendingApproval != null || queuedFollowUp != null || showMidGenControls || state.error != null
             val status: (@Composable () -> Unit)? = if (hasStatus) ({
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (pendingApproval != null) { AgentApprovalInlineCard(request = pendingApproval, onApprove = { viewModel.resolvePendingApproval(true) }, onDecline = { viewModel.resolvePendingApproval(false) }) }
@@ -252,6 +249,19 @@ import java.util.Locale
                                 Text("打断并立即发送", style = MaterialTheme.typography.labelSmall, color = OmniColors.Accent)
                             }
                         }
+                    }
+                    if (isRecording) {
+                        Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.AccentSoft, border = BorderStroke(0.5.dp, OmniColors.Accent.copy(alpha = 0.35f)), modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Outlined.Mic, null, tint = OmniColors.Accent, modifier = Modifier.size(18.dp))
+                                Text("${tr(R.string.chat_voice_input)} · ${asrState?.recordingSec ?: 0}s", color = OmniColors.Accent, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { toggleVoiceDictation() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)) {
+                                    Text(tr(R.string.common_stop), color = OmniColors.Accent, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    } else if (dictatingBusy || audioImportBusy) {
+                        Text(if (audioImportBusy) "正在识别音频内容…" else "正在转写语音…", color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
                     }
                     if (state.documentLoading) { Text(tr(R.string.chat_doc_reading), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall) }
                     if (attachedImg != null) { AttachedImageBar(imagePath = attachedImg, visionReady = selectedModel?.supportsVision == true, busy = state.busy, onClear = viewModel::clearAttachedImage) }
@@ -291,42 +301,45 @@ import java.util.Locale
                     enabled = state.ready,
                     status = status,
                     tools = {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.spotlightAnchor(SpotlightAnchor.ChatComposerTools)) {
-                            ComposerChip(label = "", onClick = { imagePicker.launch(arrayOf("image/*")) }, icon = Icons.Outlined.AddPhotoAlternate, enabled = !state.busy,
-                                selected = attachedImg != null, contentDescription = tr(R.string.chat_attach_image))
-                            ComposerChip(
-                                label = "",
-                                onClick = {
-                                    docPicker.launch(arrayOf("text/plain", "text/markdown", "text/html", "text/csv", "application/pdf",
-                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/json"))
-                            },
-                            icon = Icons.Outlined.Description,
-                            enabled = !state.busy && !state.documentLoading,
-                            selected = attachedDoc != null,
-                            contentDescription = tr(R.string.chat_attach_doc)
-                        )
-                        ComposerChip(label = state.selectedKnowledgeBaseName?.take(10).orEmpty(), onClick = { pickingKb = true }, icon = Icons.AutoMirrored.Outlined.LibraryBooks,
-                            enabled = !state.busy, selected = state.selectedKnowledgeBaseId != null, contentDescription = tr(R.string.nav_knowledge_base))
-                        if (transcribeViewModel != null) {
-                            val isRec = asrState?.isRecording == true
-                            ComposerChip(label = if (isRec) "${asrState?.recordingSec ?: 0}s" else if (dictatingBusy) "…" else "", onClick = { toggleVoiceDictation() },
-                                icon = if (isRec) Icons.Outlined.Stop else Icons.Outlined.Mic, enabled = !state.busy && !dictatingBusy, selected = isRec, contentDescription = tr(R.string.chat_voice_input))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
+                            Surface(
+                                onClick = { showPlusSheet = true },
+                                enabled = !state.busy,
+                                shape = androidx.compose.foundation.shape.CircleShape,
+                                color = OmniColors.Field,
+                                border = BorderStroke(0.5.dp, OmniColors.Line),
+                                modifier = Modifier.padding(start = 4.dp).size(36.dp).spotlightAnchor(SpotlightAnchor.ChatComposerTools)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Add, contentDescription = "+", tint = if (state.busy) OmniColors.Dim else OmniColors.Ink, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            // Only surface compact active-mode pills when the user explicitly enabled a mode
+                            if (thinking) {
+                                ComposerChip(label = activeEffortLabel, onClick = { showPlusSheet = true }, icon = Icons.Outlined.Psychology, enabled = !state.busy, selected = true,
+                                    contentDescription = tr(R.string.chat_deep_thinking))
+                            }
+                            if (state.selectedKnowledgeBaseId != null) {
+                                ComposerChip(label = state.selectedKnowledgeBaseName?.take(10).orEmpty(), onClick = { pickingKb = true }, icon = Icons.AutoMirrored.Outlined.LibraryBooks,
+                                    enabled = !state.busy, selected = true, contentDescription = tr(R.string.nav_knowledge_base))
+                            }
+                            if (state.agentModeEnabled || activeExternal != null) {
+                                ComposerChip(
+                                    label = if (activeExternal != null) activeExternal.name.take(10) else state.activeWorkspaceName.take(10),
+                                    onClick = { pickingAgent = true },
+                                    icon = Icons.Outlined.Hub,
+                                    enabled = !state.busy,
+                                    selected = true,
+                                    contentDescription = tr(R.string.agent_harness_title)
+                                )
+                            }
                         }
-                        ComposerChip(
-                            label = when {
-                                activeExternal != null -> "${tr(R.string.agent_chip_cloud)} · ${state.activeWorkspaceName.take(8)}"
-                                state.agentModeEnabled -> state.activeWorkspaceName.take(10); else -> ""
-                            },
-                            onClick = { pickingAgent = true },
-                            icon = Icons.Outlined.Hub,
-                            enabled = !state.busy,
-                            selected = state.agentModeEnabled || activeExternal != null,
-                            contentDescription = tr(R.string.agent_harness_title)
-                        )
                     }
-                    ModelChip(name = modelName, enabled = !state.busy, modifier = Modifier.spotlightAnchor(SpotlightAnchor.ChatComposerModelChip)) { picking = true }
-                }
-            )
+                )
             }
         }
     ) { padding ->
@@ -822,29 +835,174 @@ import java.util.Locale
     }
 }
 
-@Composable private fun ModelChip(name: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(10.dp), color = Color.Transparent, modifier = modifier.heightIn(min = 40.dp)) {
-        Row(Modifier.padding(start = 10.dp, end = 6.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(name, color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Icon(Icons.Outlined.ExpandMore, tr(R.string.chat_choose_model), tint = OmniColors.Muted, modifier = Modifier.padding(start = 2.dp).size(18.dp))
+@Composable private fun ChatPlusMenuSheet(
+    state: LlmUiState,
+    modelName: String,
+    activeCaps: ModelCapabilityProfile,
+    effectiveEffort: ReasoningEffort,
+    hasCustomPrompt: Boolean,
+    canVoiceInput: Boolean,
+    canVoiceCall: Boolean,
+    canExport: Boolean,
+    isRecording: Boolean,
+    onPickFile: () -> Unit,
+    onToggleVoiceInput: () -> Unit,
+    onOpenVoiceCall: () -> Unit,
+    onNewChat: () -> Unit,
+    onSelectEffort: (ReasoningEffort) -> Unit,
+    onOpenSystemPrompt: () -> Unit,
+    onOpenKnowledgeBase: () -> Unit,
+    onOpenAgent: () -> Unit,
+    onOpenModels: () -> Unit,
+    onExportMarkdown: () -> Unit,
+    onExportPdf: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val activeExternal = state.activeExternalProvider
+    OmniSheet(tr(R.string.nav_chat), onDismiss) {
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PlusQuickTile(
+                    icon = Icons.Outlined.AttachFile,
+                    label = "上传文件",
+                    onClick = onPickFile,
+                    modifier = Modifier.weight(1f)
+                )
+                if (canVoiceInput) {
+                    PlusQuickTile(
+                        icon = if (isRecording) Icons.Outlined.Stop else Icons.Outlined.Mic,
+                        label = if (isRecording) tr(R.string.common_stop) else tr(R.string.chat_voice_input),
+                        selected = isRecording,
+                        onClick = onToggleVoiceInput,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (canVoiceCall) {
+                    PlusQuickTile(
+                        icon = Icons.Outlined.Call,
+                        label = tr(R.string.live_call_title),
+                        onClick = onOpenVoiceCall,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                PlusQuickTile(
+                    icon = Icons.Outlined.EditNote,
+                    label = tr(R.string.sidebar_new_chat),
+                    onClick = onNewChat,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Text("自动识别图片、PDF / Word / 代码文档与音频文件", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
+            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+            if (activeCaps.effortOptions.size > 1) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Outlined.Psychology, null, tint = if (effectiveEffort.isEnabled) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(18.dp))
+                    Text(tr(R.string.chat_deep_thinking), color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    activeCaps.formatContextShort()?.let { ctx -> Text("$ctx ctx", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall) }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(activeCaps.effortOptions, key = { it.effort.name }) { opt ->
+                        ComposerChip(label = opt.label, onClick = { onSelectEffort(opt.effort) }, selected = effectiveEffort == opt.effort)
+                    }
+                }
+                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+            }
+            SettingRow(
+                title = tr(R.string.chat_choose_model),
+                detail = modelName,
+                onClick = onOpenModels,
+                trailing = { Icon(Icons.Outlined.Memory, null, tint = OmniColors.Muted, modifier = Modifier.size(18.dp)) }
+            )
+            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+            SettingRow(
+                title = tr(R.string.settings_system_prompt),
+                detail = if (hasCustomPrompt) tr(R.string.common_customized) else tr(R.string.common_default),
+                onClick = onOpenSystemPrompt,
+                trailing = { Icon(Icons.Outlined.Tune, null, tint = if (hasCustomPrompt) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(18.dp)) }
+            )
+            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+            SettingRow(
+                title = tr(R.string.nav_knowledge_base),
+                detail = state.selectedKnowledgeBaseName ?: tr(R.string.kb_picker_none),
+                onClick = onOpenKnowledgeBase,
+                trailing = { Icon(Icons.AutoMirrored.Outlined.LibraryBooks, null, tint = if (state.selectedKnowledgeBaseId != null) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(18.dp)) }
+            )
+            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+            SettingRow(
+                title = tr(R.string.agent_harness_title),
+                detail = when {
+                    activeExternal != null -> "${tr(R.string.agent_chip_cloud)} · ${activeExternal.name} · ${state.activeWorkspaceName}"
+                    state.agentModeEnabled -> "${tr(R.string.agent_brain_local_title)} · ${state.activeWorkspaceName}"
+                    else -> tr(R.string.common_default)
+                },
+                onClick = onOpenAgent,
+                trailing = { Icon(Icons.Outlined.Hub, null, tint = if (state.agentModeEnabled || activeExternal != null) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(18.dp)) }
+            )
+            if (canExport) {
+                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Share, null, tint = OmniColors.Muted, modifier = Modifier.size(18.dp))
+                    Text(tr(R.string.export_action), color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onExportMarkdown) { Text(tr(R.string.export_markdown)) }
+                    TextButton(onClick = onExportPdf) { Text(tr(R.string.export_pdf)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun PlusQuickTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) OmniColors.AccentSoft else OmniColors.Field,
+        border = BorderStroke(0.5.dp, if (selected) OmniColors.Accent.copy(alpha = 0.4f) else OmniColors.Line),
+        modifier = modifier.heightIn(min = 68.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(icon, contentDescription = label, tint = if (selected) OmniColors.Accent else OmniColors.Ink, modifier = Modifier.size(20.dp))
+            Text(label, color = if (selected) OmniColors.Accent else OmniColors.Ink, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable private fun ModelPicker(state: LlmUiState, selectedId: String?, onSelect: (String) -> Unit, onManage: () -> Unit, onDismiss: () -> Unit) {
+    val orderedChoices = remember(state.chatModels) {
+        state.chatModels.sortedByDescending { it.ready }
+    }
     OmniSheet(tr(R.string.chat_choose_model), onDismiss) {
-        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-            state.chatModels.forEach { choice ->
-                SettingRow(
-                    title = choice.name,
-                    detail = choice.localizedDetail(),
-                    modifier = Modifier.alpha(if (choice.ready) 1f else 0.55f),
-                    onClick = if (choice.ready) ({ onSelect(choice.id) }) else null,
-                    trailing = {
-                        RadioButton(selected = choice.id == selectedId, onClick = null, enabled = choice.ready, colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent,
-                            unselectedColor = OmniColors.Dim, disabledSelectedColor = OmniColors.Dim, disabledUnselectedColor = OmniColors.Dim))
+        Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+            orderedChoices.forEach { choice ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (choice.ready) 1f else 0.55f)
+                        .then(if (choice.ready) Modifier.clickable { onSelect(choice.id) } else Modifier)
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(choice.name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(choice.localizedDetail(), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                )
+                    RadioButton(
+                        selected = choice.id == selectedId,
+                        onClick = null,
+                        enabled = choice.ready,
+                        colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent, unselectedColor = OmniColors.Dim, disabledSelectedColor = OmniColors.Dim, disabledUnselectedColor = OmniColors.Dim)
+                    )
+                }
                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
             }
             SettingRow(title = tr(R.string.chat_manage_models), detail = tr(R.string.chat_manage_models_sub), onClick = onManage,

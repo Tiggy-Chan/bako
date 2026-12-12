@@ -153,9 +153,24 @@ class InstalledHubModelsRepository(private val context: Context) {
         }?.let { f ->
             runCatching { resolveFile(model, f) }.getOrNull()?.takeIf { it.isFile }?.let { return it }
         }
+        // For zero-copy external shared directories, multiple unrelated GGUFs often live side-by-side;
+        // never blindly pair an unrelated sibling mmproj at runtime.
+        if (model.isLinkedExternal) return null
         return baseDir?.listFiles()?.firstOrNull { it.isFile && it.name.lowercase(java.util.Locale.ROOT).contains("mmproj") && it.name.endsWith(".gguf", ignoreCase = true) }
     }
     fun hasVisionMmproj(model: InstalledHubModel): Boolean = mmprojFile(model) != null
+    fun hasMnnVisualWeights(model: InstalledHubModel): Boolean {
+        if (model.type != HubModelType.MnnChat) return false
+        return model.files.any { f ->
+            val low = f.path.lowercase(java.util.Locale.ROOT)
+            (low.contains("visual") || low.contains("vision")) && low.endsWith(".mnn")
+        }
+    }
+    fun hasVisionSupport(model: InstalledHubModel): Boolean = when (model.type) {
+        HubModelType.GgufChat -> hasVisionMmproj(model)
+        HubModelType.MnnChat -> hasMnnVisualWeights(model)
+        else -> false
+    }
     /** Updates an installed GGUF chat model to bind a newly copied local mmproj file inside its directory. */
     fun bindMmprojToModel(modelId: String, mmprojFileName: String, fileSize: Long): InstalledHubModel = synchronized(lock) {
         val existing = readAllRegistries(); val current = existing.firstOrNull { it.id == modelId }
@@ -285,9 +300,11 @@ class InstalledHubModelsRepository(private val context: Context) {
      * `.ckpt` / MNN directories zero-copy (without duplicating gigabytes of weights).
      */
     suspend fun scanAndMountLinkedDirectories(): ExternalScanResult = withContext(Dispatchers.IO) {
-        val linkedDirs = storageConfig.activeLinkedDirectories(); val managedCanonicals = storageConfig.allManagedModelsRoots().mapNotNull { runCatching { it.canonicalPath }.getOrNull() }
-        val discovered = mutableListOf<InstalledHubModel>(); val seenIds = mutableSetOf<String>()
-        for (dir in linkedDirs) { coroutineContext.ensureActive(); scanExternalDir(dir, managedCanonicals, discovered, seenIds, depth = 0) }
+        val rawLinkedDirs = storageConfig.activeLinkedDirectories()
+        val linkedDirs = deduplicateRootDirectories(rawLinkedDirs)
+        val managedCanonicals = storageConfig.allManagedModelsRoots().mapNotNull { runCatching { it.canonicalPath }.getOrNull() }
+        val discovered = mutableListOf<InstalledHubModel>(); val seenIds = mutableSetOf<String>(); val seenFingerprints = mutableSetOf<String>()
+        for (dir in linkedDirs) { coroutineContext.ensureActive(); scanExternalDir(dir, managedCanonicals, discovered, seenIds, seenFingerprints, depth = 0) }
         synchronized(lock) {
             val existing = readRegistryFrom(registryFile); val kept = existing.filterNot { it.isLinkedExternal }
             val prevLinkedIds = existing.filter { it.isLinkedExternal }.map { it.id }.toSet(); val nextLinkedIds = discovered.map { it.id }.toSet()
@@ -299,7 +316,7 @@ class InstalledHubModelsRepository(private val context: Context) {
             _models.value = readAllRegistries().filter { isPresent(it) }; ExternalScanResult(scannedDirs = linkedDirs.size, mountedModels = discovered.size, newlyAdded = newlyAdded, removedStale = removedStale)
         }
     }
-    private fun scanExternalDir(dir: File, managedCanonicals: List<String>, out: MutableList<InstalledHubModel>, seenIds: MutableSet<String>, depth: Int) {
+    private fun scanExternalDir(dir: File, managedCanonicals: List<String>, out: MutableList<InstalledHubModel>, seenIds: MutableSet<String>, seenFingerprints: MutableSet<String>, depth: Int) {
         if (depth > 3 || !dir.isDirectory || !dir.canRead()) return
         val canonical = runCatching { dir.canonicalPath }.getOrNull() ?: return
         if (managedCanonicals.any { canonical == it || canonical.startsWith("$it${File.separator}") }) return
@@ -309,17 +326,23 @@ class InstalledHubModelsRepository(private val context: Context) {
         val mnnCfg = namesLower["config.json"] ?: namesLower["llm_config.json"]; val hasMnnGraph = regularFiles.any { it.name.endsWith(".mnn", ignoreCase = true) }
         val hasMnnWeight = regularFiles.any { it.name.endsWith(".mnn.weight", ignoreCase = true) }
         if (mnnCfg != null && hasMnnGraph && hasMnnWeight) {
-            val id = makeExternalModelId("mnn", canonical)
-            if (seenIds.add(id)) {
-                val mnnFiles = regularFiles.map { InstalledHubFile(it.name, it.length(), sha256 = null) }
+            val id = makeExternalModelId("mnn", canonical, isDirectory = true)
+            val mnnFiles = regularFiles.map { InstalledHubFile(it.name, it.length(), sha256 = null) }
+            val totalBytes = mnnFiles.sumOf { it.size }
+            val fp = "mnn|${dir.name.lowercase(java.util.Locale.ROOT)}|$totalBytes"
+            if (seenIds.add(id) && seenFingerprints.add(fp)) {
                 out += InstalledHubModel(id = id, name = dir.name.take(80), repo = EXTERNAL_LINK_REPO_TAG, revision = "linked", type = HubModelType.MnnChat, entryFile = mnnCfg.name,
-                    files = mnnFiles, totalBytes = mnnFiles.sumOf { it.size }, quantTag = GgufHeaderParser.extractQuantTag(dir.name) ?: "MNN",
+                    files = mnnFiles, totalBytes = totalBytes, quantTag = GgufHeaderParser.extractQuantTag(dir.name) ?: "MNN",
                     installedAt = mnnCfg.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis(), externalRoot = canonical)
             }
             return
         }
-        // 2. Scan single-file GGUF / safetensors / ckpt weights in this directory
-        val siblingMmproj = regularFiles.firstOrNull { val low = it.name.lowercase(java.util.Locale.ROOT); low.contains("mmproj") && low.endsWith(".gguf") }
+        // 2. Scan single-file GGUF / safetensors / ckpt / matting / upscaler weights in this directory
+        val siblingMmprojs = regularFiles.filter { val low = it.name.lowercase(java.util.Locale.ROOT); low.contains("mmproj") && low.endsWith(".gguf") }
+        val primaryGgufCount = regularFiles.count { f ->
+            val low = f.name.lowercase(java.util.Locale.ROOT)
+            low.endsWith(".gguf") && !low.contains("mmproj") && !low.contains("imatrix") && !SPLIT_PART_REGEX.containsMatchIn(f.name) && f.length() >= MIN_EXTERNAL_MODEL_BYTES
+        }
         for (file in regularFiles) {
             val lower = file.name.lowercase(java.util.Locale.ROOT); val ext = lower.substringAfterLast('.', "")
             if (ext !in setOf("gguf", "safetensors", "ckpt", "pth", "onnx")) continue
@@ -333,9 +356,16 @@ class InstalledHubModelsRepository(private val context: Context) {
             if (ext == "gguf" && header == null) continue
             val classified = GgufHeaderParser.classifyFile(file.name, header)
             if (classified.isMmproj || classified.companionSharedKey != null) continue
-            val id = makeExternalModelId(classified.suggestedType.wire, file.canonicalPath)
-            if (!seenIds.add(id)) continue
-            val pairMmproj = if (classified.suggestedType in setOf(HubModelType.GgufChat, HubModelType.DocumentOcr, HubModelType.SpeechS2S)) siblingMmproj else null
+            // Never mount unrecognized .onnx / .pth / non-GGUF binaries as GGUF chat models.
+            if (ext == "onnx" && classified.suggestedType != HubModelType.ImageMatting) continue
+            if (ext == "pth" && classified.suggestedType != HubModelType.ImageUpscaler) continue
+            if (ext != "gguf" && classified.suggestedType == HubModelType.GgufChat) continue
+            val id = makeExternalModelId(classified.suggestedType.wire, file.canonicalPath, isDirectory = false)
+            val fp = "${classified.suggestedType.wire}|$lower|${file.length()}"
+            if (!seenIds.add(id) || !seenFingerprints.add(fp)) continue
+            val pairMmproj = if (classified.suggestedType in setOf(HubModelType.GgufChat, HubModelType.DocumentOcr, HubModelType.SpeechS2S)) {
+                matchSiblingMmproj(file.name, siblingMmprojs, primaryGgufCount)
+            } else null
             val pairPhononVoice = if (classified.suggestedType == HubModelType.SpeechTts && classified.metadata["family"] == SpeechFamily.GradiumPhonon.wire) {
                 namesLower["default-voice.safetensors"]
             } else null
@@ -355,12 +385,13 @@ class InstalledHubModelsRepository(private val context: Context) {
                 putAll(classified.metadata)
                 if (pairMmproj != null) put("mmprojFile", pairMmproj.name)
             }
-            out += InstalledHubModel(id = id, name = classified.displayName.take(80), repo = EXTERNAL_LINK_REPO_TAG, revision = "linked", type = classified.suggestedType,
+            val resolvedName = resolveExternalDisplayName(classified.displayName, file.name, dir.name, classified.quantTag)
+            out += InstalledHubModel(id = id, name = resolvedName.take(80), repo = EXTERNAL_LINK_REPO_TAG, revision = "linked", type = classified.suggestedType,
                 entryFile = file.name, files = files, totalBytes = files.sumOf { it.size }, quantTag = classified.quantTag,
                 installedAt = file.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis(), metadata = meta, externalRoot = canonical)
         }
         // 3. Recurse into subdirectories
-        children.filter { it.isDirectory }.forEach { sub -> scanExternalDir(sub, managedCanonicals, out, seenIds, depth + 1) }
+        children.filter { it.isDirectory }.forEach { sub -> scanExternalDir(sub, managedCanonicals, out, seenIds, seenFingerprints, depth + 1) }
     }
     fun delete(id: String) {
         synchronized(lock) {
@@ -413,8 +444,10 @@ class InstalledHubModelsRepository(private val context: Context) {
         for (sub in children) { if (sub.isDirectory && !sub.name.startsWith(".")) { findFileByNameShallow(sub, targetName, maxDepth - 1)?.let { return it } } }
         return null
     }
-    private fun makeExternalModelId(prefix: String, canonicalPath: String): String {
-        val base = File(canonicalPath).nameWithoutExtension.lowercase(java.util.Locale.ROOT).replace(Regex("[^a-z0-9_.-]+"), "-").trim('-', '.').ifBlank { "model" }
+    private fun makeExternalModelId(prefix: String, canonicalPath: String, isDirectory: Boolean = false): String {
+        val rawName = File(canonicalPath).name
+        val stem = if (isDirectory) rawName else stripKnownModelExtension(rawName)
+        val base = stem.lowercase(java.util.Locale.ROOT).replace(Regex("[^a-z0-9_.-]+"), "-").trim('-', '.').ifBlank { "model" }
             .take(64)
         val hash = Integer.toHexString(canonicalPath.hashCode()); return "ext-$prefix-$base-$hash".take(116)
     }
@@ -426,8 +459,73 @@ class InstalledHubModelsRepository(private val context: Context) {
         private const val RESERVE_BYTES = 512L * 1024 * 1024
         private const val MIN_EXTERNAL_MODEL_BYTES = 50L * 1024 * 1024
         private val SPLIT_PART_REGEX = Regex("-(?!00001-of-)\\d{5}-of-\\d{5}\\.gguf$", RegexOption.IGNORE_CASE)
+        private val MODEL_EXT_REGEX = Regex("\\.(gguf|safetensors|ckpt|pth|onnx)$", RegexOption.IGNORE_CASE)
+        private val GENERIC_MODEL_STEMS = setOf("model", "weights", "weight", "ggml-model", "model.int8", "model.fp16", "model.bf16", "llm")
+        private val MMPROJ_NOISE_TOKENS = setOf(
+            "mmproj", "model", "gguf", "f16", "fp16", "bf16", "f32", "fp32", "q8", "q8_0", "q4", "q4_0",
+            "q4_k_m", "q4_k_s", "q5_k_m", "q6_k", "q3_k_m", "q2_k", "q2_0", "ud", "iq4_xs", "iq4_nl",
+            "instruct", "chat", "it", "base", "uncensored", "heretic", "aggressive", "hauhaucs", "vision", "projector"
+        )
         const val EXTERNAL_LINK_REPO_TAG = "linked"
         @Volatile private var instance: InstalledHubModelsRepository? = null
         fun get(context: Context): InstalledHubModelsRepository = instance ?: synchronized(this) { instance ?: InstalledHubModelsRepository(context.applicationContext).also { instance = it } }
+
+        internal fun stripKnownModelExtension(name: String): String = MODEL_EXT_REGEX.replace(name, "")
+
+        internal fun deduplicateRootDirectories(dirs: List<File>): List<File> {
+            val canonicalPairs = dirs.mapNotNull { d -> runCatching { d.canonicalPath to d }.getOrNull() }
+                .distinctBy { it.first }
+                .sortedBy { it.first.length }
+            val result = mutableListOf<Pair<String, File>>()
+            for (pair in canonicalPairs) {
+                val isChildOfExisting = result.any { (parentPath, _) -> pair.first.startsWith("$parentPath${File.separator}") }
+                if (!isChildOfExisting) result += pair
+            }
+            return result.map { it.second }
+        }
+
+        internal fun resolveExternalDisplayName(classifiedName: String, fileName: String, parentDirName: String, quantTag: String?): String {
+            val stem = stripKnownModelExtension(fileName).trim().lowercase(java.util.Locale.ROOT)
+            val cleanClassified = classifiedName.trim()
+            val classifiedLower = cleanClassified.lowercase(java.util.Locale.ROOT)
+            val isGeneric = stem in GENERIC_MODEL_STEMS || classifiedLower in GENERIC_MODEL_STEMS || classifiedLower.startsWith("model ·")
+            if (isGeneric && parentDirName.isNotBlank() && parentDirName.lowercase(java.util.Locale.ROOT) !in setOf("download", "downloads", "models", "model", "0")) {
+                return if (!quantTag.isNullOrBlank() && !parentDirName.contains(quantTag, ignoreCase = true)) {
+                    "$parentDirName · $quantTag"
+                } else parentDirName
+            }
+            return cleanClassified.ifBlank { stripKnownModelExtension(fileName) }
+        }
+
+        internal fun matchSiblingMmproj(modelFileName: String, mmprojFiles: List<File>, primaryGgufCount: Int): File? {
+            if (mmprojFiles.isEmpty()) return null
+            if (primaryGgufCount <= 1 && mmprojFiles.size == 1) return mmprojFiles.first()
+            val modelTokens = extractFamilyTokens(modelFileName)
+            if (modelTokens.isEmpty()) return null
+            var bestFile: File? = null
+            var bestScore = 0
+            for (mm in mmprojFiles) {
+                val mmTokens = extractFamilyTokens(mm.name)
+                if (mmTokens.isEmpty()) continue
+                val overlap = modelTokens.intersect(mmTokens)
+                // Require either full match of all mmproj identity tokens or at least 2 meaningful overlapping tokens.
+                if (overlap.size == mmTokens.size || overlap.size >= 2) {
+                    val score = overlap.size * 10 - (mmTokens.size - overlap.size)
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestFile = mm
+                    }
+                }
+            }
+            return bestFile
+        }
+
+        private fun extractFamilyTokens(fileName: String): Set<String> {
+            val stem = stripKnownModelExtension(fileName).lowercase(java.util.Locale.ROOT)
+            return stem.split(Regex("[^a-z0-9.]+"))
+                .map { it.trim('.') }
+                .filter { it.length >= 2 && it !in MMPROJ_NOISE_TOKENS && !it.matches(Regex("q[1-8].*")) && !it.matches(Regex("iq[1-4].*")) }
+                .toSet()
+        }
     }
 }

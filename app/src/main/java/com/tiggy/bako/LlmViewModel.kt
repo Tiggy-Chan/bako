@@ -4,7 +4,10 @@ import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
+import android.provider.OpenableColumns
 import java.io.FileOutputStream
 import java.io.File
 import androidx.lifecycle.AndroidViewModel
@@ -56,7 +59,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
     private val llamaEngine = LocalLlamaChatEngine()
     private val _state = MutableStateFlow(LlmUiState(maxNewTokens = prefs.getInt("maxNewTokens", DEFAULT_MAX_NEW_TOKENS).coerceIn(MIN_MAX_NEW_TOKENS, MAX_MAX_NEW_TOKENS),
         contextTokens = prefs.getInt("contextTokens", DEFAULT_CONTEXT_TOKENS).coerceIn(MIN_CONTEXT_TOKENS, MAX_CONTEXT_TOKENS),
-        threads = prefs.getInt("threads", DEFAULT_THREADS).coerceIn(2, 8), thermalProfile = ThermalPowerProfile.fromPref(prefs.getString("thermalProfile", null)),
+        threads = prefs.getInt("threads", DEFAULT_THREADS).coerceIn(2, 10), thermalProfile = ThermalPowerProfile.fromPref(prefs.getString("thermalProfile", null)),
         temperature = prefs.getFloat("temperature", DEFAULT_TEMPERATURE).coerceIn(0f, 2f), topP = prefs.getFloat("topP", DEFAULT_TOP_P).coerceIn(0.1f, 1f),
         repeatPenalty = prefs.getFloat("repeatPenalty", DEFAULT_REPEAT_PENALTY).coerceIn(1f, 1.5f),
         systemPrompt = prefs.getString("systemPrompt", LlmConversation.SYSTEM_PROMPT) ?: LlmConversation.SYSTEM_PROMPT, mnnUseOpenCl = prefs.getBoolean("mnnUseOpenCl", false),
@@ -115,7 +118,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             LocalLlamaChatEngine.configureCacheDir(File(application.cacheDir, "llama-opencl-cache")); LocalLlamaChatEngine.configureKvCacheDir(File(application.cacheDir, "llama-kv-cache"))
             val hexPowerMode = when (_state.value.thermalProfile) { ThermalPowerProfile.Eco -> "power_saver"; ThermalPowerProfile.Balanced -> "balanced"; ThermalPowerProfile.Performance -> "burst" }
             LocalLlamaChatEngine.configureHexagonSkels(application, hexPowerMode); refreshAgentWorkbench(); val caps = LocalLlamaChatEngine.probeBackends()
-            val shouldApplyAutoThreads = !prefs.contains("threads"); val tunedThreads = caps.recommendedThreads.coerceIn(2, 8)
+            val shouldApplyAutoThreads = !prefs.contains("threads"); val tunedThreads = caps.recommendedThreads.coerceIn(2, 10)
             _state.update { current ->
                 val effectiveBackend = if (caps.isSelectable(current.ggufBackend)) { current.ggufBackend } else { GgufComputeBackend.Auto }
                 current.copy(ggufCapabilities = caps, ggufBackend = effectiveBackend, threads = if (shouldApplyAutoThreads) tunedThreads else current.threads)
@@ -159,7 +162,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
     }
     fun setMaxNewTokens(value: Int) { val clamped = value.coerceIn(MIN_MAX_NEW_TOKENS, MAX_MAX_NEW_TOKENS); prefs.edit().putInt("maxNewTokens", clamped).apply(); _state.update { it.copy(maxNewTokens = clamped) } }
     fun setContextTokens(value: Int) { val clamped = value.coerceIn(MIN_CONTEXT_TOKENS, MAX_CONTEXT_TOKENS); prefs.edit().putInt("contextTokens", clamped).apply(); _state.update { it.copy(contextTokens = clamped) } }
-    fun setThreads(value: Int) { val clamped = value.coerceIn(2, 8); prefs.edit().putInt("threads", clamped).apply(); _state.update { it.copy(threads = clamped) } }
+    fun setThreads(value: Int) { val clamped = value.coerceIn(2, 10); prefs.edit().putInt("threads", clamped).apply(); _state.update { it.copy(threads = clamped) } }
     fun setThermalProfile(profile: ThermalPowerProfile) {
         val rec = _state.value.ggufCapabilities.recommendedThreads; val mappedThreads = profile.threadsFor(rec); prefs.edit().putString("thermalProfile", profile.name).putInt("threads", mappedThreads).apply()
         _state.update { it.copy(thermalProfile = profile, threads = mappedThreads) }
@@ -277,7 +280,84 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             }
         }
     }
+    fun attachTranscriptAsDocument(fileName: String, transcriptText: String) {
+        val clean = transcriptText.trim()
+        if (clean.isEmpty()) {
+            _state.update { it.copy(error = "未从音频中识别到有效语音内容") }
+            return
+        }
+        val doc = ExtractedDocument(
+            fileName = fileName,
+            format = DocumentFormat.PlainText,
+            text = clean,
+            originalBytes = clean.toByteArray(Charsets.UTF_8).size.toLong()
+        )
+        _state.update { it.copy(attachedDocument = doc, documentLoading = false, error = null) }
+    }
     fun clearAttachedDocument() { _state.update { it.copy(attachedDocument = null, documentProgress = null) } }
+    /**
+     * Unified smart attachment entry: inspects MIME, filename, and magic header bytes to automatically
+     * dispatch images to vision, audio to offline ASR, and documents/code to text extraction.
+     */
+    fun attachFile(uri: Uri, onAudioPicked: ((Uri, String) -> Unit)? = null) {
+        if (_state.value.busy) return
+        _state.update { it.copy(documentLoading = true, error = null) }
+        viewModelScope.launch {
+            val probe = withContext(Dispatchers.IO) {
+                runCatching {
+                    val app = getApplication<Application>()
+                    val resolver = app.contentResolver
+                    var displayName: String? = null
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (idx >= 0) displayName = c.getString(idx)
+                        }
+                    }
+                    val mime = resolver.getType(uri)
+                    val header = resolver.openInputStream(uri)?.use { input ->
+                        val buf = ByteArray(512)
+                        val n = input.read(buf)
+                        if (n > 0) buf.copyOf(n) else ByteArray(0)
+                    } ?: ByteArray(0)
+                    Triple(displayName.orEmpty(), ChatAttachmentClassifier.classify(displayName, mime, header), mime)
+                }
+            }
+            probe.onFailure { err ->
+                _state.update { it.copy(documentLoading = false, error = err.message ?: "无法读取所选文件") }
+            }.onSuccess { (fileName, kind, _) ->
+                when (kind) {
+                    ChatAttachmentKind.Image -> {
+                        val saved = withContext(Dispatchers.IO) { runCatching { copyAndNormalizeChatImage(getApplication(), uri) } }
+                        saved.onSuccess { file ->
+                            _state.update { it.copy(attachedImagePath = file.absolutePath, documentLoading = false, error = null) }
+                        }.onFailure { err ->
+                            _state.update { it.copy(documentLoading = false, error = err.message ?: "无法读取所选图片") }
+                        }
+                    }
+                    ChatAttachmentKind.Document -> {
+                        val extracted = withContext(Dispatchers.IO) { runCatching { DocumentTextExtractor.extractFromUri(getApplication(), uri) } }
+                        extracted.onSuccess { doc ->
+                            _state.update { it.copy(attachedDocument = doc, documentLoading = false, error = null) }
+                        }.onFailure { err ->
+                            _state.update { it.copy(documentLoading = false, error = err.message ?: err.toString()) }
+                        }
+                    }
+                    ChatAttachmentKind.Audio -> {
+                        _state.update { it.copy(documentLoading = false, error = null) }
+                        if (onAudioPicked != null) {
+                            onAudioPicked(uri, fileName.ifBlank { "audio" })
+                        } else {
+                            _state.update { it.copy(error = "当前暂不支持直接导入音频，请前往「转写」工作区") }
+                        }
+                    }
+                    ChatAttachmentKind.Unsupported -> {
+                        _state.update { it.copy(documentLoading = false, error = "暂不支持该文件格式，请选择图片、文档/代码或音频文件") }
+                    }
+                }
+            }
+        }
+    }
     fun attachImage(uri: Uri) {
         if (_state.value.busy) return
         viewModelScope.launch {
@@ -291,29 +371,77 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
     }
     fun clearAttachedImage() { _state.update { it.copy(attachedImagePath = null) } }
     private fun copyAndNormalizeChatImage(context: Context, uri: Uri): File {
-        val dir = File(context.filesDir, "chat-images").apply { mkdirs() }; val outFile = File(dir, "img-${UUID.randomUUID()}.jpg")
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }; context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            ?: error("无法打开所选图片")
-        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "所选文件不是有效的图片" }; var sampleSize = 1; val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
-        while (maxSide / (sampleSize * 2) >= 1280) { sampleSize *= 2 }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }; val decoded = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-            ?: error("图片解码失败")
+        val dir = File(context.filesDir, "chat-images").apply { mkdirs() }
+        val tmpRaw = File(dir, "raw-${UUID.randomUUID()}.tmp")
+        val outFile = File(dir, "img-${UUID.randomUUID()}.jpg")
         try {
-            val scale = if (maxOf(decoded.width, decoded.height) > 1280) {
-                1280f / maxOf(decoded.width, decoded.height).toFloat()
-            } else 1f
-            val finalBmp = if (scale < 0.999f) {
-                Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1), true)
-            } else decoded
-            try {
-                FileOutputStream(outFile).use { fos -> check(finalBmp.compress(Bitmap.CompressFormat.JPEG, 90, fos)) { "图片缓存写入失败" } }
-            } finally {
-                if (finalBmp !== decoded) finalBmp.recycle()
+            // Read the content stream once into a bounded temp file so one-shot ContentProviders
+            // (and inJustDecodeBounds=true which always returns null) never fail to open.
+            val stream = context.contentResolver.openInputStream(uri) ?: error("无法打开所选图片")
+            stream.use { input ->
+                FileOutputStream(tmpRaw).use { fos ->
+                    val buf = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        require(total <= MAX_CHAT_IMAGE_BYTES) { "图片文件不能超过 32 MB" }
+                        fos.write(buf, 0, n)
+                    }
+                }
             }
+            require(tmpRaw.length() > 0L) { "所选图片为空文件" }
+            val decoded = decodeNormalizedBitmap(tmpRaw) ?: error("所选文件不是有效的图片或格式不受支持")
+            try {
+                val maxSide = maxOf(decoded.width, decoded.height)
+                val finalBmp = if (maxSide > 1280) {
+                    val scale = 1280f / maxSide.toFloat()
+                    Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1), true)
+                } else decoded
+                try {
+                    FileOutputStream(outFile).use { fos -> check(finalBmp.compress(Bitmap.CompressFormat.JPEG, 90, fos)) { "图片缓存写入失败" } }
+                } finally {
+                    if (finalBmp !== decoded) finalBmp.recycle()
+                }
+            } finally {
+                decoded.recycle()
+            }
+            return outFile
+        } catch (t: Throwable) {
+            outFile.delete()
+            throw t
         } finally {
-            decoded.recycle()
+            tmpRaw.delete()
         }
-        return outFile
+    }
+    private fun decodeNormalizedBitmap(file: File): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            var sampleSize = 1
+            val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
+            while (maxSide / (sampleSize * 2) >= 1280) { sampleSize *= 2 }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            BitmapFactory.decodeFile(file.absolutePath, opts)?.let { return it }
+        }
+        // Fallback for HEIC / AVIF / modern formats on Android 9+ (API 28+).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return runCatching {
+                val source = ImageDecoder.createSource(file)
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val w = info.size.width
+                    val h = info.size.height
+                    val maxSide = maxOf(w, h)
+                    if (maxSide > 1280 && w > 0 && h > 0) {
+                        val scale = 1280f / maxSide.toFloat()
+                        decoder.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
+                    }
+                }
+            }.getOrNull()
+        }
+        return null
     }
     fun selectKnowledgeBase(kbId: String?, kbName: String?) { _state.update { it.copy(selectedKnowledgeBaseId = kbId, selectedKnowledgeBaseName = kbName) } }
     fun runDocumentAction(action: DocumentQuickAction, displayLabel: String) {
@@ -676,7 +804,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                             var fellBackToCpu = activeBackendPref != requestedBackend; var fallbackReason: String? = null
                             var error = llamaEngine.load(modelFile = entry, modelKey = modelKey, threads = threads, contextTokens = contextTokens,
                                 kvPrecision = snapshot.ggufKvPrecision, backend = activeBackendPref, mmprojFile = mmprojFile)
-                            if (error != null && activeBackendPref != GgufComputeBackend.Cpu && activeBackendPref != GgufComputeBackend.Auto && !cancelRequested) {
+                            if (error != null && activeBackendPref != GgufComputeBackend.Cpu && !cancelRequested) {
                                 LocalLlamaChatEngine.recordFailedBackend(activeBackendPref); fallbackReason = error; llamaEngine.unload(); activeBackendPref = GgufComputeBackend.Cpu; fellBackToCpu = true
                                 error = llamaEngine.load(modelFile = entry, modelKey = modelKey, threads = threads, contextTokens = contextTokens,
                                     kvPrecision = snapshot.ggufKvPrecision, backend = GgufComputeBackend.Cpu, mmprojFile = mmprojFile)
@@ -710,7 +838,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                             // If GPU/NPU compute fails during first decode before emitting any text (e.g. Adreno Vulkan shader link error),
                             // reload cleanly on CPU and retry once so driver quirks never break chat.
                             if (nativeResult.finish == 3 && raw.isEmpty() &&
-                                activeBackendPref != GgufComputeBackend.Cpu && activeBackendPref != GgufComputeBackend.Auto && !cancelRequested) {
+                                activeBackendPref != GgufComputeBackend.Cpu && !llamaEngine.activeBackendLabel.startsWith("CPU") && !cancelRequested) {
                                 LocalLlamaChatEngine.recordFailedBackend(activeBackendPref); llamaEngine.unload()
                                 val cpuErr = llamaEngine.load(modelFile = entry, modelKey = modelKey, threads = threads, contextTokens = contextTokens,
                                     kvPrecision = snapshot.ggufKvPrecision, backend = GgufComputeBackend.Cpu, mmprojFile = mmprojFile)
@@ -849,7 +977,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
                     var activeBackendPref = LocalLlamaChatEngine.resolveEffectiveBackend(snapshot.ggufBackend)
                     var error = llamaEngine.load(modelFile = entry, modelKey = modelKey, threads = threads, contextTokens = contextTokens, kvPrecision = snapshot.ggufKvPrecision, backend = activeBackendPref)
-                    if (error != null && activeBackendPref != GgufComputeBackend.Cpu && activeBackendPref != GgufComputeBackend.Auto && !cancelRequested) {
+                    if (error != null && activeBackendPref != GgufComputeBackend.Cpu && !cancelRequested) {
                         LocalLlamaChatEngine.recordFailedBackend(activeBackendPref); llamaEngine.unload(); activeBackendPref = GgufComputeBackend.Cpu
                         error = llamaEngine.load(modelFile = entry, modelKey = modelKey, threads = threads, contextTokens = contextTokens, kvPrecision = snapshot.ggufKvPrecision, backend = GgufComputeBackend.Cpu)
                     }
@@ -1016,12 +1144,13 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             }
             hubInstalled.forEach { model ->
                 val backend = if (model.type == HubModelType.GgufChat) ChatEngineBackend.LlamaGguf else ChatEngineBackend.Mnn; val present = hubRepository.isPresent(model)
-                val hasVision = model.type == HubModelType.GgufChat && present && hubRepository.hasVisionMmproj(model); val visionTag = if (hasVision) " · 识图" else ""
+                val hasVision = present && hubRepository.hasVisionSupport(model); val visionTag = if (hasVision) " · 识图" else ""
+                val linkedTag = if (model.isLinkedExternal) " · 已挂载" else ""
                 val entryFile = if (model.type == HubModelType.GgufChat && present) hubRepository.entryFile(model) else null
                 val caps = GgufHeaderParser.inspectModelCapabilities(entryFile = entryFile, modelNameHint = model.name, isMnn = model.type == HubModelType.MnnChat)
                 val ctxTag = caps.formatContextShort()?.let { " · $it" }.orEmpty()
                 add(ChatModelChoice(id = model.id, name = model.name, backend = backend, totalBytes = model.totalBytes, ready = present,
-                    detail = if (present) "已就绪 · ${backend.label}$visionTag$ctxTag · ${formatBytesCompact(model.totalBytes)}" else "文件缺失", builtIn = false, supportsVision = hasVision, capabilities = caps))
+                    detail = if (present) "已就绪 · ${backend.label}$visionTag$ctxTag$linkedTag · ${formatBytesCompact(model.totalBytes)}" else "文件缺失", builtIn = false, supportsVision = hasVision, capabilities = caps))
             }
         }
         return builtIn to choices
@@ -1109,6 +1238,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         private const val DEFAULT_TOP_P = 0.9f
         private const val DEFAULT_REPEAT_PENALTY = 1.1f
         private const val MAX_INPUT_CHARACTERS = 512_000
+        private const val MAX_CHAT_IMAGE_BYTES = 32L * 1024L * 1024L
         fun newConversation(modelId: String = DEFAULT_MODEL) = LlmConversation(id = UUID.randomUUID().toString(), title = "新对话", modelId = modelId)
         fun conversationTitle(text: String) = text.replace(Regex("\\s+"), " ").trim().take(42)
     }

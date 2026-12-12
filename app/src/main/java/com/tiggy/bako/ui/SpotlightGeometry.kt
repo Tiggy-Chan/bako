@@ -41,15 +41,11 @@ data class SpotlightCardPosition(val x: Float, val y: Float, val placedBelow: Bo
 
 object SpotlightGeometry {
     val DefaultSteps: List<SpotlightStepSpec> = listOf(
-        // 1-8: Chat workspace controls
+        // 1-4: Simplified Chat workspace controls
         SpotlightStepSpec(SpotlightAnchor.MenuButton, SpotlightDestination.Chat, cornerRadiusDp = 22f),
         SpotlightStepSpec(SpotlightAnchor.ChatModelHeader, SpotlightDestination.Chat, cornerRadiusDp = 12f),
-        SpotlightStepSpec(SpotlightAnchor.ChatVoiceCall, SpotlightDestination.Chat, cornerRadiusDp = 14f),
-        SpotlightStepSpec(SpotlightAnchor.ChatSystemPrompt, SpotlightDestination.Chat, cornerRadiusDp = 14f),
-        SpotlightStepSpec(SpotlightAnchor.ChatDeepThinking, SpotlightDestination.Chat, cornerRadiusDp = 14f),
         SpotlightStepSpec(SpotlightAnchor.ChatComposer, SpotlightDestination.Chat, cornerRadiusDp = 22f),
-        SpotlightStepSpec(SpotlightAnchor.ChatComposerTools, SpotlightDestination.Chat, cornerRadiusDp = 12f),
-        SpotlightStepSpec(SpotlightAnchor.ChatComposerModelChip, SpotlightDestination.Chat, cornerRadiusDp = 12f),
+        SpotlightStepSpec(SpotlightAnchor.ChatComposerTools, SpotlightDestination.Chat, cornerRadiusDp = 18f),
         // 9-12: Compact sidebar navigation & dialog management
         SpotlightStepSpec(SpotlightAnchor.SidebarTopControls, SpotlightDestination.Sidebar, cornerRadiusDp = 14f),
         SpotlightStepSpec(SpotlightAnchor.SidebarModeSwitcher, SpotlightDestination.SidebarModesExpanded, cornerRadiusDp = 14f),

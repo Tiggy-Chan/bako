@@ -113,7 +113,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                 HubModelType.MnnChat -> GgufHeaderParser.inspectModelCapabilities(null, m.name, isMnn = true); else -> null
             }
             out += LocalApiModelInfo(id = m.id, name = m.name, modality = modality, engine = m.type.wire,
-                supportsVision = hubRepo.mmprojFile(m)?.isFile == true || m.type == HubModelType.MnnChat, contextLength = caps?.nativeContextLength, effortOptions = caps?.effortOptions ?: emptyList())
+                supportsVision = hubRepo.hasVisionSupport(m), contextLength = caps?.nativeContextLength, effortOptions = caps?.effortOptions ?: emptyList())
         }
         if (speechEngine.missingComponents("").isEmpty()) { out += LocalApiModelInfo("ming3_tts", "Ming-3.0-tts 0.5B", "tts", "audio.cpp") }
         if (asrBuiltInRepo.status().ready) { out += LocalApiModelInfo(AsrSettings.BUILTIN_SENSEVOICE_ID, "SenseVoice-Small", "asr", "audio.cpp") }
