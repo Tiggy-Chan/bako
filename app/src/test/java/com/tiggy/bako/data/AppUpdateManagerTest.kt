@@ -58,4 +58,21 @@ class AppUpdateManagerTest {
         val text = "$h  omni-pocket-v0.2.2-arm64-v8a.apk\n"
         assertEquals(h, AppUpdateManager.parseSha256FromSums(text, "omni-pocket-v0.2.2-arm64-v8a.apk"))
     }
+
+    @Test
+    fun `extracts non-empty bilingual highlights from v0_2_7 release notes within UI limit`() {
+        var dir = java.io.File(System.getProperty("user.dir") ?: ".").canonicalFile
+        while (!java.io.File(dir, "docs/releases/v0.2.7.md").isFile) {
+            dir = dir.parentFile ?: break
+        }
+        val notesFile = java.io.File(dir, "docs/releases/v0.2.7.md")
+        assertTrue("Expected docs/releases/v0.2.7.md to exist", notesFile.isFile)
+        val (en, zh) = AppUpdateManager.extractReleaseHighlights(notesFile.readText())
+        assertTrue("EN highlights should not be blank", en.isNotBlank())
+        assertTrue("ZH highlights should not be blank", zh.isNotBlank())
+        assertTrue("EN highlights should fit 600-char dialog limit without truncation", en.length < 600)
+        assertTrue("ZH highlights should fit 600-char dialog limit without truncation", zh.length < 600)
+        assertTrue(en.contains("Image Upload Fix"))
+        assertTrue(zh.contains("修复图片上传失败"))
+    }
 }
