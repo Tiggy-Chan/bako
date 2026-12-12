@@ -106,23 +106,25 @@ import kotlin.math.roundToInt
 }
 
 @Composable private fun PetPackRow(pack: PetPack, selected: Boolean, onSelect: () -> Unit, onDelete: (() -> Unit)?) {
-    val context = LocalContext.current; var thumb by remember(pack.id) { mutableStateOf<ImageBitmap?>(null) }
+    val context = LocalContext.current; val isZh = LocalLocalizedContext.current.resources.configuration.locales[0]?.language?.startsWith("zh") == true
+    val displayName = pack.localizedName(isZh); val displaySubtitle = pack.localizedSubtitle(isZh)
+    var thumb by remember(pack.id) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(pack.id) { thumb = PetBitmapCache.loadSpriteImage(context, pack, PetMood.Idle, maxSidePx = 192) }
     Surface(onClick = onSelect, shape = RoundedCornerShape(14.dp), color = if (selected) OmniColors.Selected else OmniColors.Surface, border = BorderStroke(0.5.dp, if (selected) OmniColors.Accent else OmniColors.Line),
         modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
-                if (thumb != null) { Image(bitmap = thumb!!, contentDescription = pack.name, contentScale = ContentScale.Fit, modifier = Modifier.size(52.dp)) }
+                if (thumb != null) { Image(bitmap = thumb!!, contentDescription = displayName, contentScale = ContentScale.Fit, modifier = Modifier.size(52.dp)) }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(pack.name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(displayName, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val tag = when (pack.packSource) { "official" -> "官方"; "community" -> "社区非商用"; "diy" -> "本地自制"; else -> "已导入" }
                     Surface(shape = RoundedCornerShape(999.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line)) {
                         Text(tag, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
                     }
                 }
-                if (pack.subtitle.isNotBlank()) { Text(pack.subtitle, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                if (displaySubtitle.isNotBlank()) { Text(displaySubtitle, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 Text("画师：${pack.artist}", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (onDelete != null) {
@@ -157,9 +159,10 @@ import kotlin.math.roundToInt
             }
             HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
             // Active character quick row
+            val isZhSettings = LocalLocalizedContext.current.resources.configuration.locales[0]?.language?.startsWith("zh") == true
             SettingRow(
                 title = tr(R.string.pet_active_character),
-                detail = activePet?.let { "${it.name} · ${it.artist}" } ?: "Bako 娘",
+                detail = activePet?.let { "${it.localizedName(isZhSettings)} · ${it.artist}" } ?: PetPack.defaultBakoName(isZhSettings),
                 onClick = { onDismiss(); onOpenPicker() },
                 trailing = {
                     TextButton(onClick = {

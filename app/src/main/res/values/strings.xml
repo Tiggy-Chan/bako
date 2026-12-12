@@ -939,8 +939,8 @@
     <string name="tour_chat_think_body">Toggle collapsible step-by-step reasoning before the final answer—helpful for math, coding, and analysis.</string>
     <string name="tour_chat_composer_title">Multimodal Message Composer</string>
     <string name="tour_chat_composer_body">Type your prompt and tap Send (or Stop while generating). Long PDF/Word files are summarized locally in chunks.</string>
-    <string name="tour_chat_tools_title">Photos, Docs, RAG &amp; Dictation</string>
-    <string name="tour_chat_tools_body">Attach images, import documents, mount a local Knowledge Base, or dictate with offline speech recognition.</string>
+    <string name="tour_chat_tools_title">Unified + Menu &amp; Smart Upload</string>
+    <string name="tour_chat_tools_body">Tap + to upload any file (auto-detecting images, documents, and audio) or access voice input, live call, deep thinking, system prompt, knowledge base, and Agent tools.</string>
     <string name="tour_chat_model_chip_title">In-Composer Model Picker</string>
     <string name="tour_chat_model_chip_body">Switch the active local chat model directly from the composer, or jump straight to Models to download one.</string>
     <string name="tour_sidebar_top_title">New Chat &amp; Full-Text Search</string>

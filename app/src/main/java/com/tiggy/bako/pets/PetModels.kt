@@ -49,8 +49,13 @@ data class PetPack(
     val basePath: String // "pets/bako-chan" when asset-backed, or absolute dir path when file-backed
 ) {
     val isRemovable: Boolean get() = !isAssetBacked && (packSource == "imported" || packSource == "diy")
+    fun localizedName(isZh: Boolean): String = if (isZh) name else nameEn.ifBlank { name }
+    fun localizedSubtitle(isZh: Boolean): String = if (isZh) subtitle else subtitleEn.ifBlank { subtitle }
     fun resolvePortraitRef(): String = "$basePath/$portraitFile"
     fun resolveSpriteRef(mood: PetMood): String { val file = sprites[mood.spriteKey] ?: sprites["idle"] ?: sprites.values.firstOrNull() ?: portraitFile; return "$basePath/$file" }
+    companion object {
+        fun defaultBakoName(isZh: Boolean): String = if (isZh) "Bako 酱" else "Bako-chan"
+    }
 }
 
 data class PetCustomization(val personaPromptOverride: String? = null, val voiceIdOverride: String? = null, val emotionOverride: String? = null, val voiceProfileId: String? = null) {

@@ -235,7 +235,8 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
                             modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().widthIn(max = 520.dp)) {
                             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                    Text(activePet?.name ?: "Bako 娘", color = OmniColors.Accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    val isZhCard = LocalLocalizedContext.current.resources.configuration.locales[0]?.language?.startsWith("zh") == true
+                                    Text(activePet?.localizedName(isZhCard) ?: PetPack.defaultBakoName(isZhCard), color = OmniColors.Accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                     if (llmState.busy) {
                                         Text("回应中…", color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
                                     } else if (speechState.isPlaying) {
@@ -316,7 +317,7 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
                             interruptSpeechImmediately(); llmViewModel.updateDraft(text)
                         },
                         label = "",
-                        placeholder = tr(R.string.room_input_placeholder, activePet?.name ?: "Bako 娘"),
+                        placeholder = tr(R.string.room_input_placeholder, activePet?.localizedName(LocalLocalizedContext.current.resources.configuration.locales[0]?.language?.startsWith("zh") == true) ?: PetPack.defaultBakoName(LocalLocalizedContext.current.resources.configuration.locales[0]?.language?.startsWith("zh") == true)),
                         maxLines = 3,
                         modifier = Modifier.weight(1f)
                     )
@@ -335,10 +336,12 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
             }
         }
     }
+    val isZh = LocalLocalizedContext.current.resources.configuration.locales[0]?.language?.startsWith("zh") == true
+    val activePetDisplayName = activePet?.localizedName(isZh) ?: PetPack.defaultBakoName(isZh)
     if (showPicker) { PetPickerSheet(onDismiss = { showPicker = false }, onOpenSettings = { showSettings = true }) }
     if (showSettings) { PetSettingsSheet(speechViewModel = speechViewModel, onDismiss = { showSettings = false }, onOpenPicker = { showPicker = true }) }
     if (showMemories) {
-        CompanionMemoriesSheet(petName = activePet?.name ?: "Bako 娘", memories = profile.memories, onAdd = { text -> CompanionRoomStore.addMemory(context, petId, text) },
+        CompanionMemoriesSheet(petName = activePetDisplayName, memories = profile.memories, onAdd = { text -> CompanionRoomStore.addMemory(context, petId, text) },
             onEdit = { id, text -> CompanionRoomStore.updateMemory(context, petId, id, text) }, onDelete = { id -> CompanionRoomStore.deleteMemory(context, petId, id) }, onDismiss = { showMemories = false })
     }
 }

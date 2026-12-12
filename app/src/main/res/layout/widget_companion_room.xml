@@ -36,7 +36,7 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Bako 娘"
+                android:text="Bako 酱"
                 android:textColor="#161922"
                 android:textSize="14sp"
                 android:textStyle="bold" />

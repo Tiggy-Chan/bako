@@ -38,7 +38,7 @@
   <tr>
     <td align="center" width="32%">
       <img src="app/src/main/assets/pets/bako-chan/portrait.webp" width="210" alt="Bako-chan official mascot portrait" /><br />
-      <strong>Bako-chan (Bako 娘)</strong><br />
+      <strong>Bako-chan</strong><br />
       <sub>Official Bako Mascot · Built into all editions</sub>
     </td>
     <td valign="top" width="68%">
@@ -264,19 +264,9 @@ bash scripts/test_decision_host.sh
 
 ---
 
-## Support the Author
+## Support the Project
 
 If Bako helps you run AI freely on your own device, please give this repository a **Star** on GitHub ([`Tiggy-Chan/bako`](https://github.com/Tiggy-Chan/bako)) — it means a lot and helps more developers find the project.
-
-Bako is source-available, free for personal non-commercial use, and offline-first. If you'd like to support ongoing maintenance, you can buy the author a coffee via WeChat Pay or Alipay:
-
-<div align="center">
-
-| WeChat Pay | Alipay |
-| :---: | :---: |
-| <img src="docs/assets/donate-wechat.png" width="240" alt="WeChat Pay QR Code" /> | <img src="docs/assets/donate-alipay.jpg" width="240" alt="Alipay QR Code" /> |
-
-</div>
 
 ---
 

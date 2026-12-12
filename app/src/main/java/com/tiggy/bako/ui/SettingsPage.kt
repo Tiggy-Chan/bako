@@ -142,7 +142,11 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                             }
                             item(key = "hardware-source") {
                                 SectionLabel(tr(R.string.settings_device_source), Modifier.padding(top = 18.dp))
-                                hubState.deviceHardware?.let { hw ->
+                                hubState.deviceHardware?.let { rawHw ->
+                                    val caps = llmState.ggufCapabilities
+                                    val hw = if (caps.hasVulkan || caps.hasOpenCl || caps.hasKleidiAi || caps.hasHexagonCompiled) {
+                                        rawHw.copy(hasVulkan = rawHw.hasVulkan || caps.hasVulkan, hasOpenCl = caps.hasOpenCl)
+                                    } else rawHw
                                     val socSuffix = if (hw.socLabel.isNotBlank()) " · ${hw.socLabel}" else ""; SettingRow(title = tr(R.string.settings_hardware), detail = "${hw.localizedSummary()}$socSuffix")
                                     HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                                 }
@@ -166,10 +170,11 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                             }
                             item(key = "pet-companion-entry") {
                                 SectionLabel(tr(R.string.pet_settings_section), Modifier.padding(top = 18.dp))
+                                val isZhPet = LocalLocalizedContext.current.resources.configuration.locales[0]?.language?.startsWith("zh") == true
                                 SettingRow(
                                     title = tr(R.string.pet_settings_title),
                                     detail = buildString {
-                                        append(petState.activePet?.name ?: "Bako 娘"); append(" · "); append(if (petState.settings.enabledInApp) tr(R.string.pet_status_shown) else tr(R.string.pet_status_hidden))
+                                        append(petState.activePet?.localizedName(isZhPet) ?: com.tiggy.bako.pets.PetPack.defaultBakoName(isZhPet)); append(" · "); append(if (petState.settings.enabledInApp) tr(R.string.pet_status_shown) else tr(R.string.pet_status_hidden))
                                     },
                                     onClick = { showPetSettings = true },
                                     trailing = {
@@ -327,8 +332,9 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                         ThermalPowerProfile.Performance -> R.string.settings_thermal_performance_desc
                                     }
                                     Text(tr(thermalDetailRes), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
+                                    val maxChatThreads = (hubState.deviceHardware?.cpuCores ?: 8).coerceIn(8, 10)
                                     SettingRow(title = tr(R.string.settings_chat_threads), detail = tr(R.string.settings_chat_threads_detail, llmState.threads))
-                                    Slider(value = llmState.threads.toFloat(), onValueChange = { llmViewModel.setThreads(it.roundToInt()) }, valueRange = 2f..8f, steps = 5)
+                                    Slider(value = llmState.threads.coerceIn(2, maxChatThreads).toFloat(), onValueChange = { llmViewModel.setThreads(it.roundToInt()) }, valueRange = 2f..maxChatThreads.toFloat(), steps = (maxChatThreads - 3).coerceAtLeast(1))
                                     Text(tr(R.string.settings_kv_precision), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge)
                                     OmniTabs(items = KvCachePrecision.entries, selected = llmState.ggufKvPrecision, label = { it.label }, onSelect = llmViewModel::setGgufKvPrecision)
                                     Text(llmState.ggufKvPrecision.localizedDetail(), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)

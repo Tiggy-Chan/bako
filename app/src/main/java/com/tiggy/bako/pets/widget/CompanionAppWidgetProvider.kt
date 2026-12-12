@@ -28,7 +28,8 @@ class CompanionAppWidgetProvider : AppWidgetProvider() {
         }
         private fun updateSingleWidget(context: Context, mgr: AppWidgetManager, widgetId: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_companion_room); val petState = PetRepository.state.value; val pet = petState.activePet
-            val live = petState.liveStatus; val name = pet?.name ?: "Bako 娘"
+            val isZh = context.resources.configuration.locales[0]?.language?.startsWith("zh") == true
+            val live = petState.liveStatus; val name = pet?.localizedName(isZh) ?: PetPack.defaultBakoName(isZh)
             val statusLabel = when {
                 live.hasPendingApproval -> "等待确认"
                 live.mood == PetMood.Thinking -> "思考中"

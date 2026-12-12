@@ -312,7 +312,8 @@ class FloatingPetService : Service() {
     // Floating Quick-Ask Bar + Offline SenseVoice Voice Dictation
     private fun showAskBar(autoStartVoice: Boolean) {
         dismissAskBar(); dismissBubble(); val card = createQuietCardContainer(); val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val petName = PetRepository.state.value.activePet?.name ?: "Bako 娘"
+        val isZh = resources.configuration.locales[0]?.language?.startsWith("zh") == true
+        val petName = PetRepository.state.value.activePet?.localizedName(isZh) ?: PetPack.defaultBakoName(isZh)
         val titleView = TextView(this).apply {
             text = "向 $petName 问一句"; setTextColor(0xFF1A1D24.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setTypeface(typeface, android.graphics.Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)

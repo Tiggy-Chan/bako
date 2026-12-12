@@ -28,21 +28,21 @@
   <img src="docs/assets/showcase/hero-zh.png" width="100%" alt="Bako — 对话、决策、图像、音乐、视频五模态全端本地实机运行界面" />
 </p>
 
-**Bako**（原 Omni Pocket）把你的设备变成完全独立的离线多模态 AI 工作台 —— 并在 `v0.2.6` 全面进化为集 **本地代码与多模态 Agent 工作台**、**标准 Streamable HTTP MCP 服务端**、**手机间零配置碰一碰/局域网算力互联** 与 **招牌看板娘 Bako 娘陪伴生态** 于一体的口袋 AI 终端。每一段流式思考、每一次概率决策、每一幅图像、每一首 48 kHz 立体声乐曲、每一帧视频，都直接在你的设备本机完成计算 —— **无需云端账号、无需 API Key、无需远程电脑工作站，下载权重后开飞行模式也能全程使用**。
+**Bako**（原 Omni Pocket）把你的设备变成完全独立的离线多模态 AI 工作台 —— 并在 `v0.2.6` 全面进化为集 **本地代码与多模态 Agent 工作台**、**标准 Streamable HTTP MCP 服务端**、**手机间零配置碰一碰/局域网算力互联** 与 **官方伙伴 Bako 酱陪伴生态** 于一体的口袋 AI 终端。每一段流式思考、每一次概率决策、每一幅图像、每一首 48 kHz 立体声乐曲、每一帧视频，都直接在你的设备本机完成计算 —— **无需云端账号、无需 API Key、无需远程电脑工作站，下载权重后开飞行模式也能全程使用**。
 
 ---
 
-## 招牌看板娘 · Bako 娘与伙伴生态
+## 官方伙伴 · Bako 酱与伙伴生态
 
 <table>
   <tr>
     <td align="center" width="32%">
-      <img src="app/src/main/assets/pets/bako-chan/portrait.webp" width="210" alt="Bako 娘官方立绘" /><br />
-      <strong>Bako 娘（Bako-chan）</strong><br />
-      <sub>Bako 官方招牌看板娘 · 全渠道内置</sub>
+      <img src="app/src/main/assets/pets/bako-chan/portrait.webp" width="210" alt="Bako 酱官方立绘" /><br />
+      <strong>Bako 酱（Bako-chan）</strong><br />
+      <sub>Bako 官方伙伴 · 全渠道内置</sub>
     </td>
     <td valign="top" width="68%">
-      <p><strong>Bako 娘</strong> 是 Bako 的原创口袋终端伙伴，全渠道（<code>community</code> 社区版与 <code>playStore</code> 商店版）原生内置全身立绘与 6 态 Q 版动态精灵，实时呼应你的思考、工具调用、内联审批、任务完成与小憩状态：</p>
+      <p><strong>Bako 酱</strong> 是 Bako 的原创口袋终端伙伴，全渠道（<code>community</code> 社区版与 <code>playStore</code> 商店版）原生内置全身立绘与 6 态 Q 版动态精灵，实时呼应你的思考、工具调用、内联审批、任务完成与小憩状态：</p>
       <p align="center">
         <img src="app/src/main/assets/pets/bako-chan/idle.webp" width="15%" alt="待机" />
         <img src="app/src/main/assets/pets/bako-chan/thinking.webp" width="15%" alt="思考" />
@@ -54,7 +54,7 @@
       <ul>
         <li><strong>伙伴小屋（Companion Room）</strong>：独立互动空间，支持立绘轻触互动、本地好感度成长、可编辑本机记忆、道具互动与可选自动本地 TTS 语音播报。</li>
         <li><strong>应用内桌宠 + 可选桌面悬浮窗 + 桌面小组件</strong>：后台跑 Wan2.2 视频 / YuE2 作曲 / Agent 时贴边实时反馈，支持径向快捷菜单、离线快速语音提问与内联工具审批。</li>
-        <li><strong>开放角色包体系</strong>：支持导入 <code>.zip</code> 自定义角色包或用本机生图自制角色；<code>community</code> 社区版额外内置社区非商 AI 角色包（完整保留画师署名），<code>playStore</code> 版严格仅包含官方 Bako 娘以符合商店合规要求。</li>
+        <li><strong>开放角色包体系</strong>：支持导入 <code>.zip</code> 自定义角色包或用本机生图自制角色；<code>community</code> 社区版额外内置社区非商 AI 角色包（完整保留画师署名），<code>playStore</code> 版严格仅包含官方 Bako 酱以符合商店合规要求。</li>
       </ul>
     </td>
   </tr>
@@ -72,14 +72,14 @@
       <sub>伙伴小屋 · 互联 · 本机 API</sub>
     </td>
     <td align="center" width="19.5%">
-      <img src="docs/assets/showcase/ui-companion-room-zh.png" width="100%" alt="伙伴小屋：Bako 娘全身立绘与互动" /><br />
+      <img src="docs/assets/showcase/ui-companion-room-zh.png" width="100%" alt="伙伴小屋：Bako 酱全身立绘与互动" /><br />
       <strong>伙伴小屋</strong><br />
-      <sub>Bako 娘 · 好感度 · 本机记忆</sub>
+      <sub>Bako 酱 · 好感度 · 本机记忆</sub>
     </td>
     <td align="center" width="19.5%">
-      <img src="docs/assets/showcase/ui-pet-switcher-zh.png" width="100%" alt="角色切换器与社区 AI 娘角色包" /><br />
+      <img src="docs/assets/showcase/ui-pet-switcher-zh.png" width="100%" alt="角色切换器与社区角色包" /><br />
       <strong>角色切换器</strong><br />
-      <sub>Bako 娘 · 社区角色 · 自制包</sub>
+      <sub>Bako 酱 · 社区角色 · 自制包</sub>
     </td>
     <td align="center" width="19.5%">
       <img src="docs/assets/showcase/ui-local-api-mcp-zh.png" width="100%" alt="本机 API、MCP 接入与扫码配对二维码" /><br />
@@ -264,19 +264,9 @@ bash scripts/test_decision_host.sh
 
 ---
 
-## 支持作者
+## 支持项目
 
 如果 Bako 让你在设备上更自由地体验本地 AI，欢迎前往 GitHub 给本仓库点一颗 **Star**（[`Tiggy-Chan/bako`](https://github.com/Tiggy-Chan/bako)）—— 你的支持会让更多开发者看到这个项目。
-
-Bako 面向个人非商业免费、源码可用且全端本地运行。如果你喜欢这个项目，可以通过微信或支付宝请作者喝杯咖啡：
-
-<div align="center">
-
-| 微信赞赏 | 支付宝 |
-| :---: | :---: |
-| <img src="docs/assets/donate-wechat.png" width="240" alt="微信赞赏码" /> | <img src="docs/assets/donate-alipay.jpg" width="240" alt="支付宝收款码" /> |
-
-</div>
 
 ---
 
