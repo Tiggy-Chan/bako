@@ -149,7 +149,44 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ steps.v.outputs.version }}"
-          gh release view "$V" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create "$V" -R "$GITHUB_REPOSITORY" --title "Bako $V" --generate-notes
+          if ! gh release view "$V" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            NOTES_FILE="$RUNNER_TEMP/release-notes-${V}.md"
+            if [[ -f "docs/releases/${V}.md" ]]; then
+              cp "docs/releases/${V}.md" "$NOTES_FILE"
+            else
+              gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+                -f "tag_name=$V" --jq '.body' > "$NOTES_FILE" || true
+              if ! grep -Eq '^(\* |- )' "$NOTES_FILE" 2>/dev/null; then
+                python3 - "$GITHUB_REPOSITORY" "$V" "$NOTES_FILE" <<'PY'
+          import json, os, subprocess, sys
+          repo, tag, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
+          rel_raw = subprocess.check_output(["gh", "api", f"repos/{repo}/releases?per_page=10"], text=True)
+          prev = next((r["tag_name"] for r in json.loads(rel_raw) if not r.get("draft") and r.get("tag_name") != tag), None)
+          if not prev:
+              tags_raw = subprocess.check_output(["gh", "api", f"repos/{repo}/tags?per_page=20"], text=True)
+              prev = next((t["name"] for t in json.loads(tags_raw) if t["name"] != tag), None)
+          bullets = []
+          if prev:
+              cmp_raw = subprocess.check_output(["gh", "api", f"repos/{repo}/compare/{prev}...{tag}"], text=True)
+              for c in reversed(json.loads(cmp_raw).get("commits", [])):
+                  msg = c.get("commit", {}).get("message", "").splitlines()[0].strip()
+                  if msg and not msg.startswith("Merge pull request"):
+                      bullets.append(f"- {msg}")
+          existing = open(out_path, encoding="utf-8").read().strip() if os.path.exists(out_path) else ""
+          lines = [f"### What's New in Bako {tag}", ""]
+          if bullets:
+              lines.extend(bullets[:15])
+              lines.append("")
+          if existing:
+              lines.append(existing)
+          elif prev:
+              lines.append(f"**Full Changelog**: https://github.com/{repo}/compare/{prev}...{tag}")
+          with open(out_path, "w", encoding="utf-8") as f:
+              f.write("\n".join(lines).strip() + "\n")
+          PY
+              fi
+            fi
+            gh release create "$V" -R "$GITHUB_REPOSITORY" --title "Bako $V" --notes-file "$NOTES_FILE"
+          fi
           gh release upload "$V" "${{ steps.out.outputs.apk }}" "${{ steps.out.outputs.sums }}" \
             --clobber -R "$GITHUB_REPOSITORY"
