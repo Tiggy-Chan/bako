@@ -26,7 +26,7 @@ class FlavorContractTest {
 
         when (BuildConfig.DISTRIBUTION_CHANNEL) {
             "community" -> {
-                assertTrue(BuildConfig.ENABLE_DONATION_QR)
+                assertFalse(BuildConfig.ENABLE_DONATION_QR)
                 assertTrue(BuildConfig.ENABLE_SELF_UPDATER)
                 assertTrue(BuildConfig.ENABLE_HEXAGON_NPU)
                 assertTrue(BuildConfig.ENABLE_COMMUNITY_PETS)
