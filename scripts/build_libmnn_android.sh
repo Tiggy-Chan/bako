@@ -21,6 +21,7 @@ fi
 source "$ROOT/scripts/apply_mnn_patch.sh"
 apply_mnn_patch "$MNN" "$ROOT/patches/mnn-elephant-decision.patch"
 apply_mnn_patch "$MNN" "$ROOT/patches/mnn-362-llm-compat.patch"
+apply_mnn_patch "$MNN" "$ROOT/patches/mnn-mali-g2-tune.patch"
 JOBS="${JOBS:-4}"
 KLEIDIAI_ARGS=()
 if [ -d "$ROOT/build/deps/kleidiai-src" ]; then

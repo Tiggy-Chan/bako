@@ -675,7 +675,7 @@ BackendCapabilities LlamaChatSession::ProbeBackends() {
 #if defined(OMNI_LLAMA_HAS_HEXAGON)
     caps.hasHexagonCompiled = true;
 #endif
-    caps.recommendedThreads = std::clamp(DetectPerfCoreTopology().perfCoreCount, 4, 8); caps.hasHexagonFastRpc = ProbeHexagonFastRpcAvailable();
+    caps.recommendedThreads = std::clamp(DetectPerfCoreTopology().perfCoreCount, 4, 10); caps.hasHexagonFastRpc = ProbeHexagonFastRpcAvailable();
     try {
         EnsureLlamaRuntimeInitialized();
         if (auto mtl = FindBackendDevice(GgufBackendPref::Metal)) { caps.hasMetal = true; caps.metalName = DeviceDisplayLabel(mtl, "Apple Metal GPU"); }
@@ -802,6 +802,17 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
         } else {
 #if defined(__APPLE__)
             if (pref == GgufBackendPref::Auto) { if (auto mtlDev = FindBackendDevice(GgufBackendPref::Metal)) { applyMetalDevice(mtlDev); } }
+#elif defined(__ANDROID__)
+            if (pref == GgufBackendPref::Auto) {
+                if (auto vkDev = FindBackendDevice(GgufBackendPref::Vulkan)) {
+                    selectedDevs = {vkDev, nullptr}; modelParams.devices = selectedDevs.data(); modelParams.n_gpu_layers = -1; visionDev = vkDev; offloadActive = true;
+                    if (preload.activeTrunkBytes > 8ULL * kGiB) {
+                        ggml_backend_buffer_type_t cpuBuft = ggml_backend_cpu_buffer_type();
+                        buftOverrides = {{"per_layer_token_embd.*", cpuBuft}, {"\\.ffn_.*_exps\\.", cpuBuft}, {nullptr, nullptr}}; modelParams.tensor_buft_overrides = buftOverrides.data();
+                        backendLabel = "Vulkan 混合 · " + DeviceDisplayLabel(vkDev, "Vulkan");
+                    } else { backendLabel = "Vulkan · " + DeviceDisplayLabel(vkDev, "Vulkan"); }
+                }
+            }
 #endif
             if (!offloadActive) {
                 if (auto cpuDev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU)) { selectedDevs = {cpuDev, nullptr}; modelParams.devices = selectedDevs.data(); }

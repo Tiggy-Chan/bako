@@ -1,0 +1,26 @@
+diff --git a/source/backend/opencl/core/runtime/OpenCLRuntime.cpp b/source/backend/opencl/core/runtime/OpenCLRuntime.cpp
+index 7117bad..5b4db80 100644
+--- a/source/backend/opencl/core/runtime/OpenCLRuntime.cpp
++++ b/source/backend/opencl/core/runtime/OpenCLRuntime.cpp
+@@ -93,6 +93,7 @@ OpenCLRuntime::OpenCLRuntime(int platformSize, int platformId, int deviceId, voi
+                 {"Mali-G68", {VALHALL, LOW}},  {"Mali-G77", {VALHALL, MEDIUM}}, {"Mali-G78", {VALHALL, MEDIUM}},
+                 {"Mali-G310", {VALHALL, LOW}}, {"Mali-G510", {VALHALL, LOW}},   {"Mali-G610", {VALHALL, LOW}},
+                 {"Mali-G615", {VALHALL, LOW}}, {"Mali-G710", {VALHALL, TOP}},   {"Mali-G715", {VALHALL, TOP}},
++                {"Mali-G720", {VALHALL, TOP}}, {"Mali-G925", {VALHALL, TOP}},   {"Mali-G2-Ultra-NX", {VALHALL, TOP}},
+             };
+ 
+             const std::string deviceVendor = mFirstGPUDevicePtr->getInfo<CL_DEVICE_VENDOR>();
+@@ -156,6 +157,13 @@ OpenCLRuntime::OpenCLRuntime(int platformSize, int platformId, int deviceId, voi
+                 } else {
+                     mMaliAr = VALHALL;
+                     mGpuLevel = UNDEFINED;
++                    for (const auto& entry : maliArMap) {
++                        if (deviceName.find(entry.first) != std::string::npos) {
++                            mMaliAr = entry.second.first;
++                            mGpuLevel = entry.second.second;
++                            break;
++                        }
++                    }
+                 }
+                 mDeviceInfo = deviceName;
+             } else if (deviceVendor.find("Advanced Micro Devices") != std::string::npos) {

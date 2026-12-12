@@ -28,12 +28,26 @@ class LocalMossEngine(private val context: Context, private val repository: Moss
         try {
             val backendLabel = if (settings.local.useOpenCl) "OpenCL" else "CPU"; onUpdate(EngineUpdate(0f, "正在启动 MOSS 本机", "stable-diffusion.cpp · $backendLabel · ${settings.local.steps} 步")); activeWorker = worker
             if (cancelRequested) throw CancellationException("已取消 MOSS 本机生成")
-            val parser = SdCliProgressParser(); val tailLock = Any(); var outputTail = ""; val openClCacheDir = File(context.cacheDir, "opencl-kernels").apply { mkdirs() }.absolutePath
-            val exitCode = worker.run(jobId = jobId, engine = InferenceWorkerProtocol.ENGINE_SD, args = buildSdCliMossCommand(options), openClCacheDir = openClCacheDir) { chunk ->
-                synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); parser.feed(chunk).forEach { event -> dispatchEvent(event, onUpdate) } }
+            val openClCacheDir = File(context.cacheDir, "opencl-kernels").apply { mkdirs() }.absolutePath
+            suspend fun runOnce(cmdOptions: SdCliMossOptions): Pair<Int, String> {
+                val parser = SdCliProgressParser(); val tailLock = Any(); var tail = ""
+                val code = worker.run(jobId = jobId, engine = InferenceWorkerProtocol.ENGINE_SD, args = buildSdCliMossCommand(cmdOptions), openClCacheDir = openClCacheDir) { chunk ->
+                    synchronized(tailLock) { tail = (tail + chunk).takeLast(4_000); parser.feed(chunk).forEach { event -> dispatchEvent(event, onUpdate) } }
+                }
+                synchronized(tailLock) { parser.finish().forEach { event -> dispatchEvent(event, onUpdate) } }
+                return code to tail
             }
-            synchronized(tailLock) { parser.finish().forEach { event -> dispatchEvent(event, onUpdate) } }; currentCoroutineContext().ensureActive()
+            var (exitCode, outputTail) = runOnce(options)
+            currentCoroutineContext().ensureActive()
             if (cancelRequested) throw CancellationException("已取消 MOSS 本机生成")
+            if ((exitCode != 0 || partialFile.length() < 128L) && settings.local.useOpenCl && !cancelRequested) {
+                partialFile.delete()
+                onUpdate(EngineUpdate(0.02f, "OpenCL 启动失败，自动回退 CPU 重试…", "切换 CPU 后端重试"))
+                val retry = runOnce(options.copy(useOpenCl = false))
+                exitCode = retry.first; outputTail = retry.second
+                currentCoroutineContext().ensureActive()
+                if (cancelRequested) throw CancellationException("已取消 MOSS 本机生成")
+            }
             if (exitCode != 0 || partialFile.length() < 128L) {
                 val detail = outputTail.replace(ANSI, "").trim().takeLast(600)
                 throw IOException("MOSS 本机生成失败（退出码 $exitCode）${if (detail.isEmpty()) "" else "\n$detail"}")

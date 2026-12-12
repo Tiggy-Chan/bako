@@ -78,12 +78,26 @@ class LocalSdImageEngine(private val context: Context, private val hubModels: In
             if (refImageFile != null || initImageFile != null) onUpdate(EngineUpdate(null, "已载入参考图"))
             activeWorker = worker
             if (cancelRequested) throw CancellationException("已取消图像生成")
-            val parser = SdCliProgressParser(); val tailLock = Any(); var outputTail = ""; val openClCacheDir = File(context.cacheDir, "opencl-kernels").apply { mkdirs() }.absolutePath
-            val exitCode = worker.run(jobId = jobId, engine = InferenceWorkerProtocol.ENGINE_SD, args = buildSdCliGenericImageCommand(options), openClCacheDir = openClCacheDir) { chunk ->
-                synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); parser.feed(chunk).forEach { event -> dispatchEvent(event, onUpdate) } }
+            val openClCacheDir = File(context.cacheDir, "opencl-kernels").apply { mkdirs() }.absolutePath
+            suspend fun runOnce(cmdOptions: SdCliGenericImageOptions): Pair<Int, String> {
+                val parser = SdCliProgressParser(); val tailLock = Any(); var tail = ""
+                val code = worker.run(jobId = jobId, engine = InferenceWorkerProtocol.ENGINE_SD, args = buildSdCliGenericImageCommand(cmdOptions), openClCacheDir = openClCacheDir) { chunk ->
+                    synchronized(tailLock) { tail = (tail + chunk).takeLast(4_000); parser.feed(chunk).forEach { event -> dispatchEvent(event, onUpdate) } }
+                }
+                synchronized(tailLock) { parser.finish().forEach { event -> dispatchEvent(event, onUpdate) } }
+                return code to tail
             }
-            synchronized(tailLock) { parser.finish().forEach { event -> dispatchEvent(event, onUpdate) } }; currentCoroutineContext().ensureActive()
+            var (exitCode, outputTail) = runOnce(options)
+            currentCoroutineContext().ensureActive()
             if (cancelRequested) throw CancellationException("已取消图像生成")
+            if ((exitCode != 0 || partialFile.length() < 128L) && settings.useOpenCl && !cancelRequested) {
+                partialFile.delete()
+                onUpdate(EngineUpdate(0.02f, "OpenCL 启动失败，自动回退 CPU 重试…", "切换 CPU 后端重试"))
+                val retry = runOnce(options.copy(useOpenCl = false, flashAttn = false))
+                exitCode = retry.first; outputTail = retry.second
+                currentCoroutineContext().ensureActive()
+                if (cancelRequested) throw CancellationException("已取消图像生成")
+            }
             if (exitCode != 0 || partialFile.length() < 128L) {
                 val detail = outputTail.replace(ANSI, "").trim()
                 throw IOException(MemoryGuardrails.diagnoseNativeFailure(exitCode, detail, context))

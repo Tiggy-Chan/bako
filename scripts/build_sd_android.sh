@@ -24,6 +24,9 @@ PATCHES=(
     "$ROOT/patches/sd-opencl-conv3d-bias.patch"
     "$ROOT/patches/sd-piflow-h3.patch"
 )
+GGML_PATCHES=(
+    "$ROOT/patches/sd-ggml-opencl-mali.patch"
+)
 
 if [[ -z "${ANDROID_NDK:-}" || ! -f "${ANDROID_NDK}/source.properties" ]] || ! grep -q "Pkg.Revision = $NDK_REVISION" "${ANDROID_NDK}/source.properties" 2>/dev/null; then
     if [[ -n "${ANDROID_HOME:-}" && -d "$ANDROID_HOME/ndk/$NDK_REVISION" ]]; then
@@ -72,10 +75,16 @@ READELF="$ANDROID_NDK/toolchains/llvm/prebuilt/$NDK_HOST_TAG/bin/llvm-readelf"
     echo "patched ggml must be at $GGML_REVISION" >&2
     exit 1
 }
-[[ -z "$(git -C "$SD_SRC/ggml" status --porcelain)" ]] || {
-    echo "ggml has local changes; refusing to modify or build them" >&2
-    exit 1
-}
+for PATCH in "${GGML_PATCHES[@]}"; do
+    if [[ -f "$PATCH" ]]; then
+        if git -C "$SD_SRC/ggml" apply --check "$PATCH" >/dev/null 2>&1; then
+            git -C "$SD_SRC/ggml" apply "$PATCH"
+        elif ! git -C "$SD_SRC/ggml" apply --reverse --check "$PATCH" >/dev/null 2>&1; then
+            echo "ggml is neither clean nor already patched by $PATCH" >&2
+            exit 1
+        fi
+    fi
+done
 
 for PATCH in "${PATCHES[@]}"; do
     if [[ -f "$PATCH" ]]; then
@@ -185,7 +194,7 @@ SD_CMAKE_ARGS=(
     -DGGML_OPENCL_EMBED_KERNELS=ON
     -DGGML_OPENCL_PROFILING=OFF
     -DGGML_OPENCL_TARGET_VERSION=300
-    -DGGML_OPENCL_USE_ADRENO_KERNELS=ON
+    -DGGML_OPENCL_USE_ADRENO_KERNELS=OFF
     -DOpenCL_INCLUDE_DIR="$OPENCL_HEADERS"
     -DOpenCL_LIBRARY="$OPENCL_LIBRARY"
     -DSD_BUILD_EXAMPLES=ON

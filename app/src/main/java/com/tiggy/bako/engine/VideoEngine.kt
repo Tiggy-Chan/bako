@@ -120,7 +120,6 @@ class VideoEngine(private val context: Context, private val hubModels: Installed
                 initImage = initImageFile, threads = settings.threads, negativePrompt = settings.negativePrompt, cfgScale = settings.cfgScale, useOpenCl = settings.useOpenCl,
                 vaeTiling = effectiveVaeTiling, arch = weights.arch, audioVae = weights.audioVae, piH3Adapter = piH3Adapter, useRefImageFlag = weights.isRef2Va,
                 diskStreaming = useDiskStreaming, maxVramGb = maxVramGb, scheduler = scheduler, extraSampleArgs = extraSampleArgs)
-            val command = buildSdCliVideoCommand(options)
             val accelLabel = buildList {
                 add(if (settings.useOpenCl) "OpenCL DiT / CPU VAE" else "CPU")
                 if (useDiskStreaming) add("Disk Stream")
@@ -130,12 +129,26 @@ class VideoEngine(private val context: Context, private val hubModels: Installed
             if (initImageFile != null) onUpdate(EngineUpdate(null, "已载入参考首帧"))
             activeWorker = worker
             if (cancelRequested) throw CancellationException("已取消视频生成")
-            val parser = SdCliProgressParser(); val tailLock = Any(); var outputTail = ""; val openClCacheDir = File(context.cacheDir, "opencl-kernels").apply { mkdirs() }.absolutePath
-            val exitCode = worker.run(jobId = videoId, engine = InferenceWorkerProtocol.ENGINE_SD, args = command, openClCacheDir = openClCacheDir) { chunk ->
-                synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); parser.feed(chunk).forEach { event -> dispatchEvent(event, onUpdate) } }
+            val openClCacheDir = File(context.cacheDir, "opencl-kernels").apply { mkdirs() }.absolutePath
+            suspend fun runOnce(cmdOptions: SdCliVideoOptions): Pair<Int, String> {
+                val parser = SdCliProgressParser(); val tailLock = Any(); var tail = ""
+                val code = worker.run(jobId = videoId, engine = InferenceWorkerProtocol.ENGINE_SD, args = buildSdCliVideoCommand(cmdOptions), openClCacheDir = openClCacheDir) { chunk ->
+                    synchronized(tailLock) { tail = (tail + chunk).takeLast(4_000); parser.feed(chunk).forEach { event -> dispatchEvent(event, onUpdate) } }
+                }
+                synchronized(tailLock) { parser.finish().forEach { event -> dispatchEvent(event, onUpdate) } }
+                return code to tail
             }
-            synchronized(tailLock) { parser.finish().forEach { event -> dispatchEvent(event, onUpdate) } }; currentCoroutineContext().ensureActive()
+            var (exitCode, outputTail) = runOnce(options)
+            currentCoroutineContext().ensureActive()
             if (cancelRequested) throw CancellationException("已取消视频生成")
+            if ((exitCode != 0 || partialFile.length() < 1024L) && settings.useOpenCl && !cancelRequested) {
+                partialFile.delete()
+                onUpdate(EngineUpdate(0.02f, "OpenCL 启动失败，自动回退 CPU 重试…", "切换 CPU 后端重试"))
+                val retry = runOnce(options.copy(useOpenCl = false))
+                exitCode = retry.first; outputTail = retry.second
+                currentCoroutineContext().ensureActive()
+                if (cancelRequested) throw CancellationException("已取消视频生成")
+            }
             if (exitCode != 0 || partialFile.length() < 1024L) {
                 val detail = outputTail.replace(ANSI, "").trim()
                 throw IOException(MemoryGuardrails.diagnoseNativeFailure(exitCode, detail, context))

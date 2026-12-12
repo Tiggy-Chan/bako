@@ -20,15 +20,19 @@ data class DeviceHardwareSnapshot(val totalRamBytes: Long, val availableRamBytes
 }
 
 object DeviceHardwareProbe {
-    fun read(context: Context): DeviceHardwareSnapshot {
+    fun read(context: Context, runtimeCaps: com.tiggy.bako.engine.GgufBackendCapabilities? = null): DeviceHardwareSnapshot {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager; val memInfo = ActivityManager.MemoryInfo()
         am?.getMemoryInfo(memInfo)
-        val hasVulkan = context.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL); val hasOpenCl = OPENCL_CANDIDATES.any { File(it).isFile }
+        val probedCaps = runtimeCaps ?: runCatching { com.tiggy.bako.engine.LocalLlamaChatEngine.probeBackends() }.getOrNull()
+        val hasVulkan = (probedCaps?.hasVulkan == true) || context.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL)
+        // Drive OpenCL availability from the native ggml runtime probe when available so UI matches
+        // selectable backends (avoids misreporting OpenCL when libGLES_mali.so exists but driver is rejected).
+        val hasOpenCl = probedCaps?.hasOpenCl ?: OPENCL_CANDIDATES.any { File(it).isFile }
         val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { Build.SOC_MODEL.takeIf { it.isNotBlank() && it != Build.UNKNOWN } ?: Build.HARDWARE } else { Build.HARDWARE }
         return DeviceHardwareSnapshot(totalRamBytes = memInfo.totalMem.coerceAtLeast(1L), availableRamBytes = memInfo.availMem.coerceAtLeast(0L),
             cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1), hasVulkan = hasVulkan, hasOpenCl = hasOpenCl, socLabel = soc.orEmpty())
     }
-    private val OPENCL_CANDIDATES = listOf("/vendor/lib64/libOpenCL.so", "/system/vendor/lib64/libOpenCL.so", "/vendor/lib64/egl/libGLES_mali.so", "/system/lib64/libOpenCL.so")
+    private val OPENCL_CANDIDATES = listOf("/vendor/lib64/libOpenCL.so", "/system/vendor/lib64/libOpenCL.so", "/system/lib64/libOpenCL.so")
 }
 
 enum class BenchmarkModality(val label: String) { Chat("对话"), Decision("决策"), Image("图像"), Music("音乐"), Video("视频"), Speech("语音"), Transcribe("转写") }
