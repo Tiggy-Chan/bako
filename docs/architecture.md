@@ -16,7 +16,7 @@ Living one-page engineering map for **Bako** (`com.tiggy.bako`) — an offline-f
 | `tools/` | Host verification harnesses (`tools/llm-host/`, `tools/decision-host/`), model export/conversion utilities (`tools/export/`, `tools/model-convert/`), companion alpha-matting pipeline (`tools/prepare_pet_assets.py`), and localization integrity checks (`tools/check_l10n.py`). |
 | `scripts/` | Reproducible native cross-compilation & dependency staging scripts (`prepare_llama.sh`, `build_hexagon_android.sh`, `build_libmnn_android.sh`, `build_sd_android.sh`, `build_yue2_android.sh`). |
 | `patches/` | Version-pinned patches applied on top of `third_party/` (`llama.cpp`, `MNN`, `stable-diffusion.cpp`). |
-| `docs/` | Living architecture map (`architecture.md`), formal Qwen4/Hexagon invariants (`qwen4-formal-invariants.md`), interoperable agent skills (`docs/skills/bako-local-multimodal/SKILL.md`), and showcase media (`docs/assets/`). |
+| `docs/` | Living architecture map (`architecture.md`), Agent-First roadmap & research (`agent-first-roadmap.md`), formal Qwen4/Hexagon invariants (`qwen4-formal-invariants.md`), interoperable & built-in agent skills (`docs/skills/`), and showcase media (`docs/assets/`). |
 
 ---
 
@@ -113,12 +113,12 @@ Living one-page engineering map for **Bako** (`com.tiggy.bako`) — an offline-f
 | :--- | :--- |
 | **Local HTTP/SSE API** | `LocalApiServer` binds `127.0.0.1:11435` by default (optional LAN bind with token auth `Authorization: Bearer` / `x-api-key`). Exposes OpenAI (`/v1/chat/completions`, `/v1/embeddings`, `/v1/models`), Anthropic Messages (`/v1/messages` for Claude Code), and multimodal endpoints. |
 | **Streamable HTTP MCP** | `McpServerHandler` (`POST /mcp`) implements MCP JSON-RPC 2.0 (`2025-03-26` & `2024-11-05`) with `Mcp-Session-Id`, `initialize`, `notifications/initialized` (HTTP 202), `ping`, `tools/list`, and `tools/call` across all 8 local modalities, SQLite RAG, Decision, and sandboxed workspace tools. |
-| **Zero-PRoot Native Agent** | `OmniAgentHarness` executes multi-step tool loops directly in Kotlin/JNI on Android without Termux, PRoot, or Linux chroot containers. |
+| **Agent-First Native Harness** | `OmniAgentHarness` (enabled by default) executes multi-step chronological timeline loops (`AgentTimelineEntry`) directly in Kotlin/JNI without Termux/PRoot, spanning all 8 local modalities, sandboxed workspace tools, App self-control (`AgentAppController`: settings, model downloads, diagnostics), and bundled `bako-agent-harness` `SKILL.md`. |
 | **`SKILL.md` Interoperability** | Ships standard `SKILL.md` descriptors (`docs/skills/bako-local-multimodal/SKILL.md`) for zero-friction onboarding of external coding agents (Claude Code, Codex CLI, MCP clients) over USB `adb forward` or LAN. |
 | **Hybrid Cloud Brain + Offline Fallback** | `ExternalLlmProvider` supports optional HTTPS-only cloud brains (Anthropic, OpenAI-compatible, Gemini; plaintext `http://` rejected; keys stored in Android Keystore via `EncryptedSecretStore`) with 1-tap offline fallback to local GGUF/MNN models while all multimodal tool execution stays strictly on-device. |
 | **Zero-Config Bako Peer Sharing** | `LocalApiServer` exposes `/v1/peer/info` and `/v1/peer/pair` (LAN owner-approval popup or single-use 3-minute code via NFC HCE Type 4 NDEF `bako://connect?...` / pure-Kotlin QR). Per-peer revocable tokens (`bako-peer-*`) are stored in Android Keystore (`EncryptedSecretStore`) and enforced immediately on revocation; plaintext `http://` is strictly restricted to loopback/RFC1918/link-local/`.local`. |
 | **Companion & Overlay Privacy** | Companion assets, editable local memories (`CompanionRoomStore`), and affinity stay 100% on-device with zero network traffic. `.zip` PetPack import blocks Zip-Slip traversal and enforces size/count limits. `SYSTEM_ALERT_WINDOW` floating overlay is strictly opt-in (default OFF) with OEM Android 13+ restricted-settings guidance. |
-| **Privacy-Safe Diagnostics** | `DiagnosticsExporter` strips API keys, auth headers, PEM keys, emails, local home paths, and LAN IPs via `DiagnosticsRedactor`, never exports chat transcripts or device serials, and caps logcat cleanly at `<= 128 KB`. |
+| **Privacy-Safe Diagnostics** | `DiagnosticsExporter` strips API keys, PATs, auth headers, PEM keys, emails, local home/workspace paths, and LAN IPs via `DiagnosticsRedactor`, collects Android 11+ `ApplicationExitInfo` crash/LMK summaries, never exports chat transcripts or device serials, caps logcat at `<= 128 KB`, and shows a transparent preview dialog (`DiagnosticsFeedbackDialog`) before any GitHub draft or `.zip` export. |
 
 ---
 
