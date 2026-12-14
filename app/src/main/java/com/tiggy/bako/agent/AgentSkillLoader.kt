@@ -1,5 +1,6 @@
 package com.tiggy.bako.agent
 
+import android.content.Context
 import java.io.File
 import java.util.Locale
 
@@ -8,12 +9,36 @@ data class AgentSkillSummary(val name: String, val description: String, val file
 /**
  * Open-standard `SKILL.md` parser and directory scanner for Bako's Agent Harness.
  *
- * Scans `<dir>/<skill-name>/SKILL.md` (workspace `.skills/`, workspace `skills/`, and Bako shared `skills/`),
- * parses YAML frontmatter (`name`, `description`) and Markdown body cleanly without external YAML libraries.
+ * Scans `<dir>/<skill-name>/SKILL.md` (workspace `.skills/`, workspace `skills/`, Bako shared
+ * `skills/`, plus built-in APK `assets/skills/<skill-name>/SKILL.md`), parses YAML frontmatter
+ * (`name`, `description`) and Markdown body cleanly without external YAML libraries.
  */
 object AgentSkillLoader {
     private const val MAX_SKILL_BYTES = 64 * 1024
     private const val MAX_SKILLS = 32
+    fun discoverBuiltInAssetSkills(context: Context): List<AgentSkillSummary> {
+        val assets = context.applicationContext.assets
+        val dirs = runCatching { assets.list("skills")?.sortedBy { it.lowercase(Locale.US) }.orEmpty() }.getOrDefault(emptyList())
+        return dirs.mapNotNull { dir ->
+            runCatching {
+                assets.open("skills/$dir/SKILL.md").bufferedReader(Charsets.UTF_8).use { reader ->
+                    val raw = reader.readText()
+                    if (raw.toByteArray(Charsets.UTF_8).size > MAX_SKILL_BYTES) null
+                    else parseSkillMarkdown(raw, "asset://skills/$dir/SKILL.md", dir)
+                }
+            }.getOrNull()
+        }
+    }
+    fun mergeSkills(vararg groups: List<AgentSkillSummary>): List<AgentSkillSummary> {
+        val seen = linkedMapOf<String, AgentSkillSummary>()
+        for (group in groups) {
+            for (sk in group) {
+                if (seen.size >= MAX_SKILLS) break
+                if (!seen.containsKey(sk.name)) seen[sk.name] = sk
+            }
+        }
+        return seen.values.toList()
+    }
     fun discoverSkills(vararg roots: File?): List<AgentSkillSummary> {
         val seen = linkedMapOf<String, AgentSkillSummary>()
         for (root in roots) {

@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
     private val ocrViewModel: OcrViewModel by viewModels { appFactory { OcrViewModel(application) } }
     private val imageEnhanceViewModel: ImageEnhanceViewModel by viewModels { appFactory { ImageEnhanceViewModel(application) } }
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState); AppLanguageManager.current(this); LocalApiServerController.ensureInitialized(this)
+        super.onCreate(savedInstanceState); com.tiggy.bako.engine.NativeProcessEnv.ensureWritableTempEnv(applicationContext); AppLanguageManager.current(this); LocalApiServerController.ensureInitialized(this)
         ComputeTargetManager.ensureInitialized(this, LocalApiServerController::localServerId); PetRepository.ensureInitialized(this); CompanionRoomStore.ensureInitialized(this)
         FloatingPetController.ensureInitialized(this); dispatchConnectIntent(intent); enableEdgeToEdge()
         setContent {

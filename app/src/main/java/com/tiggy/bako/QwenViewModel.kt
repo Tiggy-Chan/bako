@@ -645,13 +645,15 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
         }
     }
     fun downloadModels() {
-        val snapshot = _state.value; val repo = snapshot.repo.trim()
-        if (!repo.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))) {
-            showTaskError(TaskDomain.Model, "仓库格式为 owner/repo，必须是包含 manifest.json 的 MNN 仓库")
+        val snapshot = _state.value; val repo = snapshot.repo.trim().ifEmpty { ModelRepository.DEFAULT_SOURCE_REPO }
+        val parsed = runCatching { ModelRepository.parseRepoAndSubpath(repo) }
+        if (parsed.isFailure) {
+            showTaskError(TaskDomain.Model, parsed.exceptionOrNull()?.message ?: "仓库格式为 owner/repo，必须是包含 manifest.json 的 MNN 仓库")
             return
         }
         repository.sourceRepo = repo; repository.revision = snapshot.revision
-        ModelDownloadManager.enqueue(context = getApplication(), id = "builtin-image:qwen", title = "Qwen 图像 ($repo)", onSuccess = { viewModelScope.launch { invalidateEngine(); refreshAllModelStatuses() } }
+        if (snapshot.repo.isBlank()) { _state.update { it.copy(repo = repo) } }
+        ModelDownloadManager.enqueue(context = getApplication(), id = "builtin-image:qwen", title = "Qwen-Image 2.1 ($repo)", onSuccess = { viewModelScope.launch { invalidateEngine(); refreshAllModelStatuses() } }
             ) { onProgress ->
             repository.download { file, done, total -> onProgress(file, done, total) }
         }

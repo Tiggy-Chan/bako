@@ -67,7 +67,7 @@ object ExternalProviderRepository {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().apply { if (id.isNullOrBlank()) remove(KEY_ACTIVE_ID) else putString(KEY_ACTIVE_ID, id) }
             .apply()
     }
-    fun isAgentModeEnabled(context: Context): Boolean = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_AGENT_ENABLED, false)
+    fun isAgentModeEnabled(context: Context): Boolean = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_AGENT_ENABLED, true)
     fun setAgentModeEnabled(context: Context, enabled: Boolean) { context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_AGENT_ENABLED, enabled).apply() }
 }
 

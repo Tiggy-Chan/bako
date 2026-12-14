@@ -90,8 +90,9 @@ data class QuantQualityHint(val tag: String, val retentionPercent: Int, val note
 object ModelBenchmarkCatalog {
     val TRUSTED_PACKAGERS = setOf("qwen", "taobao-mnn", "google", "meta-llama", "microsoft", "deepseek-ai", "unsloth", "bartowski", "ggml-org", "city96", "quantstack", "leejet",
         "stabilityai", "black-forest-labs", "comfy-org", "tongyi-mai", "audio-cpp", "heartmula", "openmoss-team", "baselabs", "hum-ma", "lightx2v",
-        "mradermacher", "omnijev", "fastino", "waseigo", "lakonik", "inclusionai", "gradium", "breezeblue", "openbmb")
+        "mradermacher", "omnijev", "fastino", "waseigo", "lakonik", "inclusionai", "gradium", "breezeblue", "openbmb", "nanbeige", "tiggychan")
     val entries: List<ModelBenchmarkEntry> = listOf(
+        ModelBenchmarkEntry(id = "nanbeige4.3-3b", familyName = "Nanbeige4.3-3B", modality = BenchmarkModality.Chat, paramScale = "3B (Looped QAT)", evidenceTier = EvidenceTier.OfficialReport, source = "Nanbeige4.3 Official Report (Apache-2.0)", primaryScoreLabel = "512K Native Context · Agent", secondaryScoreLabel = "Official QAT Q4_K_M ~2.6 GB · Tool Calling & Thinking", strengths = "2026 端侧 3B Agent 新标杆：官方 QAT 量化几乎无损、原生 512K 上下文、强中文推理与工具调用，6–8 GB 手机即装即跑", recommendedQuant = "Q4_K_M (~2.6 GB) / Q6_K (~3.5 GB)", minRamGb = 6, recommendedRepo = "Nanbeige/Nanbeige4.3-3B-GGUF", searchCategory = HubSearchCategory.GgufChat, aliases = listOf("nanbeige4.3-3b", "nanbeige4.3 3b", "nanbeige-4.3-3b", "nanbeige4.3")),
         ModelBenchmarkEntry(id = "qwen3.5-9b", familyName = "Qwen3.5-9B", modality = BenchmarkModality.Chat, paramScale = "9B", evidenceTier = EvidenceTier.OfficialReport, source = "Qwen3.5 Technical Report (2026)", primaryScoreLabel = "MMLU-Pro 82.5", secondaryScoreLabel = "GPQA Diamond 81.7", strengths = "混合线性注意力架构，旗舰大内存手机长文与深度思考最强档", recommendedQuant = "Q4_K_M (~5.7 GB)", minRamGb = 12, recommendedRepo = "unsloth/Qwen3.5-9B-GGUF", searchCategory = HubSearchCategory.GgufChat, aliases = listOf("qwen3.5-9b", "qwen3.5 9b", "qwen3_5-9b", "qwen3-5-9b", "qwen35-9b")),
         ModelBenchmarkEntry(id = "qwen4-35b-a3b", familyName = "Qwen4-35B-A3B", modality = BenchmarkModality.Chat, paramScale = "35B Total / ~3B Active (Hybrid MoE + PLE + MTP)", evidenceTier = EvidenceTier.OfficialReport, source = "Qwen4 Technical Report / llama.cpp qwen4exp (2026)", primaryScoreLabel = "1M Native Context · Vision", secondaryScoreLabel = "Lazy Flash PLE · In-file MTP · Q8_0 KV", strengths = "30 层 Gated DeltaNet + 10 层稀疏注意力 + 闪存按需 PLE 表（省 11.5 GB 内存）+ 内置 MTP 投机解码 + 大核绑核加速，16–24 GB 手机可跑 35B 旗舰多模态", recommendedQuant = "UD-IQ2_XXS (主干 11.9 GB + 懒加载 PLE 11.5 GB) / UD-IQ1_S (主干 9.8 GB)", minRamGb = 16, recommendedRepo = "unsloth/Qwen4-35B-A3B-GGUF", searchCategory = HubSearchCategory.GgufChat, aliases = listOf("qwen4-35b-a3b", "qwen4 35b a3b", "qwen4-35b", "qwen4exp")),
         ModelBenchmarkEntry(id = "inkling-2-mini", familyName = "Inkling-2-Mini (MoE)", modality = BenchmarkModality.Chat, paramScale = "26B Total / ~4B Active (Looped MoE)", evidenceTier = EvidenceTier.PublicLeaderboard, source = "Artificial Analysis / Thinking Machines (2026)", primaryScoreLabel = "AA Intelligence ~20", secondaryScoreLabel = "1M ctx · Vision · 48 logical layers", strengths = "26B-A4B 循环 MoE 旗舰端侧推理与编程能力，智力水平逼近 27B 稠密模型，支持深度思考与识图", recommendedQuant = "UD-Q2_K_XL (~9.1 GB) / UD-Q3_K_XL (~13.6 GB)", minRamGb = 16, recommendedRepo = "unsloth/Inkling-2-Mini-GGUF", searchCategory = HubSearchCategory.GgufChat, aliases = listOf("inkling-2-mini", "inkling2-mini", "inkling-2-mini-uncensored", "inkling 2 mini")),
@@ -180,24 +181,25 @@ object ModelBenchmarkCatalog {
      * immediately know which compact models fit 8 GB / 12 GB / 16 GB+ devices without OOM guesswork.
      */
     fun starterRecommendationsForRam(totalRamGb: Double): List<StarterModelPick> = when {
-        totalRamGb < 10.0 -> listOf(StarterModelPick(BenchmarkModality.Chat, "Qwen3.5 0.8B", "0.5 GB", builtInFilter = BenchmarkModality.Chat),
+        totalRamGb < 10.0 -> listOf(StarterModelPick(BenchmarkModality.Chat, "Nanbeige4.3 3B", "2.6 GB", builtInFilter = BenchmarkModality.Chat),
             StarterModelPick(BenchmarkModality.Chat, "MiniCPM5 1B", "0.7 GB", repo = "openbmb/MiniCPM5-1B-GGUF", category = HubSearchCategory.GgufChat),
             StarterModelPick(BenchmarkModality.Speech, "Ming-3.0-tts", "1.6 GB", builtInFilter = BenchmarkModality.Speech),
             StarterModelPick(BenchmarkModality.Transcribe, "SenseVoice-Small", "0.24 GB", builtInFilter = BenchmarkModality.Transcribe),
             StarterModelPick(BenchmarkModality.Speech, "MOSS-TTS-Nano", "0.2 GB", repo = "audio-cpp/audio.cpp-gguf", category = HubSearchCategory.SpeechTts),
             StarterModelPick(BenchmarkModality.Decision, "OneJev 1.6 0.8B", "0.6 GB", repo = "OmniJev/OneJev-1.6-0.8B-GGUF", category = HubSearchCategory.DecisionGguf),
             StarterModelPick(BenchmarkModality.Image, "SD-Turbo", "2.5 GB", repo = "stabilityai/sd-turbo", category = HubSearchCategory.SdImage))
-        totalRamGb < 15.5 -> listOf(StarterModelPick(BenchmarkModality.Chat, "Qwen3.5 4B", "2.8 GB", repo = "unsloth/Qwen3.5-4B-GGUF", category = HubSearchCategory.GgufChat),
-            StarterModelPick(BenchmarkModality.Chat, "Gemma 4 E2B", "2.2 GB", repo = "unsloth/gemma-4-E2B-it-GGUF", category = HubSearchCategory.GgufChat),
+        totalRamGb < 15.5 -> listOf(StarterModelPick(BenchmarkModality.Chat, "Nanbeige4.3 3B", "2.6 GB", builtInFilter = BenchmarkModality.Chat),
+            StarterModelPick(BenchmarkModality.Chat, "Gemma 4 E4B", "4.7 GB", repo = "unsloth/gemma-4-E4B-it-GGUF", category = HubSearchCategory.GgufChat),
             StarterModelPick(BenchmarkModality.Speech, "Ming-3.0-tts", "1.6 GB", builtInFilter = BenchmarkModality.Speech),
             StarterModelPick(BenchmarkModality.Transcribe, "SenseVoice-Small", "0.24 GB", builtInFilter = BenchmarkModality.Transcribe),
             StarterModelPick(BenchmarkModality.Image, "Z-Image-Turbo", "3.5 GB", repo = "jayn7/Z-Image-Turbo-GGUF", category = HubSearchCategory.SdImage),
             StarterModelPick(BenchmarkModality.Music, "YuE2-3B", "2.9 GB", builtInFilter = BenchmarkModality.Music),
             StarterModelPick(BenchmarkModality.Video, "Wan2.1 1.3B", "2.5 GB", repo = "samuelchristlie/Wan2.1-T2V-1.3B-GGUF", category = HubSearchCategory.VideoWan))
-        else -> listOf(StarterModelPick(BenchmarkModality.Chat, "Qwen3.5 9B", "5.7 GB", repo = "unsloth/Qwen3.5-9B-GGUF", category = HubSearchCategory.GgufChat),
+        else -> listOf(StarterModelPick(BenchmarkModality.Chat, "Nanbeige4.3 3B", "2.6 GB", builtInFilter = BenchmarkModality.Chat),
+            StarterModelPick(BenchmarkModality.Chat, "Inkling-2-Mini", "9.1 GB", builtInFilter = BenchmarkModality.Chat),
             StarterModelPick(BenchmarkModality.Speech, "Ming-3.0-tts", "1.6 GB", builtInFilter = BenchmarkModality.Speech),
             StarterModelPick(BenchmarkModality.Decision, "Elephant-1 9B", "5.6 GB", builtInFilter = BenchmarkModality.Decision),
-            StarterModelPick(BenchmarkModality.Image, "Z-Image-Turbo", "3.5 GB", repo = "jayn7/Z-Image-Turbo-GGUF", category = HubSearchCategory.SdImage),
+            StarterModelPick(BenchmarkModality.Image, "FLUX.3 Image Klein", "3.7 GB", repo = "unsloth/flux-3-image-klein-GGUF", category = HubSearchCategory.SdImage),
             StarterModelPick(BenchmarkModality.Music, "YuE2-3B", "2.9 GB", builtInFilter = BenchmarkModality.Music),
             StarterModelPick(BenchmarkModality.Video, "Wan2.2 5B Turbo", "4.7 GB", builtInFilter = BenchmarkModality.Video))
     }

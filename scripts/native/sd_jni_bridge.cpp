@@ -60,7 +60,16 @@ extern "C" {
 JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunSd(JNIEnv* env, jclass, jobjectArray argsArray, jstring openClCacheDir, jobject callback) {
     if (argsArray == nullptr) return 2;
     const std::string cacheDir = JStringToStd(env, openClCacheDir);
-    if (!cacheDir.empty()) { setenv("GGML_OPENCL_KERNEL_CACHE_DIR", cacheDir.c_str(), 1); }
+    if (!cacheDir.empty()) {
+        setenv("GGML_OPENCL_KERNEL_CACHE_DIR", cacheDir.c_str(), 1);
+        const char* curTmp = getenv("TMPDIR");
+        if (curTmp == nullptr || curTmp[0] == '\0' || std::strncmp(curTmp, "/data/local/tmp", 15) == 0) {
+            setenv("TMPDIR", cacheDir.c_str(), 1);
+            setenv("TMP", cacheDir.c_str(), 1);
+            setenv("TEMP", cacheDir.c_str(), 1);
+            setenv("TEMPDIR", cacheDir.c_str(), 1);
+        }
+    }
     // Lower scheduling priority in-process (replaces legacy /system/bin/nice subprocess wrapper).
     nice(10);
     const jsize count = env->GetArrayLength(argsArray);

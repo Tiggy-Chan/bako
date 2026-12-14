@@ -1,6 +1,7 @@
 package com.tiggy.bako.data
 
 import com.tiggy.bako.agent.AgentArtifact
+import com.tiggy.bako.agent.AgentTimelineEntry
 import com.tiggy.bako.agent.AgentToolTrace
 import com.tiggy.bako.engine.ReasoningEffort
 import org.json.JSONArray
@@ -35,7 +36,7 @@ data class LlmModelSpec(val id: String, val name: String, val repo: String, val 
         val REQUIRED_FILES = listOf("config.json", "llm_config.json", "llm.mnn", "llm.mnn.weight", "tokenizer.txt", "visual.mnn", "visual.mnn.weight")
         const val DECISION_WEIGHTS = "elephant-1.Q4_K_M.gguf"
         val DECISION_REQUIRED_FILES = listOf("config.json", "llm_config.json", "decision.json", "provenance.json", DECISION_WEIGHTS)
-        private val SUPPORTED_FAMILIES = setOf("qwen3_5", "inkling2", "qwen4")
+        private val SUPPORTED_FAMILIES = setOf("nanbeige", "qwen3_5", "inkling2", "qwen4")
         fun fromJson(json: JSONObject): LlmModelSpec {
             val kind = when (json.optString("kind", LlmModelKind.Chat.json)) {
                 LlmModelKind.Chat.json -> LlmModelKind.Chat; LlmModelKind.Decision.json -> LlmModelKind.Decision; else -> throw IllegalArgumentException("不支持的模型类型")
@@ -45,7 +46,7 @@ data class LlmModelSpec(val id: String, val name: String, val repo: String, val 
             }
             val id = json.getString("id")
             val idValid = when (kind) {
-                LlmModelKind.Chat -> when (engine) { LlmModelEngine.Mnn -> id.matches(Regex("qwen35-(0\\.8b|2b|4b)")); LlmModelEngine.LlamaGguf -> id.matches(Regex("inkling2-mini|qwen4-35b-a3b")) }
+                LlmModelKind.Chat -> when (engine) { LlmModelEngine.Mnn -> id.matches(Regex("qwen35-(0\\.8b|2b|4b)")); LlmModelEngine.LlamaGguf -> id.matches(Regex("nanbeige4\\.3-3b|inkling2-mini|qwen4-35b-a3b")) }
                 LlmModelKind.Decision -> id == "elephant-1"
             }
             require(idValid) { "模型 ID 与类型不匹配" }; val family = json.optString("family", "qwen3_5"); require(family in SUPPORTED_FAMILIES) { "不支持的模型架构：$family" }
@@ -93,7 +94,8 @@ data class LlmCitation(val docName: String, val chunkIndex: Int, val snippet: St
 }
 
 data class LlmMessage(val id: String, val role: String, val content: String, val reasoning: String = "", val status: LlmMessageStatus = LlmMessageStatus.Complete, val createdAt: Long = System.currentTimeMillis(),
-    val citations: List<LlmCitation> = emptyList(), val imagePath: String? = null, val toolTraces: List<AgentToolTrace> = emptyList(), val artifacts: List<AgentArtifact> = emptyList()) {
+    val citations: List<LlmCitation> = emptyList(), val imagePath: String? = null, val toolTraces: List<AgentToolTrace> = emptyList(), val artifacts: List<AgentArtifact> = emptyList(),
+    val timeline: List<AgentTimelineEntry> = emptyList()) {
     init { require(role == "user" || role == "assistant") { "不支持的对话角色" } }
     fun contextContent(): String = if (role == "assistant") content else content
     fun toJson() = JSONObject().apply {
@@ -102,6 +104,7 @@ data class LlmMessage(val id: String, val role: String, val content: String, val
         if (!imagePath.isNullOrBlank()) { put("imagePath", imagePath) }
         if (toolTraces.isNotEmpty()) { put("toolTraces", JSONArray().apply { toolTraces.forEach { put(it.toJson()) } }) }
         if (artifacts.isNotEmpty()) { put("artifacts", JSONArray().apply { artifacts.forEach { put(it.toJson()) } }) }
+        if (timeline.isNotEmpty()) { put("timeline", JSONArray().apply { timeline.forEach { put(it.toJson()) } }) }
     }
     companion object {
         fun fromJson(json: JSONObject) = LlmMessage(id = json.getString("id"), role = json.getString("role"), content = json.getString("content"), reasoning = json.optString("reasoning"),
@@ -109,7 +112,8 @@ data class LlmMessage(val id: String, val role: String, val content: String, val
             citations = json.optJSONArray("citations")?.let { arr -> (0 until arr.length()).map { LlmCitation.fromJson(arr.getJSONObject(it)) } }.orEmpty(),
             imagePath = json.optString("imagePath").takeIf { it.isNotBlank() },
             toolTraces = json.optJSONArray("toolTraces")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentToolTrace::fromJson) } }.orEmpty(),
-            artifacts = json.optJSONArray("artifacts")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentArtifact::fromJson) } }.orEmpty())
+            artifacts = json.optJSONArray("artifacts")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentArtifact::fromJson) } }.orEmpty(),
+            timeline = json.optJSONArray("timeline")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentTimelineEntry::fromJson) } }.orEmpty())
     }
 }
 

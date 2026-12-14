@@ -92,7 +92,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
             maxOutInputError = outRangeErr
         } else { maxOutInputError = null; llmViewModel.setMaxNewTokens(parsed); focusManager.clearFocus() }
     }
-    val scope = rememberCoroutineScope(); var exportingDiagnostics by remember { mutableStateOf(false) }; var showOemSteps by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope(); var exportingDiagnostics by remember { mutableStateOf(false) }; var showFeedbackDialog by remember { mutableStateOf(false) }; var showOemSteps by remember { mutableStateOf(false) }
     var ignoringBatteryOpt by remember { mutableStateOf(OemBackgroundGuide.isIgnoringBatteryOptimizations(context)) }; val oemFamily = remember { OemBackgroundGuide.detectCurrentOem() }
     val oemGuidance = remember(oemFamily) { OemBackgroundGuide.guidanceFor(oemFamily) }
     @Composable fun tabLabel(tab: SettingsTab): String = when (tab) {
@@ -247,6 +247,12 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                             }
                                         }
                                     }
+                                )
+                                SettingRow(
+                                    title = "预览并提交脱敏报错反馈",
+                                    detail = "审阅自动脱敏后的设备环境、最近异常退出记录与日志摘要，确认后再提交至 GitHub 或导出分享",
+                                    onClick = { showFeedbackDialog = true },
+                                    trailing = { TextButton(onClick = { showFeedbackDialog = true }) { Text("反馈") } }
                                 )
                                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }
@@ -478,6 +484,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
     if (showLanguageSheet) { LanguagePickerSheet(selected = appLanguage, onSelect = { lang -> AppLanguageManager.setLanguage(context, lang); showLanguageSheet = false }, onDismiss = { showLanguageSheet = false }) }
     if (showPetPicker) { PetPickerSheet(onDismiss = { showPetPicker = false }, onOpenSettings = { showPetSettings = true }) }
     if (showPetSettings) { PetSettingsSheet(speechViewModel = speechViewModel, onDismiss = { showPetSettings = false }, onOpenPicker = { showPetPicker = true }) }
+    if (showFeedbackDialog) { DiagnosticsFeedbackDialog(errorSummary = "", category = "settings", onDismiss = { showFeedbackDialog = false }) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

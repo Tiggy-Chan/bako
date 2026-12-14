@@ -45,6 +45,7 @@ import java.util.Locale
 @Composable fun OcrWorkspace(viewModel: OcrViewModel, onMenu: (() -> Unit)?, onModels: () -> Unit, onAskInChat: (String) -> Unit, onImportToKnowledgeBase: (Uri) -> Unit, onSwitchMode: (() -> Unit)? = null) {
     val state by viewModel.state.collectAsStateWithLifecycle(); val context = LocalContext.current; val copiedMsg = tr(R.string.common_copied)
     val savedToKbMsg = tr(R.string.ocr_saved_to_kb); var showModelSheet by remember { mutableStateOf(false) }; var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var feedbackError by remember { mutableStateOf<String?>(null) }
     val activeModel = state.activeModel; val ready = activeModel?.ready == true; val modelLabel = activeModel?.name ?: "PaddleOCR-VL 1.5"
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.scanImageUri(uri) }
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.scanPdfUri(uri, pageIndex = 0) }
@@ -70,8 +71,11 @@ import java.util.Locale
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 state.error?.let { err ->
                     Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(OmniColors.Danger.copy(alpha = 0.12f)) .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { feedbackError = err }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                            Text("反馈日志", color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall)
+                        }
                         IconButton(onClick = viewModel::clearError, modifier = Modifier.size(28.dp)) { Icon(Icons.Outlined.Close, null, tint = OmniColors.Danger, modifier = Modifier.size(16.dp)) }
                     }
                 }
@@ -100,7 +104,13 @@ import java.util.Locale
                         Icon(Icons.Outlined.PictureAsPdf, null, tint = OmniColors.Ink, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text("PDF", color = OmniColors.Ink)
                     }
                 }
-                Text(modelLabel, style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier
+                val backendShort = when (state.computeBackend) {
+                    com.tiggy.bako.engine.GgufComputeBackend.Cpu -> "CPU"
+                    com.tiggy.bako.engine.GgufComputeBackend.Vulkan -> "Vulkan"
+                    com.tiggy.bako.engine.GgufComputeBackend.OpenCl -> "OpenCL"
+                    else -> "自动"
+                }
+                Text("$modelLabel · $backendShort", style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier
                     .clip(RoundedCornerShape(8.dp)) .clickable { showModelSheet = true } .padding(horizontal = 6.dp, vertical = 2.dp))
                 }
             }
@@ -198,10 +208,23 @@ import java.util.Locale
                     }
                 }
                 HorizontalDivider(color = OmniColors.Line, modifier = Modifier.padding(vertical = 8.dp))
+                Text("扫描计算后端（如遇 Vulkan 驱动异常可直接切 CPU）", style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        com.tiggy.bako.engine.GgufComputeBackend.Auto to "自动（失败回退 CPU）",
+                        com.tiggy.bako.engine.GgufComputeBackend.Cpu to "仅 CPU（最稳）",
+                        com.tiggy.bako.engine.GgufComputeBackend.Vulkan to "Vulkan GPU",
+                        com.tiggy.bako.engine.GgufComputeBackend.OpenCl to "OpenCL GPU"
+                    ).forEach { (b, lbl) ->
+                        ComposerChip(label = lbl, onClick = { viewModel.setComputeBackend(b) }, selected = state.computeBackend == b)
+                    }
+                }
+                HorizontalDivider(color = OmniColors.Line, modifier = Modifier.padding(vertical = 4.dp))
                 TextButton(onClick = { showModelSheet = false; onModels() }, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.common_manage_models)) }
             }
         }
     }
+    feedbackError?.let { err -> DiagnosticsFeedbackDialog(errorSummary = err, category = "ocr", onDismiss = { feedbackError = null }) }
 }
 
 @Composable private fun OcrRecordCard(record: OcrRecord, onCopy: () -> Unit, onShareMd: () -> Unit, onAskInChat: () -> Unit, onSaveToKb: () -> Unit, onDelete: () -> Unit) {

@@ -1,9 +1,11 @@
 package com.tiggy.bako.diagnostics
 
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Process
 import androidx.core.content.FileProvider
@@ -16,6 +18,8 @@ import com.tiggy.bako.oem.XiaomiFocusHelper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.*
+import java.net.URL
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -24,6 +28,7 @@ import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import javax.net.ssl.HttpsURLConnection
 
 /**
  * Pure-Kotlin secret & PII redactor for exported diagnostics logs and summaries.
@@ -38,12 +43,15 @@ object DiagnosticsRedactor {
     private val ANTHROPIC_KEY_REGEX = Regex("(?<![A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{12,}")
     private val OPENAI_KEY_REGEX = Regex("(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{12,}")
     private val HF_TOKEN_REGEX = Regex("(?<![A-Za-z0-9_])hf_[A-Za-z0-9]{12,}")
+    private val GITHUB_TOKEN_REGEX = Regex("(?<![A-Za-z0-9_])(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")
     private val GOOGLE_API_KEY_REGEX = Regex("(?<![A-Za-z0-9_-])AIza[A-Za-z0-9_-]{20,}")
+    private val GROQ_KEY_REGEX = Regex("(?<![A-Za-z0-9_-])gsk_[A-Za-z0-9_-]{16,}")
     private val LOCAL_API_TOKEN_REGEX = Regex("(?<![A-Za-z0-9_-])(?:omni|bako)-[a-fA-F0-9]{16,}")
     private val EMAIL_REGEX = Regex("\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b")
     private val MAC_HOME_REGEX = Regex("/Users/[^/\\s\"'<>`]+/")
     private val LINUX_HOME_REGEX = Regex("/home/[^/\\s\"'<>`]+/")
     private val WIN_HOME_REGEX = Regex("(?i)([A-Z]:\\\\Users\\\\)([^\\\\\\s\"'<>`]+)(\\\\)")
+    private val ANDROID_WORKSPACE_FILE_REGEX = Regex("/(?:sdcard|storage/emulated/\\d+)/Download/Bako/workspaces/[^/\\s\"'<>`]+/")
     private val IPV4_REGEX = Regex("(?<![\\d.])(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})(?![\\d.])")
     /**
      * Redacts API keys, auth headers, JSON secret fields, PEM private key blocks, email addresses,
@@ -55,9 +63,11 @@ object DiagnosticsRedactor {
         out = X_API_KEY_HEADER_REGEX.replace(out) { m -> "${m.groupValues[1]}[REDACTED_API_KEY]" }
         out = JSON_SECRET_REGEX.replace(out) { m -> "${m.groupValues[1]}[REDACTED]${m.groupValues[3]}" }; out = ANTHROPIC_KEY_REGEX.replace(out, "[REDACTED_ANTHROPIC_KEY]")
         out = OPENAI_KEY_REGEX.replace(out, "[REDACTED_API_KEY]"); out = HF_TOKEN_REGEX.replace(out, "[REDACTED_HF_TOKEN]")
-        out = GOOGLE_API_KEY_REGEX.replace(out, "[REDACTED_GOOGLE_KEY]"); out = LOCAL_API_TOKEN_REGEX.replace(out, "[REDACTED_LOCAL_TOKEN]")
+        out = GITHUB_TOKEN_REGEX.replace(out, "[REDACTED_GH_TOKEN]"); out = GOOGLE_API_KEY_REGEX.replace(out, "[REDACTED_GOOGLE_KEY]")
+        out = GROQ_KEY_REGEX.replace(out, "[REDACTED_API_KEY]"); out = LOCAL_API_TOKEN_REGEX.replace(out, "[REDACTED_LOCAL_TOKEN]")
         out = EMAIL_REGEX.replace(out, "[REDACTED_EMAIL]"); out = MAC_HOME_REGEX.replace(out, "/Users/[REDACTED]/"); out = LINUX_HOME_REGEX.replace(out, "/home/[REDACTED]/")
         out = WIN_HOME_REGEX.replace(out) { m -> "${m.groupValues[1]}[REDACTED]${m.groupValues[3]}" }
+        out = ANDROID_WORKSPACE_FILE_REGEX.replace(out, "/sdcard/Download/Bako/workspaces/[REDACTED]/")
         if (maskLanIps) {
             out = IPV4_REGEX.replace(out) { m ->
                 val a = m.groupValues[1].toIntOrNull() ?: return@replace m.value; val b = m.groupValues[2].toIntOrNull() ?: return@replace m.value
@@ -92,6 +102,16 @@ data class DiagnosticsModelEntry(val id: String, val modality: String, val engin
 
 data class DiagnosticsApiLogEntry(val timestampMs: Long, val statusCode: Int, val method: String, val path: String, val durationMs: Long)
 
+data class DiagnosticsExitReasonEntry(val timestampIso: String, val reasonName: String, val status: Int, val pssMb: Long, val rssMb: Long, val description: String)
+
+data class DiagnosticsFeedbackPreview(
+    val title: String,
+    val category: String,
+    val redactedError: String,
+    val markdownSummary: String,
+    val zipFile: File? = null
+)
+
 /**
  * Privacy-safe snapshot of runtime telemetry exported into a diagnostic ZIP archive.
  * Strictly excludes serial numbers, chat transcripts, prompts, workspace contents, and secrets.
@@ -100,7 +120,7 @@ data class DiagnosticsBundleData(val generatedAtIso: String, val appVersionName:
     val deviceBrand: String, val deviceModel: String, val socModel: String, val primaryAbi: String, val totalRamMb: Long, val availRamMb: Long, val storageRootType: String,
     val ignoringBatteryOptimizations: Boolean, val isHyperOs: Boolean, val oemFamily: String, val readyModels: List<DiagnosticsModelEntry>,
     val ggufCapabilities: GgufBackendCapabilities, val activeComputeBackend: String, val localApiRunning: Boolean, val localApiPort: Int, val localApiAuthRequired: Boolean,
-    val apiRequestLogs: List<DiagnosticsApiLogEntry>, val rawLogcat: String)
+    val apiRequestLogs: List<DiagnosticsApiLogEntry>, val rawLogcat: String, val recentExitReasons: List<DiagnosticsExitReasonEntry> = emptyList())
 
 /**
  * Collects redacted device/runtime diagnostics and packages them into a shareable `.zip` archive
@@ -112,6 +132,9 @@ object DiagnosticsExporter {
     const val ENTRY_API_REQUESTS = "api_requests.log"
     const val ENTRY_APP_LOGCAT = "app_logcat.txt"
     const val MAX_LOGCAT_BYTES = 128 * 1024
+    const val MAX_FEEDBACK_URL_BODY_CHARS = 2800
+    const val MAX_UPLOAD_BYTES = 256 * 1024
+    const val GITHUB_NEW_ISSUE_URL = "https://github.com/Tiggy-Chan/bako/issues/new"
     private const val LOGCAT_MAX_LINES = 400
     private const val DIAGNOSTICS_CACHE_DIR = "diagnostics"
     private const val MAX_RETAINED_ZIPS = 5
@@ -122,6 +145,105 @@ object DiagnosticsExporter {
     fun export(context: Context): File {
         val appCtx = context.applicationContext; val data = collectBundleData(appCtx); val outDir = File(appCtx.cacheDir, DIAGNOSTICS_CACHE_DIR).apply { mkdirs() }
         val stamp = utcFilenameTimestamp(); val zipFile = File(outDir, "bako-diagnostics-$stamp.zip"); writeBundleZip(data, zipFile); pruneOldArchives(outDir, keep = zipFile); return zipFile
+    }
+    /**
+     * Builds a transparent, user-reviewable redacted feedback preview together with a local `.zip`
+     * diagnostics bundle. Never transmits any network traffic automatically.
+     */
+    fun buildFeedbackPreview(context: Context, errorSummary: String = "", category: String = "runtime"): DiagnosticsFeedbackPreview {
+        val appCtx = context.applicationContext
+        val data = collectBundleData(appCtx)
+        val outDir = File(appCtx.cacheDir, DIAGNOSTICS_CACHE_DIR).apply { mkdirs() }
+        val zipFile = File(outDir, "bako-diagnostics-${utcFilenameTimestamp()}.zip")
+        writeBundleZip(data, zipFile)
+        pruneOldArchives(outDir, keep = zipFile)
+        return formatFeedbackPreview(data, errorSummary, category, zipFile)
+    }
+    /** Pure-JVM formatter so redacted GitHub / relay feedback formatting is 100% unit-testable. */
+    fun formatFeedbackPreview(data: DiagnosticsBundleData, errorSummary: String = "", category: String = "runtime", zipFile: File? = null): DiagnosticsFeedbackPreview {
+        val cleanCategory = category.trim().ifBlank { "runtime" }.take(32)
+        val cleanErr = DiagnosticsRedactor.redact(errorSummary.trim()).take(400)
+        val titleSuffix = cleanErr.lineSequence().firstOrNull()?.take(72).orEmpty().ifBlank { "Runtime error feedback" }
+        val title = "[$cleanCategory] $titleSuffix"
+        val logTail = DiagnosticsRedactor.truncateUtf8Tail(
+            DiagnosticsRedactor.redact(data.rawLogcat),
+            maxBytes = 1400
+        ).trim()
+        val md = buildString {
+            append("### Environment (Auto-Redacted)\n")
+            append("- **App**: Bako v${data.appVersionName} (${data.appVersionCode})\n")
+            append("- **Device**: ${data.deviceBrand} ${data.deviceModel} · SoC `${data.socModel}` · ABI `${data.primaryAbi}`\n")
+            append("- **OS**: Android ${data.androidRelease} (API ${data.androidSdkInt}) · OEM `${data.oemFamily}`\n")
+            append("- **RAM**: ${data.totalRamMb} MB total / ${data.availRamMb} MB avail\n")
+            append("- **Backend**: `${data.activeComputeBackend}` · Vulkan=${data.ggufCapabilities.hasVulkan} · OpenCL=${data.ggufCapabilities.hasOpenCl} · Hexagon=${data.ggufCapabilities.hasHexagonRuntime}\n")
+            append("- **Ready Models**: ${data.readyModels.size} (${data.readyModels.take(8).joinToString(", ") { it.id }})\n")
+            if (data.recentExitReasons.isNotEmpty()) {
+                append("\n### Recent Process Exits (ApplicationExitInfo)\n")
+                data.recentExitReasons.take(3).forEach { ex ->
+                    append("- `${ex.timestampIso}` **${ex.reasonName}** (status=${ex.status}, PSS=${ex.pssMb}MB, RSS=${ex.rssMb}MB)")
+                    if (ex.description.isNotBlank()) append(": ${ex.description.take(160)}")
+                    append('\n')
+                }
+            }
+            if (cleanErr.isNotBlank()) {
+                append("\n### Error Summary\n```\n").append(cleanErr).append("\n```\n")
+            }
+            if (logTail.isNotBlank()) {
+                append("\n### Redacted Log Tail\n```\n").append(logTail).append("\n```\n")
+            }
+            append("\n> Generated by Bako Privacy-Safe Diagnostics (chat transcripts, prompts, API keys, and device serials are excluded).")
+        }.trim()
+        return DiagnosticsFeedbackPreview(title = title, category = cleanCategory, redactedError = cleanErr, markdownSummary = md, zipFile = zipFile)
+    }
+    /** Builds a length-bounded pre-filled GitHub Issue URL (avoids HTTP 414 URI Too Long). */
+    fun buildGitHubIssueUrl(preview: DiagnosticsFeedbackPreview, userNote: String = ""): String {
+        val cleanNote = DiagnosticsRedactor.redact(userNote.trim()).take(500)
+        val combinedBody = buildString {
+            if (cleanNote.isNotBlank()) {
+                append("### Reproduction / Note\n").append(cleanNote).append("\n\n")
+            }
+            append(preview.markdownSummary)
+        }.take(MAX_FEEDBACK_URL_BODY_CHARS)
+        val encodedTitle = URLEncoder.encode(preview.title.take(120), "UTF-8")
+        val encodedBody = URLEncoder.encode(combinedBody, "UTF-8")
+        return "$GITHUB_NEW_ISSUE_URL?title=$encodedTitle&body=$encodedBody"
+    }
+    fun buildGitHubIssueIntent(preview: DiagnosticsFeedbackPreview, userNote: String = ""): Intent =
+        Intent(Intent.ACTION_VIEW, Uri.parse(buildGitHubIssueUrl(preview, userNote))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    /**
+     * Optional HTTPS-only structured submission to a private relay endpoint (e.g. Cloudflare Worker -> R2/D1 -> Private GitHub Issue).
+     * Never called automatically; requires explicit user action and enforces HTTPS + <= 256 KB payload cap.
+     */
+    fun submitToRelayEndpoint(endpointUrl: String, preview: DiagnosticsFeedbackPreview, userNote: String = ""): Result<String> = runCatching {
+        val trimmed = endpointUrl.trim()
+        require(trimmed.startsWith("https://", ignoreCase = true)) { "脱敏日志上报接口仅允许使用 https://" }
+        val payload = JSONObject().apply {
+            put("title", preview.title)
+            put("category", preview.category)
+            put("error", preview.redactedError)
+            put("note", DiagnosticsRedactor.redact(userNote.trim()).take(800))
+            put("summary_markdown", preview.markdownSummary)
+        }.toString().toByteArray(StandardCharsets.UTF_8)
+        require(payload.size <= MAX_UPLOAD_BYTES) { "诊断载荷超过 256 KB 上限" }
+        val conn = (URL(trimmed).openConnection() as HttpsURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 12_000
+            readTimeout = 15_000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("User-Agent", "Bako-Diagnostics")
+        }
+        try {
+            conn.outputStream.use { it.write(payload) }
+            val code = conn.responseCode
+            val resp = runCatching {
+                (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText().take(400) }.orEmpty()
+            }.getOrDefault("")
+            check(code in 200..299) { "上报失败（HTTP $code）${if (resp.isNotBlank()) "：$resp" else ""}" }
+            resp.ifBlank { "HTTP $code" }
+        } finally {
+            conn.disconnect()
+        }
     }
     /** Builds a `FileProvider` share [Intent] for the exported diagnostics ZIP archive. */
     fun buildShareIntent(context: Context, zipFile: File): Intent {
@@ -151,6 +273,17 @@ object DiagnosticsExporter {
             put("primary_abi", data.primaryAbi); put("total_ram_mb", data.totalRamMb); put("avail_ram_mb", data.availRamMb); put("storage_root_type", data.storageRootType)
             put("ignoring_battery_optimizations", data.ignoringBatteryOptimizations); put("is_hyperos", data.isHyperOs); put("oem_family", data.oemFamily)
             put("ready_model_total", data.readyModels.size); put("ready_model_count_by_modality", modalityCounts)
+            if (data.recentExitReasons.isNotEmpty()) {
+                put("recent_exit_reasons", JSONArray().apply {
+                    data.recentExitReasons.forEach { ex ->
+                        put(JSONObject().apply {
+                            put("timestamp", ex.timestampIso); put("reason", ex.reasonName); put("status", ex.status)
+                            put("pss_mb", ex.pssMb); put("rss_mb", ex.rssMb)
+                            if (ex.description.isNotBlank()) put("description", ex.description)
+                        })
+                    }
+                })
+            }
         }
     }
     internal fun buildEnginesJson(data: DiagnosticsBundleData): JSONObject {
@@ -204,7 +337,36 @@ object DiagnosticsExporter {
             ignoringBatteryOptimizations = OemBackgroundGuide.isIgnoringBatteryOptimizations(context), isHyperOs = XiaomiFocusHelper.isHyperOsDevice(),
             oemFamily = OemBackgroundGuide.detectCurrentOem().name, readyModels = readyModels, ggufCapabilities = ggufCaps, activeComputeBackend = activeBackend,
             localApiRunning = apiStatus.running, localApiPort = if (apiStatus.running) apiStatus.port else (apiConfig?.port ?: apiStatus.port),
-            localApiAuthRequired = apiConfig?.requireAuth ?: false, apiRequestLogs = apiLogs, rawLogcat = captureAppLogcat())
+            localApiAuthRequired = apiConfig?.requireAuth ?: false, apiRequestLogs = apiLogs, rawLogcat = captureAppLogcat(), recentExitReasons = collectRecentExitReasons(context))
+    }
+    private fun collectRecentExitReasons(context: Context): List<DiagnosticsExitReasonEntry> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
+        return runCatching {
+            val am = context.getSystemService(ActivityManager::class.java) ?: return emptyList()
+            am.getHistoricalProcessExitReasons(context.packageName, 0, 5)
+                .filter { it.reason != ApplicationExitInfo.REASON_EXIT_SELF && it.reason != ApplicationExitInfo.REASON_USER_REQUESTED }
+                .map { info ->
+                    val reasonName = when (info.reason) {
+                        ApplicationExitInfo.REASON_CRASH -> "CRASH_JAVA"
+                        ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH_NATIVE"
+                        ApplicationExitInfo.REASON_ANR -> "ANR"
+                        ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY_LMK"
+                        ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED"
+                        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "EXCESSIVE_RESOURCE"
+                        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "INIT_FAILURE"
+                        ApplicationExitInfo.REASON_FREEZER -> "FREEZER"
+                        else -> "REASON_${info.reason}"
+                    }
+                    DiagnosticsExitReasonEntry(
+                        timestampIso = formatIsoUtc(info.timestamp),
+                        reasonName = reasonName,
+                        status = info.status,
+                        pssMb = info.pss / 1024L,
+                        rssMb = info.rss / 1024L,
+                        description = DiagnosticsRedactor.redact(info.description.orEmpty().trim()).take(200)
+                    )
+                }
+        }.getOrDefault(emptyList())
     }
     private fun readPackageVersion(context: Context): Pair<String, Long> = runCatching {
         val pm = context.packageManager

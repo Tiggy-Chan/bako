@@ -620,7 +620,7 @@ object HuggingFaceHubClient {
         )
     }
     fun quickSearchKeywords(category: HubSearchCategory): List<String> = when (category) {
-        HubSearchCategory.GgufChat -> listOf("Qwen4-35B", "Inkling-2", "Qwen3.5", "MiniCPM5", "Gemma 4", "Qwen3", "DeepSeek-R1", "Llama-3.2")
+        HubSearchCategory.GgufChat -> listOf("Nanbeige4.3", "Qwen4-35B", "Inkling-2", "Gemma 4", "MiniCPM5", "Qwen3", "DeepSeek-R1")
         HubSearchCategory.MnnChat -> listOf("Qwen3.5", "MiniCPM5", "Qwen3", "DeepSeek", "Qwen2.5", "Gemma"); HubSearchCategory.DecisionGguf -> listOf("OneJev1.6", "elephant-1", "System-One")
         HubSearchCategory.SdImage -> listOf("FLUX.3", "ERNIE-Image", "Z-Image", "FLUX.2-klein", "SDXL-Turbo"); HubSearchCategory.VideoWan -> listOf("MiniMax-H3", "Wan2.2", "Wan2.1")
         HubSearchCategory.MusicAudio -> listOf("ACE-Step", "Yue2", "HeartMuLa", "Stable-Audio"); HubSearchCategory.SpeechTts -> listOf("Ming-3.0-TTS", "Breeze-TTS", "MOSS-TTS-Nano", "VoxCPM2", "Qwen3-TTS", "Phonon")
@@ -630,6 +630,7 @@ object HuggingFaceHubClient {
     }
     fun curatedRecommendations(category: HubSearchCategory): List<HfRepoSummary> = when (category) {
         HubSearchCategory.GgufChat -> listOf(
+            HfRepoSummary("Nanbeige/Nanbeige4.3-3B-GGUF", "Nanbeige", "Nanbeige4.3-3B-GGUF", 0, 0, "text-generation", listOf("gguf", "nanbeige", "qat", "agent"), false, "南北阁 Nanbeige4.3 3B 官方 QAT 量化（512K 上下文 · 强工具调用与思考 · Q4_K_M 仅 2.6 GB）"),
             HfRepoSummary("unsloth/Qwen4-35B-A3B-GGUF", "unsloth", "Qwen4-35B-A3B-GGUF", 0, 0, "image-text-to-text", listOf("gguf", "qwen4", "qwen4exp", "moe"), false, "Qwen4 35B-A3B 旗舰混合 MoE，1M 上下文 + 识图 + 内置 MTP 投机加速 + 闪存按需 PLE（建议 16–24 GB 内存）", "curated_qwen4_35b_a3b"),
             HfRepoSummary("unsloth/Inkling-2-Mini-GGUF", "unsloth", "Inkling-2-Mini-GGUF", 0, 0, "image-text-to-text", listOf("gguf", "inkling2", "moe"), false, "Thinking Machines 26B-A4B 循环 MoE，1M 上下文 + 识图（建议 16 GB+ 内存）", "curated_inkling2_mini"),
             HfRepoSummary("AtomicChat/Inkling-2-Mini-Uncensored-GGUF", "AtomicChat", "Inkling-2-Mini-Uncensored-GGUF", 0, 0, "image-text-to-text", listOf("gguf", "inkling2", "moe"), false, "Inkling-2-Mini 26B-A4B MoE 社区去限制微调版，支持识图（建议 16 GB+ 内存）", "curated_inkling2_mini_uncensored"),

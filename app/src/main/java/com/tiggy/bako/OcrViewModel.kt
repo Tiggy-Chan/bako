@@ -15,9 +15,9 @@ import java.util.UUID
 
 data class OcrModelOption(val id: String, val name: String, val flavor: OcrModelFlavor, val modelFile: File?, val mmprojFile: File?, val ready: Boolean, val isBuiltIn: Boolean)
 
-data class OcrUiState(val selectedModelId: String = OcrRecord.BUILTIN_PADDLEOCR_ID, val mode: OcrTaskMode = OcrTaskMode.DocumentMarkdown, val builtInStatus: PackagedModelStatus? = null,
-    val availableModels: List<OcrModelOption> = emptyList(), val downloading: Boolean = false, val downloadProgress: Float = 0f, val downloadMessage: String = "", val activeJob: OcrJob? = null,
-    val streamingPreview: String = "", val records: List<OcrRecord> = emptyList(), val error: String? = null) {
+data class OcrUiState(val selectedModelId: String = OcrRecord.BUILTIN_PADDLEOCR_ID, val mode: OcrTaskMode = OcrTaskMode.DocumentMarkdown, val computeBackend: GgufComputeBackend = GgufComputeBackend.Auto,
+    val builtInStatus: PackagedModelStatus? = null, val availableModels: List<OcrModelOption> = emptyList(), val downloading: Boolean = false, val downloadProgress: Float = 0f, val downloadMessage: String = "",
+    val activeJob: OcrJob? = null, val streamingPreview: String = "", val records: List<OcrRecord> = emptyList(), val error: String? = null) {
     val activeModel: OcrModelOption? get() = availableModels.firstOrNull { it.id == selectedModelId && it.ready }
             ?: availableModels.firstOrNull { it.ready }
             ?: availableModels.firstOrNull()
@@ -30,7 +30,8 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
     private val builtInRepo = PackagedModelRepository(context = application, assetName = "paddleocr_vl.json", dirRelativePath = "models/paddleocr_vl", displayName = "PaddleOCR-VL 1.5")
     private val engine = OcrEngine(application)
     private val _state = MutableStateFlow(OcrUiState(selectedModelId = prefs.getString("selected_model_id", OcrRecord.BUILTIN_PADDLEOCR_ID) ?: OcrRecord.BUILTIN_PADDLEOCR_ID,
-        mode = OcrTaskMode.fromWire(prefs.getString("ocr_mode", OcrTaskMode.DocumentMarkdown.wire)), records = engine.loadHistory()))
+        mode = OcrTaskMode.fromWire(prefs.getString("ocr_mode", OcrTaskMode.DocumentMarkdown.wire)),
+        computeBackend = GgufComputeBackend.fromPref(prefs.getString("ocr_backend", "auto"), legacyGpuFlag = false), records = engine.loadHistory()))
     val state: StateFlow<OcrUiState> = _state.asStateFlow()
     private var activeOcrJob: Job? = null
     private var downloadJob: Job? = null
@@ -64,6 +65,11 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun selectModel(modelId: String) { prefs.edit().putString("selected_model_id", modelId).apply(); _state.update { it.copy(selectedModelId = modelId, error = null) } }
     fun setMode(mode: OcrTaskMode) { prefs.edit().putString("ocr_mode", mode.wire).apply(); _state.update { it.copy(mode = mode) } }
+    fun setComputeBackend(backend: GgufComputeBackend) {
+        val safe = when (backend) { GgufComputeBackend.Auto, GgufComputeBackend.Cpu, GgufComputeBackend.Vulkan, GgufComputeBackend.OpenCl -> backend; else -> GgufComputeBackend.Auto }
+        prefs.edit().putString("ocr_backend", safe.prefKey).apply()
+        _state.update { it.copy(computeBackend = safe, error = null) }
+    }
     fun clearError() { _state.update { it.copy(error = null) } }
     fun newCameraImageFile(): File = engine.newCameraImageFile()
     fun exportMarkdownFile(record: OcrRecord): File = engine.exportMarkdownFile(record)
@@ -121,6 +127,7 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
                     }.copy(title = title)
                 } else {
                     coordinator.withInference("ocr:${title.hashCode()}") {
+                        val effectiveBackend = GgufComputeBackend.fromPref(prefs.getString("ocr_backend", _state.value.computeBackend.prefKey), legacyGpuFlag = false)
                         engine.recognize(
                             imageFile = imageFile,
                             title = title,
@@ -130,6 +137,7 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
                             modelId = model.id,
                             modelName = model.name,
                             flavor = model.flavor,
+                            preferredBackend = effectiveBackend,
                             onStreamText = { preview -> _state.update { it.copy(streamingPreview = preview) } },
                             onUpdate = { upd ->
                                 _state.update { s -> s.copy(activeJob = s.activeJob?.copy(progress = upd.progress ?: s.activeJob.progress, stage = upd.stage ?: s.activeJob.stage)) }

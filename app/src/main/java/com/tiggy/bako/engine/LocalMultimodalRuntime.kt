@@ -31,6 +31,11 @@ interface LocalApiBackend {
     suspend fun chatCompletion(requestedModelId: String, messages: List<Pair<String, String>>, imagePaths: List<String> = emptyList(), maxTokens: Int = 2048, contextTokens: Int = 4096,
         temperature: Float = 0.7f, topP: Float = 0.9f, repeatPenalty: Float = 1.1f, thinking: Boolean = false, reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking),
         thinkingBudgetTokens: Int = 0, onDelta: (String) -> Boolean = { true }): LocalChatCompletionOutput
+    /** Session-aware overload so multi-turn Agent loops retain isolated per-conversation disk KV caches across model eviction. */
+    suspend fun chatCompletionWithSession(sessionKey: String, requestedModelId: String, messages: List<Pair<String, String>>, imagePaths: List<String> = emptyList(), maxTokens: Int = 2048,
+        contextTokens: Int = 4096, temperature: Float = 0.7f, topP: Float = 0.9f, repeatPenalty: Float = 1.1f, thinking: Boolean = false,
+        reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking), thinkingBudgetTokens: Int = 0, onDelta: (String) -> Boolean = { true }): LocalChatCompletionOutput =
+        chatCompletion(requestedModelId, messages, imagePaths, maxTokens, contextTokens, temperature, topP, repeatPenalty, thinking, reasoningEffort, thinkingBudgetTokens, onDelta)
     suspend fun embedTexts(requestedModelId: String, inputs: List<String>): Pair<String, List<FloatArray>>
     suspend fun synthesizeSpeech(text: String, requestedModelId: String = "", voiceId: String = "", language: String = "auto", referenceAudioFile: File? = null,
         referenceText: String = "", voiceProfileId: String = "", onProgress: (String) -> Unit = {}): LocalArtifactOutput
@@ -58,6 +63,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
     private val coordinator = LocalInferenceCoordinator.shared
     private val hubRepo = InstalledHubModelsRepository.get(appContext)
     private val llmRepo = LlmModelRepository(appContext)
+    private val qwenImageRepo = ModelRepository(appContext)
     private val mossRepo = MossModelRepository(appContext)
     private val kbStore = KnowledgeBaseStore.get(appContext)
     private val asrBuiltInRepo = PackagedModelRepository(appContext, "sensevoice_asr.json", "models/sensevoice_asr", "SenseVoice-Small")
@@ -118,6 +124,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         if (speechEngine.missingComponents("").isEmpty()) { out += LocalApiModelInfo("ming3_tts", "Ming-3.0-tts 0.5B", "tts", "audio.cpp") }
         if (asrBuiltInRepo.status().ready) { out += LocalApiModelInfo(AsrSettings.BUILTIN_SENSEVOICE_ID, "SenseVoice-Small", "asr", "audio.cpp") }
         if (ocrBuiltInRepo.status().ready) { out += LocalApiModelInfo(OcrRecord.BUILTIN_PADDLEOCR_ID, "PaddleOCR-VL 1.5", "ocr", "llama.cpp", supportsVision = true) }
+        if (qwenImageRepo.status().ready) { out += LocalApiModelInfo("qwen_image21", "Qwen-Image 2.1", "image", "mnn") }
         if (mossRepo.status().ready) { out += LocalApiModelInfo("moss_image", "MOSS-Image", "image", "stable-diffusion.cpp") }
         if (upscalerRepo.status().ready) { out += LocalApiModelInfo("realesrgan_x4", "Real-ESRGAN 4×", "upscaler", "stable-diffusion.cpp") }
         if (mattingRepo.status().ready) { out += LocalApiModelInfo("birefnet_lite", "BiRefNet-lite", "matting", "onnxruntime") }
@@ -126,16 +133,20 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         return out.distinctBy { it.id }
     }
     override suspend fun chatCompletion(requestedModelId: String, messages: List<Pair<String, String>>, imagePaths: List<String>, maxTokens: Int, contextTokens: Int, temperature: Float, topP: Float, repeatPenalty: Float,
-        thinking: Boolean, reasoningEffort: ReasoningEffort, thinkingBudgetTokens: Int, onDelta: (String) -> Boolean): LocalChatCompletionOutput = opMutex.withLock {
+        thinking: Boolean, reasoningEffort: ReasoningEffort, thinkingBudgetTokens: Int, onDelta: (String) -> Boolean): LocalChatCompletionOutput =
+        chatCompletionWithSession("", requestedModelId, messages, imagePaths, maxTokens, contextTokens, temperature, topP, repeatPenalty, thinking, reasoningEffort, thinkingBudgetTokens, onDelta)
+    override suspend fun chatCompletionWithSession(sessionKey: String, requestedModelId: String, messages: List<Pair<String, String>>, imagePaths: List<String>, maxTokens: Int, contextTokens: Int,
+        temperature: Float, topP: Float, repeatPenalty: Float, thinking: Boolean, reasoningEffort: ReasoningEffort, thinkingBudgetTokens: Int, onDelta: (String) -> Boolean): LocalChatCompletionOutput = opMutex.withLock {
         val target = resolveChatTarget(requestedModelId); val threads = llmPrefs.getInt("threads", 4).coerceIn(2, 8)
         // Inherit the user's Chat context window and max-output settings when the API client omits them.
         val effectiveContextTokens = maxOf(contextTokens, llmPrefs.getInt("contextTokens", 4096)).coerceIn(1024, 1_048_576)
-        val effectiveMaxTokens = if (maxTokens > 0) { maxTokens.coerceIn(16, 65_536) } else { llmPrefs.getInt("maxNewTokens", 8192).coerceIn(128, 65_536) }
+        val effectiveMaxTokens = if (maxTokens > 0) { maxTokens.coerceIn(16, 65_536) } else { llmPrefs.getInt("maxNewTokens", 8192).coerceAtLeast(128).coerceAtMost(65_536) }
         val kvPrecision = runCatching { KvCachePrecision.valueOf(llmPrefs.getString("ggufKvPrecision", KvCachePrecision.Fp16.name).orEmpty()) }.getOrDefault(KvCachePrecision.Fp16)
         val backend = GgufComputeBackend.fromPref(raw = llmPrefs.getString("ggufBackend", null), legacyGpuFlag = llmPrefs.getBoolean("ggufUseVulkanGpu", false)); val mnnOpenCl = llmPrefs.getBoolean("mnnUseOpenCl", false)
-        // Reuse a stable per-model conversation key so LlamaChatSession's exact token-level
-        // commonPrefix() KV cache kicks in across multi-turn Claude Code / API tool loops.
-        val convId = "local-api-${target.id}"; val sampling = ChatSamplingParams(temperature = temperature, topP = topP, repeatPenalty = repeatPenalty); val normalizedMessages = ensureSystemMessage(messages)
+        // Reuse a stable per-session / per-model conversation key so LlamaChatSession's exact token-level
+        // commonPrefix() and disk KV snapshot restore kick in across multi-turn tool loops & weight eviction.
+        val convId = sessionKey.trim().ifBlank { "local-api-${target.id}" }
+        val sampling = ChatSamplingParams(temperature = temperature, topP = topP, repeatPenalty = repeatPenalty); val normalizedMessages = ensureSystemMessage(messages)
         val result = coordinator.withInference("local-api:chat:${target.id}") {
             runCatching { embedEngine.unload() }; runCatching { decisionEngine.unload() }; runCatching { ocrEngine.unload() }
             if (target.isGguf) {
@@ -234,9 +245,12 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
     }
     override suspend fun generateImage(prompt: String, requestedModelId: String, width: Int, height: Int, steps: Int, seed: Long, onProgress: (String) -> Unit): LocalArtifactOutput = opMutex.withLock {
         hubRepo.refresh(); val sdModels = hubRepo.listByType(HubModelType.SdImage)
-        val pickedSd = if (requestedModelId.isNotBlank() && requestedModelId != "moss_image") {
+        val qwenReady = qwenImageRepo.status().ready; val mossReady = mossRepo.status().ready
+        val wantQwen = requestedModelId.equals("qwen_image21", true) || requestedModelId.contains("qwen-image", true)
+        val wantMoss = requestedModelId.equals("moss_image", true)
+        val pickedSd = if (requestedModelId.isNotBlank() && !wantQwen && !wantMoss) {
             sdModels.firstOrNull { it.id == requestedModelId || it.name.equals(requestedModelId, true) }
-        } else if (!mossRepo.status().ready) {
+        } else if (!wantQwen && !wantMoss) {
             sdModels.firstOrNull()
         } else { null }
         val jobId = "api_img_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
@@ -244,14 +258,34 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         val h = height.coerceIn(256, 1024).let { (it / 64) * 64 }.coerceAtLeast(256)
         val result = coordinator.withInference("local-api:image:$jobId") {
             unloadResidentEngines()
-            if (pickedSd != null) {
-                val base = CustomSdSettings.defaultsFor(pickedSd, CustomSdSettings())
-                val settings = base.copy(modelId = pickedSd.id, prompt = prompt, width = w, height = h, steps = steps.coerceIn(1, 30), seed = effectiveSeed)
-                pickedSd.id to sdImageEngine.executeGeneration(jobId, settings, threads = 6) { upd -> upd.stage?.let(onProgress) }
-            } else {
-                check(mossRepo.status().ready) { "本机未安装图像生成模型（请下载 MOSS 或社区 SD 模型）" }
-                val settings = MossSettings(prompt = prompt, seed = effectiveSeed, local = MossLocalSettings(width = w, height = h, steps = steps.coerceIn(1, 20)))
-                "moss_image" to mossEngine.executeGeneration(jobId, settings, threadsOverride = 6) { upd -> upd.stage?.let(onProgress) }
+            when {
+                pickedSd != null -> {
+                    val base = CustomSdSettings.defaultsFor(pickedSd, CustomSdSettings())
+                    val settings = base.copy(modelId = pickedSd.id, prompt = prompt, width = w, height = h, steps = steps.coerceIn(1, 30), seed = effectiveSeed)
+                    pickedSd.id to sdImageEngine.executeGeneration(jobId, settings, threads = 6) { upd -> upd.stage?.let(onProgress) }
+                }
+                qwenReady && !wantMoss -> {
+                    val outDir = File(appContext.filesDir, "omni_images").apply { mkdirs() }
+                    val outFile = File(outDir, "$jobId.png")
+                    val manifest = qwenImageRepo.readManifest()
+                    val useOfficialTurbo = manifest?.features?.contains("official-turbo") == true
+                    val useTinyVae = manifest?.hasVae(true) == true
+                    val qw = w.coerceIn(320, 512); val qh = h.coerceIn(320, 512)
+                    val qSteps = if (useOfficialTurbo) 8 else steps.coerceIn(4, 20)
+                    onProgress("正在加载 Qwen-Image 2.1…")
+                    val eng = QwenEngine(qwenImageRepo.modelDir, EngineSettings(turbo = !useOfficialTurbo, officialTurbo = useOfficialTurbo, tinyVae = useTinyVae,
+                        keepModelsLoaded = false, halfReference = false, cpuThreads = 6, crashMarker = File(appContext.filesDir, "generation.marker")))
+                    eng.use { q ->
+                        val bmp = q.generate(prompt, qw, qh, qSteps, (effectiveSeed and 0x7FFFFFFFL).toInt(), outFile) { pct -> onProgress("Qwen-Image 2.1 生成中 $pct%") }
+                        bmp.recycle()
+                    }
+                    "qwen_image21" to MossGenerationResult(outFile, qw, qh)
+                }
+                mossReady -> {
+                    val settings = MossSettings(prompt = prompt, seed = effectiveSeed, local = MossLocalSettings(width = w, height = h, steps = steps.coerceIn(1, 20)))
+                    "moss_image" to mossEngine.executeGeneration(jobId, settings, threadsOverride = 6) { upd -> upd.stage?.let(onProgress) }
+                }
+                else -> error("本机未安装图像生成模型（请前往模型页下载 Qwen-Image 2.1 或 FLUX / Z-Image 模型）")
             }
         } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
         val (usedModelId, genRes) = result; LocalArtifactOutput(file = genRes.file, mimeType = "image/png", modelId = usedModelId, summary = "已生成 ${genRes.width}×${genRes.height} 图像")

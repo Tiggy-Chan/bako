@@ -89,7 +89,7 @@ class OcrEngine(private val context: Context) {
         }
     }
     suspend fun recognize(imageFile: File, title: String, mode: OcrTaskMode, modelFile: File, mmprojFile: File, modelId: String, modelName: String, flavor: OcrModelFlavor, threads: Int = 6,
-        onStreamText: (String) -> Unit, onUpdate: (EngineUpdate) -> Unit): OcrRecord = runMutex.withLock {
+        preferredBackend: GgufComputeBackend = GgufComputeBackend.Auto, onStreamText: (String) -> Unit, onUpdate: (EngineUpdate) -> Unit): OcrRecord = runMutex.withLock {
         withContext(Dispatchers.IO) {
             check(modelFile.isFile && modelFile.length() > 1_000_000L) { "OCR 模型主权重缺失：${modelFile.name}" }
             check(mmprojFile.isFile && mmprojFile.length() > 1_000_000L) { "OCR 视觉投影权重缺失：${mmprojFile.name}" }; check(imageFile.isFile && imageFile.length() > 100L) { "待识别图片不存在" }
@@ -99,47 +99,66 @@ class OcrEngine(private val context: Context) {
             if (guard.blocked) { throw IllegalStateException(guard.message ?: "可用内存不足以运行 $modelName") }
             val startedMs = System.currentTimeMillis(); onUpdate(EngineUpdate(0.12f, "正在加载 $modelName…", "加载文档视觉模型"))
             LocalLlamaChatEngine.configureCacheDir(File(context.cacheDir, "llama_ocr_cache")); LocalLlamaChatEngine.configureKvCacheDir(File(context.cacheDir, "llama_ocr_kv"))
-            val loadErr = llama.load(modelFile = modelFile, modelKey = "ocr:$modelId", threads = threads.coerceIn(2, 8), contextTokens = 4096, kvPrecision = KvCachePrecision.Fp16,
-                backend = GgufComputeBackend.Vulkan, mmprojFile = mmprojFile) ?: if (!llama.hasVisionLoaded) "mtmd Vulkan vision unavailable" else null
-            val finalLoadErr = if (loadErr != null) {
-                onUpdate(EngineUpdate(0.18f, "Vulkan 回退至 CPU 加载 $modelName…", loadErr))
-                llama.load(modelFile = modelFile, modelKey = "ocr:$modelId:cpu", threads = threads.coerceIn(2, 8), contextTokens = 4096, kvPrecision = KvCachePrecision.Fp16,
-                    backend = GgufComputeBackend.Auto, mmprojFile = mmprojFile)
-            } else null
+            val requestedInitial = when (preferredBackend) {
+                GgufComputeBackend.Auto -> LocalLlamaChatEngine.resolveEffectiveBackend(GgufComputeBackend.Vulkan)
+                GgufComputeBackend.Cpu -> GgufComputeBackend.Cpu
+                GgufComputeBackend.Vulkan, GgufComputeBackend.OpenCl -> LocalLlamaChatEngine.resolveEffectiveBackend(preferredBackend)
+                else -> GgufComputeBackend.Cpu
+            }
+            val safeThreads = threads.coerceIn(2, 8)
+            var activeBackend = requestedInitial
+            val loadErr = llama.load(modelFile = modelFile, modelKey = "ocr:$modelId:${activeBackend.prefKey}", threads = safeThreads, contextTokens = 4096, kvPrecision = KvCachePrecision.Fp16,
+                backend = activeBackend, mmprojFile = mmprojFile) ?: if (!llama.hasVisionLoaded) "mtmd ${activeBackend.prefKey} vision unavailable" else null
+            val finalLoadErr = if (loadErr != null && activeBackend != GgufComputeBackend.Cpu) {
+                LocalLlamaChatEngine.recordFailedBackend(activeBackend)
+                runCatching { llama.unload() }
+                activeBackend = GgufComputeBackend.Cpu
+                onUpdate(EngineUpdate(0.18f, "GPU 不可用，自动回退至 CPU 加载 $modelName…", loadErr))
+                llama.load(modelFile = modelFile, modelKey = "ocr:$modelId:cpu", threads = safeThreads, contextTokens = 4096, kvPrecision = KvCachePrecision.Fp16,
+                    backend = GgufComputeBackend.Cpu, mmprojFile = mmprojFile)
+            } else loadErr
             if (finalLoadErr != null) { throw IllegalStateException("OCR 模型加载失败：$finalLoadErr") }
             if (!llama.hasVisionLoaded) { throw IllegalStateException("未能初始化视觉编码器（mmproj），请检查模型文件是否配对") }
-            onUpdate(EngineUpdate(0.35f, "正在解析文档版面与文字…", "视觉编码与解码")); val prompt = OcrPromptBuilder.buildPrompt(mode, flavor); val sb = StringBuilder(); var tokenCount = 0
+            val backendTag = llama.activeBackendLabel.ifBlank { activeBackend.prefKey.uppercase(Locale.ROOT) }
+            onUpdate(EngineUpdate(0.35f, "正在解析文档版面与文字（$backendTag）…", "视觉编码与解码")); val prompt = OcrPromptBuilder.buildPrompt(mode, flavor); val sb = StringBuilder(); var tokenCount = 0
             suspend fun runOnce(): NativeLlmResult {
                 sb.clear(); tokenCount = 0
-                return llama.generate(
-                    conversationId = "ocr_${UUID.randomUUID().toString().take(8)}",
-                    messages = listOf("system" to "", "user" to prompt),
-                    maxNewTokens = 2048,
-                    thinking = false,
-                    sampling = ChatSamplingParams(temperature = 0.0f, topP = 1.0f, topK = 1, repeatPenalty = 1.05f),
-                    imagePaths = listOf(imageFile.absolutePath),
-                    callback = object : LlmStreamCallback {
-                        override fun onToken(piece: String): Boolean {
-                            sb.append(piece)
-                            tokenCount++
-                            // Guard against pathological EOS loops on small specialized OCR models.
-                            if (tokenCount > 64 && sb.length >= 120) {
-                                val tail = sb.substring(sb.length - 120); val chunk = tail.takeLast(20)
-                                if (chunk.isNotBlank() && tail.split(chunk).size >= 5) { return false }
+                return try {
+                    llama.generate(
+                        conversationId = "ocr_${UUID.randomUUID().toString().take(8)}",
+                        messages = listOf("system" to "", "user" to prompt),
+                        maxNewTokens = 2048,
+                        thinking = false,
+                        sampling = ChatSamplingParams(temperature = 0.0f, topP = 1.0f, topK = 1, repeatPenalty = 1.05f),
+                        imagePaths = listOf(imageFile.absolutePath),
+                        callback = object : LlmStreamCallback {
+                            override fun onToken(piece: String): Boolean {
+                                sb.append(piece)
+                                tokenCount++
+                                // Guard against pathological EOS loops on small specialized OCR models.
+                                if (tokenCount > 64 && sb.length >= 120) {
+                                    val tail = sb.substring(sb.length - 120); val chunk = tail.takeLast(20)
+                                    if (chunk.isNotBlank() && tail.split(chunk).size >= 5) { return false }
+                                }
+                                onStreamText(sb.toString())
+                                if (tokenCount % 8 == 0) { val p = (0.4f + (tokenCount / 512f).coerceAtMost(0.55f)); onUpdate(EngineUpdate(p, "正在输出文档内容（$tokenCount tokens）…", "")) }
+                                return true
                             }
-                            onStreamText(sb.toString())
-                            if (tokenCount % 8 == 0) { val p = (0.4f + (tokenCount / 512f).coerceAtMost(0.55f)); onUpdate(EngineUpdate(p, "正在输出文档内容（$tokenCount tokens）…", "")) }
-                            return true
                         }
-                    }
-                )
+                    )
+                } catch (err: Throwable) {
+                    NativeLlmResult(finish = 3, text = "", error = err.message ?: err.javaClass.simpleName, promptTokens = 0, generatedTokens = 0, droppedMessages = 0, prefillUs = 0L, decodeUs = 0L)
+                }
             }
             var result = runOnce()
-            // If Vulkan hits mobile GPU TDR / ErrorDeviceLost during vision encoding, retry cleanly on CPU.
-            if (!result.error.isNullOrBlank() && sb.isEmpty() && loadErr == null) {
-                onUpdate(EngineUpdate(0.25f, "GPU 视觉编码异常，切换 CPU 继续解析…", result.error)); llama.unload()
-                val cpuErr = llama.load(modelFile = modelFile, modelKey = "ocr:$modelId:cpu-fallback", threads = threads.coerceIn(2, 8), contextTokens = 4096,
-                    kvPrecision = KvCachePrecision.Fp16, backend = GgufComputeBackend.Auto, mmprojFile = mmprojFile)
+            // If Vulkan/OpenCL hits mobile GPU TDR / ErrorDeviceLost during vision encoding or decode,
+            // poison that backend for this process and retry cleanly on CPU (never back to Auto/Vulkan!).
+            if (!result.error.isNullOrBlank() && sb.isEmpty() && activeBackend != GgufComputeBackend.Cpu) {
+                LocalLlamaChatEngine.recordFailedBackend(activeBackend)
+                onUpdate(EngineUpdate(0.25f, "GPU 视觉计算异常（已降级），切换 CPU 继续解析…", result.error)); runCatching { llama.unload() }
+                activeBackend = GgufComputeBackend.Cpu
+                val cpuErr = llama.load(modelFile = modelFile, modelKey = "ocr:$modelId:cpu-fallback", threads = safeThreads, contextTokens = 4096,
+                    kvPrecision = KvCachePrecision.Fp16, backend = GgufComputeBackend.Cpu, mmprojFile = mmprojFile)
                 if (cpuErr == null && llama.hasVisionLoaded) { result = runOnce() }
             }
             // Unload OCR weights after finishing so memory is returned immediately for Chat/Image/TTS.

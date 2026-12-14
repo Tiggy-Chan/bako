@@ -7,12 +7,13 @@ PATCH="$ROOT/patches/llama-elephant-decision.patch"
 QWEN4_PATCH="$ROOT/patches/llama-qwen4-tokenizer.patch"
 OFFLOAD_KQV_PATCH="$ROOT/patches/llama-offload-kqv-flash-attn.patch"
 MALI_OPENCL_PATCH="$ROOT/patches/llama-opencl-mali.patch"
+VULKAN_DEVICE_LOST_PATCH="$ROOT/patches/llama-vulkan-device-lost.patch"
 EXPECTED="6d8a8886fa44a4a404c58ace93052ea680193981"
 [[ "$(git -C "$SOURCE" rev-parse HEAD)" == "$EXPECTED" ]] || {
     echo "llama.cpp must be at $EXPECTED" >&2
     exit 1
 }
-for p in "$PATCH" "$QWEN4_PATCH" "$OFFLOAD_KQV_PATCH" "$MALI_OPENCL_PATCH"; do
+for p in "$PATCH" "$QWEN4_PATCH" "$OFFLOAD_KQV_PATCH" "$MALI_OPENCL_PATCH" "$VULKAN_DEVICE_LOST_PATCH"; do
     if git -C "$SOURCE" apply --check "$p" >/dev/null 2>&1; then
         git -C "$SOURCE" apply "$p"
     elif git -C "$SOURCE" apply --reverse --check "$p" >/dev/null 2>&1; then

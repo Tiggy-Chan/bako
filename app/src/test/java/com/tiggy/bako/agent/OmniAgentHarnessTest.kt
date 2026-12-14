@@ -206,4 +206,124 @@ class OmniAgentHarnessTest {
         assertEquals(1, restoredMsg.artifacts.size)
         assertEquals(AgentArtifactKind.Audio, restoredMsg.artifacts.single().kind)
     }
+
+    @Test
+    fun multiTurnReasoningTimelineOrdersThinkingAfterFailedAndSucceededToolCalls() = runBlocking {
+        val dir = Files.createTempDirectory("agent-timeline-test").toFile()
+        try {
+            var extTurn = 0
+            val harness = OmniAgentHarness(
+                backend = StubBackend(dir),
+                externalTurnInvoker = { _, _, _, _, _, _, _ ->
+                    extTurn++
+                    when (extTurn) {
+                        1 -> AgentBrainTurnResult(
+                            text = "我先查一下情况。",
+                            reasoning = "Round 1 thinking before tool",
+                            toolCalls = listOf(ParsedToolCall("t1", "transcribe_audio", JSONObject().put("audio_path", "/nonexistent/missing.wav")))
+                        )
+                        2 -> AgentBrainTurnResult(
+                            text = "刚才文件不存在，我再生成一张图。",
+                            reasoning = "Round 2 thinking after tool error",
+                            toolCalls = listOf(ParsedToolCall("t2", "generate_image", JSONObject().put("prompt", "calm sea")))
+                        )
+                        else -> AgentBrainTurnResult(
+                            text = "已完成全部处理。",
+                            reasoning = "Round 3 thinking after tool success",
+                            toolCalls = emptyList()
+                        )
+                    }
+                }
+            )
+            val profile = ExternalLlmProfile(name = "Test", protocol = ExternalApiProtocol.Anthropic, baseUrl = "https://api.anthropic.com/v1", modelName = "claude-sonnet-4-5")
+            val res = harness.run(brain = AgentBrain.ExternalHttps(profile, "sk-test"), systemPrompt = "Test", conversationTurns = listOf("user" to "测试多轮思考顺序"))
+
+            // Timeline must keep exact chronological order: R1 -> Text1 -> Tool1(error) -> R2 -> Text2 -> Tool2(success) -> R3 -> FinalText
+            assertEquals(
+                listOf(
+                    AgentTimelineKind.Reasoning,
+                    AgentTimelineKind.Text,
+                    AgentTimelineKind.ToolCall,
+                    AgentTimelineKind.Reasoning,
+                    AgentTimelineKind.Text,
+                    AgentTimelineKind.ToolCall,
+                    AgentTimelineKind.Reasoning,
+                    AgentTimelineKind.Text
+                ),
+                res.timeline.map { it.kind }
+            )
+            assertEquals("Round 1 thinking before tool", res.timeline[0].text)
+            assertEquals("error", res.timeline[2].trace?.status)
+            assertEquals("Round 2 thinking after tool error", res.timeline[3].text)
+            assertEquals("success", res.timeline[5].trace?.status)
+            assertEquals("Round 3 thinking after tool success", res.timeline[6].text)
+            assertEquals("已完成全部处理。", res.timeline[7].text)
+
+            // Verify JSON persistence round-trip preserves exact timeline ordering
+            val msg = LlmMessage(id = "m-tl", role = "assistant", content = res.finalText, reasoning = res.reasoning, toolTraces = res.traces, artifacts = res.artifacts, timeline = res.timeline)
+            val restored = LlmChatArchive.parse(LlmChatArchive.serialize(LlmChatSnapshot(listOf(LlmConversation("c-tl", "TL", "nanbeige4.3-3b", messages = listOf(msg))), "c-tl")))
+            val restoredTimeline = restored.conversations.single().messages.single().timeline
+            assertEquals(res.timeline.size, restoredTimeline.size)
+            assertEquals(res.timeline.map { it.kind }, restoredTimeline.map { it.kind })
+            assertEquals("Round 2 thinking after tool error", restoredTimeline[3].text)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun appControlToolsUpdateSettingsQueueApprovedDownloadAndPrepareDiagnostics() = runBlocking {
+        val dir = Files.createTempDirectory("agent-appctrl-test").toFile()
+        try {
+            val updates = mutableListOf<String>()
+            val downloads = mutableListOf<String>()
+            val fakeController = object : AgentAppController {
+                override fun inspectSettings() = "ocr_backend=auto"
+                override fun updateSettings(args: JSONObject): AgentToolOutcome {
+                    updates += args.optString("ocr_backend")
+                    return AgentToolOutcome("Updated ocr_backend=${args.optString("ocr_backend")}")
+                }
+                override fun listDownloadableModels() = "nanbeige4.3-3b ready=false"
+                override fun startModelDownload(modelId: String): AgentToolOutcome {
+                    downloads += modelId
+                    return AgentToolOutcome("Queued $modelId")
+                }
+                override fun prepareDiagnosticsReport(errorSummary: String, category: String) =
+                    AgentToolOutcome("Prepared redacted diagnostics for $category: $errorSummary")
+            }
+            var turn = 0
+            val approvals = mutableListOf<String>()
+            val harness = OmniAgentHarness(
+                backend = StubBackend(dir),
+                externalTurnInvoker = { _, _, _, _, _, _, _ ->
+                    turn++
+                    when (turn) {
+                        1 -> AgentBrainTurnResult(
+                            text = "",
+                            toolCalls = listOf(
+                                ParsedToolCall("c1", "update_app_settings", JSONObject().put("ocr_backend", "cpu")),
+                                ParsedToolCall("c2", "download_model", JSONObject().put("model_id", "nanbeige4.3-3b")),
+                                ParsedToolCall("c3", "prepare_diagnostics_report", JSONObject().put("error_summary", "vk::DeviceLostError").put("category", "ocr"))
+                            )
+                        )
+                        else -> AgentBrainTurnResult(text = "已将扫描切到 CPU、排队下载 Nanbeige4.3-3B，并生成脱敏诊断包。", toolCalls = emptyList())
+                    }
+                }
+            )
+            val profile = ExternalLlmProfile(name = "Test", protocol = ExternalApiProtocol.Anthropic, baseUrl = "https://api.anthropic.com/v1", modelName = "claude-sonnet-4-5")
+            val res = harness.run(
+                brain = AgentBrain.ExternalHttps(profile, "sk-test"),
+                systemPrompt = "Test",
+                conversationTurns = listOf("user" to "帮我切 OCR 到 CPU，下载 nanbeige 并准备脱敏日志"),
+                appController = fakeController,
+                onApprovalRequired = { req -> approvals += req.toolName; true }
+            )
+            assertEquals(listOf("cpu"), updates)
+            assertEquals(listOf("nanbeige4.3-3b"), downloads)
+            assertEquals(listOf("download_model"), approvals)
+            assertTrue(res.traces.all { it.status == "success" })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

@@ -360,7 +360,13 @@ private fun decodeReference(context: Context, uri: Uri, maxDimension: Int): Bitm
 @Composable private fun ImageBackendOptions(state: QwenUiState, onSelectBuiltIn: (ImageGenerationBackend) -> Unit, onSelectCustom: (String) -> Unit, onManageModels: () -> Unit) {
     val readyText = tr(R.string.common_ready); val notReadyText = tr(R.string.image_not_ready_short); val currentText = tr(R.string.common_current)
     Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-        listOf(ImageGenerationBackend.QwenLocal, ImageGenerationBackend.MossLocal).forEach { target ->
+        val builtInTargets = buildList {
+            add(ImageGenerationBackend.QwenLocal)
+            if (state.mossModelStatus?.ready == true || state.imageBackend == ImageGenerationBackend.MossLocal) {
+                add(ImageGenerationBackend.MossLocal)
+            }
+        }
+        builtInTargets.forEach { target ->
             val detail = when (target) {
                 ImageGenerationBackend.QwenLocal -> if (state.modelStatus?.ready == true) readyText else notReadyText
                 ImageGenerationBackend.MossLocal -> if (state.mossModelStatus?.ready == true) readyText else notReadyText; ImageGenerationBackend.CustomSd -> ""
