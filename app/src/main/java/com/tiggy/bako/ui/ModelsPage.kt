@@ -368,44 +368,26 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                         }
                         if (localFilter == LocalModelFilter.All || localFilter == LocalModelFilter.Image) {
                             item(key = "image-label") { SectionLabel(tr(R.string.models_sec_image_builtin), Modifier.padding(top = 16.dp)) }
-                            item(key = "moss") {
-                                val dlId = "builtin-image:moss"; val queued = downloads.isPendingOrActive(dlId)
-                                ModelRow(
-                                    name = "MOSS-Image",
-                                    status = mossStatus?.localizedStatus() ?: tr(R.string.common_not_downloaded),
-                                    ready = mossStatus?.ready == true,
-                                    trailing = {
-                                        when {
-                                            queued -> ModelButton(tr(R.string.common_cancel), { hubViewModel.cancelQueuedDownload(dlId) })
-                                            mossStatus?.ready == true -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Moss }, enabled = !modelBusy, danger = true)
-                                            else -> ModelButton(tr(R.string.common_download), {
-                                                requestNotificationPermissionIfNeeded(); viewModel.downloadMossModels()
-                                            })
-                                        }
-                                    },
-                                    below = {
-                                        if (showModelTask && mossTaskActive) TaskLine(modelTask, modifier = Modifier.padding(bottom = 4.dp))
-                                        Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            ModelButton(tr(R.string.models_import_dir), { mossFolderPicker.launch(null) }, enabled = !modelBusy, modifier = Modifier.weight(1f))
-                                            ModelButton(tr(R.string.common_verify), viewModel::verifyMossModels,
-                                                enabled = !modelBusy && mossStatus?.let { it.total > 0 && it.present == it.total } == true, modifier = Modifier.weight(1f))
-                                        }
-                                    }
-                                )
-                            }
                             item(key = "qwen") {
                                 val dlId = "builtin-image:qwen"; val queued = downloads.isPendingOrActive(dlId)
+                                val effectiveRepo = state.repo.ifBlank { ModelRepository.DEFAULT_SOURCE_REPO }
                                 ModelRow(
                                     name = "Qwen-Image 2.1",
                                     status = qwenStatus?.localizedStatus() ?: tr(R.string.common_not_downloaded),
                                     ready = qwenStatus?.ready == true,
-                                    trailing = { if (qwenStatus?.ready == true) { ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Qwen }, enabled = !modelBusy, danger = true) } },
+                                    trailing = {
+                                        when {
+                                            queued -> ModelButton(tr(R.string.common_cancel), { hubViewModel.cancelQueuedDownload(dlId) })
+                                            qwenStatus?.ready == true -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Qwen }, enabled = !modelBusy, danger = true)
+                                            else -> ModelButton(tr(R.string.common_download), { requestNotificationPermissionIfNeeded(); viewModel.downloadModels() }, enabled = !modelBusy)
+                                        }
+                                    },
                                     below = {
                                         if (showModelTask && qwenTaskActive) TaskLine(modelTask, modifier = Modifier.padding(bottom = 4.dp))
                                         if (qwenStatus?.ready == true) { ModelButton(tr(R.string.models_check_engine), viewModel::checkRuntime, enabled = !modelBusy) }
                                         SettingRow(
                                             title = tr(R.string.models_source_repo),
-                                            detail = state.repo.ifBlank { tr(R.string.models_repo_unset) },
+                                            detail = effectiveRepo,
                                             onClick = { sourceOpen = !sourceOpen },
                                             trailing = {
                                                 Icon(if (sourceOpen) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
@@ -415,14 +397,14 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                         if (sourceOpen) {
                                             Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                                 OmniTextField(value = state.repo, onValueChange = viewModel::setRepo, label = tr(R.string.models_repo_label),
-                                                    placeholder = tr(R.string.models_repo_placeholder), modifier = Modifier.fillMaxWidth())
+                                                    placeholder = ModelRepository.DEFAULT_SOURCE_REPO, modifier = Modifier.fillMaxWidth())
                                                 OmniTextField(value = state.revision, onValueChange = viewModel::setRevision, label = tr(R.string.models_revision_label), modifier = Modifier.fillMaxWidth())
                                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     if (queued) {
                                                         ModelButton(tr(R.string.models_cancel_download), { hubViewModel.cancelQueuedDownload(dlId) }, modifier = Modifier.weight(1f))
                                                     } else {
                                                         ModelButton(tr(R.string.common_download), { requestNotificationPermissionIfNeeded(); viewModel.downloadModels() },
-                                                            enabled = state.repo.isNotBlank(), modifier = Modifier.weight(1f))
+                                                            enabled = effectiveRepo.isNotBlank() && !modelBusy, modifier = Modifier.weight(1f))
                                                     }
                                                     ModelButton(tr(R.string.models_import_short), { qwenFolderPicker.launch(null) }, enabled = !modelBusy, modifier = Modifier.weight(1f))
                                                 }
@@ -430,6 +412,19 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                         }
                                     }
                                 )
+                            }
+                            if (mossStatus?.ready == true) {
+                                item(key = "moss") {
+                                    ModelRow(
+                                        name = "MOSS-Image",
+                                        status = mossStatus.localizedStatus(),
+                                        ready = true,
+                                        trailing = { ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Moss }, enabled = !modelBusy, danger = true) },
+                                        below = {
+                                            if (showModelTask && mossTaskActive) TaskLine(modelTask, modifier = Modifier.padding(bottom = 4.dp))
+                                        }
+                                    )
+                                }
                             }
                             item(key = "realesrgan-x4") {
                                 val upStatus = enhanceState.upscalerStatus; val ready = upStatus?.ready == true

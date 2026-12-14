@@ -9,16 +9,25 @@ import java.io.File
 
 class LlmModelsTest {
     @Test
-    fun bundledCatalogHasFourChatModelsAndOneLocalDecisionModel() {
+    fun bundledCatalogHasThreeGgufChatModelsAndOneLocalDecisionModel() {
         val models = LlmCatalog.parse(File("src/main/assets/llm_models.json").readText())
         val chat = models.filter { it.kind == LlmModelKind.Chat }
-        val mnnChat = chat.filter { it.engine == LlmModelEngine.Mnn }
         val ggufChat = chat.filter { it.engine == LlmModelEngine.LlamaGguf }
         val decision = models.single { it.kind == LlmModelKind.Decision }
 
-        assertEquals(listOf("qwen35-0.8b", "qwen35-2b", "qwen35-4b", "inkling2-mini", "qwen4-35b-a3b"), chat.map { it.id })
+        assertEquals(listOf("nanbeige4.3-3b", "inkling2-mini", "qwen4-35b-a3b"), chat.map { it.id })
         assertTrue(models.all { it.revision.matches(Regex("[0-9a-f]{40}")) })
-        assertTrue(mnnChat.all { it.artifacts.map(LlmModelArtifact::path).toSet() == LlmModelSpec.REQUIRED_FILES.toSet() })
+        assertEquals(chat.size, ggufChat.size)
+
+        val nanbeige = ggufChat.single { it.id == "nanbeige4.3-3b" }
+        assertEquals("nanbeige", nanbeige.family)
+        assertEquals("Nanbeige/Nanbeige4.3-3B-GGUF", nanbeige.repo)
+        assertEquals("Nanbeige4.3-3B-Q4_K_M.gguf", nanbeige.ggufEntryFile)
+        assertEquals(2_793_675_360L, nanbeige.totalBytes)
+        assertEquals("13e6af49c47760a4f05cb438ca6d0828ff351f937e9f3fd78ae87a54b23c67d8",
+            nanbeige.artifacts.single().sha256)
+        assertEquals(nanbeige, LlmCatalog.parse(LlmCatalog.manifest(nanbeige)).single())
+
         val inkling = ggufChat.single { it.id == "inkling2-mini" }
         assertEquals("inkling2-mini", inkling.id)
         assertEquals("inkling2", inkling.family)
@@ -42,9 +51,6 @@ class LlmModelsTest {
             decision.artifacts.map(LlmModelArtifact::path).toSet())
         assertEquals("764ef1834ffe7721f11ff7ed2ba42c3616140493b7505e2928eee057496c95a4",
             decision.artifacts.single { it.path == LlmModelSpec.DECISION_WEIGHTS }.sha256)
-        assertEquals(542_300_560L, models.first().totalBytes)
-        assertEquals("4e25ef4cbfb49a33013d17300c2f68cd9c9ce8f2e3f7b947fd2c574ec297ca5e",
-            models.first().artifacts.first { it.path == "llm.mnn.weight" }.sha256)
     }
 
     @Test

@@ -41,7 +41,7 @@ object GgufHeaderParser {
     private val QUANT_REGEX = Regex(
         """(?i)(?:^|[._-])((?:UD-)?(?:IQ[1-4]_(?:XXS|XS|S|M|NL)|Q[2-8]_(?:0|1|K(?:_(?:XXS|XS|S|M|L|XL))?)|BF16|F16|F32|FP16|FP8|MXFP4))(?:[._-]|$)"""
     )
-    private val LLM_ARCHS = setOf("llama", "qwen", "qwen2", "qwen2moe", "qwen3", "qwen3moe", "qwen35", "qwen35moe", "qwen3next", "qwen4", "qwen4exp", "qwen4moe", "inkling2",
+    private val LLM_ARCHS = setOf("llama", "nanbeige", "qwen", "qwen2", "qwen2moe", "qwen3", "qwen3moe", "qwen35", "qwen35moe", "qwen3next", "qwen4", "qwen4exp", "qwen4moe", "inkling2",
         "gemma", "gemma2", "gemma3", "gemma3n", "gemma4", "mistral", "mixtral", "mistral3", "ministral", "phi2", "phi3", "phi4",
         "deepseek", "deepseek2", "internlm2", "chatglm", "glm4", "baichuan", "starcoder", "starcoder2", "command-r", "cohere2", "smollm3", "lfm2",
         "granite", "gpt2", "olmo", "olmo2", "falcon", "mpt", "rwkv", "rwkv6", "mamba", "mamba2", "jamba", "nemotron", "exaone", "hunyuan-dense",
@@ -135,6 +135,7 @@ object GgufHeaderParser {
             isMnn -> 65_536
             arch == "qwen4exp" || arch.startsWith("qwen4") || name.contains("qwen4") -> 1_048_576
             arch.startsWith("inkling2") || name.contains("inkling2") || name.contains("inkling-2") -> 1_048_576
+            arch == "nanbeige" || name.contains("nanbeige") -> 524_288
             arch.startsWith("qwen35") || name.contains("qwen3.5") || name.contains("qwen35") -> 262_144
             arch == "qwen3" || name.contains("qwen3") -> 40_960
             else -> null
@@ -160,7 +161,7 @@ object GgufHeaderParser {
                     ModelEffortOption(ReasoningEffort.Low, "low"), ModelEffortOption(ReasoningEffort.High, "high"), ModelEffortOption(ReasoningEffort.XHigh, "xhigh"))
                 arch.startsWith("inkling2") || name.contains("inkling2") || name.contains("inkling-2") -> listOf(ModelEffortOption(ReasoningEffort.Off, "off"),
                     ModelEffortOption(ReasoningEffort.Low, "low"), ModelEffortOption(ReasoningEffort.Medium, "medium"), ModelEffortOption(ReasoningEffort.High, "high"), ModelEffortOption(ReasoningEffort.XHigh, "xhigh"))
-                arch.startsWith("qwen3") || name.contains("qwen3") || name.contains("deepseek-r1") || name.contains("qwq") -> listOf(ModelEffortOption(ReasoningEffort.Off, "off"),
+                arch == "nanbeige" || name.contains("nanbeige") || arch.startsWith("qwen3") || name.contains("qwen3") || name.contains("deepseek-r1") || name.contains("qwq") -> listOf(ModelEffortOption(ReasoningEffort.Off, "off"),
                     ModelEffortOption(ReasoningEffort.High, "on"))
                 else -> listOf(ModelEffortOption(ReasoningEffort.Off, "off"))
             }

@@ -14,7 +14,7 @@ class ModelRepository(private val context: Context, private val hubPreferences: 
     val modelDir: File get() = storageConfig.resolveModalityDirForRead("qwen_image21_uc_q4km")
     private val preferences = context.getSharedPreferences("model-source", Context.MODE_PRIVATE)
     var sourceRepo: String
-        get() = preferences.getString("repo", "").orEmpty()
+        get() = preferences.getString("repo", "").orEmpty().trim().ifEmpty { DEFAULT_SOURCE_REPO }
         set(value) { preferences.edit().putString("repo", value.trim()).apply() }
     var revision: String
         get() = preferences.getString("revision", "main").orEmpty()
@@ -29,8 +29,9 @@ class ModelRepository(private val context: Context, private val hubPreferences: 
         return ModelStatus(modelDir, manifest, count, manifest.artifacts.size, ready, if (ready) "模型已校验，可以生成" else "$count/${manifest.artifacts.size} 个文件；需要完整校验")
     }
     suspend fun download(onProgress: (String, Long, Long) -> Unit) = withContext(Dispatchers.IO) {
-        val repo = sourceRepo.trim(); val rev = revision; val hub = hubPreferences.current(); require(REPO_REGEX.matches(repo)) { "仓库格式为 owner/repo，必须是包含 manifest.json 的 MNN 仓库" }
-        val json = JSONObject(ResumableHttpDownloader.fetchText(HubUrlRewriter.resolveFileUrl(repo, rev, "manifest.json", hub), hub, maxBytes = ModelRepoUtils.MAX_MANIFEST_BYTES))
+        val (repo, subpath) = parseRepoAndSubpath(sourceRepo); val rev = revision; val hub = hubPreferences.current()
+        fun remotePath(rel: String): String = if (subpath.isEmpty()) rel else "$subpath/$rel"
+        val json = JSONObject(ResumableHttpDownloader.fetchText(HubUrlRewriter.resolveFileUrl(repo, rev, remotePath("manifest.json"), hub), hub, maxBytes = ModelRepoUtils.MAX_MANIFEST_BYTES))
         val manifest = ModelManifest.fromJson(json); val staging = File(modelDir.parentFile, "${modelDir.name}.downloading").apply { mkdirs() }; val total = manifest.artifacts.sumOf { it.size }
         val remaining = manifest.artifacts.sumOf { a ->
             val t = File(staging, a.path)
@@ -40,7 +41,7 @@ class ModelRepository(private val context: Context, private val hubPreferences: 
         for (a in manifest.artifacts) {
             coroutineContext.ensureActive(); val target = ModelRepoUtils.safeChild(staging, a.path)
             if (!ModelRepoUtils.matchesSha(target, a.size, a.sha256, coroutineContext)) {
-                ModelRepoUtils.downloadVerifiedArtifact(HubUrlRewriter.resolveFileUrl(repo, rev, a.path, hub), target, a.size, a.sha256, a.path, hub, coroutineContext) { done ->
+                ModelRepoUtils.downloadVerifiedArtifact(HubUrlRewriter.resolveFileUrl(repo, rev, remotePath(a.path), hub), target, a.size, a.sha256, a.path, hub, coroutineContext) { done ->
                     onProgress(a.path, completed + done, total)
                 }
             }
@@ -74,5 +75,16 @@ class ModelRepository(private val context: Context, private val hubPreferences: 
     }
     private fun recordVerification(root: File, manifest: ModelManifest) =
         ModelRepoUtils.writeVerificationStamp(root, "manifestHash", ResumableHttpDownloader.sha256(File(root, "manifest.json")), manifest.artifacts.map { Triple(it.path, it.size, it.sha256) })
-    private companion object { val REPO_REGEX = Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+") }
+    companion object {
+        const val DEFAULT_SOURCE_REPO = "tiggychan/Qwen-Image-2.1-MNN-Q4_K_M"
+        val REPO_OR_SUBPATH_REGEX = Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*")
+        fun parseRepoAndSubpath(raw: String): Pair<String, String> {
+            val cleaned = raw.trim().trim('/').ifEmpty { DEFAULT_SOURCE_REPO }
+            require(REPO_OR_SUBPATH_REGEX.matches(cleaned) && !cleaned.contains("..")) { "仓库格式为 owner/repo（可选 /子目录），必须是包含 manifest.json 的 MNN 仓库" }
+            val parts = cleaned.split('/')
+            val repo = "${parts[0]}/${parts[1]}"
+            val subpath = if (parts.size > 2) parts.drop(2).joinToString("/") else ""
+            return repo to subpath
+        }
+    }
 }
