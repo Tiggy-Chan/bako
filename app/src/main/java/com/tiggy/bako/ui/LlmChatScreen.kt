@@ -64,7 +64,7 @@ import java.util.Locale
     var picking by remember { mutableStateOf(false) }; var pickingKb by remember { mutableStateOf(false) }; var pickingAgent by remember { mutableStateOf(false) }
     var editingSystemPrompt by remember { mutableStateOf(false) }; var showPlusSheet by remember { mutableStateOf(false) }; var showLiveCall by remember { mutableStateOf(false) }
     var dictatingBusy by remember { mutableStateOf(false) }; var audioImportBusy by remember { mutableStateOf(false) }; var previewingArtifact by remember { mutableStateOf<AgentArtifact?>(null) }
-    var showPetPicker by remember { mutableStateOf(false) }; var showPetSettings by remember { mutableStateOf(false) }; val context = androidx.compose.ui.platform.LocalContext.current
+    var showPetPicker by remember { mutableStateOf(false) }; var showPetSettings by remember { mutableStateOf(false) }; var feedbackError by remember { mutableStateOf<String?>(null) }; val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope(); val exportShareTitle = tr(R.string.export_share_title); val exportFailedFmt = tr(R.string.export_failed_fmt, "%s")
     val conversation = state.conversation; val selectedModel = state.selectedModelChoice
     val localModelName = selectedModel?.name ?: if (conversation?.modelId.isNullOrBlank()) tr(R.string.chat_models_sheet_title) else tr(R.string.chat_no_model); val activeExternal = state.activeExternalProvider
@@ -156,6 +156,7 @@ import java.util.Locale
             onSaveGlobal = { prompt -> viewModel.setSystemPrompt(prompt); viewModel.setConversationSystemPrompt(null); editingSystemPrompt = false },
             onResetToGlobal = { viewModel.setConversationSystemPrompt(null); editingSystemPrompt = false }, onDismiss = { editingSystemPrompt = false })
     }
+    feedbackError?.let { err -> DiagnosticsFeedbackDialog(errorSummary = err, category = "chat", onDismiss = { feedbackError = null }) }
     val conversationTitle = when (val t = conversation?.title) {
         null -> tr(R.string.nav_chat)
         "新对话" -> tr(R.string.sidebar_new_chat)
@@ -279,8 +280,11 @@ import java.util.Locale
                         Text(tr(R.string.chat_loading_model), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
                     }
                     state.error?.let { errMsg ->
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(errMsg, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { feedbackError = errMsg }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                                Text("反馈日志", style = MaterialTheme.typography.labelSmall, color = OmniColors.Accent)
+                            }
                             if (activeExternal != null) { TextButton(onClick = viewModel::fallbackToLocalBrain) { Text("切回本地模型", style = MaterialTheme.typography.labelSmall) } }
                         }
                     }
@@ -438,7 +442,7 @@ import java.util.Locale
     val listState = rememberLazyListState(); val conversation = state.conversation; val messages = conversation?.messages.orEmpty()
     val atBottom by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index == listState.layoutInfo.totalItemsCount - 1 } }
     LaunchedEffect(conversation?.id, messages.size) { if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex, 100_000) }
-    val tail = messages.lastOrNull()?.let { it.content.length + it.reasoning.length + it.toolTraces.size * 100 + it.artifacts.size * 100 }
+    val tail = messages.lastOrNull()?.let { it.content.length + it.reasoning.length + it.toolTraces.size * 100 + it.artifacts.size * 100 + it.timeline.sumOf { e -> e.text.length + (e.trace?.resultSummary?.length ?: 0) + 20 } }
     LaunchedEffect(tail) { if (atBottom && messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex, 100_000) }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -488,24 +492,22 @@ import java.util.Locale
         return
     }
     Column(Modifier.fillMaxWidth()) {
-        if (message.reasoning.isNotBlank()) {
-            var expanded by remember(message.id) { mutableStateOf(false) }; val thinkingNow = message.status == LlmMessageStatus.Streaming && message.content.isBlank()
-            Row(Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(8.dp)).clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
-                Text(if (thinkingNow) tr(R.string.chat_thinking_now) else tr(R.string.chat_thinking_process), color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium)
-                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = OmniColors.Muted, modifier = Modifier.padding(start = 2.dp).size(17.dp))
+        if (message.timeline.isNotEmpty()) {
+            AgentTimelineContent(messageId = message.id, timeline = message.timeline, isStreaming = message.status == LlmMessageStatus.Streaming)
+        } else {
+            if (message.reasoning.isNotBlank()) {
+                ThinkingDisclosureBlock(
+                    blockKey = "${message.id}:legacy_reasoning",
+                    reasoning = message.reasoning,
+                    thinkingNow = message.status == LlmMessageStatus.Streaming && message.content.isBlank()
+                )
             }
-            if (expanded) {
-                Row(Modifier.height(IntrinsicSize.Min).padding(bottom = 8.dp)) {
-                    Box(Modifier.width(2.dp).fillMaxHeight().background(OmniColors.Line))
-                    Text(message.reasoning, color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 12.dp))
-                }
+            if (message.toolTraces.isNotEmpty()) { AgentToolTracesBlock(message.id, message.toolTraces) }
+            if (message.content.isNotBlank()) {
+                LlmMarkdown(message.content)
+            } else if (message.status == LlmMessageStatus.Streaming && message.reasoning.isBlank() && message.toolTraces.isEmpty()) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = OmniColors.Accent, strokeWidth = 2.dp)
             }
-        }
-        if (message.toolTraces.isNotEmpty()) { AgentToolTracesBlock(message.id, message.toolTraces) }
-        if (message.content.isNotBlank()) {
-            LlmMarkdown(message.content)
-        } else if (message.status == LlmMessageStatus.Streaming && message.reasoning.isBlank() && message.toolTraces.isEmpty()) {
-            CircularProgressIndicator(Modifier.size(18.dp), color = OmniColors.Accent, strokeWidth = 2.dp)
         }
         if (message.artifacts.isNotEmpty()) {
             AgentArtifactsBlock(artifacts = message.artifacts, onPreviewImage = onPreviewImage, onPreviewArtifact = onPreviewArtifact, previewingAudioPath = previewingAudioPath, onTogglePlayAudio = onTogglePlayAudio)
@@ -569,6 +571,55 @@ import java.util.Locale
                 Button(onClick = onApprove, shape = RoundedCornerShape(10.dp), colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                     ) {
                     Text("允许执行", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun ThinkingDisclosureBlock(blockKey: String, reasoning: String, thinkingNow: Boolean) {
+    var expanded by remember(blockKey) { mutableStateOf(false) }
+    Row(Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(8.dp)).clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
+        Text(if (thinkingNow) tr(R.string.chat_thinking_now) else tr(R.string.chat_thinking_process), color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium)
+        Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = OmniColors.Muted, modifier = Modifier.padding(start = 2.dp).size(17.dp))
+    }
+    if (expanded) {
+        Row(Modifier.height(IntrinsicSize.Min).padding(bottom = 8.dp)) {
+            Box(Modifier.width(2.dp).fillMaxHeight().background(OmniColors.Line))
+            Text(reasoning, color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 12.dp))
+        }
+    }
+}
+
+@Composable private fun AgentTimelineContent(messageId: String, timeline: List<AgentTimelineEntry>, isStreaming: Boolean) {
+    var idx = 0
+    while (idx < timeline.size) {
+        val entry = timeline[idx]
+        when (entry.kind) {
+            AgentTimelineKind.Reasoning -> {
+                if (entry.text.isNotBlank()) {
+                    val thinkingNow = isStreaming && idx == timeline.lastIndex
+                    ThinkingDisclosureBlock(blockKey = "$messageId:${entry.id}", reasoning = entry.text, thinkingNow = thinkingNow)
+                }
+                idx++
+            }
+            AgentTimelineKind.Text -> {
+                if (entry.text.isNotBlank()) {
+                    LlmMarkdown(entry.text)
+                    if (idx < timeline.lastIndex) Spacer(Modifier.height(6.dp))
+                }
+                idx++
+            }
+            AgentTimelineKind.ToolCall -> {
+                val startIdx = idx
+                val groupedTraces = buildList {
+                    while (idx < timeline.size && timeline[idx].kind == AgentTimelineKind.ToolCall) {
+                        timeline[idx].trace?.let(::add)
+                        idx++
+                    }
+                }
+                if (groupedTraces.isNotEmpty()) {
+                    AgentToolTracesBlock(messageId = "$messageId:tools_$startIdx", traces = groupedTraces)
                 }
             }
         }

@@ -38,9 +38,10 @@ import java.util.UUID
                     Switch(checked = llmState.agentModeEnabled, onCheckedChange = llmViewModel::setAgentModeEnabled)
                 }
                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
-                Text(tr(R.string.agent_tools_count_fmt, OmniAgentTools.AllToolSpecs.size), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
+                val fullToolList = OmniAgentTools.allToolSpecs(includeWorkspace = true, includeAppControl = true)
+                Text(tr(R.string.agent_tools_count_fmt, fullToolList.size), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OmniAgentTools.AllToolSpecs.forEach { tool ->
+                    fullToolList.forEach { tool ->
                         Surface(shape = RoundedCornerShape(8.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line)) {
                             Text(tool.name, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
                         }

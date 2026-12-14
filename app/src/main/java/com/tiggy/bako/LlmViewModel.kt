@@ -131,7 +131,10 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             } else Result.success(Unit)
             persistenceEnabled = !restoreFailed || recovered.isSuccess; val snapshot = restored.getOrElse { LlmChatSnapshot(emptyList(), null) }
             val (models, choices) = withContext(Dispatchers.IO) { buildModelLists() }; val preferredModel = choices.firstOrNull { it.ready }?.id ?: DEFAULT_MODEL
-            val conversations = snapshot.conversations.ifEmpty { listOf(newConversation(preferredModel)) }
+            val knownIds = choices.map { it.id }.toSet()
+            val conversations = snapshot.conversations
+                .map { conv -> if (conv.modelId in knownIds) conv else conv.copy(modelId = preferredModel) }
+                .ifEmpty { listOf(newConversation(preferredModel)) }
             _state.update {
                 it.copy(
                     ready = true,
@@ -250,7 +253,6 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         val conversation = _state.value.conversation ?: return
         if (activeConversationId == conversation.id && _state.value.busy) return
         updateConversation(conversation.id) { it.copy(thinking = effort.isEnabled, reasoningEffort = effort) }
-        if (effort.isEnabled && conversation.modelId == "qwen35-0.8b") { _state.update { it.copy(alert = "0.8B 可能反复思考；达到上限会停止，可换用更大的模型") } }
     }
     fun showModels(show: Boolean) {
         _state.update { it.copy(showModels = show, showConversations = false) }
@@ -489,8 +491,22 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         val ctx = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
             val wsMgr = AgentWorkspaceManager.get(ctx); val activeName = wsMgr.activeWorkspaceName(); val activeDir = wsMgr.activeWorkspaceDir(); val workspaces = wsMgr.listWorkspaces()
-            val sharedSkillsDir = File(wsMgr.workspacesBaseDir().parentFile ?: activeDir.parentFile, "skills"); val skills = AgentSkillLoader.discoverSkills(activeDir, sharedSkillsDir)
+            val sharedSkillsDir = File(wsMgr.workspacesBaseDir().parentFile ?: activeDir.parentFile, "skills")
+            val skills = AgentSkillLoader.mergeSkills(AgentSkillLoader.discoverSkills(activeDir, sharedSkillsDir), AgentSkillLoader.discoverBuiltInAssetSkills(ctx))
             val mcpServers = ExternalMcpRepository.listServers(ctx); _state.update { it.copy(activeWorkspaceName = activeName, workspaces = workspaces, discoveredSkills = skills, externalMcpServers = mcpServers) }
+        }
+    }
+    fun syncSettingsFromPreferences() {
+        _state.update { cur ->
+            cur.copy(
+                maxNewTokens = prefs.getInt("maxNewTokens", cur.maxNewTokens).coerceIn(MIN_MAX_NEW_TOKENS, MAX_MAX_NEW_TOKENS),
+                contextTokens = prefs.getInt("contextTokens", cur.contextTokens).coerceIn(MIN_CONTEXT_TOKENS, MAX_CONTEXT_TOKENS),
+                threads = prefs.getInt("threads", cur.threads).coerceIn(2, 10),
+                thermalProfile = ThermalPowerProfile.fromPref(prefs.getString("thermalProfile", cur.thermalProfile.name)),
+                temperature = prefs.getFloat("temperature", cur.temperature).coerceIn(0f, 2f),
+                ggufKvPrecision = runCatching { KvCachePrecision.valueOf(prefs.getString("ggufKvPrecision", cur.ggufKvPrecision.name).orEmpty()) }.getOrDefault(cur.ggufKvPrecision),
+                ggufBackend = GgufComputeBackend.fromPref(raw = prefs.getString("ggufBackend", cur.ggufBackend.prefKey), legacyGpuFlag = false)
+            )
         }
     }
     fun selectOrCreateWorkspace(name: String): String? {
@@ -614,11 +630,13 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                 topP = snapshot.topP, thinking = conv.thinking, reasoningEffort = conv.reasoningEffort)
         }
         val wsMgr = AgentWorkspaceManager.get(ctx); val workspaceDir = withContext(Dispatchers.IO) { wsMgr.activeWorkspaceDir() }
-        val sharedSkillsDir = File(wsMgr.workspacesBaseDir().parentFile ?: workspaceDir.parentFile, "skills"); val skills = withContext(Dispatchers.IO) { AgentSkillLoader.discoverSkills(workspaceDir, sharedSkillsDir) }
+        val sharedSkillsDir = File(wsMgr.workspacesBaseDir().parentFile ?: workspaceDir.parentFile, "skills")
+        val skills = withContext(Dispatchers.IO) { AgentSkillLoader.mergeSkills(AgentSkillLoader.discoverSkills(workspaceDir, sharedSkillsDir), AgentSkillLoader.discoverBuiltInAssetSkills(ctx)) }
         val externalMcpTools = withContext(Dispatchers.IO) {
             ExternalMcpRepository.listServers(ctx).filter { it.enabled }
                 .flatMap { srv -> val tok = ExternalMcpRepository.getBearerToken(ctx, srv.id); runCatching { ExternalMcpClient.discoverTools(srv, tok) }.getOrDefault(emptyList()) }
         }
+        val appController = AndroidAgentAppController(ctx) { syncSettingsFromPreferences(); refreshModels() }
         try {
             val result = harness.run(
                 brain = brain,
@@ -628,10 +646,13 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                 workspaceDir = workspaceDir,
                 skills = skills,
                 externalMcpTools = externalMcpTools,
+                appController = appController,
+                sessionKey = conversationId,
                 onTracesUpdated = { traces -> updateAgentMessage(conversationId, messageId, traces = traces) },
                 onArtifactsUpdated = { arts -> updateAgentMessage(conversationId, messageId, artifacts = arts) },
                 onStreamText = { text -> updateAgentMessage(conversationId, messageId, text = text) },
                 onStreamReasoning = { reasoning -> updateAgentMessage(conversationId, messageId, reasoning = reasoning) },
+                onTimelineUpdated = { timeline -> updateAgentMessage(conversationId, messageId, timeline = timeline) },
                 onApprovalRequired = { req ->
                     val deferred = CompletableDeferred<Boolean>(); pendingApprovalDeferred = deferred; _state.update { it.copy(pendingApproval = req) }
                     try {
@@ -643,7 +664,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                 }
             )
             updateAgentMessage(conversationId = conversationId, messageId = messageId, text = result.finalText, reasoning = result.reasoning.takeIf { it.isNotBlank() },
-                traces = result.traces, artifacts = result.artifacts, status = if (cancelRequested) LlmMessageStatus.Cancelled else LlmMessageStatus.Complete)
+                traces = result.traces, artifacts = result.artifacts, timeline = result.timeline, status = if (cancelRequested) LlmMessageStatus.Cancelled else LlmMessageStatus.Complete)
             refreshAgentWorkbench(); _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null, usage = LlmUsage(result.totalInputTokens, result.totalOutputTokens, 0, 0L, 0L)) }
         } catch (ce: CancellationException) {
             updateAgentMessage(conversationId, messageId, status = LlmMessageStatus.Cancelled); _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null) }
@@ -657,11 +678,12 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         }
     }
     private fun updateAgentMessage(conversationId: String, messageId: String, text: String? = null, reasoning: String? = null, traces: List<AgentToolTrace>? = null, artifacts: List<AgentArtifact>? = null,
-        status: LlmMessageStatus? = null) {
+        timeline: List<AgentTimelineEntry>? = null, status: LlmMessageStatus? = null) {
         updateConversation(conversationId) { conv ->
             conv.copy(messages = conv.messages.map { msg ->
                 if (msg.id == messageId) {
-                    msg.copy(content = text ?: msg.content, reasoning = reasoning ?: msg.reasoning, toolTraces = traces ?: msg.toolTraces, artifacts = artifacts ?: msg.artifacts, status = status ?: msg.status)
+                    msg.copy(content = text ?: msg.content, reasoning = reasoning ?: msg.reasoning, toolTraces = traces ?: msg.toolTraces, artifacts = artifacts ?: msg.artifacts,
+                        timeline = timeline ?: msg.timeline, status = status ?: msg.status)
                 } else msg
             })
         }
@@ -1230,7 +1252,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         const val MAX_CONTEXT_TOKENS = 1_048_576
         const val MIN_MAX_NEW_TOKENS = 128
         const val MAX_MAX_NEW_TOKENS = 65_536
-        private const val DEFAULT_MODEL = "qwen35-0.8b"
+        private const val DEFAULT_MODEL = "nanbeige4.3-3b"
         private const val DEFAULT_CONTEXT_TOKENS = 4096
         private const val DEFAULT_MAX_NEW_TOKENS = 1024
         private const val DEFAULT_THREADS = 4
