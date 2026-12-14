@@ -204,4 +204,48 @@ class DiagnosticsExporterTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun feedbackPreview_redactsSecretsIncludesExitReasonsAndBoundsGitHubUrl() {
+        val data = DiagnosticsBundleData(
+            generatedAtIso = "2026-12-15T00:00:00Z",
+            appVersionName = "0.2.8",
+            appVersionCode = 10L,
+            androidSdkInt = 37,
+            androidRelease = "17",
+            deviceBrand = "Xiaomi",
+            deviceModel = "24031PN0DC",
+            socModel = "SM8650",
+            primaryAbi = "arm64-v8a",
+            totalRamMb = 15522L,
+            availRamMb = 4900L,
+            storageRootType = "private",
+            ignoringBatteryOptimizations = true,
+            isHyperOs = true,
+            oemFamily = "Xiaomi",
+            readyModels = listOf(DiagnosticsModelEntry("nanbeige4.3-3b", "chat", "llama.cpp")),
+            ggufCapabilities = GgufBackendCapabilities(hasVulkan = true, hasOpenCl = true),
+            activeComputeBackend = "auto",
+            localApiRunning = false,
+            localApiPort = 11435,
+            localApiAuthRequired = false,
+            apiRequestLogs = emptyList(),
+            rawLogcat = "E/Bako: token=ghp_1234567890abcdefghijklmno path=/sdcard/Download/Bako/workspaces/private-proj/a.kt",
+            recentExitReasons = listOf(
+                DiagnosticsExitReasonEntry("2026-12-14T23:55:00Z", "LOW_MEMORY_LMK", 9, 5120L, 6400L, "killed by lmkd")
+            )
+        )
+        val preview = DiagnosticsExporter.formatFeedbackPreview(
+            data = data,
+            errorSummary = "Crash with key sk-ant-api03-secret1234567890",
+            category = "ocr"
+        )
+        assertTrue(preview.markdownSummary.contains("LOW_MEMORY_LMK"))
+        assertFalse(preview.markdownSummary.contains("ghp_1234567890"))
+        assertFalse(preview.markdownSummary.contains("private-proj"))
+        assertFalse(preview.markdownSummary.contains("sk-ant-api03-secret"))
+        val url = DiagnosticsExporter.buildGitHubIssueUrl(preview, userNote = "x".repeat(2000))
+        assertTrue(url.startsWith(DiagnosticsExporter.GITHUB_NEW_ISSUE_URL))
+        assertTrue("GitHub issue URL must stay bounded below HTTP 414 threshold", url.length < 8192)
+    }
 }
