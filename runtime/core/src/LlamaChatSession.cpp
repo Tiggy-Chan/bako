@@ -281,7 +281,7 @@ std::string BuildKvCachePath(const std::string& modelPath, int ctxTokens, int kv
     std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(hash));
     return dir + "/" + hex + ".kv";
 }
-void PruneKvCacheDir(const std::string& dir, size_t maxFiles = 2, uint64_t maxTotalBytes = 128ULL * kMiB) {
+void PruneKvCacheDir(const std::string& dir, size_t maxFiles = 3, uint64_t maxTotalBytes = 384ULL * kMiB) {
     std::error_code ec;
     if (dir.empty() || !std::filesystem::is_directory(dir, ec)) return;
     struct Entry { std::filesystem::path path; std::filesystem::file_time_type mtime; uint64_t size; };
@@ -1085,7 +1085,7 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             impl_->mtpKvSynced = false;
             std::error_code fEc;
             if (!kvPath.empty() && std::filesystem::is_regular_file(kvPath, fEc) && !fEc &&
-                std::filesystem::file_size(kvPath, fEc) <= 96ULL * kMiB) {
+                std::filesystem::file_size(kvPath, fEc) <= 256ULL * kMiB) {
                 llama_memory_clear(memory, true);
                 std::vector<llama_token> restored(static_cast<size_t>(impl_->contextTokens.load()));
                 size_t nRestored = 0;
@@ -1342,7 +1342,7 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             const std::string tmp = kvPath + ".tmp";
             const size_t n = llama_state_seq_save_file(impl_->context, tmp.c_str(), 0, impl_->kvTokens.data(), impl_->kvTokens.size());
             std::error_code ec;
-            if (n > 0 && n <= 96ULL * kMiB) {
+            if (n > 0 && n <= 256ULL * kMiB) {
                 std::filesystem::rename(tmp, kvPath, ec);
                 if (ec) std::filesystem::remove(tmp, ec);
                 std::lock_guard<std::mutex> g(gKvCacheDirMutex);

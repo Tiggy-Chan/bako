@@ -1,0 +1,325 @@
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index 0bfefc3..d87998d 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -14512,7 +14512,13 @@ void ggml_backend_vk_free(ggml_backend_t backend) {
+     ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend->context;
+     VK_LOG_DEBUG("ggml_backend_vk_free(" << ctx->name << ")");
+ 
+-    ggml_vk_cleanup(ctx);
++    try {
++        ggml_vk_cleanup(ctx);
++    } catch (const std::exception & e) {
++        GGML_LOG_ERROR("ggml_vulkan: ggml_backend_vk_free caught exception: %s\n", e.what());
++    } catch (...) {
++        GGML_LOG_ERROR("ggml_vulkan: ggml_backend_vk_free caught unknown exception\n");
++    }
+ 
+     delete ctx;
+     delete backend;
+@@ -14524,8 +14530,8 @@ static ggml_backend_buffer_type_t ggml_backend_vk_get_default_buffer_type(ggml_b
+     return &ctx->device->buffer_type;
+ }
+ 
+-static void ggml_backend_vk_set_tensor_2d_async(ggml_backend_t backend, ggml_tensor * tensor, const void * data, size_t offset,
+-                                                size_t size, size_t n_copies, size_t stride_tensor, size_t stride_data) {
++static void ggml_backend_vk_set_tensor_2d_async_impl(ggml_backend_t backend, ggml_tensor * tensor, const void * data, size_t offset,
++                                                     size_t size, size_t n_copies, size_t stride_tensor, size_t stride_data) {
+     VK_LOG_DEBUG("ggml_backend_vk_set_tensor_2d_async(" << size << ", " << n_copies << ")");
+     ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend->context;
+     GGML_ASSERT((tensor->buffer->buft == ggml_backend_vk_get_default_buffer_type(backend) || tensor->buffer->buft == ggml_backend_vk_host_buffer_type()) && "unsupported buffer type");
+@@ -14582,13 +14588,24 @@ static void ggml_backend_vk_set_tensor_2d_async(ggml_backend_t backend, ggml_ten
+     }
+ }
+ 
++static void ggml_backend_vk_set_tensor_2d_async(ggml_backend_t backend, ggml_tensor * tensor, const void * data, size_t offset,
++                                                size_t size, size_t n_copies, size_t stride_tensor, size_t stride_data) {
++    try {
++        ggml_backend_vk_set_tensor_2d_async_impl(backend, tensor, data, offset, size, n_copies, stride_tensor, stride_data);
++    } catch (const std::exception & e) {
++        GGML_LOG_ERROR("ggml_vulkan: set_tensor_2d_async caught exception: %s\n", e.what());
++    } catch (...) {
++        GGML_LOG_ERROR("ggml_vulkan: set_tensor_2d_async caught unknown exception\n");
++    }
++}
++
+ static void ggml_backend_vk_set_tensor_async(ggml_backend_t backend, ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
+     VK_LOG_DEBUG("ggml_backend_vk_set_tensor_async(" << size << ")");
+     ggml_backend_vk_set_tensor_2d_async(backend, tensor, data, offset, size, 1, size, size);
+ }
+ 
+-static void ggml_backend_vk_get_tensor_2d_async(ggml_backend_t backend, const ggml_tensor * tensor, void * data, size_t offset,
+-                                                size_t size, size_t n_copies, size_t stride_tensor, size_t stride_data) {
++static void ggml_backend_vk_get_tensor_2d_async_impl(ggml_backend_t backend, const ggml_tensor * tensor, void * data, size_t offset,
++                                                     size_t size, size_t n_copies, size_t stride_tensor, size_t stride_data) {
+     VK_LOG_DEBUG("ggml_backend_vk_get_tensor_2d_async(" << size << ", " << n_copies << ")");
+     ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend->context;
+     GGML_ASSERT((tensor->buffer->buft == ggml_backend_vk_get_default_buffer_type(backend) || tensor->buffer->buft == ggml_backend_vk_host_buffer_type()) && "unsupported buffer type");
+@@ -14638,12 +14655,23 @@ static void ggml_backend_vk_get_tensor_2d_async(ggml_backend_t backend, const gg
+     }
+ }
+ 
++static void ggml_backend_vk_get_tensor_2d_async(ggml_backend_t backend, const ggml_tensor * tensor, void * data, size_t offset,
++                                                size_t size, size_t n_copies, size_t stride_tensor, size_t stride_data) {
++    try {
++        ggml_backend_vk_get_tensor_2d_async_impl(backend, tensor, data, offset, size, n_copies, stride_tensor, stride_data);
++    } catch (const std::exception & e) {
++        GGML_LOG_ERROR("ggml_vulkan: get_tensor_2d_async caught exception: %s\n", e.what());
++    } catch (...) {
++        GGML_LOG_ERROR("ggml_vulkan: get_tensor_2d_async caught unknown exception\n");
++    }
++}
++
+ static void ggml_backend_vk_get_tensor_async(ggml_backend_t backend, const ggml_tensor * tensor, void * data, size_t offset, size_t size) {
+     VK_LOG_DEBUG("ggml_backend_vk_get_tensor_async(" << size << ")");
+     ggml_backend_vk_get_tensor_2d_async(backend, tensor, data, offset, size, 1, size, size);
+ }
+ 
+-static bool ggml_backend_vk_cpy_tensor_async(ggml_backend_t backend_src, ggml_backend_t backend_dst, const ggml_tensor * src, ggml_tensor * dst) {
++static bool ggml_backend_vk_cpy_tensor_async_impl(ggml_backend_t backend_src, ggml_backend_t backend_dst, const ggml_tensor * src, ggml_tensor * dst) {
+     VK_LOG_DEBUG("ggml_backend_vk_cpy_tensor_async(" << src << " -> " << dst << ", size=" << ggml_nbytes(src) << ")");
+     ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend_dst->context;
+ 
+@@ -14714,6 +14742,18 @@ static bool ggml_backend_vk_cpy_tensor_async(ggml_backend_t backend_src, ggml_ba
+     return false;
+ }
+ 
++static bool ggml_backend_vk_cpy_tensor_async(ggml_backend_t backend_src, ggml_backend_t backend_dst, const ggml_tensor * src, ggml_tensor * dst) {
++    try {
++        return ggml_backend_vk_cpy_tensor_async_impl(backend_src, backend_dst, src, dst);
++    } catch (const std::exception & e) {
++        GGML_LOG_ERROR("ggml_vulkan: cpy_tensor_async caught exception: %s\n", e.what());
++        return false;
++    } catch (...) {
++        GGML_LOG_ERROR("ggml_vulkan: cpy_tensor_async caught unknown exception\n");
++        return false;
++    }
++}
++
+ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
+     VK_LOG_DEBUG("ggml_vk_synchronize()");
+ 
+@@ -14789,9 +14829,18 @@ static void ggml_backend_vk_synchronize(ggml_backend_t backend) {
+     VK_LOG_DEBUG("ggml_backend_vk_synchronize()");
+     ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend->context;
+ 
+-    ggml_vk_synchronize(ctx);
+-
+-    ggml_vk_graph_cleanup(ctx);
++    try {
++        ggml_vk_synchronize(ctx);
++        ggml_vk_graph_cleanup(ctx);
++    } catch (const std::exception & e) {
++        GGML_LOG_ERROR("ggml_vulkan: synchronize caught exception: %s\n", e.what());
++        ctx->compute_ctx.reset();
++        ctx->submit_pending = false;
++    } catch (...) {
++        GGML_LOG_ERROR("ggml_vulkan: synchronize caught unknown exception\n");
++        ctx->compute_ctx.reset();
++        ctx->submit_pending = false;
++    }
+ }
+ 
+ bool ggml_vk_is_empty(ggml_tensor * node) {
+@@ -15551,7 +15600,7 @@ static int32_t find_first_set(uint32_t x) {
+     return ret;
+ }
+ 
+-static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
++static ggml_status ggml_backend_vk_graph_compute_impl(ggml_backend_t backend, ggml_cgraph * cgraph) {
+     VK_LOG_DEBUG("ggml_backend_vk_graph_compute(" << cgraph->n_nodes << " nodes)");
+     ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend->context;
+ 
+@@ -16067,6 +16116,33 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
+     UNUSED(backend);
+ }
+ 
++static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
++    ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend->context;
++    try {
++        return ggml_backend_vk_graph_compute_impl(backend, cgraph);
++    } catch (const vk::DeviceLostError & e) {
++        GGML_LOG_ERROR("ggml_vulkan: graph_compute caught vk::DeviceLostError: %s\n", e.what());
++        ctx->compute_ctx.reset();
++        ctx->submit_pending = false;
++        return GGML_STATUS_FAILED;
++    } catch (const vk::SystemError & e) {
++        GGML_LOG_ERROR("ggml_vulkan: graph_compute caught vk::SystemError: %s\n", e.what());
++        ctx->compute_ctx.reset();
++        ctx->submit_pending = false;
++        return GGML_STATUS_FAILED;
++    } catch (const std::exception & e) {
++        GGML_LOG_ERROR("ggml_vulkan: graph_compute caught exception: %s\n", e.what());
++        ctx->compute_ctx.reset();
++        ctx->submit_pending = false;
++        return GGML_STATUS_FAILED;
++    } catch (...) {
++        GGML_LOG_ERROR("ggml_vulkan: graph_compute caught unknown exception\n");
++        ctx->compute_ctx.reset();
++        ctx->submit_pending = false;
++        return GGML_STATUS_FAILED;
++    }
++}
++
+ void ggml_vk_graph_optimize(ggml_backend_t backend, struct ggml_cgraph * graph, struct ggml_backend_graph_optimize_params * params)
+ {
+     VK_LOG_DEBUG("ggml_vk_graph_optimize(" << graph->n_nodes << " nodes)");
+@@ -16458,55 +16534,69 @@ static void ggml_backend_vk_event_record(ggml_backend_t backend, ggml_backend_ev
+     VK_LOG_DEBUG("ggml_backend_vk_event_record(backend=" << backend << ", event=" << event << ")");
+     ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend->context;
+     vk_event *vkev = (vk_event *)event->context;
++    try {
++        ggml_vk_submit_transfer_ctx(ctx);
+ 
+-    ggml_vk_submit_transfer_ctx(ctx);
+-
+-    vk_context compute_ctx = ggml_vk_get_compute_ctx(ctx);
+-    auto* cmd_buf = compute_ctx->s->buffer; // retrieve pointer before it gets reset
++        vk_context compute_ctx = ggml_vk_get_compute_ctx(ctx);
++        auto* cmd_buf = compute_ctx->s->buffer; // retrieve pointer before it gets reset
+ 
+-    if (vkev->has_event) {
+-        // Move existing event into submitted
+-        vkev->events_submitted.push_back(vkev->event);
+-    }
++        if (vkev->has_event) {
++            // Move existing event into submitted
++            vkev->events_submitted.push_back(vkev->event);
++        }
+ 
+-    // Grab the next event and record it, create one if necessary
+-    if (vkev->events_free.empty()) {
+-        vkev->event = ctx->device->device.createEvent({});
+-    } else {
+-        vkev->event = vkev->events_free.back();
+-        vkev->events_free.pop_back();
+-    }
++        // Grab the next event and record it, create one if necessary
++        if (vkev->events_free.empty()) {
++            vkev->event = ctx->device->device.createEvent({});
++        } else {
++            vkev->event = vkev->events_free.back();
++            vkev->events_free.pop_back();
++        }
+ 
+-    vkev->has_event = true;
++        vkev->has_event = true;
+ 
+-    ggml_vk_set_event(compute_ctx, vkev->event);
++        ggml_vk_set_event(compute_ctx, vkev->event);
+ 
+-    vkev->tl_semaphore.value++;
+-    compute_ctx->s->signal_semaphores.push_back(vkev->tl_semaphore);
+-    ggml_vk_ctx_end(compute_ctx);
++        vkev->tl_semaphore.value++;
++        compute_ctx->s->signal_semaphores.push_back(vkev->tl_semaphore);
++        ggml_vk_ctx_end(compute_ctx);
+ 
+-    ggml_vk_submit(compute_ctx, {});
+-    ctx->submit_pending = true;
+-    vkev->cmd_buffer = cmd_buf;
+-    vkev->cmd_buffer_use_counter = cmd_buf->use_counter;
+-    ctx->compute_ctx.reset();
++        ggml_vk_submit(compute_ctx, {});
++        ctx->submit_pending = true;
++        vkev->cmd_buffer = cmd_buf;
++        vkev->cmd_buffer_use_counter = cmd_buf->use_counter;
++        ctx->compute_ctx.reset();
++    } catch (const std::exception & e) {
++        GGML_LOG_ERROR("ggml_vulkan: event_record caught exception: %s\n", e.what());
++        ctx->compute_ctx.reset();
++        ctx->submit_pending = false;
++    } catch (...) {
++        GGML_LOG_ERROR("ggml_vulkan: event_record caught unknown exception\n");
++        ctx->compute_ctx.reset();
++        ctx->submit_pending = false;
++    }
+ }
+ 
+ static void ggml_backend_vk_event_wait(ggml_backend_t backend, ggml_backend_event_t event) {
+     VK_LOG_DEBUG("ggml_backend_vk_event_wait(backend=" << backend << ", event=" << event << ")");
+     ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend->context;
+     vk_event *vkev = (vk_event *)event->context;
++    try {
++        vk_context compute_ctx = ggml_vk_get_compute_ctx(ctx);
+ 
+-    vk_context compute_ctx = ggml_vk_get_compute_ctx(ctx);
+-
+-    if (vkev->has_event) {
+-        // Wait for latest event
+-        ggml_vk_wait_events(compute_ctx, { vkev->event });
++        if (vkev->has_event) {
++            // Wait for latest event
++            ggml_vk_wait_events(compute_ctx, { vkev->event });
+ 
+-        if (ctx->device->async_use_transfer_queue) {
+-            vk_context transfer_ctx = ggml_vk_get_transfer_ctx(ctx);
+-            transfer_ctx->s->wait_semaphores.push_back(vkev->tl_semaphore);
++            if (ctx->device->async_use_transfer_queue) {
++                vk_context transfer_ctx = ggml_vk_get_transfer_ctx(ctx);
++                transfer_ctx->s->wait_semaphores.push_back(vkev->tl_semaphore);
++            }
+         }
++    } catch (const std::exception & e) {
++        GGML_LOG_ERROR("ggml_vulkan: event_wait caught exception: %s\n", e.what());
++    } catch (...) {
++        GGML_LOG_ERROR("ggml_vulkan: event_wait caught unknown exception\n");
+     }
+ }
+ 
+@@ -17844,32 +17934,37 @@ vk_device_struct::~vk_device_struct() {
+     }
+ 
+     VK_LOG_DEBUG("destroy device " << name);
++    try {
++        device.destroyFence(fence);
+ 
+-    device.destroyFence(fence);
++        ggml_vk_destroy_buffer(sync_staging);
+ 
+-    ggml_vk_destroy_buffer(sync_staging);
++        if (compute_queue) compute_queue->cmd_pool.destroy(device);
++        if (transfer_queue) transfer_queue->cmd_pool.destroy(device);
+ 
+-    if (compute_queue) compute_queue->cmd_pool.destroy(device);
+-    if (transfer_queue) transfer_queue->cmd_pool.destroy(device);
++        // Explicitly clear to ensure queues drop their shared_ptrs to handles
++        // before the Vulkan logical device instance is destroyed
++        compute_queue.reset();
++        transfer_queue.reset();
+ 
+-    // Explicitly clear to ensure queues drop their shared_ptrs to handles
+-    // before the Vulkan logical device instance is destroyed
+-    compute_queue.reset();
+-    transfer_queue.reset();
++        for (auto& pipeline : all_pipelines) {
++            if (pipeline.expired()) {
++                continue;
++            }
+ 
+-    for (auto& pipeline : all_pipelines) {
+-        if (pipeline.expired()) {
+-            continue;
++            vk_pipeline pl = pipeline.lock();
++            ggml_vk_destroy_pipeline(device, pl);
+         }
++        all_pipelines.clear();
+ 
+-        vk_pipeline pl = pipeline.lock();
+-        ggml_vk_destroy_pipeline(device, pl);
+-    }
+-    all_pipelines.clear();
+-
+-    device.destroyDescriptorSetLayout(dsl);
++        device.destroyDescriptorSetLayout(dsl);
+ 
+-    device.destroy();
++        device.destroy();
++    } catch (const std::exception & e) {
++        GGML_LOG_ERROR("ggml_vulkan: ~vk_device_struct caught exception during teardown: %s\n", e.what());
++    } catch (...) {
++        GGML_LOG_ERROR("ggml_vulkan: ~vk_device_struct caught unknown exception during teardown\n");
++    }
+ }
+ 
+ void vk_perf_logger::print_timings(bool force) {

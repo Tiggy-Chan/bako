@@ -28,7 +28,7 @@ class InferenceWorkerService : Service() {
     private val completedOnce = AtomicBoolean(false)
     private val shutdownRunnable = Runnable { if (!jobRunning.get()) { stopSelf(); Process.killProcess(Process.myPid()) } }
     override fun onCreate() {
-        super.onCreate(); mainHandler.removeCallbacks(shutdownRunnable); ipcThread = HandlerThread("omni-engine-ipc").apply { start() }
+        super.onCreate(); NativeProcessEnv.ensureWritableTempEnv(applicationContext); mainHandler.removeCallbacks(shutdownRunnable); ipcThread = HandlerThread("omni-engine-ipc").apply { start() }
         ipcHandler = object : Handler(ipcThread.looper) {
             override fun handleMessage(msg: Message) {
                 when (msg.what) {
@@ -72,6 +72,7 @@ class InferenceWorkerService : Service() {
         }
         Thread({
             try {
+                NativeProcessEnv.ensureWritableTempEnv(applicationContext)
                 val callback = LogByteCallback { chunk ->
                     if (chunk.isEmpty()) return@LogByteCallback
                     val outMsg = Message.obtain(null, InferenceWorkerProtocol.MSG_OUTPUT).apply { this.data = Bundle(1).apply { putByteArray(InferenceWorkerProtocol.KEY_CHUNK, chunk) } }

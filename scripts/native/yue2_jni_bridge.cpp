@@ -60,7 +60,22 @@ extern "C" {
 JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunYue2(JNIEnv* env, jclass, jobjectArray argsArray, jstring workDir, jobject callback) {
     if (argsArray == nullptr) return 2;
     const std::string dir = JStringToStd(env, workDir);
-    if (!dir.empty()) { if (chdir(dir.c_str()) != 0) { __android_log_print(ANDROID_LOG_WARN, kTag, "chdir(%s) failed", dir.c_str()); } }
+    if (!dir.empty()) {
+        if (chdir(dir.c_str()) != 0) { __android_log_print(ANDROID_LOG_WARN, kTag, "chdir(%s) failed", dir.c_str()); }
+        const char* curTmp = getenv("TMPDIR");
+        const bool badTmp = (curTmp == nullptr || curTmp[0] == '\0' || std::strncmp(curTmp, "/data/local/tmp", 15) == 0);
+        if (badTmp) {
+            setenv("TMPDIR", dir.c_str(), 1);
+            setenv("TMP", dir.c_str(), 1);
+            setenv("TEMP", dir.c_str(), 1);
+            setenv("TEMPDIR", dir.c_str(), 1);
+            setenv("XDG_CACHE_HOME", dir.c_str(), 1);
+        }
+        const char* curHome = getenv("HOME");
+        if (curHome == nullptr || curHome[0] == '\0' || std::strncmp(curHome, "/data/local/tmp", 15) == 0) {
+            setenv("HOME", dir.c_str(), 1);
+        }
+    }
     nice(10);
     const jsize count = env->GetArrayLength(argsArray);
     std::vector<std::string> storage;
