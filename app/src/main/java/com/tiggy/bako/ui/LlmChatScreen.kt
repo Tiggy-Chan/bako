@@ -72,7 +72,8 @@ import java.util.Locale
         activeExternal != null -> tr(R.string.agent_cloud_header_fmt, activeExternal.name)
         state.agentModeEnabled -> tr(R.string.agent_local_header_fmt, localModelName); else -> localModelName
     }
-    val activeCaps = selectedModel?.capabilities ?: ModelCapabilityProfile.BINARY_THINKING; val rawReasoningEffort = conversation?.reasoningEffort ?: ReasoningEffort.Off
+    val activeCaps = if (activeExternal != null) ModelCapabilityProfile.MULTI_TIER_THINKING else (selectedModel?.capabilities ?: ModelCapabilityProfile.BINARY_THINKING)
+    val rawReasoningEffort = conversation?.reasoningEffort ?: ReasoningEffort.XHigh
     val effectiveEffort = activeCaps.normalize(rawReasoningEffort); val thinking = effectiveEffort.isEnabled; val activeEffortLabel = activeCaps.labelFor(effectiveEffort)
     val loading = state.phase == LlmPhase.Loading; val running = loading || state.phase == LlmPhase.Generating
     val anyFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -143,7 +144,7 @@ import java.util.Locale
             onManage = { pickingKb = false; onManageKnowledgeBases() }, onDismiss = { pickingKb = false })
     }
     if (pickingAgent) {
-        AgentQuickSheet(state = state, onToggleAgent = viewModel::setAgentModeEnabled, onSelectExternal = { id -> viewModel.selectExternalProvider(id); pickingAgent = false },
+        AgentQuickSheet(state = state, onSelectExternal = { id -> viewModel.selectExternalProvider(id); pickingAgent = false },
             onSelectWorkspace = { name -> viewModel.selectOrCreateWorkspace(name) }, onConfigureProviders = { pickingAgent = false; onOpenSettings() }, onDismiss = { pickingAgent = false })
     }
     previewingArtifact?.let { art -> OfflineArtifactPreviewSheet(artifact = art, onDismiss = { previewingArtifact = null }) }
@@ -223,7 +224,7 @@ import java.util.Locale
         composer = { haze ->
             val attachedDoc = state.attachedDocument; val attachedImg = state.attachedImagePath; val docProgress = state.documentProgress; val pendingApproval = state.pendingApproval
             val queuedFollowUp = state.queuedFollowUp; val showMidGenControls = state.busy && state.draft.isNotBlank(); val isRecording = asrState?.isRecording == true
-            val hasStatus = loading || state.documentLoading || audioImportBusy || dictatingBusy || isRecording || attachedImg != null || attachedDoc != null || docProgress != null || pendingApproval != null || queuedFollowUp != null || showMidGenControls || state.error != null
+            val hasStatus = loading || state.documentLoading || audioImportBusy || dictatingBusy || isRecording || attachedImg != null || attachedDoc != null || docProgress != null || pendingApproval != null || queuedFollowUp != null || showMidGenControls || !state.agentStatusMessage.isNullOrBlank() || state.error != null
             val status: (@Composable () -> Unit)? = if (hasStatus) ({
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (pendingApproval != null) { AgentApprovalInlineCard(request = pendingApproval, onApprove = { viewModel.resolvePendingApproval(true) }, onDecline = { viewModel.resolvePendingApproval(false) }) }
@@ -276,6 +277,11 @@ import java.util.Locale
                             DocumentSummaryStage.ReduceFinal -> tr(R.string.chat_doc_stage_reduce)
                         }
                         Text(stageText, color = OmniColors.Accent, style = MaterialTheme.typography.bodySmall)
+                    } else if (!state.agentStatusMessage.isNullOrBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.6.dp, color = OmniColors.Accent)
+                            Text(state.agentStatusMessage.orEmpty(), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
+                        }
                     } else if (loading) {
                         Text(tr(R.string.chat_loading_model), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
                     }
@@ -381,6 +387,7 @@ import java.util.Locale
                         },
                         onPreviewImage = onPreviewImage,
                         onPreviewArtifact = { previewingArtifact = it },
+                        onQuickPrompt = { prompt -> viewModel.updateDraft(prompt) },
                         previewingAudioPath = speechState?.previewingRefPath,
                         onTogglePlayAudio = if (speechViewModel != null) ({ path -> speechViewModel.togglePreviewReferenceAudio(path) }) else null
                     )
@@ -438,7 +445,7 @@ import java.util.Locale
 
 @Composable private fun Transcript(state: LlmUiState, padding: PaddingValues, onModels: () -> Unit, onRegenerate: () -> Unit, activeReadAloudId: String? = null, readAloudSynthesizing: Boolean = false,
     readAloudPlaying: Boolean = false, onReadAloud: ((LlmMessage) -> Unit)? = null, onShareCard: ((LlmMessage, String?) -> Unit)? = null, onPreviewImage: (String) -> Unit = {},
-    onPreviewArtifact: (AgentArtifact) -> Unit = {}, previewingAudioPath: String? = null, onTogglePlayAudio: ((String) -> Unit)? = null) {
+    onPreviewArtifact: (AgentArtifact) -> Unit = {}, onQuickPrompt: (String) -> Unit = {}, previewingAudioPath: String? = null, onTogglePlayAudio: ((String) -> Unit)? = null) {
     val listState = rememberLazyListState(); val conversation = state.conversation; val messages = conversation?.messages.orEmpty()
     val atBottom by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index == listState.layoutInfo.totalItemsCount - 1 } }
     LaunchedEffect(conversation?.id, messages.size) { if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex, 100_000) }
@@ -453,6 +460,18 @@ import java.util.Locale
                         OmniBrandMark(modifier = Modifier.size(40.dp), cornerRadius = 11.dp); Text(tr(R.string.chat_start_title), color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium)
                         if (state.ready && !state.modelReady) {
                             Text(tr(R.string.chat_start_subtitle), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium); TextButton(onClick = onModels) { Text(tr(R.string.common_open_models)) }
+                        } else if (state.ready && (state.agentModeEnabled || state.activeExternalProvider != null)) {
+                            Spacer(Modifier.height(6.dp))
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ComposerChip(label = "帮我画一张图", onClick = { onQuickPrompt("帮我本地画一张清晨山间湖泊的风景画") })
+                                    ComposerChip(label = "优化本机设置", onClick = { onQuickPrompt("检查我当前的设备硬件与设置，帮我优化本地推理配置") })
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ComposerChip(label = "看看推荐模型", onClick = { onQuickPrompt("查看当前本机已就绪与可下载的推荐模型") })
+                                    ComposerChip(label = "诊断排查报错", onClick = { onQuickPrompt("帮我检查最近是否有异常退出并准备一份脱敏诊断摘要") })
+                                }
+                            }
                         }
                     }
                 }
@@ -677,29 +696,14 @@ import java.util.Locale
 
 @Composable private fun AgentArtifactsBlock(artifacts: List<AgentArtifact>, onPreviewImage: (String) -> Unit, onPreviewArtifact: (AgentArtifact) -> Unit, previewingAudioPath: String?,
     onTogglePlayAudio: ((String) -> Unit)?) {
+    @Suppress("UNUSED_VARIABLE") val ignoredPreviewAudio = previewingAudioPath
+    @Suppress("UNUSED_VARIABLE") val ignoredToggleAudio = onTogglePlayAudio
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         artifacts.forEach { art ->
             when (art.kind) {
-                AgentArtifactKind.Image -> {
-                    val bmp = remember(art.filePath) { runCatching { File(art.filePath).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.absolutePath) } }.getOrNull() }
-                    if (bmp != null) {
-                        Image(bitmap = bmp.asImageBitmap(), contentDescription = art.label, contentScale = ContentScale.Crop, modifier = Modifier .size(200.dp)
-                            .clip(RoundedCornerShape(14.dp)) .clickable { onPreviewImage(art.filePath) })
-                    }
-                }
-                AgentArtifactKind.Audio -> {
-                    val playing = previewingAudioPath == art.filePath
-                    Surface(onClick = { onTogglePlayAudio?.invoke(art.filePath) }, shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line),
-                        modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(if (playing) Icons.Outlined.Stop else Icons.Outlined.PlayArrow, null, tint = OmniColors.Accent, modifier = Modifier.size(20.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(art.label, color = OmniColors.Ink, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (art.summary.isNotBlank()) { Text(art.summary, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall) }
-                            }
-                        }
-                    }
-                }
+                AgentArtifactKind.Image -> ChatInlineImageCard(artifact = art, onPreviewImage = onPreviewImage)
+                AgentArtifactKind.Audio -> ChatInlineAudioCard(artifact = art)
+                AgentArtifactKind.Video -> ChatInlineVideoCard(artifact = art)
                 AgentArtifactKind.Document -> {
                     val isWebPreview = WorkspaceFileOps.isPreviewableWebArtifact(art.mimeType, art.filePath)
                     Surface(onClick = { onPreviewArtifact(art) }, shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
@@ -723,13 +727,12 @@ import java.util.Locale
     }
 }
 
-@Composable private fun AgentQuickSheet(state: LlmUiState, onToggleAgent: (Boolean) -> Unit, onSelectExternal: (String?) -> Unit, onSelectWorkspace: (String) -> String?, onConfigureProviders: () -> Unit,
+@Composable private fun AgentQuickSheet(state: LlmUiState, onSelectExternal: (String?) -> Unit, onSelectWorkspace: (String) -> String?, onConfigureProviders: () -> Unit,
     onDismiss: () -> Unit) {
     var newWorkspaceName by remember { mutableStateOf("") }; var workspaceError by remember { mutableStateOf<String?>(null) }
     OmniSheet(title = tr(R.string.agent_harness_title), onDismiss = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingRow(title = tr(R.string.agent_enable_tools_toggle), detail = tr(R.string.agent_harness_subtitle),
-                trailing = { androidx.compose.material3.Switch(checked = state.agentModeEnabled, onCheckedChange = onToggleAgent) })
+            Text(tr(R.string.agent_harness_subtitle), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
             HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line); SectionLabel("代码工作区 (${state.activeWorkspaceName})")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val names = (listOf(state.activeWorkspaceName) + state.workspaces.map { it.name }).distinct()

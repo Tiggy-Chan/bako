@@ -1,7 +1,10 @@
 package com.tiggy.bako.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -17,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiggy.bako.LlmViewModel
 import com.tiggy.bako.R
 import com.tiggy.bako.agent.*
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 /**
@@ -30,12 +34,9 @@ import java.util.UUID
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(shape = RoundedCornerShape(14.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(tr(R.string.agent_harness_title), color = OmniColors.Ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(tr(R.string.agent_harness_subtitle), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Switch(checked = llmState.agentModeEnabled, onCheckedChange = llmViewModel::setAgentModeEnabled)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(tr(R.string.agent_harness_title), color = OmniColors.Ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(tr(R.string.agent_harness_subtitle), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
                 }
                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                 val fullToolList = OmniAgentTools.allToolSpecs(includeWorkspace = true, includeAppControl = true)
@@ -158,9 +159,42 @@ import java.util.UUID
 }
 
 @Composable private fun ExternalProviderEditorSheet(initial: ExternalLlmProfile, hasExistingKey: Boolean, onSave: (ExternalLlmProfile, String?) -> String?, onDismiss: () -> Unit) {
-    var name by remember(initial.id) { mutableStateOf(initial.name) }; var protocol by remember(initial.id) { mutableStateOf(initial.protocol) }
-    var baseUrl by remember(initial.id) { mutableStateOf(initial.baseUrl) }; var modelName by remember(initial.id) { mutableStateOf(initial.modelName) }
-    var apiKey by remember(initial.id) { mutableStateOf("") }; var error by remember(initial.id) { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var name by remember(initial.id) { mutableStateOf(initial.name) }
+    var protocol by remember(initial.id) { mutableStateOf(initial.protocol) }
+    var baseUrl by remember(initial.id) { mutableStateOf(initial.baseUrl) }
+    var modelName by remember(initial.id) { mutableStateOf(initial.modelName) }
+    var apiKey by remember(initial.id) { mutableStateOf("") }
+    var error by remember(initial.id) { mutableStateOf<String?>(null) }
+    var fetchedModels by remember(initial.id) { mutableStateOf<List<String>>(emptyList()) }
+    var modelQuery by remember(initial.id) { mutableStateOf("") }
+    var fetchingModels by remember(initial.id) { mutableStateOf(false) }
+    var fetchInfo by remember(initial.id) { mutableStateOf<String?>(null) }
+
+    fun fetchModelsNow() {
+        val effectiveKey = apiKey.trim().ifBlank { if (hasExistingKey) EncryptedSecretStore.getSecret(context, initial.id) else "" }
+        if (baseUrl.trim().isBlank()) { error = "请先填写 Base URL"; return }
+        if (effectiveKey.isBlank()) { error = "请先填写 API Key 再拉取模型列表"; return }
+        scope.launch {
+            fetchingModels = true; error = null; fetchInfo = null
+            runCatching { ExternalLlmClient.fetchAvailableModels(protocol, baseUrl.trim(), effectiveKey) }
+                .onSuccess { list ->
+                    fetchedModels = list
+                    if (list.isEmpty()) {
+                        fetchInfo = "接口未返回可用模型，可手动填写模型名称"
+                    } else {
+                        fetchInfo = "已获取 ${list.size} 个模型，点击即可选择"
+                        if (modelName.isBlank()) modelName = list.first()
+                    }
+                }
+                .onFailure { err ->
+                    error = err.message ?: "获取模型列表失败"
+                }
+            fetchingModels = false
+        }
+    }
+
     OmniSheet(title = tr(R.string.agent_provider_sheet_title), onDismiss = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OmniTabs(
@@ -168,7 +202,7 @@ import java.util.UUID
                 selected = protocol,
                 label = { when (it) { ExternalApiProtocol.Anthropic -> "Claude"; ExternalApiProtocol.OpenAiCompatible -> "OpenAI"; ExternalApiProtocol.Gemini -> "Gemini" } },
                 onSelect = { next ->
-                    protocol = next
+                    protocol = next; fetchedModels = emptyList(); fetchInfo = null
                     if (baseUrl.isBlank() || baseUrl.contains("anthropic") || baseUrl.contains("openai") || baseUrl.contains("googleapis")) {
                         baseUrl = when (next) {
                             ExternalApiProtocol.Anthropic -> "https://api.anthropic.com/v1"; ExternalApiProtocol.OpenAiCompatible -> "https://api.openai.com/v1"
@@ -177,17 +211,90 @@ import java.util.UUID
                     }
                 }
             )
-            OmniTextField(value = name, onValueChange = { name = it.take(48); error = null }, label = tr(R.string.agent_provider_name), placeholder = "Anthropic Claude", modifier = Modifier.fillMaxWidth())
+            OmniTextField(value = name, onValueChange = { name = it.take(48); error = null }, label = tr(R.string.agent_provider_name), placeholder = "DeepSeek / OpenAI / 中转站", modifier = Modifier.fillMaxWidth())
             OmniTextField(value = baseUrl, onValueChange = { baseUrl = it.take(240); error = null }, label = tr(R.string.agent_provider_base_url),
-                placeholder = "https://api.anthropic.com/v1", modifier = Modifier.fillMaxWidth())
-            OmniTextField(value = modelName, onValueChange = { modelName = it.take(120); error = null }, label = tr(R.string.agent_provider_model), placeholder = "claude-sonnet-4-5", modifier = Modifier.fillMaxWidth())
+                placeholder = "https://api.deepseek.com/v1", modifier = Modifier.fillMaxWidth())
             OmniTextField(value = apiKey, onValueChange = { apiKey = it.take(256); error = null }, label = tr(R.string.agent_provider_api_key),
                 placeholder = if (hasExistingKey) tr(R.string.agent_provider_key_keep_hint) else "sk-...", modifier = Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OmniTextField(
+                    value = modelName,
+                    onValueChange = { modelName = it.take(120); error = null },
+                    label = tr(R.string.agent_provider_model),
+                    placeholder = "deepseek-chat / deepseek-reasoner",
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(
+                    onClick = { fetchModelsNow() },
+                    enabled = !fetchingModels,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier.padding(top = 6.dp).height(46.dp)
+                ) {
+                    if (fetchingModels) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = OmniColors.Accent)
+                    } else {
+                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("获取模型", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+            fetchInfo?.let { Text(it, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall) }
+            if (fetchedModels.isNotEmpty()) {
+                val filtered = remember(fetchedModels, modelQuery) {
+                    val q = modelQuery.trim()
+                    if (q.isEmpty()) fetchedModels else fetchedModels.filter { it.contains(q, ignoreCase = true) }
+                }
+                if (fetchedModels.size > 6) {
+                    OmniTextField(
+                        value = modelQuery,
+                        onValueChange = { modelQuery = it.take(64) },
+                        label = "筛选模型 (${filtered.size}/${fetchedModels.size})",
+                        placeholder = "输入关键字如 deepseek / claude / gpt…",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = OmniColors.Field,
+                    border = BorderStroke(0.5.dp, OmniColors.Line),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)
+                ) {
+                    LazyColumn(Modifier.fillMaxWidth()) {
+                        items(filtered, key = { it }) { id ->
+                            val isSelected = modelName.equals(id, ignoreCase = false)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { modelName = id; error = null }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = id,
+                                    color = if (isSelected) OmniColors.Accent else OmniColors.Ink,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isSelected) {
+                                    Icon(Icons.Outlined.Check, contentDescription = null, tint = OmniColors.Accent, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line.copy(alpha = 0.6f))
+                        }
+                    }
+                }
+            }
             error?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) }
             Button(
                 onClick = {
                     val keyToSave = apiKey.trim().takeIf { it.isNotEmpty() }
-                    val err = onSave(initial.copy(name = name.trim(), protocol = protocol, baseUrl = baseUrl.trim(), modelName = modelName.trim(), enabled = true), keyToSave); error = err
+                    val cleanUrl = ExternalLlmClient.normalizeBaseUrl(protocol, baseUrl.trim())
+                    val err = onSave(initial.copy(name = name.trim(), protocol = protocol, baseUrl = cleanUrl, modelName = modelName.trim(), enabled = true), keyToSave); error = err
                 },
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent),

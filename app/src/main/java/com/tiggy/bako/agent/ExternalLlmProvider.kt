@@ -67,8 +67,10 @@ object ExternalProviderRepository {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().apply { if (id.isNullOrBlank()) remove(KEY_ACTIVE_ID) else putString(KEY_ACTIVE_ID, id) }
             .apply()
     }
-    fun isAgentModeEnabled(context: Context): Boolean = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_AGENT_ENABLED, true)
-    fun setAgentModeEnabled(context: Context, enabled: Boolean) { context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_AGENT_ENABLED, enabled).apply() }
+    fun isAgentModeEnabled(context: Context): Boolean = true
+    fun setAgentModeEnabled(context: Context, enabled: Boolean) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_AGENT_ENABLED, true).apply()
+    }
 }
 
 data class AgentBrainTurnMessage(
@@ -91,6 +93,79 @@ data class AgentBrainTurnResult(val text: String, val toolCalls: List<ParsedTool
  * coalesced tool_result handling for Bako's on-device Code + Multimodal Agent Harness.
  */
 object ExternalLlmClient {
+    suspend fun fetchAvailableModels(protocol: ExternalApiProtocol, baseUrl: String, apiKey: String): List<String> = withContext(Dispatchers.IO) {
+        val cleanKey = apiKey.trim()
+        require(cleanKey.isNotBlank()) { "请先填写 API Key" }
+        val normalized = normalizeBaseUrl(protocol, baseUrl)
+        require(normalized.startsWith("https://", ignoreCase = true)) { "为保护 API 密钥与隐私，外部模型地址必须使用 https://" }
+        when (protocol) {
+            ExternalApiProtocol.OpenAiCompatible -> {
+                val headers = mapOf("Authorization" to "Bearer $cleanKey")
+                val resp = try {
+                    getHttpsJson("$normalized/models", headers)
+                } catch (firstErr: Throwable) {
+                    val alt = if (!normalized.endsWith("/v1", ignoreCase = true)) "$normalized/v1/models" else null
+                    if (alt != null) getHttpsJson(alt, headers) else throw firstErr
+                }
+                parseModelIdsFromOpenAiOrAnthropic(resp)
+            }
+            ExternalApiProtocol.Anthropic -> {
+                val headers = mapOf("x-api-key" to cleanKey, "anthropic-version" to "2023-06-01")
+                parseModelIdsFromOpenAiOrAnthropic(getHttpsJson("$normalized/models", headers))
+            }
+            ExternalApiProtocol.Gemini -> {
+                val resp = getHttpsJson("$normalized/models", mapOf("x-goog-api-key" to cleanKey))
+                val arr = resp.optJSONArray("models") ?: JSONArray()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val m = arr.optJSONObject(i) ?: continue
+                        val methods = m.optJSONArray("supportedGenerationMethods")
+                        val supportsGen = methods == null || (0 until methods.length()).any { methods.optString(it) == "generateContent" }
+                        if (!supportsGen) continue
+                        val id = m.optString("name").removePrefix("models/").trim()
+                        if (id.isNotEmpty()) add(id)
+                    }
+                }.distinct().sorted()
+            }
+        }
+    }
+
+    internal fun normalizeBaseUrl(protocol: ExternalApiProtocol, rawBaseUrl: String): String {
+        var u = rawBaseUrl.trim().trimEnd('/')
+        if (u.isEmpty()) return u
+        // Strip accidentally pasted leaf endpoints so we never double-append `/chat/completions` or `/messages`.
+        val stripSuffixes = listOf("/chat/completions", "/completions", "/messages", "/models")
+        for (suf in stripSuffixes) {
+            if (u.endsWith(suf, ignoreCase = true)) {
+                u = u.substring(0, u.length - suf.length).trimEnd('/')
+                break
+            }
+        }
+        val parsedPath = runCatching { URL(u).path.orEmpty().trim('/') }.getOrDefault("")
+        if (parsedPath.isEmpty()) {
+            u = when (protocol) {
+                ExternalApiProtocol.OpenAiCompatible, ExternalApiProtocol.Anthropic -> "$u/v1"
+                ExternalApiProtocol.Gemini -> "$u/v1beta"
+            }
+        }
+        return u
+    }
+
+    internal fun parseModelIdsFromOpenAiOrAnthropic(resp: JSONObject): List<String> {
+        val arr = resp.optJSONArray("data") ?: resp.optJSONArray("models") ?: JSONArray()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val item = arr.opt(i)
+                val id = when (item) {
+                    is JSONObject -> item.optString("id").ifBlank { item.optString("name") }.trim()
+                    is String -> item.trim()
+                    else -> ""
+                }
+                if (id.isNotEmpty()) add(id)
+            }
+        }.distinct().sorted()
+    }
+
     suspend fun completeTurn(profile: ExternalLlmProfile, apiKey: String, systemPrompt: String, history: List<AgentBrainTurnMessage>, tools: List<ParsedToolSpec>, maxTokens: Int = 2048, temperature: Float = 0.5f,
         reasoningEffort: ReasoningEffort = ReasoningEffort.Off, onTextDelta: (String) -> Unit = {}, onReasoningDelta: (String) -> Unit = {}, stream: Boolean = true): AgentBrainTurnResult = withContext(Dispatchers.IO) {
         profile.validate(); require(apiKey.isNotBlank()) { "请先为 ${profile.name} 配置加密 API Key" }
@@ -181,8 +256,14 @@ object ExternalLlmClient {
                 }
             }
         }
-        val lowerModel = profile.modelName.lowercase(Locale.US); val isOpenAiReasoningSeries = lowerModel.startsWith("o1") || lowerModel.startsWith("o3") || lowerModel.startsWith("o4") || lowerModel.startsWith("gpt-5")
-        val clampedMax = maxTokens.coerceIn(128, 32768); val payload = JSONObject().put("model", profile.modelName).put("messages", messagesArr).put("stream", stream)
+        val lowerModel = profile.modelName.lowercase(Locale.US)
+        val isOpenAiReasoningSeries = lowerModel.startsWith("o1") || lowerModel.startsWith("o3") || lowerModel.startsWith("o4") || lowerModel.startsWith("gpt-5")
+        val isDeepSeek = lowerModel.contains("deepseek")
+        val isDeepSeekReasoner = lowerModel.contains("deepseek-reasoner") || lowerModel.contains("deepseek-r1")
+        val acceptsReasoningEffort = isOpenAiReasoningSeries || lowerModel.contains("gpt-oss") || lowerModel.contains("grok-3") || lowerModel.contains("grok-4")
+        val maxLimit = if (isDeepSeek && !isDeepSeekReasoner) 8192 else 32768
+        val clampedMax = maxTokens.coerceIn(128, maxLimit)
+        val payload = JSONObject().put("model", profile.modelName).put("messages", messagesArr).put("stream", stream)
         if (stream) { payload.put("stream_options", JSONObject().put("include_usage", true)) }
         if (isOpenAiReasoningSeries) {
             payload.put("max_completion_tokens", clampedMax)
@@ -191,8 +272,14 @@ object ExternalLlmClient {
                 payload.put("reasoning_effort", effortWire)
             }
         } else {
-            payload.put("max_tokens", clampedMax); payload.put("temperature", temperature.toDouble())
-            if (reasoningEffort.isEnabled) { payload.put("reasoning_effort", reasoningEffort.apiValue) }
+            payload.put("max_tokens", clampedMax)
+            if (!isDeepSeekReasoner) {
+                payload.put("temperature", temperature.toDouble())
+            }
+            if (reasoningEffort.isEnabled && acceptsReasoningEffort) {
+                val effortWire = when (reasoningEffort) { ReasoningEffort.Low -> "low"; ReasoningEffort.Medium -> "medium"; ReasoningEffort.High, ReasoningEffort.XHigh -> "high"; ReasoningEffort.Off -> "low" }
+                payload.put("reasoning_effort", effortWire)
+            }
         }
         if (tools.isNotEmpty()) {
             payload.put("tools", JSONArray().apply {
@@ -334,7 +421,8 @@ object ExternalLlmClient {
     }
     private suspend fun callAnthropic(profile: ExternalLlmProfile, apiKey: String, systemPrompt: String, history: List<AgentBrainTurnMessage>, tools: List<ParsedToolSpec>, maxTokens: Int, temperature: Float,
         reasoningEffort: ReasoningEffort, onTextDelta: (String) -> Unit, onReasoningDelta: (String) -> Unit, stream: Boolean): AgentBrainTurnResult {
-        val payload = buildAnthropicPayload(profile, systemPrompt, history, tools, maxTokens, temperature, reasoningEffort, stream); val url = "${profile.baseUrl.trimEnd('/')}/messages"
+        val payload = buildAnthropicPayload(profile, systemPrompt, history, tools, maxTokens, temperature, reasoningEffort, stream)
+        val url = "${normalizeBaseUrl(ExternalApiProtocol.Anthropic, profile.baseUrl)}/messages"
         val headers = mapOf("x-api-key" to apiKey, "anthropic-version" to "2023-06-01")
         return postHttpsStreamOrJson(url = url, headers = headers, body = payload, expectStream = stream,
             parseSse = { reader -> parseAnthropicSse(reader, onTextDelta, onReasoningDelta) }, parseJson = { resp -> parseAnthropicJson(resp, onTextDelta, onReasoningDelta) })
@@ -368,9 +456,26 @@ object ExternalLlmClient {
     }
     private suspend fun callOpenAi(profile: ExternalLlmProfile, apiKey: String, systemPrompt: String, history: List<AgentBrainTurnMessage>, tools: List<ParsedToolSpec>, maxTokens: Int, temperature: Float,
         reasoningEffort: ReasoningEffort, onTextDelta: (String) -> Unit, onReasoningDelta: (String) -> Unit, stream: Boolean): AgentBrainTurnResult {
-        val payload = buildOpenAiPayload(profile, systemPrompt, history, tools, maxTokens, temperature, reasoningEffort, stream); val url = "${profile.baseUrl.trimEnd('/')}/chat/completions"
-        return postHttpsStreamOrJson(url = url, headers = mapOf("Authorization" to "Bearer $apiKey"), body = payload, expectStream = stream,
-            parseSse = { reader -> parseOpenAiSse(reader, onTextDelta, onReasoningDelta) }, parseJson = { resp -> parseOpenAiJson(resp, onTextDelta, onReasoningDelta) })
+        val payload = buildOpenAiPayload(profile, systemPrompt, history, tools, maxTokens, temperature, reasoningEffort, stream)
+        val base = normalizeBaseUrl(ExternalApiProtocol.OpenAiCompatible, profile.baseUrl)
+        val url = "$base/chat/completions"
+        val headers = mapOf("Authorization" to "Bearer $apiKey")
+        return try {
+            postHttpsStreamOrJson(url = url, headers = headers, body = payload, expectStream = stream,
+                parseSse = { reader -> parseOpenAiSse(reader, onTextDelta, onReasoningDelta) }, parseJson = { resp -> parseOpenAiJson(resp, onTextDelta, onReasoningDelta) })
+        } catch (err: IOException) {
+            val msg = err.message.orEmpty()
+            // Auto-recover from strict OpenAI-compatible relays rejecting optional params (reasoning_effort, stream_options, temperature, max_tokens).
+            if (msg.contains("HTTP 400") && (payload.has("reasoning_effort") || payload.has("stream_options") || payload.has("temperature"))) {
+                val compat = JSONObject(payload.toString())
+                compat.remove("reasoning_effort")
+                compat.remove("stream_options")
+                if (msg.contains("temperature", ignoreCase = true)) compat.remove("temperature")
+                if (msg.contains("max_tokens", ignoreCase = true) && compat.optInt("max_tokens", 0) > 4096) compat.put("max_tokens", 4096)
+                postHttpsStreamOrJson(url = url, headers = headers, body = compat, expectStream = stream,
+                    parseSse = { reader -> parseOpenAiSse(reader, onTextDelta, onReasoningDelta) }, parseJson = { resp -> parseOpenAiJson(resp, onTextDelta, onReasoningDelta) })
+            } else throw err
+        }
     }
     private fun parseOpenAiJson(resp: JSONObject, onTextDelta: (String) -> Unit, onReasoningDelta: (String) -> Unit): AgentBrainTurnResult {
         val choice = resp.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message") ?: throw IOException("外部 OpenAI API 返回格式异常")
@@ -398,9 +503,10 @@ object ExternalLlmClient {
     private suspend fun callGemini(profile: ExternalLlmProfile, apiKey: String, systemPrompt: String, history: List<AgentBrainTurnMessage>, tools: List<ParsedToolSpec>, maxTokens: Int, temperature: Float,
         reasoningEffort: ReasoningEffort, onTextDelta: (String) -> Unit, onReasoningDelta: (String) -> Unit, stream: Boolean): AgentBrainTurnResult {
         val payload = buildGeminiPayload(systemPrompt, history, tools, maxTokens, temperature, reasoningEffort)
+        val base = normalizeBaseUrl(ExternalApiProtocol.Gemini, profile.baseUrl)
         val url = if (stream) {
-            "${profile.baseUrl.trimEnd('/')}/models/${profile.modelName}:streamGenerateContent?alt=sse"
-        } else { "${profile.baseUrl.trimEnd('/')}/models/${profile.modelName}:generateContent" }
+            "$base/models/${profile.modelName}:streamGenerateContent?alt=sse"
+        } else { "$base/models/${profile.modelName}:generateContent" }
         return postHttpsStreamOrJson(url = url, headers = mapOf("x-goog-api-key" to apiKey), body = payload, expectStream = stream,
             parseSse = { reader -> parseGeminiSse(reader, onTextDelta, onReasoningDelta) }, parseJson = { resp -> parseGeminiJson(resp, onTextDelta, onReasoningDelta) })
     }
@@ -436,7 +542,36 @@ object ExternalLlmClient {
             val contentType = conn.contentType.orEmpty().lowercase(Locale.US)
             if (expectStream && contentType.contains("text/event-stream")) {
                 BufferedReader(InputStreamReader(conn.inputStream, StandardCharsets.UTF_8)).use(parseSse)
-            } else { val text = conn.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }; parseJson(JSONObject(text)) }
+            } else {
+                val text = conn.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }.trim()
+                if (contentType.contains("text/html") || text.startsWith("<!doctype", ignoreCase = true) || text.startsWith("<html", ignoreCase = true)) {
+                    throw IOException("接口返回了网页而非 JSON（$url），请检查 Base URL 是否需要包含 /v1")
+                }
+                parseJson(JSONObject(text))
+            }
+        } finally {
+            cancelHandle?.dispose()
+            conn.disconnect()
+        }
+    }
+    private suspend fun getHttpsJson(url: String, headers: Map<String, String>): JSONObject {
+        require(url.startsWith("https://", ignoreCase = true)) { "Refusing non-HTTPS external API request" }
+        val conn = (URL(url).openConnection() as? HttpsURLConnection) ?: throw IOException("仅支持 HTTPS 连接")
+        conn.requestMethod = "GET"; conn.connectTimeout = 15_000; conn.readTimeout = 30_000
+        conn.setRequestProperty("Accept", "application/json"); headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { runCatching { conn.disconnect() } }
+        return try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val errText = conn.errorStream?.use { it.readBytes().toString(StandardCharsets.UTF_8) }.orEmpty()
+                throw IOException("获取模型列表失败 (HTTP $code): ${errText.take(200)}")
+            }
+            val contentType = conn.contentType.orEmpty().lowercase(Locale.US)
+            val text = conn.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }.trim()
+            if (contentType.contains("text/html") || text.startsWith("<!doctype", ignoreCase = true) || text.startsWith("<html", ignoreCase = true)) {
+                throw IOException("地址返回了网页而非模型列表（$url），请检查 Base URL（通常以 /v1 结尾）")
+            }
+            JSONObject(text)
         } finally {
             cancelHandle?.dispose()
             conn.disconnect()

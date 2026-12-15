@@ -127,13 +127,16 @@ class OmniAgentHarnessTest {
     fun localBrainOrchestratesLocalImageToolAndAttachesArtifact() = runBlocking {
         val dir = Files.createTempDirectory("agent-local-test").toFile()
         try {
-            val harness = OmniAgentHarness(StubBackend(dir))
+            val stub = StubBackend(dir)
+            val harness = OmniAgentHarness(stub)
             val res = harness.run(
                 brain = AgentBrain.LocalModel("inkling2-mini"),
                 systemPrompt = "Test",
                 conversationTurns = listOf("user" to "画一张日出湖泊")
             )
-            assertEquals("图片已在手机本地生成完成！", res.finalText)
+            // Single-deliverable local media request delivers the artifact directly without wasting a 2nd LLM round.
+            assertEquals(1, stub.chatTurn)
+            assertEquals("", res.finalText)
             assertEquals(1, res.traces.size)
             assertEquals("generate_image", res.traces.single().toolName)
             assertEquals("success", res.traces.single().status)
@@ -142,6 +145,34 @@ class OmniAgentHarnessTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun localBrainContinuesSecondRoundWhenChainedMediaTaskRequested() = runBlocking {
+        val dir = Files.createTempDirectory("agent-local-chain-test").toFile()
+        try {
+            val stub = StubBackend(dir)
+            val harness = OmniAgentHarness(stub)
+            val res = harness.run(
+                brain = AgentBrain.LocalModel("inkling2-mini"),
+                systemPrompt = "Test",
+                conversationTurns = listOf("user" to "画一张日出湖泊然后再总结亮点")
+            )
+            assertEquals(2, stub.chatTurn)
+            assertEquals("图片已在手机本地生成完成！", res.finalText)
+            assertEquals(1, res.artifacts.size)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun sanitizeStreamingProseStripsAllToolCallAndBareFunctionMarkers() {
+        assertEquals("马上处理", OmniAgentHarness.sanitizeStreamingProse("马上处理\n<tool_call><function=generate_image>"))
+        assertEquals("马上处理", OmniAgentHarness.sanitizeStreamingProse("马上处理 <tool_cal"))
+        assertEquals("马上处理", OmniAgentHarness.sanitizeStreamingProse("马上处理\nfunction=generate_image><parameter=prompt>cat"))
+        assertEquals("", OmniAgentHarness.sanitizeStreamingProse("functio"))
+        assertEquals("正常文本", OmniAgentHarness.sanitizeStreamingProse("正常文本"))
     }
 
     @Test

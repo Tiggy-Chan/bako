@@ -140,6 +140,26 @@ object GgufHeaderParser {
             arch == "qwen3" || name.contains("qwen3") -> 40_960
             else -> null
         }
+        val archFallbackOptions: List<ModelEffortOption> = when {
+            arch == "qwen4exp" || arch.startsWith("qwen4") || name.contains("qwen4") -> listOf(
+                ModelEffortOption(ReasoningEffort.Off, "off"),
+                ModelEffortOption(ReasoningEffort.Low, "low"),
+                ModelEffortOption(ReasoningEffort.High, "high"),
+                ModelEffortOption(ReasoningEffort.XHigh, "xhigh")
+            )
+            arch.startsWith("inkling2") || name.contains("inkling2") || name.contains("inkling-2") -> listOf(
+                ModelEffortOption(ReasoningEffort.Off, "off"),
+                ModelEffortOption(ReasoningEffort.Low, "low"),
+                ModelEffortOption(ReasoningEffort.Medium, "medium"),
+                ModelEffortOption(ReasoningEffort.High, "high"),
+                ModelEffortOption(ReasoningEffort.XHigh, "xhigh")
+            )
+            arch == "nanbeige" || name.contains("nanbeige") || arch.startsWith("qwen3") || name.contains("qwen3") || name.contains("deepseek-r1") || name.contains("qwq") -> listOf(
+                ModelEffortOption(ReasoningEffort.Off, "off"),
+                ModelEffortOption(ReasoningEffort.High, "on")
+            )
+            else -> listOf(ModelEffortOption(ReasoningEffort.Off, "off"))
+        }
         val options: List<ModelEffortOption> = if (tpl.isNotBlank()) {
             val hasEffortParam = tplLower.contains("reasoning_effort") || tplLower.contains("effort_map") || tplLower.contains("thinking_effort")
             if (hasEffortParam) {
@@ -154,17 +174,12 @@ object GgufHeaderParser {
                 tplLower.contains("enable_thinking") || tplLower.contains("<think>") || tplLower.contains("<|thought|>") || tplLower.contains("<|content_thinking|>")
             ) {
                 listOf(ModelEffortOption(ReasoningEffort.Off, "off"), ModelEffortOption(ReasoningEffort.High, "on"))
-            } else { listOf(ModelEffortOption(ReasoningEffort.Off, "off")) }
-        } else {
-            when {
-                arch == "qwen4exp" || arch.startsWith("qwen4") || name.contains("qwen4") -> listOf(ModelEffortOption(ReasoningEffort.Off, "off"),
-                    ModelEffortOption(ReasoningEffort.Low, "low"), ModelEffortOption(ReasoningEffort.High, "high"), ModelEffortOption(ReasoningEffort.XHigh, "xhigh"))
-                arch.startsWith("inkling2") || name.contains("inkling2") || name.contains("inkling-2") -> listOf(ModelEffortOption(ReasoningEffort.Off, "off"),
-                    ModelEffortOption(ReasoningEffort.Low, "low"), ModelEffortOption(ReasoningEffort.Medium, "medium"), ModelEffortOption(ReasoningEffort.High, "high"), ModelEffortOption(ReasoningEffort.XHigh, "xhigh"))
-                arch == "nanbeige" || name.contains("nanbeige") || arch.startsWith("qwen3") || name.contains("qwen3") || name.contains("deepseek-r1") || name.contains("qwq") -> listOf(ModelEffortOption(ReasoningEffort.Off, "off"),
-                    ModelEffortOption(ReasoningEffort.High, "on"))
-                else -> listOf(ModelEffortOption(ReasoningEffort.Off, "off"))
+            } else {
+                // Never downgrade known thinking architectures to OFF_ONLY just because a custom Jinja template omits literal `<think>`.
+                archFallbackOptions
             }
+        } else {
+            archFallbackOptions
         }
         return ModelCapabilityProfile(nativeContextLength = resolvedCtx, effortOptions = options, architecture = arch.ifBlank { null })
     }
