@@ -7,6 +7,8 @@ import com.tiggy.bako.engine.GgufComputeBackend
 import com.tiggy.bako.engine.KvCachePrecision
 import com.tiggy.bako.engine.LocalLlamaChatEngine
 import com.tiggy.bako.engine.ThermalPowerProfile
+import com.tiggy.bako.gui.FlavorGuiBridge
+import com.tiggy.bako.gui.GuiAction
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
@@ -22,6 +24,12 @@ interface AgentAppController {
     fun listDownloadableModels(): String
     fun startModelDownload(modelId: String): AgentToolOutcome
     fun prepareDiagnosticsReport(errorSummary: String, category: String): AgentToolOutcome
+    suspend fun invokeRemoteCodingTask(prompt: String, cwd: String): AgentToolOutcome =
+        AgentToolOutcome("Remote coding workstation bridge is not configured.", isError = true)
+    fun guiInspectScreen(maxNodes: Int = 70): AgentToolOutcome =
+        AgentToolOutcome("Phone GUI automation is not available in this build.", isError = true)
+    suspend fun guiPerformAction(action: GuiAction): AgentToolOutcome =
+        AgentToolOutcome("Phone GUI automation is not available in this build.", isError = true)
 }
 
 /**
@@ -242,6 +250,30 @@ class AndroidAgentAppController(
             append("\n").append(preview.markdownSummary.take(1800))
         }
         return AgentToolOutcome(observationText = obs, artifact = artifact)
+    }
+
+    override suspend fun invokeRemoteCodingTask(prompt: String, cwd: String): AgentToolOutcome {
+        val res = RemoteCodingBridge.invokeRemoteTask(appContext, instruction = prompt, cwdOverride = cwd)
+        return res.fold(
+            onSuccess = { out -> AgentToolOutcome(out.ifBlank { "远程编码任务已完成（无标准输出）。" }) },
+            onFailure = { err -> AgentToolOutcome(err.message ?: "远程编码任务执行失败", isError = true) }
+        )
+    }
+
+    override fun guiInspectScreen(maxNodes: Int): AgentToolOutcome {
+        val res = FlavorGuiBridge.captureScreen(maxNodes)
+        return res.fold(
+            onSuccess = { snap -> AgentToolOutcome(snap.toCompactJson()) },
+            onFailure = { err -> AgentToolOutcome(err.message ?: "读取当前屏幕节点失败", isError = true) }
+        )
+    }
+
+    override suspend fun guiPerformAction(action: GuiAction): AgentToolOutcome {
+        val res = FlavorGuiBridge.performAction(appContext, action)
+        return res.fold(
+            onSuccess = { msg -> AgentToolOutcome(msg) },
+            onFailure = { err -> AgentToolOutcome(err.message ?: "执行手机界面操作失败", isError = true) }
+        )
     }
 
     private fun formatMb(bytes: Long): String = when {

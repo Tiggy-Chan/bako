@@ -17,9 +17,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tiggy.bako.BuildConfig
 import com.tiggy.bako.LlmViewModel
 import com.tiggy.bako.R
 import com.tiggy.bako.agent.*
+import com.tiggy.bako.gui.FlavorGuiBridge
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -31,6 +33,9 @@ import java.util.UUID
 @Composable fun AgentSettingsContent(llmViewModel: LlmViewModel) {
     val context = LocalContext.current; val llmState by llmViewModel.state.collectAsStateWithLifecycle(); var editingProfile by remember { mutableStateOf<ExternalLlmProfile?>(null) }
     var editingMcp by remember { mutableStateOf<ExternalMcpServerConfig?>(null) }
+    var remoteCodingCfg by remember { mutableStateOf(RemoteCodingBridge.loadConfig(context)) }
+    var editingRemoteCoding by remember { mutableStateOf(false) }
+    var guiEnabled by remember { mutableStateOf(BuildConfig.ENABLE_GUI_AUTOMATION && FlavorGuiBridge.isServiceEnabled(context)) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(shape = RoundedCornerShape(14.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -120,6 +125,85 @@ import java.util.UUID
                 }
             }
         }
+        HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+        SectionLabel("远程编码工作站（dsh / codex / pi）")
+        Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(remoteCodingCfg.name.ifBlank { "工作站编码代理" }, color = OmniColors.Ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = if (remoteCodingCfg.enabled && remoteCodingCfg.endpointUrl.isNotBlank()) {
+                                "${remoteCodingCfg.protocol.uppercase()} · ${remoteCodingCfg.endpointUrl}"
+                            } else {
+                                "未连接 · 支持通过 HTTPS / 局域网 / Tailscale 桥接电脑端 dsh、codex 或 pi RPC"
+                            },
+                            color = OmniColors.Muted,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(onClick = { editingRemoteCoding = true }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.height(34.dp)) {
+                        Text(if (remoteCodingCfg.endpointUrl.isNotBlank()) "配置" else "连接", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+        if (BuildConfig.ENABLE_GUI_AUTOMATION) {
+            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+            SectionLabel("手机 GUI 操控（可选无障碍）")
+            Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (guiEnabled) "无障碍服务已就绪" else "无障碍服务未开启（默认关闭）",
+                                color = if (guiEnabled) OmniColors.Success else OmniColors.Ink,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "开启后 Agent 可在每次点击/输入前弹出人工确认并操控屏幕；密码框与支付/卸载界面自动脱敏拦截。",
+                                color = OmniColors.Muted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                FlavorGuiBridge.openAccessibilitySettings(context)
+                                guiEnabled = FlavorGuiBridge.isServiceEnabled(context)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text(if (guiEnabled) "系统无障碍设置" else "前往授权开启", style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = { guiEnabled = FlavorGuiBridge.isServiceEnabled(context) },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text("刷新状态", style = MaterialTheme.typography.labelMedium)
+                        }
+                        if (guiEnabled) {
+                            OutlinedButton(
+                                onClick = { FlavorGuiBridge.emergencyStop() },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Text("急停", color = OmniColors.Danger, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (llmState.discoveredSkills.isNotEmpty()) {
             HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line); SectionLabel("已加载 SKILL.md (${llmState.discoveredSkills.size})")
             llmState.discoveredSkills.forEach { sk ->
@@ -132,6 +216,20 @@ import java.util.UUID
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+    if (editingRemoteCoding) {
+        RemoteCodingBridgeSheet(
+            initial = remoteCodingCfg,
+            hasExistingToken = RemoteCodingBridge.hasToken(context),
+            onSave = { updated, token ->
+                runCatching {
+                    RemoteCodingBridge.saveConfig(context, updated, token)
+                    remoteCodingCfg = RemoteCodingBridge.loadConfig(context)
+                    editingRemoteCoding = false
+                }.exceptionOrNull()?.message
+            },
+            onDismiss = { editingRemoteCoding = false }
+        )
     }
     editingMcp?.let { initialMcp ->
         ExternalMcpEditorSheet(
@@ -319,6 +417,58 @@ import java.util.UUID
                 TextButton(onClick = onDismiss) { Text(tr(R.string.common_cancel)) }; Spacer(Modifier.width(8.dp))
                 Button(onClick = { val updated = initial.copy(name = name.trim(), url = url.trim(), enabled = true); error = onSave(updated, token.takeIf { it.isNotBlank() }) },
                     colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent)) {
+                    Text(tr(R.string.common_save))
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun RemoteCodingBridgeSheet(
+    initial: RemoteCodingBridgeConfig,
+    hasExistingToken: Boolean,
+    onSave: (RemoteCodingBridgeConfig, String?) -> String?,
+    onDismiss: () -> Unit
+) {
+    var enabled by remember { mutableStateOf(initial.enabled) }
+    var name by remember { mutableStateOf(initial.name) }
+    var endpointUrl by remember { mutableStateOf(initial.endpointUrl) }
+    var protocol by remember { mutableStateOf(initial.protocol) }
+    var defaultCwd by remember { mutableStateOf(initial.defaultCwd) }
+    var token by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    OmniSheet(title = "远程编码工作站桥接", onDismiss = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("启用远程编码工具（remote_coding_exec）", color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Switch(checked = enabled, onCheckedChange = { enabled = it })
+            }
+            OmniTabs(
+                items = listOf("jsonrpc", "mcp"),
+                selected = protocol,
+                label = { if (it == "mcp") "MCP HTTP" else "JSON-RPC (dsh/codex/pi)" },
+                onSelect = { protocol = it }
+            )
+            OmniTextField(value = name, onValueChange = { name = it.take(48) }, label = "工作站名称", placeholder = "Workstation Coding Agent", modifier = Modifier.fillMaxWidth())
+            OmniTextField(value = endpointUrl, onValueChange = { endpointUrl = it.take(256); error = null }, label = "服务地址（HTTPS / 局域网 / Tailscale）", placeholder = "http://100.x.y.z:8787/rpc", modifier = Modifier.fillMaxWidth())
+            OmniTextField(value = defaultCwd, onValueChange = { defaultCwd = it.take(200) }, label = "默认工作目录（可选）", placeholder = "~/projects/app", modifier = Modifier.fillMaxWidth())
+            OmniTextField(value = token, onValueChange = { token = it.take(256) }, label = "Bearer Token（Keystore 加密保存）", placeholder = if (hasExistingToken) "已加密保存，留空保持不变" else "可选认证令牌", modifier = Modifier.fillMaxWidth())
+            error?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text(tr(R.string.common_cancel)) }; Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        val updated = initial.copy(
+                            enabled = enabled,
+                            name = name.trim().ifBlank { "Workstation Coding Agent" },
+                            endpointUrl = endpointUrl.trim(),
+                            protocol = protocol,
+                            defaultCwd = defaultCwd.trim()
+                        )
+                        error = onSave(updated, token.takeIf { it.isNotBlank() })
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent)
+                ) {
                     Text(tr(R.string.common_save))
                 }
             }
