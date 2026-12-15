@@ -55,6 +55,7 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
     private var refPreviewPlayer: MediaPlayer? = null
     private val _state = MutableStateFlow(SpeechUiState(settings = loadSavedSettings(), savedProfiles = loadSavedProfiles()))
     val state: StateFlow<SpeechUiState> = _state.asStateFlow()
+    val liveSpeechAmplitude: StateFlow<Float> get() = engine.liveSpeechAmplitude
     private var synthesisJob: Job? = null
     private var modelActionJob: Job? = null
     init {
