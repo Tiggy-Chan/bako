@@ -1,0 +1,24 @@
+diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
+index 9a12391..eafeb1e 100644
+--- a/ggml/src/ggml-backend.cpp
++++ b/ggml/src/ggml-backend.cpp
+@@ -978,6 +978,19 @@ void ggml_backend_event_wait(ggml_backend_t backend, ggml_backend_event_t event)
+ static void ggml_backend_graph_optimize(ggml_backend_t backend, struct ggml_cgraph * cgraph, struct ggml_backend_graph_optimize_params * params) {
+     GGML_ASSERT(backend);
+     if (backend->iface.graph_optimize != NULL) {
++        // Guard against dry-run memory measurement graphs (e.g. stable-diffusion.cpp ComputeWorkspace::measure)
++        // that attach zero-sized placeholder buffers and sentinel pointers like (void*)1 to weight tensors.
++        for (int i = 0; i < cgraph->n_nodes; ++i) {
++            const struct ggml_tensor * n = cgraph->nodes[i];
++            if (n == NULL) continue;
++            for (int j = 0; j < GGML_MAX_SRC; ++j) {
++                const struct ggml_tensor * s = n->src[j];
++                if (s != NULL && s->data != NULL &&
++                    ((uintptr_t) s->data < 4096 || (s->buffer != NULL && ggml_backend_buffer_get_size(s->buffer) == 0))) {
++                    return;
++                }
++            }
++        }
+         backend->iface.graph_optimize(backend, cgraph, params);
+     }
+ }

@@ -50,8 +50,9 @@ class LocalSdImageEngine(private val context: Context, private val hubModels: In
         require(jobId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "任务 ID 无效" }; cancelRequested = false; currentCoroutineContext().ensureActive(); settings.validate()
         val model = hubModels.find(settings.modelId) ?: throw IOException("所选图像模型不存在，请重新下载")
         val modelFile = hubModels.entryFile(model); check(modelFile.isFile) { "模型文件缺失：${modelFile.name}" }; val arch = model.metadata["arch"]
-        val llmFile = hubModels.resolveCompanionByMeta(model, "llmCompanion"); val vaeFile = hubModels.resolveCompanionByMeta(model, "vaeCompanion")
-        if (arch in MODULAR_IMAGE_ARCHS) { check(llmFile != null && llmFile.isFile) { "缺少共享文本编码器组件，请在模型页重新下载 ${model.name}" }; check(vaeFile != null && vaeFile.isFile) { "缺少共享 VAE 解码器组件，请在模型页重新下载 ${model.name}" } }
+        val llmFile = hubModels.resolveCompanionByMeta(model, "llmCompanion"); val llmVisionFile = hubModels.resolveCompanionByMeta(model, "llmVisionCompanion")
+        val vaeFile = hubModels.resolveCompanionByMeta(model, "vaeCompanion"); val taeFile = hubModels.resolveCompanionByMeta(model, "taeCompanion")
+        if (arch in MODULAR_IMAGE_ARCHS) { check(llmFile != null && llmFile.isFile) { "缺少共享文本编码器组件，请在模型页重新下载 ${model.name}" }; check((vaeFile != null && vaeFile.isFile) || (taeFile != null && taeFile.isFile)) { "缺少共享 VAE/TAE 解码器组件，请在模型页重新下载 ${model.name}" } }
         check(NativeEngineBridge.isSdEngineAvailable(context)) { "本机图像推理库（libsd_jni.so）未安装" }; check(activeWorker == null) { "已有图像任务正在执行" }
         if (!outputDirectory.isDirectory && !outputDirectory.mkdirs()) throw IOException("无法创建输出目录")
         val hwRamGb = runCatching { com.tiggy.bako.data.DeviceHardwareProbe.read(context).totalRamGb }.getOrDefault(12.0)
@@ -69,12 +70,24 @@ class LocalSdImageEngine(private val context: Context, private val hubModels: In
             }
             if (settings.controlImageUri != null && controlNetFile != null) { controlImageFile = copyReferenceImage(settings.controlImageUri, "sd_ctrl_$jobId") }
             val effectiveVaeTiling = settings.vaeTiling || useDiskStreaming || (hwRamGb < 14.0 && maxOf(settings.width, settings.height) >= 768)
+            LocalLlamaChatEngine.configureHexagonSkels(context, "burst")
+            val canUseHexagonNpu = runCatching { LocalLlamaChatEngine.probeBackends().hasHexagonRuntime }.getOrDefault(false)
+            val effectiveDiskStreaming = useDiskStreaming || (canUseHexagonNpu && modelFile.length() > 2_650_000_000L)
+            val effectiveMaxVramGb = when {
+                canUseHexagonNpu && effectiveDiskStreaming -> 2.2f
+                effectiveDiskStreaming -> maxVramGb ?: computeDiskStreamBudgetGb(hwRamGb)
+                else -> null
+            }
             val options = SdCliGenericImageOptions(modelFile = modelFile, output = partialFile, prompt = settings.prompt, negativePrompt = settings.negativePrompt,
                 width = settings.width, height = settings.height, steps = settings.steps, seed = settings.seed, cfg = settings.cfg, threads = threads.coerceIn(2, 8),
-                useOpenCl = settings.useOpenCl, llmFile = llmFile, vaeFile = vaeFile, refImage = refImageFile, initImage = initImageFile, maskImage = maskImageFile,
+                useOpenCl = settings.useOpenCl && !canUseHexagonNpu, useHexagonNpu = canUseHexagonNpu, llmFile = llmFile, llmVisionFile = llmVisionFile, vaeFile = vaeFile, taeFile = taeFile,
+                sigmas = model.metadata["sigmas"]?.takeIf { it.isNotBlank() }, modelArgs = model.metadata["modelArgs"]?.takeIf { it.isNotBlank() },
+                refImage = refImageFile, initImage = initImageFile, maskImage = maskImageFile,
                 controlNetFile = controlNetFile, controlImage = controlImageFile, controlStrength = settings.controlStrength, cannyPreprocess = settings.cannyPreprocess,
-                strength = settings.strength, sampler = settings.sampler, vaeTiling = effectiveVaeTiling, flashAttn = settings.useOpenCl, diskStreaming = useDiskStreaming, maxVramGb = maxVramGb)
-            onUpdate(EngineUpdate(0f, "正在启动 ${model.name}", "${modelFile.name} · ${if (settings.useOpenCl) "OpenCL" else "CPU"} · ${settings.sampler} · ${settings.steps} 步"))
+                strength = settings.strength, sampler = settings.sampler, vaeTiling = effectiveVaeTiling, flashAttn = canUseHexagonNpu || settings.useOpenCl,
+                diskStreaming = effectiveDiskStreaming, maxVramGb = effectiveMaxVramGb)
+            val accelName = when { canUseHexagonNpu -> "Hexagon HTP0 NPU"; settings.useOpenCl -> "OpenCL"; else -> "CPU" }
+            onUpdate(EngineUpdate(0f, "正在启动 ${model.name}", "${modelFile.name} · $accelName · ${settings.sampler} · ${settings.steps} 步"))
             if (refImageFile != null || initImageFile != null) onUpdate(EngineUpdate(null, "已载入参考图"))
             activeWorker = worker
             if (cancelRequested) throw CancellationException("已取消图像生成")
@@ -90,10 +103,11 @@ class LocalSdImageEngine(private val context: Context, private val hubModels: In
             var (exitCode, outputTail) = runOnce(options)
             currentCoroutineContext().ensureActive()
             if (cancelRequested) throw CancellationException("已取消图像生成")
-            if ((exitCode != 0 || partialFile.length() < 128L) && settings.useOpenCl && !cancelRequested) {
+            if ((exitCode != 0 || partialFile.length() < 128L) && (canUseHexagonNpu || settings.useOpenCl) && !cancelRequested) {
                 partialFile.delete()
-                onUpdate(EngineUpdate(0.02f, "OpenCL 启动失败，自动回退 CPU 重试…", "切换 CPU 后端重试"))
-                val retry = runOnce(options.copy(useOpenCl = false, flashAttn = false))
+                val fb = if (canUseHexagonNpu) "Hexagon NPU 不可用，自动回退 CPU 重试…" else "OpenCL 启动失败，自动回退 CPU 重试…"
+                onUpdate(EngineUpdate(0.02f, fb, "切换 CPU 后端重试"))
+                val retry = runOnce(options.copy(useOpenCl = false, useHexagonNpu = false, flashAttn = false))
                 exitCode = retry.first; outputTail = retry.second
                 currentCoroutineContext().ensureActive()
                 if (cancelRequested) throw CancellationException("已取消图像生成")
@@ -158,5 +172,5 @@ class LocalSdImageEngine(private val context: Context, private val hubModels: In
             SdCliStage.Saving -> onUpdate(EngineUpdate(if (event.completed) 0.99f else 0.96f, "正在保存图像", if (event.completed) "推理完成$seconds" else "解码完成$seconds"))
         }
     }
-    private companion object { val ANSI = Regex("\u001B\\[[0-9;]*[A-Za-z]"); val MODULAR_IMAGE_ARCHS = setOf("z_image", "flux2_klein", "flux2_klein_9b", "flux3_klein", "ernie_image") }
+    private companion object { val ANSI = Regex("\u001B\\[[0-9;]*[A-Za-z]"); val MODULAR_IMAGE_ARCHS = setOf("z_image", "flux2_klein", "flux2_klein_9b", "flux3_klein", "ernie_image", "qwen_image_21") }
 }

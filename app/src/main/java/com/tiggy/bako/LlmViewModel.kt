@@ -32,17 +32,17 @@ data class ChatModelChoice(val id: String, val name: String, val backend: ChatEn
 data class LlmUsage(val promptTokens: Int, val generatedTokens: Int, val droppedMessages: Int, val prefillUs: Long, val decodeUs: Long)
 
 data class LlmUiState(val ready: Boolean = false, val conversations: List<LlmConversation> = emptyList(), val selectedId: String? = null, val drafts: Map<String, String> = emptyMap(),
-    val models: List<LlmModelStatus> = emptyList(), val chatModels: List<ChatModelChoice> = emptyList(), val maxNewTokens: Int = 1024, val contextTokens: Int = 4096, val threads: Int = 4,
+    val models: List<LlmModelStatus> = emptyList(), val chatModels: List<ChatModelChoice> = emptyList(), val maxNewTokens: Int = 2048, val contextTokens: Int = 8192, val threads: Int = 4,
     val thermalProfile: ThermalPowerProfile = ThermalPowerProfile.Balanced, val temperature: Float = 0.7f, val topP: Float = 0.9f, val repeatPenalty: Float = 1.1f,
-    val systemPrompt: String = LlmConversation.SYSTEM_PROMPT, val mnnUseOpenCl: Boolean = false, val ggufKvPrecision: KvCachePrecision = KvCachePrecision.Fp16,
+    val systemPrompt: String = LlmConversation.SYSTEM_PROMPT, val mnnUseOpenCl: Boolean = false, val ggufKvPrecision: KvCachePrecision = KvCachePrecision.Q8_0,
     val ggufBackend: GgufComputeBackend = GgufComputeBackend.Auto, val ggufCapabilities: GgufBackendCapabilities = GgufBackendCapabilities(), val loadedBackendLabel: String = "", val loadedEffectiveContext: Int = 0,
     val loadedTrainContext: Int = 0, val phase: LlmPhase = LlmPhase.Idle, val workingModelId: String? = null, val download: LlmDownloadProgress? = null, val usage: LlmUsage? = null, val loadedModelId: String? = null,
     val attachedDocument: ExtractedDocument? = null, val attachedImagePath: String? = null, val documentLoading: Boolean = false, val documentProgress: DocumentSummaryProgress? = null,
-    val selectedKnowledgeBaseId: String? = null, val selectedKnowledgeBaseName: String? = null, val showModels: Boolean = false, val showConversations: Boolean = false, val agentModeEnabled: Boolean = false,
+    val selectedKnowledgeBaseId: String? = null, val selectedKnowledgeBaseName: String? = null, val showModels: Boolean = false, val showConversations: Boolean = false, val agentModeEnabled: Boolean = true,
     val externalProviders: List<ExternalLlmProfile> = emptyList(), val activeExternalProviderId: String? = null, val activeWorkspaceName: String = AgentWorkspaceManager.DEFAULT_WORKSPACE,
     val workspaces: List<WorkspaceInfo> = emptyList(), val discoveredSkills: List<AgentSkillSummary> = emptyList(), val externalMcpServers: List<ExternalMcpServerConfig> = emptyList(),
     val pendingApproval: AgentApprovalRequest? = null, val queuedFollowUp: String? = null, val remoteChatReady: Boolean = false, val remoteChatSupportsVision: Boolean = false, val remotePeerName: String? = null,
-    val alert: String? = null, val error: String? = null) {
+    val alert: String? = null, val error: String? = null, val agentStatusMessage: String? = null) {
     val conversation: LlmConversation? get() = conversations.firstOrNull { it.id == selectedId }; val draft: String get() = drafts[selectedId].orEmpty()
     val busy: Boolean get() = phase != LlmPhase.Idle; val selectedModelChoice: ChatModelChoice? get() = chatModels.firstOrNull { it.id == conversation?.modelId }
     val activeExternalProvider: ExternalLlmProfile? get() = externalProviders.firstOrNull { it.id == activeExternalProviderId && it.enabled }
@@ -63,7 +63,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         temperature = prefs.getFloat("temperature", DEFAULT_TEMPERATURE).coerceIn(0f, 2f), topP = prefs.getFloat("topP", DEFAULT_TOP_P).coerceIn(0.1f, 1f),
         repeatPenalty = prefs.getFloat("repeatPenalty", DEFAULT_REPEAT_PENALTY).coerceIn(1f, 1.5f),
         systemPrompt = prefs.getString("systemPrompt", LlmConversation.SYSTEM_PROMPT) ?: LlmConversation.SYSTEM_PROMPT, mnnUseOpenCl = prefs.getBoolean("mnnUseOpenCl", false),
-        ggufKvPrecision = runCatching { KvCachePrecision.valueOf(prefs.getString("ggufKvPrecision", KvCachePrecision.Fp16.name).orEmpty()) }.getOrDefault(KvCachePrecision.Fp16),
+        ggufKvPrecision = runCatching { KvCachePrecision.valueOf(prefs.getString("ggufKvPrecision", KvCachePrecision.Q8_0.name).orEmpty()) }.getOrDefault(KvCachePrecision.Q8_0),
         ggufBackend = GgufComputeBackend.fromPref(raw = prefs.getString("ggufBackend", null), legacyGpuFlag = prefs.getBoolean("ggufUseVulkanGpu", false)),
         ggufCapabilities = GgufBackendCapabilities(), agentModeEnabled = ExternalProviderRepository.isAgentModeEnabled(application),
         externalProviders = ExternalProviderRepository.listProfiles(application), activeExternalProviderId = ExternalProviderRepository.activeProviderId(application)))
@@ -116,7 +116,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         }
         viewModelScope.launch(Dispatchers.IO) {
             LocalLlamaChatEngine.configureCacheDir(File(application.cacheDir, "llama-opencl-cache")); LocalLlamaChatEngine.configureKvCacheDir(File(application.cacheDir, "llama-kv-cache"))
-            val hexPowerMode = when (_state.value.thermalProfile) { ThermalPowerProfile.Eco -> "power_saver"; ThermalPowerProfile.Balanced -> "balanced"; ThermalPowerProfile.Performance -> "burst" }
+            val hexPowerMode = when (_state.value.thermalProfile) { ThermalPowerProfile.Eco -> "power_saver"; ThermalPowerProfile.Balanced -> "sustained_high_performance"; ThermalPowerProfile.Performance -> "burst" }
             LocalLlamaChatEngine.configureHexagonSkels(application, hexPowerMode); refreshAgentWorkbench(); val caps = LocalLlamaChatEngine.probeBackends()
             val shouldApplyAutoThreads = !prefs.contains("threads"); val tunedThreads = caps.recommendedThreads.coerceIn(2, 10)
             _state.update { current ->
@@ -132,9 +132,21 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             persistenceEnabled = !restoreFailed || recovered.isSuccess; val snapshot = restored.getOrElse { LlmChatSnapshot(emptyList(), null) }
             val (models, choices) = withContext(Dispatchers.IO) { buildModelLists() }; val preferredModel = choices.firstOrNull { it.ready }?.id ?: DEFAULT_MODEL
             val knownIds = choices.map { it.id }.toSet()
+            val needLegacyThinkingUpgrade = !prefs.getBoolean("migrated_default_max_thinking_v1", false)
             val conversations = snapshot.conversations
-                .map { conv -> if (conv.modelId in knownIds) conv else conv.copy(modelId = preferredModel) }
+                .map { conv ->
+                    val resolvedModel = if (conv.modelId in knownIds) conv.modelId else preferredModel
+                    val maxEff = choices.firstOrNull { it.id == resolvedModel }?.capabilities?.maxEffort ?: ReasoningEffort.XHigh
+                    if ((needLegacyThinkingUpgrade || conv.messages.isEmpty()) && !conv.reasoningEffort.isEnabled && maxEff.isEnabled) {
+                        conv.copy(modelId = resolvedModel, thinking = true, reasoningEffort = maxEff)
+                    } else {
+                        conv.copy(modelId = resolvedModel)
+                    }
+                }
                 .ifEmpty { listOf(newConversation(preferredModel)) }
+            if (needLegacyThinkingUpgrade) {
+                prefs.edit().putBoolean("migrated_default_max_thinking_v1", true).apply()
+            }
             _state.update {
                 it.copy(
                     ready = true,
@@ -245,7 +257,10 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         if (_state.value.busy) return
         val known = _state.value.chatModels.any { it.id == id } || hubRepository.find(id) != null
         if (!known) return
-        val convId = _state.value.selectedId ?: return; updateConversation(convId) { it.copy(modelId = id) }; _state.update { it.copy(error = null) }
+        val convId = _state.value.selectedId ?: return
+        val maxEffort = _state.value.chatModels.firstOrNull { it.id == id }?.capabilities?.maxEffort ?: ReasoningEffort.XHigh
+        updateConversation(convId) { it.copy(modelId = id, thinking = maxEffort.isEnabled, reasoningEffort = maxEffort) }
+        _state.update { it.copy(error = null) }
         if (_state.value.chatModels.none { it.id == id }) refreshModels()
     }
     fun setThinking(value: Boolean) { setReasoningEffort(ReasoningEffort.fromLegacy(value)) }
@@ -471,10 +486,15 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         }
         activeConversationId = conversation.id; activeMessageId = assistant.id; operation = viewModelScope.launch { generateForDocument(conversation.id, assistant.id, doc, action, question) }
     }
-    fun setAgentModeEnabled(enabled: Boolean) { ExternalProviderRepository.setAgentModeEnabled(getApplication(), enabled); _state.update { it.copy(agentModeEnabled = enabled) } }
+    fun setAgentModeEnabled(enabled: Boolean) { ExternalProviderRepository.setAgentModeEnabled(getApplication(), true); _state.update { it.copy(agentModeEnabled = true) } }
     fun selectExternalProvider(id: String?) {
         ExternalProviderRepository.setActiveProviderId(getApplication(), id); val enabled = if (!id.isNullOrBlank()) true else _state.value.agentModeEnabled
-        if (!id.isNullOrBlank()) ExternalProviderRepository.setAgentModeEnabled(getApplication(), true)
+        if (!id.isNullOrBlank()) {
+            ExternalProviderRepository.setAgentModeEnabled(getApplication(), true)
+            _state.value.selectedId?.let { convId ->
+                updateConversation(convId) { it.copy(thinking = true, reasoningEffort = ReasoningEffort.XHigh) }
+            }
+        }
         _state.update { it.copy(activeExternalProviderId = id, agentModeEnabled = enabled) }
     }
     fun refreshExternalProviders() {
@@ -622,12 +642,14 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             .dropLast(1).filter { it.status != LlmMessageStatus.Failed && it.content.isNotBlank() }
             .map { it.role to it.content }
         val systemPrompt = conv.effectiveSystemPrompt(snapshot.systemPrompt) + PetRepository.effectiveSystemPromptSuffix()
+        val activeCaps = snapshot.selectedModelChoice?.capabilities ?: ModelCapabilityProfile.BINARY_THINKING
+        val effectiveEffort = if (externalProvider != null) conv.reasoningEffort else activeCaps.normalize(conv.reasoningEffort)
         val brain: AgentBrain = if (externalProvider != null) {
-            AgentBrain.ExternalHttps(profile = externalProvider, apiKey = apiKey, maxTokens = snapshot.maxNewTokens.coerceAtLeast(2048), temperature = snapshot.temperature, reasoningEffort = conv.reasoningEffort)
+            AgentBrain.ExternalHttps(profile = externalProvider, apiKey = apiKey, maxTokens = snapshot.maxNewTokens.coerceAtLeast(2048), temperature = snapshot.temperature, reasoningEffort = effectiveEffort)
         } else {
             val effectiveModelId = if (remoteState.remoteHasModality("chat")) { remoteState.remoteModelsFor("chat").firstOrNull()?.id.orEmpty() } else { conv.modelId }
             AgentBrain.LocalModel(modelId = effectiveModelId, contextTokens = snapshot.contextTokens, maxTokens = snapshot.maxNewTokens, temperature = snapshot.temperature,
-                topP = snapshot.topP, thinking = conv.thinking, reasoningEffort = conv.reasoningEffort)
+                topP = snapshot.topP, thinking = effectiveEffort.isEnabled, reasoningEffort = effectiveEffort)
         }
         val wsMgr = AgentWorkspaceManager.get(ctx); val workspaceDir = withContext(Dispatchers.IO) { wsMgr.activeWorkspaceDir() }
         val sharedSkillsDir = File(wsMgr.workspacesBaseDir().parentFile ?: workspaceDir.parentFile, "skills")
@@ -638,40 +660,45 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         }
         val appController = AndroidAgentAppController(ctx) { syncSettingsFromPreferences(); refreshModels() }
         try {
-            val result = harness.run(
-                brain = brain,
-                systemPrompt = systemPrompt,
-                conversationTurns = turns,
-                attachedImagePath = attachedImage,
-                workspaceDir = workspaceDir,
-                skills = skills,
-                externalMcpTools = externalMcpTools,
-                appController = appController,
-                sessionKey = conversationId,
-                onTracesUpdated = { traces -> updateAgentMessage(conversationId, messageId, traces = traces) },
-                onArtifactsUpdated = { arts -> updateAgentMessage(conversationId, messageId, artifacts = arts) },
-                onStreamText = { text -> updateAgentMessage(conversationId, messageId, text = text) },
-                onStreamReasoning = { reasoning -> updateAgentMessage(conversationId, messageId, reasoning = reasoning) },
-                onTimelineUpdated = { timeline -> updateAgentMessage(conversationId, messageId, timeline = timeline) },
-                onApprovalRequired = { req ->
-                    val deferred = CompletableDeferred<Boolean>(); pendingApprovalDeferred = deferred; _state.update { it.copy(pendingApproval = req) }
-                    try {
-                        deferred.await()
-                    } finally {
-                        if (pendingApprovalDeferred === deferred) pendingApprovalDeferred = null
-                        _state.update { it.copy(pendingApproval = null) }
+            val result = withContext(Dispatchers.Default) {
+                harness.run(
+                    brain = brain,
+                    systemPrompt = systemPrompt,
+                    conversationTurns = turns,
+                    attachedImagePath = attachedImage,
+                    workspaceDir = workspaceDir,
+                    skills = skills,
+                    externalMcpTools = externalMcpTools,
+                    appController = appController,
+                    sessionKey = conversationId,
+                    onTracesUpdated = { traces -> updateAgentMessage(conversationId, messageId, traces = traces) },
+                    onArtifactsUpdated = { arts -> updateAgentMessage(conversationId, messageId, artifacts = arts) },
+                    onStreamText = { text -> updateAgentMessage(conversationId, messageId, text = text) },
+                    onStreamReasoning = { reasoning -> updateAgentMessage(conversationId, messageId, reasoning = reasoning) },
+                    onTimelineUpdated = { timeline -> updateAgentMessage(conversationId, messageId, timeline = timeline) },
+                    onStatusMessage = { msg -> _state.update { it.copy(agentStatusMessage = msg) } },
+                    onApprovalRequired = { req ->
+                        val deferred = CompletableDeferred<Boolean>(); pendingApprovalDeferred = deferred; _state.update { it.copy(pendingApproval = req) }
+                        try {
+                            deferred.await()
+                        } finally {
+                            if (pendingApprovalDeferred === deferred) pendingApprovalDeferred = null
+                            _state.update { it.copy(pendingApproval = null) }
+                        }
                     }
-                }
-            )
+                )
+            }
             updateAgentMessage(conversationId = conversationId, messageId = messageId, text = result.finalText, reasoning = result.reasoning.takeIf { it.isNotBlank() },
                 traces = result.traces, artifacts = result.artifacts, timeline = result.timeline, status = if (cancelRequested) LlmMessageStatus.Cancelled else LlmMessageStatus.Complete)
-            refreshAgentWorkbench(); _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null, usage = LlmUsage(result.totalInputTokens, result.totalOutputTokens, 0, 0L, 0L)) }
+            refreshAgentWorkbench(); _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null, agentStatusMessage = null, usage = LlmUsage(result.totalInputTokens, result.totalOutputTokens, 0, 0L, 0L)) }
         } catch (ce: CancellationException) {
-            updateAgentMessage(conversationId, messageId, status = LlmMessageStatus.Cancelled); _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null) }
+            updateAgentMessage(conversationId, messageId, status = LlmMessageStatus.Cancelled); _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null, agentStatusMessage = null) }
             throw ce
         } catch (err: Throwable) {
+            val errMsg = err.message ?: err.toString()
             updateAgentMessage(conversationId, messageId, status = LlmMessageStatus.Failed)
-            _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null, error = if (it.selectedId == conversationId) err.message ?: err.toString() else it.error) }
+            _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null, agentStatusMessage = null, error = if (it.selectedId == conversationId) errMsg else it.error) }
+            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(ctx, errMsg, "chat") } }
         } finally {
             pendingApprovalDeferred?.cancel()
             pendingApprovalDeferred = null; activeConversationId = null; activeMessageId = null; operation = null; dispatchQueuedFollowUpIfAny()
@@ -859,7 +886,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                             }
                             // If GPU/NPU compute fails during first decode before emitting any text (e.g. Adreno Vulkan shader link error),
                             // reload cleanly on CPU and retry once so driver quirks never break chat.
-                            if (nativeResult.finish == 3 && raw.isEmpty() &&
+                            if (nativeResult.finish == 3 && raw.isEmpty() && !nativeResult.error.contains("超过上下文") && !nativeResult.error.contains("已取消") &&
                                 activeBackendPref != GgufComputeBackend.Cpu && !llamaEngine.activeBackendLabel.startsWith("CPU") && !cancelRequested) {
                                 LocalLlamaChatEngine.recordFailedBackend(activeBackendPref); llamaEngine.unload()
                                 val cpuErr = llamaEngine.load(modelFile = entry, modelKey = modelKey, threads = threads, contextTokens = contextTokens,
@@ -1253,15 +1280,15 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         const val MIN_MAX_NEW_TOKENS = 128
         const val MAX_MAX_NEW_TOKENS = 65_536
         private const val DEFAULT_MODEL = "nanbeige4.3-3b"
-        private const val DEFAULT_CONTEXT_TOKENS = 4096
-        private const val DEFAULT_MAX_NEW_TOKENS = 1024
+        private const val DEFAULT_CONTEXT_TOKENS = 8192
+        private const val DEFAULT_MAX_NEW_TOKENS = 4096
         private const val DEFAULT_THREADS = 4
         private const val DEFAULT_TEMPERATURE = 0.7f
         private const val DEFAULT_TOP_P = 0.9f
         private const val DEFAULT_REPEAT_PENALTY = 1.1f
         private const val MAX_INPUT_CHARACTERS = 512_000
         private const val MAX_CHAT_IMAGE_BYTES = 32L * 1024L * 1024L
-        fun newConversation(modelId: String = DEFAULT_MODEL) = LlmConversation(id = UUID.randomUUID().toString(), title = "新对话", modelId = modelId)
+        fun newConversation(modelId: String = DEFAULT_MODEL) = LlmConversation(id = UUID.randomUUID().toString(), title = "新对话", modelId = modelId, thinking = true, reasoningEffort = ReasoningEffort.XHigh)
         fun conversationTitle(text: String) = text.replace(Regex("\\s+"), " ").trim().take(42)
     }
 }

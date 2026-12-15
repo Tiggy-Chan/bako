@@ -26,7 +26,7 @@ data class PetManagerState(val packs: List<PetPack> = emptyList(), val settings:
     }
     fun effectiveVoiceBinding(pet: PetPack? = activePet): PetVoiceBinding {
         val p = pet; val c = p?.let { customizations[it.id] }
-        return PetVoiceBinding(voiceId = c?.voiceIdOverride?.takeIf { it.isNotBlank() } ?: p?.defaultVoiceId ?: "US_Emma",
+        return PetVoiceBinding(voiceId = c?.voiceIdOverride ?: p?.defaultVoiceId ?: "US_Emma",
             emotion = c?.emotionOverride?.takeIf { it.isNotBlank() } ?: p?.defaultEmotion ?: "温柔", voiceProfileId = c?.voiceProfileId.orEmpty())
     }
 }
@@ -177,16 +177,16 @@ object PetRepository {
                 val petId = "diy_${UUID.randomUUID().toString().replace("-", "").take(8)}"; val destDir = File(ctx.filesDir, "custom_pets/$petId").apply { mkdirs() }
                 val portraitFile = File(destDir, "portrait.png"); val idleFile = File(destDir, "idle.png"); saveTrimmedTransparentPng(cutOut.file, portraitFile, maxSide = 768)
                 saveTrimmedTransparentPng(cutOut.file, idleFile, maxSide = 384)
-                val manifestText = PetPackParser.buildManifestJson(id = petId, name = cleanName, subtitle = "Bako 本地自制桌宠", packSource = "diy",
+                val manifestText = PetPackParser.buildManifestJson(id = petId, name = cleanName, subtitle = "Bako 本地自制角色", packSource = "diy",
                     artist = "Created with Bako On-Device Studio", license = "User Created", portraitFile = "portrait.png", sprites = mapOf("idle" to "idle.png"),
                     personaPrompt = personaPrompt.trim().ifEmpty { "你是「$cleanName」，用户用 Bako 本地生图亲手创造的专属伙伴。性格温和自然、回答简洁清晰。" })
                 File(destDir, "pet.json").writeText(manifestText); PetPackParser.parseManifest(manifestText, isAssetBacked = false, basePath = destDir.absolutePath, fallbackId = petId)
-                    ?: throw IllegalStateException("保存自制桌宠失败")
+                    ?: throw IllegalStateException("保存自制角色失败")
             }
             result.onSuccess { pack ->
                 reloadPacksInternal(ctx); selectPet(ctx, pack.id); _state.update { it.copy(diyRunning = false, diyStage = "", error = null) }
             }.onFailure { err ->
-                _state.update { it.copy(diyRunning = false, diyStage = "", error = err.message ?: "自制桌宠失败（请确认已就绪本机/远端生图与抠图模型）") }
+                _state.update { it.copy(diyRunning = false, diyStage = "", error = err.message ?: "自制角色失败（请确认已就绪本机/远端生图与抠图模型）") }
             }
             withContext(Dispatchers.Main) { onComplete(result) }
         }

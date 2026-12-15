@@ -270,23 +270,30 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                     val dirName = java.io.File(model.externalRoot).name
                                     if (dirName.isNotBlank() && !model.name.contains(dirName, ignoreCase = true)) " ($dirName)" else ""
                                 } else ""
+                                var menuOpen by remember(model.id) { mutableStateOf(false) }
                                 ModelRow(
                                     name = model.name,
                                     status = "${model.type.localizedLabel()}$visionSuffix · ${formatBytesCompact(model.totalBytes)} · $sourceLabel$linkedDirHint",
                                     ready = true,
-                                    below = {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            if (model.type == HubModelType.GgufChat) {
-                                                ModelButton(text = if (hasMmproj) tr(R.string.models_replace_mmproj) else tr(R.string.models_bind_mmproj),
-                                                    onClick = { bindMmprojTargetModel = model; bindMmprojPicker.launch(arrayOf("*/*")) }, enabled = !hubDeleteBusy)
-                                            }
+                                    trailing = {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             ModelButton(tr(R.string.common_use), { onUseHubModel(model) })
                                             ModelButton(text = if (model.isLinkedExternal) tr(R.string.models_unlink_short) else tr(R.string.common_delete),
                                                 onClick = { deleteHubModel = model }, enabled = !hubDeleteBusy, danger = true)
+                                            if (model.type == HubModelType.GgufChat) {
+                                                Box {
+                                                    IconButton(onClick = { menuOpen = true }, enabled = !hubDeleteBusy, modifier = Modifier.size(32.dp)) {
+                                                        Icon(Icons.Outlined.MoreVert, contentDescription = null, tint = OmniColors.Dim, modifier = Modifier.size(18.dp))
+                                                    }
+                                                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                                        DropdownMenuItem(
+                                                            text = { Text(if (hasMmproj) tr(R.string.models_replace_mmproj) else tr(R.string.models_bind_mmproj)) },
+                                                            leadingIcon = { Icon(Icons.Outlined.Visibility, null, modifier = Modifier.size(18.dp)) },
+                                                            onClick = { menuOpen = false; bindMmprojTargetModel = model; bindMmprojPicker.launch(arrayOf("*/*")) }
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 )
@@ -962,27 +969,27 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
 }
 
 @Composable private fun HubRepoRow(repo: HfRepoSummary, onClick: () -> Unit) {
-    val benchmark = remember(repo.id) { ModelBenchmarkCatalog.matchRepoOrName(repo.id) }; val trusted = remember(repo.author) { ModelBenchmarkCatalog.isTrustedPackager(repo.author) }
-    val authorText = if (trusted) tr(R.string.models_trusted_packager, repo.author) else repo.author
-    val downloadsText = if (repo.downloads > 0L) tr(R.string.models_downloads_count, formatCount(repo.downloads)) else null; val summaryText = repo.localizedSummary()
+    val trusted = remember(repo.author) { ModelBenchmarkCatalog.isTrustedPackager(repo.author) }
+    val supportsVision = remember(repo.pipelineTag, repo.tags) { repo.pipelineTag.contains("image-text", ignoreCase = true) || repo.tags.any { it.equals("vision", true) || it.equals("vlm", true) } }
+    val supportsNpu = remember(repo.tags, repo.name) { repo.tags.any { it.contains("hexagon", true) || it.contains("npu", true) } || repo.name.contains("Hexagon", true) }
+    val downloadsText = if (repo.downloads > 0L) formatCount(repo.downloads) else null; val summaryText = repo.localizedSummary()
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(repo.name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false))
+                    if (trusted) { Icon(Icons.Outlined.Verified, null, tint = OmniColors.Accent, modifier = Modifier.size(14.dp)) }
+                    if (supportsNpu) { Icon(Icons.Outlined.Memory, "NPU", tint = OmniColors.Success, modifier = Modifier.size(14.dp)) }
+                    if (supportsVision) { Icon(Icons.Outlined.Visibility, tr(R.string.models_vision_badge), tint = OmniColors.Muted, modifier = Modifier.size(14.dp)) }
                     if (repo.gated) { Icon(Icons.Outlined.Lock, tr(R.string.models_gated), tint = OmniColors.Dim, modifier = Modifier.size(14.dp)) }
                 }
                 val meta = buildList {
-                    add(authorText)
+                    add(repo.author)
                     downloadsText?.let(::add)
                     if (summaryText.isNotBlank()) add(summaryText)
                 }.joinToString(" · ")
-                Text(meta, color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (benchmark != null) {
-                    Text(tr(R.string.bench_ref_line, benchmark.familyName, benchmark.primaryScoreLabel, benchmark.evidenceTier.localizedLabel()), color = OmniColors.Dim,
-                        style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                Text(meta, color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Icon(Icons.Outlined.CloudDownload, tr(R.string.models_view_files), tint = OmniColors.Accent, modifier = Modifier.size(20.dp))
         }
@@ -1043,28 +1050,25 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                         val installed = option.id in installedIds; val queued = state.downloads.isPendingOrActive("hub:${option.id}")
                         val quantHint = remember(option.quantTag) { ModelBenchmarkCatalog.quantQualityHint(option.quantTag) }
                         val fit = remember(option.runtimeBytesForFit, state.deviceHardware) { ModelBenchmarkCatalog.evaluateDeviceFit(option.runtimeBytesForFit, state.deviceHardware) }
-                        val recRamText = tr(R.string.models_rec_ram, option.recommendedRamGb); val filesCountText = if (option.files.size > 1) tr(R.string.models_files_count, option.files.size) else null
-                        val detail = buildList {
-                            option.quantTag?.let(::add)
-                            add(formatBytesCompact(option.totalBytes)); add(recRamText)
-                            filesCountText?.let(::add)
-                        }.joinToString(" · ")
-                        val fitLabel = fit.localizedLabel(); val quantText = quantHint?.let { tr(R.string.models_quant_retention, it.retentionPercent, it.localizedNote()) }
+                        val recRamText = "≥${option.recommendedRamGb} GB"
+                        val fitLabel = fit.localizedLabel()
+                        val retText = quantHint?.let { "~${it.retentionPercent}%" }
+                        val specLine = listOfNotNull(option.quantTag, formatBytesCompact(option.totalBytes), recRamText, fitLabel, retText).joinToString(" · ")
                         val companionNote = option.localizedCompanionSummary(); val splitWarn = option.localizedSplitWarning()
                         Column(Modifier.fillMaxWidth()) {
                             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(option.localizedLabel(), color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(detail, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall); val fitLine = listOfNotNull(fitLabel, quantText).joinToString(" · ")
-                                    Text(fitLine, color = deviceFitColor(fit), style = MaterialTheme.typography.labelSmall)
-                                    companionNote?.let { Text(it, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall) }
+                                Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(option.localizedLabel(), color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(specLine, color = deviceFitColor(fit), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val reusedBytes = state.inspectedReusedBytes[option.id] ?: 0L
                                     if (reusedBytes > 0L && !installed) {
                                         val remainingBytes = (option.totalBytes - reusedBytes).coerceAtLeast(0L)
                                         Text(tr(R.string.hub_reused_companions_fmt, formatBytesCompact(reusedBytes), formatBytesCompact(remainingBytes)), color = OmniColors.Success,
-                                            style = MaterialTheme.typography.labelSmall)
+                                            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    } else if (companionNote != null && splitWarn == null) {
+                                        Text(companionNote, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
-                                    splitWarn?.let { Text(it, color = OmniColors.Warning, style = MaterialTheme.typography.labelSmall) }
+                                    splitWarn?.let { Text(it, color = OmniColors.Warning, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                                 }
                                 ModelButton(text = when { installed -> tr(R.string.models_installed_badge); queued -> tr(R.string.image_status_queued); else -> tr(R.string.common_download) },
                                     onClick = { onDownload(option) }, enabled = !installed && !queued && option.splitWarning == null)

@@ -41,6 +41,7 @@ data class ModelEffortOption(val effort: ReasoningEffort, val label: String)
 /** Per-model native capabilities derived from GGUF header metadata (context_length + tokenizer.chat_template) or engine defaults. */
 data class ModelCapabilityProfile(val nativeContextLength: Int? = null, val effortOptions: List<ModelEffortOption> = listOf(ModelEffortOption(ReasoningEffort.Off, "off")), val architecture: String? = null) {
     val supportsThinking: Boolean get() = effortOptions.any { it.effort != ReasoningEffort.Off }
+    val maxEffort: ReasoningEffort get() = effortOptions.maxByOrNull { it.effort.nativeCode }?.effort ?: ReasoningEffort.Off
     fun normalize(effort: ReasoningEffort): ReasoningEffort {
         if (effortOptions.any { it.effort == effort }) return effort
         if (!effort.isEnabled) return ReasoningEffort.Off
@@ -62,6 +63,16 @@ data class ModelCapabilityProfile(val nativeContextLength: Int? = null, val effo
     companion object {
         val OFF_ONLY = ModelCapabilityProfile(nativeContextLength = null, effortOptions = listOf(ModelEffortOption(ReasoningEffort.Off, "off")))
         val BINARY_THINKING = ModelCapabilityProfile(nativeContextLength = null, effortOptions = listOf(ModelEffortOption(ReasoningEffort.Off, "off"), ModelEffortOption(ReasoningEffort.High, "on")))
+        val MULTI_TIER_THINKING = ModelCapabilityProfile(
+            nativeContextLength = null,
+            effortOptions = listOf(
+                ModelEffortOption(ReasoningEffort.Off, "off"),
+                ModelEffortOption(ReasoningEffort.Low, "low"),
+                ModelEffortOption(ReasoningEffort.Medium, "medium"),
+                ModelEffortOption(ReasoningEffort.High, "high"),
+                ModelEffortOption(ReasoningEffort.XHigh, "max")
+            )
+        )
     }
 }
 

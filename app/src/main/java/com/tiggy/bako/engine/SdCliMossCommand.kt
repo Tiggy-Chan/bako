@@ -4,7 +4,8 @@ import java.io.File
 import java.util.Locale
 
 internal data class SdCliMossOptions(val diffusionModel: File, val textEncoder: File, val vae: File, val tokenizer: File, val output: File, val prompt: String,
-    val negativePrompt: String, val width: Int, val height: Int, val steps: Int, val seed: Long, val cfg: Double, val shift: Double, val threads: Int = 6, val useOpenCl: Boolean = false, val vaeTiling: Boolean = true)
+    val negativePrompt: String, val width: Int, val height: Int, val steps: Int, val seed: Long, val cfg: Double, val shift: Double, val threads: Int = 6, val useOpenCl: Boolean = false, val useHexagonNpu: Boolean = false, val vaeTiling: Boolean = true,
+    val diskStreaming: Boolean = false, val maxVramGb: Float? = null)
 
 internal fun buildSdCliMossCommand(options: SdCliMossOptions): List<String> {
     require(options.prompt.isNotBlank()) { "MOSS 提示词不能为空" }; require(options.width > 0 && options.height > 0 && options.width % 16 == 0 && options.height % 16 == 0) { "MOSS 宽高必须为 16 的倍数" }
@@ -15,7 +16,19 @@ internal fun buildSdCliMossCommand(options: SdCliMossOptions): List<String> {
     return buildList {
         add("sd-jni"); add("-M"); add("img_gen"); add("--diffusion-model"); add(options.diffusionModel.absolutePath); add("--llm"); add(options.textEncoder.absolutePath)
         add("--vae"); add(options.vae.absolutePath); add("--vae-format"); add("flux2"); add("--tokenizer"); add(options.tokenizer.absolutePath)
-        if (options.useOpenCl) { add("--backend"); add("diffusion=GPUOpenCL,te=CPU,vae=CPU"); add("--diffusion-fa") } else { add("--backend"); add("cpu"); add("--offload-to-cpu") }
+        when {
+            options.useHexagonNpu -> { add("--backend"); add("diffusion=HTP0,te=CPU,vae=CPU"); add("--diffusion-fa") }
+            options.useOpenCl -> { add("--backend"); add("diffusion=GPUOpenCL,te=CPU,vae=CPU"); add("--diffusion-fa") }
+            else -> {
+                add("--backend"); add("cpu")
+                if (!options.diskStreaming) { add("--offload-to-cpu") }
+            }
+        }
+        if (options.diskStreaming) {
+            add("--params-backend"); add("disk")
+            val budget = options.maxVramGb
+            if (budget != null && budget.isFinite() && budget > 0f) { add("--max-vram"); add(number(budget.toDouble())) }
+        }
         if (options.vaeTiling) add("--vae-tiling")
         add("--mmap"); add("-t"); add(options.threads.toString()); add("-p"); add(options.prompt); add("-n"); add(options.negativePrompt); add("-W"); add(options.width.toString())
         add("-H"); add(options.height.toString()); add("--steps"); add(options.steps.toString()); add("--seed"); add(options.seed.toString())

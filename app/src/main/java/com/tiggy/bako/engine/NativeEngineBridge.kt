@@ -12,6 +12,16 @@ import java.util.zip.ZipFile
 fun interface LogByteCallback { fun onBytes(chunk: ByteArray) }
 
 /**
+ * Callback invoked by `libyue2_jni.so` during real-time streaming TTS synthesis.
+ * `onPcmChunk` fires on the native synthesis thread as soon as each audio chunk is decoded
+ * so Android `AudioTrack` can begin audible playback immediately while remaining chunks generate.
+ */
+interface TtsStreamCallback {
+    fun onPcmChunk(pcm16: ShortArray, sampleRate: Int)
+    fun onLog(message: String)
+}
+
+/**
  * Direct JNI bridge to `libsd_jni.so` (stable-diffusion.cpp) and `libyue2_jni.so` (audio.cpp).
  * Must be invoked only from `InferenceWorkerService` (`android:process=":engine"`) so large
  * native allocations and mid-run cancellations remain strictly isolated from the UI process.
@@ -48,6 +58,16 @@ object NativeEngineBridge {
     }
     fun runSd(args: Array<String>, openClCacheDir: String, callback: LogByteCallback): Int { ensureSdLoaded(); return nativeRunSd(args, openClCacheDir, callback) }
     fun runYue2(args: Array<String>, workDir: String, callback: LogByteCallback): Int { ensureYue2Loaded(); return nativeRunYue2(args, workDir, callback) }
+    fun runTtsStream(args: Array<String>, workDir: String, outWavPath: String, callback: TtsStreamCallback): Int {
+        ensureYue2Loaded()
+        return nativeRunTtsStream(args, workDir, outWavPath, callback)
+    }
+    fun cancelTts() {
+        if (yue2Loaded) { runCatching { nativeCancelTts() } }
+    }
+    fun unloadTtsSession() {
+        if (yue2Loaded) { runCatching { nativeUnloadTtsSession() } }
+    }
     private fun ensureSdLoaded() {
         if (sdLoaded) return
         synchronized(sdLoadLock) { if (!sdLoaded) { System.loadLibrary(SD_LIBRARY_NAME); sdLoaded = true } }
@@ -58,4 +78,7 @@ object NativeEngineBridge {
     }
     @JvmStatic private external fun nativeRunSd(args: Array<String>, openClCacheDir: String, callback: LogByteCallback): Int
     @JvmStatic private external fun nativeRunYue2(args: Array<String>, workDir: String, callback: LogByteCallback): Int
+    @JvmStatic private external fun nativeRunTtsStream(args: Array<String>, workDir: String, outWavPath: String, callback: TtsStreamCallback): Int
+    @JvmStatic private external fun nativeCancelTts()
+    @JvmStatic private external fun nativeUnloadTtsSession()
 }

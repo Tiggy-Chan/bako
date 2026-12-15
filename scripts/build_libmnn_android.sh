@@ -27,10 +27,17 @@ KLEIDIAI_ARGS=()
 if [ -d "$ROOT/build/deps/kleidiai-src" ]; then
     KLEIDIAI_ARGS=(-DKLEIDIAI_SRC_DIR="$ROOT/build/deps/kleidiai-src")
 fi
+QNN_ARGS=()
+if [ "${MNN_ENABLE_QNN:-0}" = "1" ]; then
+    : "${QNN_SDK_ROOT:?set QNN_SDK_ROOT when MNN_ENABLE_QNN=1}"
+    QNN_ARGS=(-DMNN_QNN=ON -DQNN_SDK_ROOT="$QNN_SDK_ROOT")
+    echo "MNN: enabling experimental Qualcomm QNN NPU backend (for Sana/LLM NPU)"
+fi
 COMMON=(-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake -DCMAKE_BUILD_TYPE=Release
         -DANDROID_ABI=arm64-v8a -DANDROID_NATIVE_API_LEVEL=android-26 -DMNN_USE_SSE=OFF
         -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384"
         "${KLEIDIAI_ARGS[@]}"
+        "${QNN_ARGS[@]}"
         -DMNN_BUILD_FOR_ANDROID_COMMAND=true -DMNN_LOW_MEMORY=ON -DMNN_BUILD_DIFFUSION=ON -DMNN_BUILD_LLM=ON
         -DMNN_BUILD_OPENCV=ON -DMNN_IMGCODECS=ON -DMNN_OPENCL=ON -DMNN_SEP_BUILD=OFF
         -DMNN_SUPPORT_TRANSFORMER_FUSE=ON -DNATIVE_LIBRARY_OUTPUT=. -DNATIVE_INCLUDE_OUTPUT=.)

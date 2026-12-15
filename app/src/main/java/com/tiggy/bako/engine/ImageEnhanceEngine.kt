@@ -119,25 +119,37 @@ class ImageEnhanceEngine(private val context: Context) {
             val std = when { isRmbg -> floatArrayOf(1.0f, 1.0f, 1.0f); isModnet -> floatArrayOf(0.5f, 0.5f, 0.5f); else -> floatArrayOf(0.229f, 0.224f, 0.225f) }
             try {
                 onUpdate(EngineUpdate(0.15f, "正在加载离线抠图模型…", onnxModelFile.name)); val env = OrtEnvironment.getEnvironment()
-                val opts = OrtSession.SessionOptions().apply { setIntraOpNumThreads(threads.coerceIn(2, 6)); setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT) }
+                val safeThreads = threads.coerceIn(2, 6)
                 val resized = Bitmap.createScaledBitmap(srcBitmap, targetSize, targetSize, true); val pixels = IntArray(targetSize * targetSize)
                 resized.getPixels(pixels, 0, targetSize, 0, 0, targetSize, targetSize); resized.recycle(); val planeSize = targetSize * targetSize; val inputFloats = FloatArray(3 * planeSize)
                 for (i in 0 until planeSize) {
                     val px = pixels[i]; val r = ((px ushr 16) and 0xFF) / 255f; val g = ((px ushr 8) and 0xFF) / 255f; val b = (px and 0xFF) / 255f
                     inputFloats[i] = (r - mean[0]) / std[0]; inputFloats[planeSize + i] = (g - mean[1]) / std[1]; inputFloats[2 * planeSize + i] = (b - mean[2]) / std[2]
                 }
-                onUpdate(EngineUpdate(0.45f, "正在分割主体边缘与发丝…", "${targetSize}×${targetSize} ONNX 推理")); val maskFloats: FloatArray; var maskH = targetSize; var maskW = targetSize
-                env.createSession(onnxModelFile.absolutePath, opts).use { session ->
-                    val inputName = session.inputNames.first(); val shape = longArrayOf(1L, 3L, targetSize.toLong(), targetSize.toLong())
-                    OnnxTensor.createTensor(env, FloatBuffer.wrap(inputFloats), shape).use { inputTensor ->
-                        session.run(mapOf(inputName to inputTensor)).use { outputs ->
-                            val outTensor = outputs[outputs.size() - 1] as OnnxTensor; val outShape = outTensor.info.shape
-                            if (outShape.size >= 2) { maskH = outShape[outShape.size - 2].toInt().coerceAtLeast(1); maskW = outShape[outShape.size - 1].toInt().coerceAtLeast(1) }
-                            val fb = outTensor.floatBuffer; maskFloats = FloatArray(maskH * maskW); val count = minOf(fb.remaining(), maskFloats.size); fb.get(maskFloats, 0, count)
+                // Use XNNPACK NEON FP16/FP32 delegate (Android 15/16 deprecated NNAPI falls back to nnapi-reference CPU with partition copy overhead).
+                val opts = OrtSession.SessionOptions().apply {
+                    setIntraOpNumThreads(safeThreads)
+                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                    runCatching { addXnnpack(mapOf("intra_op_num_threads" to safeThreads.toString())) }
+                }
+                onUpdate(EngineUpdate(0.45f, "正在分割主体边缘与发丝…", "${targetSize}×${targetSize} ONNX XNNPACK 推理"))
+                val maskFloats: FloatArray; var maskH = targetSize; var maskW = targetSize
+                try {
+                    env.createSession(onnxModelFile.absolutePath, opts).use { session ->
+                        val inputName = session.inputNames.first(); val shape = longArrayOf(1L, 3L, targetSize.toLong(), targetSize.toLong())
+                        OnnxTensor.createTensor(env, FloatBuffer.wrap(inputFloats), shape).use { inputTensor ->
+                            session.run(mapOf(inputName to inputTensor)).use { outputs ->
+                                val outTensor = outputs[outputs.size() - 1] as OnnxTensor; val outShape = outTensor.info.shape
+                                if (outShape.size >= 2) { maskH = outShape[outShape.size - 2].toInt().coerceAtLeast(1); maskW = outShape[outShape.size - 1].toInt().coerceAtLeast(1) }
+                                val fb = outTensor.floatBuffer; maskFloats = FloatArray(maskH * maskW); val count = minOf(fb.remaining(), maskFloats.size); fb.get(maskFloats, 0, count)
+                            }
                         }
                     }
+                } finally {
+                    opts.close()
                 }
-                opts.close(); onUpdate(EngineUpdate(0.82f, "正在合成透明背景 PNG…", "Alpha 融合"))
+                android.util.Log.i("ImageEnhanceEngine", "Matting completed on XNNPACK in ${(System.currentTimeMillis() - startedMs) / 1000f}s")
+                onUpdate(EngineUpdate(0.82f, "正在合成透明背景 PNG…", "Alpha 融合"))
                 // Convert model logits / probabilities to [0..255] alpha mask bitmap.
                 val needsSigmoid = !isRmbg && !isModnet && maskFloats.any { it < -0.05f || it > 1.05f }; var minV = Float.POSITIVE_INFINITY; var maxV = Float.NEGATIVE_INFINITY
                 val prob = FloatArray(maskFloats.size) { idx ->

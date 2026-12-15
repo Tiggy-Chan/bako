@@ -3,18 +3,18 @@
   "models": [
     {
       "id": "nanbeige4.3-3b",
-      "name": "Nanbeige4.3 3B (Agent · 思考)",
+      "name": "Nanbeige4.3 3B (Agent · 思考 · NPU)",
       "family": "nanbeige",
       "engine": "llama_gguf",
       "kind": "chat",
-      "repo": "Nanbeige/Nanbeige4.3-3B-GGUF",
-      "revision": "fe50591c889c2beeb957f0bc39a9bec23783846f",
+      "repo": "tiggychan/Nanbeige4.3-3B-Hexagon-NPU-GGUF",
+      "revision": "f575860305eb16db39e898d86e3ae9f53a7c77db",
       "files": [
         {
-          "path": "Nanbeige4.3-3B-Q4_K_M.gguf",
-          "size": 2793675360,
-          "sha256": "13e6af49c47760a4f05cb438ca6d0828ff351f937e9f3fd78ae87a54b23c67d8",
-          "url": "https://huggingface.co/Nanbeige/Nanbeige4.3-3B-GGUF/resolve/fe50591c889c2beeb957f0bc39a9bec23783846f/Nanbeige4.3-3B-Q4_K_M.gguf"
+          "path": "Nanbeige4.3-3B-HEX-IQ4_NL.gguf",
+          "size": 2684932928,
+          "sha256": "7348e0bd0cf0a5b6a28022b156c60ddd6d42de765b3f213dad540a2a4b6fe645",
+          "url": "https://huggingface.co/tiggychan/Nanbeige4.3-3B-Hexagon-NPU-GGUF/resolve/f575860305eb16db39e898d86e3ae9f53a7c77db/Nanbeige4.3-3B-HEX-IQ4_NL.gguf"
         }
       ]
     },
@@ -43,30 +43,30 @@
     },
     {
       "id": "qwen4-35b-a3b",
-      "name": "Qwen4-35B-A3B (MoE · 识图)",
+      "name": "Qwen4-35B-A3B (MoE · 识图 · NPU)",
       "family": "qwen4",
       "engine": "llama_gguf",
       "kind": "chat",
-      "repo": "unsloth/Qwen4-35B-A3B-GGUF",
-      "revision": "85a51187d937d87d799be9a10fa30732ee31432c",
+      "repo": "tiggychan/bako-models",
+      "revision": "a081738f64594f1ad4661b74f6dab7b6a6370c65",
       "files": [
         {
-          "path": "UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf",
-          "size": 11876524128,
-          "sha256": "514843cfeff9b3d621db01b91ede4607b8796b2a3ad84a22120914bbc1cfa295",
-          "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/85a51187d937d87d799be9a10fa30732ee31432c/UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf"
+          "path": "qwen4-35b-a3b-npu/HEX-IQ2_XXS/Qwen4-35B-A3B-HEX-IQ2_XXS-00001-of-00002.gguf",
+          "size": 11026399328,
+          "sha256": "387f6eabf878d5fd851922293949a675c3faf519562131a48f04be18459f7130",
+          "url": "https://huggingface.co/tiggychan/bako-models/resolve/a081738f64594f1ad4661b74f6dab7b6a6370c65/qwen4-35b-a3b-npu/HEX-IQ2_XXS/Qwen4-35B-A3B-HEX-IQ2_XXS-00001-of-00002.gguf"
         },
         {
-          "path": "UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf",
+          "path": "qwen4-35b-a3b-npu/HEX-IQ2_XXS/Qwen4-35B-A3B-HEX-IQ2_XXS-00002-of-00002.gguf",
           "size": 11520258240,
           "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
-          "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/85a51187d937d87d799be9a10fa30732ee31432c/UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf"
+          "url": "https://huggingface.co/tiggychan/bako-models/resolve/a081738f64594f1ad4661b74f6dab7b6a6370c65/qwen4-35b-a3b-npu/HEX-IQ2_XXS/Qwen4-35B-A3B-HEX-IQ2_XXS-00002-of-00002.gguf"
         },
         {
-          "path": "mmproj-F16.gguf",
+          "path": "mmproj-Qwen4-35B-A3B-F16.gguf",
           "size": 899283200,
           "sha256": "3805de49141d2695d7d399ec67766b9f9d9b5f7b00050c1f3e78b3793be77ac6",
-          "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/85a51187d937d87d799be9a10fa30732ee31432c/mmproj-F16.gguf"
+          "url": "https://huggingface.co/tiggychan/bako-models/resolve/a081738f64594f1ad4661b74f6dab7b6a6370c65/mmproj-Qwen4-35B-A3B-F16.gguf"
         }
       ]
     },

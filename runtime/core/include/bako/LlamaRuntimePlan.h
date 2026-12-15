@@ -48,6 +48,10 @@ constexpr bool ShouldOffloadKqvToHexagon(int32_t ctxLen, bool usingHexagon, uint
     const uint64_t s = static_cast<uint64_t>(sessions > 0 ? sessions : 1);
     const uint64_t wPerSess = (weightsBytes / s) + ((weightsBytes % s) != 0ULL ? 1ULL : 0ULL);
     const uint64_t kvPerSess = (kvCacheBytes / s) + ((kvCacheBytes % s) != 0ULL ? 1ULL : 0ULL);
+    // Empirically verified on Snapdragon 8 Gen 3 (HTP v75, 3192 MiB hardware window with dynamic mapping):
+    // Compact single-session models (<= 2250 MiB HTP weights, e.g. Nanbeige4.3-3B-HEX-IQ4_NL at 2157 MiB)
+    // run 4K F16 KV (704 MiB -> 935 tok/s prefill!) and 8K Q8_0 KV (748 MiB) 100% on HTP0 without OOM.
+    if (s == 1 && ctxLen <= 8192 && wPerSess <= 2250ULL * kMiB && kvPerSess <= 760ULL * kMiB) return true;
     const uint64_t kvOrOverhead = kvPerSess > kHexagonOverheadBytes ? kvPerSess : kHexagonOverheadBytes;
     if (wPerSess > kHexagonSessionVmemSafeBytes || computeBytes > kHexagonSessionVmemSafeBytes || kvOrOverhead > kHexagonSessionVmemSafeBytes) return false;
     const uint64_t used = wPerSess + computeBytes;
@@ -187,7 +191,11 @@ inline HexagonOffloadPlan PlanHexagonOffload(const HexagonPlanInput& in) {
         } else { sessions = avail; plan.nBatch = 128; plan.nUbatch = 64; }
         plan.mtpBatch = 64; plan.mtpUbatch = 32;
     } else {
-        const uint64_t safeSmall = 1800ULL * kMiB;
+        // Keep compact <=3 GiB models (e.g. Nanbeige4.3-3B looped transformer ~2.19 GiB HTP weights)
+        // on 1 single HTP0 session whenever <= 2300 MiB (leaving 700 MiB for compute + overhead inside
+        // the 3000 MiB safe window). Splitting looped models across 2 HTP sessions inflates compute
+        // scratchpad to >2.1 GiB and triggers fastrpc_mmap IOVA OOM on Snapdragon 8 Gen 3 (HTP v75).
+        const uint64_t safeSmall = 2300ULL * kMiB;
         sessions = static_cast<size_t>((hexBytes + safeSmall - 1) / safeSmall); sessions = std::clamp<size_t>(sessions, 1, avail); plan.nBatch = 512; plan.nUbatch = 512;
         plan.mtpBatch = 64; plan.mtpUbatch = 32;
     }

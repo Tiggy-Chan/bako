@@ -407,9 +407,11 @@ object LocalApiProtocol {
     fun buildSystemPromptWithTools(baseSystem: String, tools: List<ParsedToolSpec>): String {
         val cleanBase = baseSystem.trim().ifBlank { "You are a helpful local assistant running on Bako. Be accurate and concise." }
         if (tools.isEmpty()) return cleanBase
+        val exTool = tools.first().name
         val sb = StringBuilder(cleanBase); sb.append("\n\nYou have access to the following tools. When you need to invoke a tool, emit one or more ")
-        sb.append("<tool_call><function=tool_name><parameter=arg_name>value</parameter></function></tool_call> ")
-        sb.append("(preferred for multiline code/HTML) or <tool_call>{\"name\":\"tool_name\",\"arguments\":{...}}</tool_call> "); sb.append("blocks and wait for the tool result.\n"); sb.append("Available tools:\n")
+        sb.append("<tool_call><function=$exTool><parameter=arg_name>value</parameter></function></tool_call> ")
+        sb.append("(replace `$exTool` with the exact tool name from Available tools; preferred for multiline code/HTML) or <tool_call>{\"name\":\"$exTool\",\"arguments\":{...}}</tool_call> ")
+        sb.append("blocks and wait for the tool result.\n"); sb.append("Available tools:\n")
         tools.forEach { t ->
             sb.append("- ").append(t.name)
             if (t.description.isNotBlank()) sb.append(": ").append(t.description)
@@ -426,7 +428,9 @@ object LocalApiProtocol {
      * and bare `<function=Name><parameter=k>v</parameter></function>` blocks.
      */
     fun extractToolCalls(rawOutput: String, allowedNames: Set<String> = emptySet()): Pair<String, List<ParsedToolCall>> {
-        if (!rawOutput.contains("<tool_call", ignoreCase = true) && !rawOutput.contains("<function=", ignoreCase = true)) { return rawOutput.trim() to emptyList() }
+        if (!rawOutput.contains("<tool_call", ignoreCase = true) && !rawOutput.contains("<function=", ignoreCase = true) && !rawOutput.contains("function=", ignoreCase = true)) {
+            return rawOutput.trim() to emptyList()
+        }
         val calls = ArrayList<ParsedToolCall>(4)
         fun parseXmlParams(body: String): JSONObject {
             val args = JSONObject(); var p = 0; val bLen = body.length
@@ -457,53 +461,119 @@ object LocalApiProtocol {
             }
             return args
         }
-        fun tryParseXmlFn(text: String, from: Int): Triple<String, JSONObject, Int>? {
-            val fOpen = text.indexOf("<function=", from, ignoreCase = true)
+        fun normalizeAllowedName(raw: String): String? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            if (allowedNames.isEmpty() || trimmed in allowedNames) return trimmed
+            val normalized = trimmed.lowercase(Locale.US).replace('-', '_').replace(' ', '_')
+            return allowedNames.firstOrNull { it.equals(normalized, ignoreCase = true) }
+        }
+        fun tryParseXmlFn(text: String, from: Int, allowBareFunction: Boolean = false): Triple<String, JSONObject, Int>? {
+            var fOpen = text.indexOf("<function=", from, ignoreCase = true)
+            var prefixLen = 10
+            if (fOpen < 0 && allowBareFunction) {
+                fOpen = text.indexOf("function=", from, ignoreCase = true)
+                prefixLen = 9
+            }
             if (fOpen < 0) return null
-            val nameStart = fOpen + 10; val gt = text.indexOf('>', nameStart)
+            val nameStart = fOpen + prefixLen; val gt = text.indexOf('>', nameStart)
             if (gt < 0) return null
             val fClose = text.indexOf("</function>", gt + 1, ignoreCase = true)
-            if (fClose < 0) return null
-            val fnName = text.substring(nameStart, gt).trim()
+            val bodyEnd = if (fClose >= 0) fClose else if (allowBareFunction) text.length else return null
+            val afterPos = if (fClose >= 0) fClose + 11 else text.length
+            var fnName = text.substring(nameStart, gt).trim()
             if (fnName.isEmpty() || fnName.any(Char::isWhitespace)) return null
-            return Triple(fnName, parseXmlParams(text.substring(gt + 1, fClose)), fClose + 11)
+            val fnBody = text.substring(gt + 1, bodyEnd)
+            // Compact 3B models occasionally echo `<function=tool_name>` and emit the real tool name on line 1.
+            if (allowedNames.isNotEmpty() && normalizeAllowedName(fnName) == null) {
+                val firstParam = fnBody.indexOf("<parameter=", ignoreCase = true)
+                val leading = (if (firstParam >= 0) fnBody.substring(0, firstParam) else fnBody)
+                    .replace("</parameter>", "", ignoreCase = true).trim()
+                if (leading.isNotEmpty() && !leading.any(Char::isWhitespace)) {
+                    normalizeAllowedName(leading)?.let { fnName = it }
+                }
+            }
+            return Triple(fnName, parseXmlParams(fnBody), afterPos)
+        }
+        fun parseRelaxedJsonObject(raw: String): JSONObject? {
+            var candidate = raw.trim()
+            if (candidate.startsWith("```")) {
+                candidate = candidate.substringAfter('\n', candidate).trim()
+                if (candidate.endsWith("```")) candidate = candidate.removeSuffix("```").trim()
+            }
+            val firstBrace = candidate.indexOf('{')
+            if (firstBrace < 0) return null
+            candidate = candidate.substring(firstBrace)
+            runCatching { JSONObject(candidate) }.getOrNull()?.let { return it }
+            // Deterministic local repair for compact 3B-9B models: strip trailing commas & balance braces.
+            var repaired = candidate.replace(Regex(",\\s*([}\\]])"), "$1")
+            var openBraces = 0; var inStr = false; var esc = false
+            for (ch in repaired) {
+                if (esc) { esc = false; continue }
+                if (ch == '\\' && inStr) { esc = true; continue }
+                if (ch == '"') { inStr = !inStr; continue }
+                if (!inStr) {
+                    if (ch == '{') openBraces++ else if (ch == '}') openBraces--
+                }
+            }
+            if (openBraces > 0 && openBraces <= 4) { repaired += "}".repeat(openBraces) }
+            return runCatching { JSONObject(repaired) }.getOrNull()
         }
         val cleanedOut = StringBuilder(rawOutput.length); var pos = 0; val len = rawOutput.length
         while (pos < len) {
-            val tcIdx = rawOutput.indexOf("<tool_call>", pos, ignoreCase = true); val fnIdx = rawOutput.indexOf("<function=", pos, ignoreCase = true)
-            val nextIdx = when {
-                tcIdx >= 0 && fnIdx >= 0 -> minOf(tcIdx, fnIdx)
-                tcIdx >= 0 -> tcIdx
-                fnIdx >= 0 -> fnIdx
-                else -> -1
-            }
+            val tcIdx = rawOutput.indexOf("<tool_call>", pos, ignoreCase = true)
+            val fnIdx = rawOutput.indexOf("<function=", pos, ignoreCase = true)
+            val bareFnIdx = if (allowedNames.isNotEmpty()) {
+                var probe = rawOutput.indexOf("function=", pos, ignoreCase = true)
+                var validBare = -1
+                while (probe >= 0) {
+                    val prev = if (probe > 0) rawOutput[probe - 1] else '\n'
+                    if (prev == '\n' || prev == '\r' || prev == ' ' || prev == '\t') {
+                        validBare = probe; break
+                    }
+                    probe = rawOutput.indexOf("function=", probe + 9, ignoreCase = true)
+                }
+                validBare
+            } else -1
+            val nextIdx = listOf(tcIdx, fnIdx, bareFnIdx).filter { it >= 0 }.minOrNull() ?: -1
             if (nextIdx < 0) { cleanedOut.append(rawOutput, pos, len); break }
             if (nextIdx > pos) cleanedOut.append(rawOutput, pos, nextIdx)
             if (nextIdx == tcIdx) {
                 val endTag = rawOutput.indexOf("</tool_call>", tcIdx + 11, ignoreCase = true)
-                if (endTag < 0) { cleanedOut.append(rawOutput, tcIdx, len); break }
-                val inner = rawOutput.substring(tcIdx + 11, endTag).trim(); var parsedName = ""; var parsedArgs: JSONObject? = null
-                if (inner.startsWith("{")) {
-                    val obj = runCatching { JSONObject(inner) }.getOrNull()
-                    if (obj != null) {
-                        parsedName = obj.optString("name").trim(); parsedArgs = obj.optJSONObject("arguments")
-                            ?: obj.optJSONObject("input") ?: obj.optString("arguments").takeIf { it.startsWith("{") }?.let { runCatching { JSONObject(it) }.getOrNull() }
-                            ?: JSONObject()
-                    }
-                } else { tryParseXmlFn(inner, 0)?.let { (n, a, _) -> parsedName = n; parsedArgs = a } }
-                if (parsedName.isNotEmpty() && parsedArgs != null && (allowedNames.isEmpty() || parsedName in allowedNames)) {
-                    calls += ParsedToolCall(nextToolCallId(), parsedName, parsedArgs)
-                } else { cleanedOut.append(rawOutput, tcIdx, endTag + 12) }
-                pos = endTag + 12
+                val endAdvance = if (endTag >= 0) endTag + 12 else len
+                val inner = rawOutput.substring(tcIdx + 11, if (endTag >= 0) endTag else len).trim()
+                var parsedName = ""; var parsedArgs: JSONObject? = null
+                val looksXml = inner.startsWith("<function=", ignoreCase = true) || inner.startsWith("function=", ignoreCase = true)
+                val jsonObj = if (looksXml) null else parseRelaxedJsonObject(inner)
+                if (jsonObj != null) {
+                    parsedName = jsonObj.optString("name").ifBlank { jsonObj.optString("function") }.trim()
+                    parsedArgs = jsonObj.optJSONObject("arguments")
+                        ?: jsonObj.optJSONObject("input")
+                        ?: jsonObj.optJSONObject("parameters")
+                        ?: jsonObj.optString("arguments").takeIf { it.contains("{") }?.let(::parseRelaxedJsonObject)
+                        ?: JSONObject()
+                }
+                if (parsedName.isBlank()) { tryParseXmlFn(inner, 0, allowBareFunction = true)?.let { (n, a, _) -> parsedName = n; parsedArgs = a } }
+                val resolvedName = normalizeAllowedName(parsedName)
+                if (resolvedName != null && parsedArgs != null) {
+                    calls += ParsedToolCall(nextToolCallId(), resolvedName, parsedArgs)
+                } else if (allowedNames.isEmpty()) {
+                    // Only echo raw block when caller didn't supply a tool allowlist; never expose malformed XML tool markup to end users.
+                    cleanedOut.append(rawOutput, tcIdx, endAdvance)
+                }
+                pos = endAdvance
             } else {
-                val res = tryParseXmlFn(rawOutput, fnIdx)
+                val res = tryParseXmlFn(rawOutput, nextIdx, allowBareFunction = (nextIdx == bareFnIdx))
                 if (res == null) {
-                    cleanedOut.append(rawOutput[fnIdx]); pos = fnIdx + 1
+                    cleanedOut.append(rawOutput[nextIdx]); pos = nextIdx + 1
                 } else {
                     val (parsedName, parsedArgs, afterIdx) = res
-                    if (allowedNames.isEmpty() || parsedName in allowedNames) {
-                        calls += ParsedToolCall(nextToolCallId(), parsedName, parsedArgs)
-                    } else { cleanedOut.append(rawOutput, fnIdx, afterIdx) }
+                    val resolvedName = normalizeAllowedName(parsedName)
+                    if (resolvedName != null) {
+                        calls += ParsedToolCall(nextToolCallId(), resolvedName, parsedArgs)
+                    } else if (allowedNames.isEmpty()) {
+                        cleanedOut.append(rawOutput, nextIdx, afterIdx)
+                    }
                     pos = afterIdx
                 }
             }

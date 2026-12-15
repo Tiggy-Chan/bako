@@ -296,10 +296,24 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
         }
         val cloned = voiceProfileId.takeIf { it.isNotBlank() }?.let { id -> cur.savedProfiles.firstOrNull { it.id == id } }; val chosenFamily = engine.resolveFamily(chosenModelId)
         val modelLabel = if (chosenModelId.isBlank()) { "Ming-3.0-tts 0.5B" } else { cur.customModels.firstOrNull { it.id == chosenModelId }?.name ?: chosenFamily.displayName }
-        val speechSettings = if (cloned != null && java.io.File(cloned.audioPath).isFile) {
-            cur.settings.copy(text = cleanText, modelId = chosenModelId, mode = SpeechTaskMode.Clone, referenceAudioPath = cloned.audioPath, referenceAudioLabel = cloned.name,
-                referenceText = cloned.referenceText, emotion = emotion)
-        } else { cur.settings.copy(text = cleanText, modelId = chosenModelId, mode = SpeechTaskMode.Speak, voiceId = voiceId.ifBlank { cur.settings.voiceId }, emotion = emotion.ifBlank { cur.settings.emotion }) }
+        val speechSettings = when {
+            cloned != null && java.io.File(cloned.audioPath).isFile -> {
+                cur.settings.copy(text = cleanText, modelId = chosenModelId, mode = SpeechTaskMode.Clone, referenceAudioPath = cloned.audioPath, referenceAudioLabel = cloned.name,
+                    referenceText = cloned.referenceText, voiceId = "", emotion = emotion, instruct = "")
+            }
+            voiceId.isNotBlank() -> {
+                // Explicit built-in IP voice (`US_Emma`, `US_James`, `UK_George`, `UK_Charlotte`):
+                // clear `emotion` and `instruct` so Ming-3.0-tts uses `template_name=ip` with the chosen voice.
+                cur.settings.copy(text = cleanText, modelId = chosenModelId, mode = SpeechTaskMode.Speak, voiceId = voiceId, emotion = "", dialect = "", instruct = "")
+            }
+            else -> {
+                // Emotion-driven character voice without a reference clip: use Ming `voice_design`
+                // with an explicit feminine voice profile so moods like 「严肃」 never drift into a male voice.
+                val effEmo = emotion.ifBlank { "温柔" }
+                val voiceDesignInstruct = "年轻清澈的少女女声，语气$effEmo，吐字自然清晰、节奏平稳"
+                cur.settings.copy(text = cleanText, modelId = chosenModelId, mode = SpeechTaskMode.Design, voiceId = "", emotion = "", dialect = "", instruct = voiceDesignInstruct)
+            }
+        }
         if (cur.running) cancelSynthesis()
         launchSynthesis(settings = speechSettings, modelLabel = modelLabel, clearDraft = false, autoPlay = true, chatMsgId = messageId)
     }
@@ -333,6 +347,7 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
         synthesisJob = viewModelScope.launch {
             val app = getApplication<Application>(); val keepAliveTitle = app.getString(R.string.nav_voice); InferenceKeepAliveManager.begin(app, keepAliveTitle, job.stageDescription, onCancel = ::cancelSynthesis)
             try {
+                var streamedLive = false
                 val clip = if (remoteClient != null) {
                     val startedMs = System.currentTimeMillis(); val remoteTtsModel = remoteState.remoteModelsFor("tts").firstOrNull()?.id.orEmpty()
                     val refFile = settings.referenceAudioPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
@@ -345,7 +360,7 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
                         voiceSummary = settings.voiceId.ifBlank { settings.mode.name }, elapsedSec = elapsedSec)
                 } else {
                     coordinator.withInference("speech:$jobId") {
-                        engine.executeSynthesis(settings) { upd ->
+                        engine.executeSynthesis(settings, streamPlay = autoPlay, onLivePlaybackStarted = { streamedLive = true }) { upd ->
                             InferenceKeepAliveManager.update(upd.stage, upd.progress)
                             _state.update { cur ->
                                 val updatedLogs = if (!upd.log.isNullOrBlank()) {
@@ -361,8 +376,11 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
                     _state.update { it.copy(running = false, progress = null, statusText = "", activeJob = null, error = "另一项本地推理正在进行中，请稍后再试", chatReadAloudMessageId = null) }
                     return@launch
                 }
-                _state.update { cur -> cur.copy(running = false, progress = 1f, statusText = "", activeJob = null, clips = listOf(clip) + cur.clips.filterNot { it.id == clip.id }, error = null) }
-                if (autoPlay) { engine.playClip(clip) { _state.update { cur -> if (cur.chatReadAloudMessageId == chatMsgId) cur.copy(chatReadAloudMessageId = null) else cur } } }
+                _state.update { cur ->
+                    cur.copy(running = false, progress = 1f, statusText = "", activeJob = null, clips = listOf(clip) + cur.clips.filterNot { it.id == clip.id }, error = null,
+                        chatReadAloudMessageId = if (streamedLive && cur.chatReadAloudMessageId == chatMsgId) null else cur.chatReadAloudMessageId)
+                }
+                if (autoPlay && !streamedLive) { engine.playClip(clip) { _state.update { cur -> if (cur.chatReadAloudMessageId == chatMsgId) cur.copy(chatReadAloudMessageId = null) else cur } } }
             } catch (_: CancellationException) {
                 _state.update { it.copy(running = false, progress = null, statusText = "", activeJob = null, chatReadAloudMessageId = null) }
             } catch (err: Throwable) {

@@ -8,7 +8,7 @@ internal enum class VideoModelArch { WAN, MINIMAX_H3 }
 
 internal data class SdCliVideoOptions(val diffusionModel: File, val textEncoder: File, val vae: File, val output: File, val prompt: String, val width: Int, val height: Int,
     val frames: Int, val fps: Int, val steps: Int, val seed: Long, val shift: Float, val initImage: File? = null, val threads: Int = 6,
-    val negativePrompt: String = VideoSettings.DEFAULT_VIDEO_NEGATIVE_PROMPT, val cfgScale: Float = 1.0f, val useOpenCl: Boolean = true, val vaeTiling: Boolean = false,
+    val negativePrompt: String = VideoSettings.DEFAULT_VIDEO_NEGATIVE_PROMPT, val cfgScale: Float = 1.0f, val useOpenCl: Boolean = true, val useHexagonNpu: Boolean = false, val vaeTiling: Boolean = false,
     val arch: VideoModelArch = VideoModelArch.WAN, val audioVae: File? = null, val piH3Adapter: File? = null, val endImage: File? = null, val useRefImageFlag: Boolean = false,
     val diskStreaming: Boolean = false, val maxVramGb: Float? = null, val scheduler: String? = null, val extraSampleArgs: String? = null)
 
@@ -30,12 +30,19 @@ internal fun buildSdCliVideoCommand(options: SdCliVideoOptions): List<String> {
                 options.piH3Adapter?.let { add("--lora"); add(it.absolutePath); add("--lora-apply-mode"); add("at_runtime") }
             }
         }
-        // VAE must stay on CPU because vae=GPUOpenCL produces purple noise corruption on mobile Adreno.
-        if (options.useOpenCl) {
-            add("--backend"); add("diffusion=GPUOpenCL,te=CPU,vae=CPU"); add("--diffusion-fa")
-        } else {
-            add("--backend"); add("cpu")
-            if (!options.diskStreaming) { add("--offload-to-cpu") }
+        // Prefer Qualcomm Hexagon HTP0 NPU when available so heavy DiT kernels never stall Adreno display GPU / SurfaceFlinger.
+        // VAE always stays on CPU because vae=GPUOpenCL produces purple noise corruption on mobile Adreno.
+        when {
+            options.useHexagonNpu -> {
+                add("--backend"); add("diffusion=HTP0,te=CPU,vae=CPU"); add("--diffusion-fa")
+            }
+            options.useOpenCl -> {
+                add("--backend"); add("diffusion=GPUOpenCL,te=CPU,vae=CPU"); add("--diffusion-fa")
+            }
+            else -> {
+                add("--backend"); add("cpu")
+                if (!options.diskStreaming) { add("--offload-to-cpu") }
+            }
         }
         if (options.diskStreaming) {
             add("--params-backend"); add("disk"); val budget = options.maxVramGb

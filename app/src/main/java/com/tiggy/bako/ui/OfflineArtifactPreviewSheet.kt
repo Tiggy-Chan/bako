@@ -34,8 +34,8 @@ import java.io.File
 import java.util.Locale
 
 /**
- * Offline sandboxed WebView preview & export sheet for HTML / SVG / JS artifacts created by
- * Bako's Code + Multimodal Agent.
+ * Shared strictly-offline sandboxed WebView used both by workspace HTML/SVG artifacts and inline
+ * HTML/SVG code blocks emitted directly inside chat replies (DeepSeek / ChatGPT style).
  *
  * Security invariants:
  * - Zero outbound network access: `blockNetworkLoads=true`, `blockNetworkImage=true`, and
@@ -44,6 +44,120 @@ import java.util.Locale
  * - Zero external navigation: `shouldOverrideUrlLoading` intercepts all links.
  */
 @SuppressLint("SetJavaScriptEnabled")
+@Composable
+internal fun SandboxedHtmlWebView(
+    htmlDocument: String,
+    reloadNonce: Int = 0,
+    modifier: Modifier = Modifier
+) {
+    val lastLoaded = remember { arrayOfNulls<String>(1) }
+    AndroidView(
+        factory = { ctx ->
+            WebView(ctx).apply {
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = false
+                    @Suppress("DEPRECATION")
+                    databaseEnabled = false
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    @Suppress("DEPRECATION")
+                    allowFileAccessFromFileURLs = false
+                    @Suppress("DEPRECATION")
+                    allowUniversalAccessFromFileURLs = false
+                    blockNetworkLoads = true
+                    blockNetworkImage = true
+                    cacheMode = WebSettings.LOAD_NO_CACHE
+                    builtInZoomControls = true
+                    displayZoomControls = false
+                    useWideViewPort = true
+                    loadWithOverviewMode = true
+                }
+                webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                        val scheme = request?.url?.scheme?.lowercase(Locale.US).orEmpty()
+                        val host = request?.url?.host?.lowercase(Locale.US).orEmpty()
+                        if (isAllowedSandboxUrl(scheme, host)) return null
+                        return WebResourceResponse("text/plain", "utf-8", 403, "Offline Sandbox Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                    }
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
+                }
+            }
+        },
+        update = { webView ->
+            val key = "$reloadNonce|${htmlDocument.hashCode()}|${htmlDocument.length}"
+            if (lastLoaded[0] != key) {
+                lastLoaded[0] = key
+                webView.loadDataWithBaseURL("https://bako.local/", htmlDocument, "text/html", "UTF-8", null)
+            }
+        },
+        modifier = modifier
+    )
+}
+
+/**
+ * Full-height interactive offline preview sheet for inline HTML/SVG blocks emitted in chat replies.
+ */
+@Composable
+fun InlineHtmlPreviewSheet(
+    title: String,
+    rawSource: String,
+    isSvg: Boolean,
+    onCopy: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var showSource by remember(rawSource) { mutableStateOf(false) }
+    var reloadNonce by remember(rawSource) { mutableIntStateOf(0) }
+    val htmlDocument = remember(rawSource, isSvg) {
+        buildSandboxedHtml(rawSource, if (isSvg) "image/svg+xml" else "text/html", if (isSvg) "inline.svg" else "inline.html")
+    }
+    OmniSheet(title = title, onDismiss = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    text = if (isSvg) "离线沙盒 · SVG 矢量预览" else "离线沙盒 · HTML 交互预览",
+                    color = OmniColors.Dim,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { showSource = !showSource }, modifier = Modifier.size(36.dp)) {
+                        Icon(if (showSource) Icons.Outlined.Visibility else Icons.Outlined.Code, contentDescription = if (showSource) "预览" else "源码", tint = OmniColors.Ink, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = { reloadNonce++ }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = "刷新", tint = OmniColors.Ink, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = onCopy, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = "复制源码", tint = OmniColors.Accent, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            if (showSource) {
+                Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth().height(480.dp)) {
+                    Text(
+                        text = rawSource.take(48_000),
+                        color = OmniColors.Ink,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        modifier = Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(12.dp)
+                    )
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = OmniColors.Surface,
+                    border = BorderStroke(0.5.dp, OmniColors.Line),
+                    modifier = Modifier.fillMaxWidth().height(480.dp).clip(RoundedCornerShape(14.dp))
+                ) {
+                    SandboxedHtmlWebView(htmlDocument = htmlDocument, reloadNonce = reloadNonce, modifier = Modifier.fillMaxSize())
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
 @Composable fun OfflineArtifactPreviewSheet(artifact: AgentArtifact, onDismiss: () -> Unit) {
     val context = LocalContext.current; var showSource by remember(artifact.filePath) { mutableStateOf(false) }; var reloadNonce by remember(artifact.filePath) { mutableIntStateOf(0) }
     val sourceText = remember(artifact.filePath, reloadNonce) {
@@ -83,30 +197,7 @@ import java.util.Locale
                 }
             } else {
                 Surface(shape = RoundedCornerShape(14.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth().height(420.dp).clip(RoundedCornerShape(14.dp))) {
-                    AndroidView(
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                settings.apply {
-                                    javaScriptEnabled = true; domStorageEnabled = false; databaseEnabled = false; allowFileAccess = false; allowContentAccess = false
-                                    @Suppress("DEPRECATION")
-                                    allowFileAccessFromFileURLs = false
-                                    @Suppress("DEPRECATION")
-                                    allowUniversalAccessFromFileURLs = false; blockNetworkLoads = true; blockNetworkImage = true; cacheMode = WebSettings.LOAD_NO_CACHE
-                                    builtInZoomControls = true; displayZoomControls = false; useWideViewPort = true; loadWithOverviewMode = true
-                                }
-                                webViewClient = object : WebViewClient() {
-                                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                                        val host = request?.url?.host?.lowercase(Locale.US).orEmpty()
-                                        if (host == "bako.local") return null
-                                        return WebResourceResponse("text/plain", "utf-8", 403, "Offline Sandbox Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-                                    }
-                                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
-                                }
-                            }
-                        },
-                        update = { webView -> webView.loadDataWithBaseURL("https://bako.local/", htmlDocument, "text/html", "UTF-8", null) },
-                        modifier = Modifier.fillMaxWidth().height(420.dp)
-                    )
+                    SandboxedHtmlWebView(htmlDocument = htmlDocument, reloadNonce = reloadNonce, modifier = Modifier.fillMaxWidth().height(420.dp))
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -114,7 +205,14 @@ import java.util.Locale
     }
 }
 
-private fun buildSandboxedHtml(raw: String, mimeType: String, filePath: String): String {
+internal fun isAllowedSandboxUrl(scheme: String, host: String): Boolean {
+    val s = scheme.lowercase(Locale.US)
+    val h = host.lowercase(Locale.US)
+    if (s == "data" || s == "about" || s == "blob") return true
+    return (s == "https" || s == "http") && h == "bako.local"
+}
+
+internal fun buildSandboxedHtml(raw: String, mimeType: String, filePath: String): String {
     val cspMeta = """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:;">"""
     val ext = filePath.substringAfterLast('.', "").lowercase(Locale.US); val isSvg = mimeType == "image/svg+xml" || ext == "svg"
     if (isSvg) {
@@ -134,9 +232,11 @@ $raw
 </body>
 </html>"""
     }
+    val hasStyle = raw.contains("<style", ignoreCase = true)
+    val baseStyle = if (hasStyle) "" else "<style>html,body{margin:0;padding:14px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#ffffff;color:#111827;box-sizing:border-box;}</style>"
     val headMatch = Regex("(?i)<head[^>]*>").find(raw)
-    if (headMatch != null) { return raw.replaceRange(headMatch.range, "${headMatch.value}\n$cspMeta") }
+    if (headMatch != null) { return raw.replaceRange(headMatch.range, "${headMatch.value}\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n$cspMeta\n$baseStyle") }
     val htmlMatch = Regex("(?i)<html[^>]*>").find(raw)
-    if (htmlMatch != null) { return raw.replaceRange(htmlMatch.range, "${htmlMatch.value}\n<head><meta charset=\"utf-8\">$cspMeta</head>") }
-    return "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">$cspMeta</head><body>$raw</body></html>"
+    if (htmlMatch != null) { return raw.replaceRange(htmlMatch.range, "${htmlMatch.value}\n<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">$cspMeta$baseStyle</head>") }
+    return "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">$cspMeta$baseStyle</head><body>$raw</body></html>"
 }

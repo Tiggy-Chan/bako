@@ -117,6 +117,12 @@ internal fun buildAudioCppTtsCommand(options: AudioCppTtsOptions): List<String> 
                     else -> {
                         when {
                             dialect.isNotEmpty() -> { addAll(listOf("--request-option", "template_name=dialect")); addAll(listOf("--request-option", "dialect=$dialect")) }
+                            voiceId.isNotEmpty() -> {
+                                // Built-in IP voices (`US_Emma`, `US_James`, `UK_George`, `UK_Charlotte`) MUST take
+                                // precedence over `emotion` in non-clone mode; otherwise `template_name=emotion`
+                                // silently drops `voice_id` and makes all 4 voices sound identical.
+                                addAll(listOf("--request-option", "template_name=ip")); addAll(listOf("--request-option", "voice_id=$voiceId")); addAll(listOf("--request-option", "language=$resolvedLang"))
+                            }
                             emotion.isNotEmpty() -> {
                                 addAll(listOf("--request-option", "template_name=emotion")); addAll(listOf("--request-option", "emotion=$emotion")); addAll(listOf("--request-option", "language=$resolvedLang"))
                             }
@@ -125,9 +131,6 @@ internal fun buildAudioCppTtsCommand(options: AudioCppTtsOptions): List<String> 
                                 if (speed.isNotEmpty()) addAll(listOf("--request-option", "speed=$speed"))
                                 if (pitch.isNotEmpty()) addAll(listOf("--request-option", "pitch=$pitch"))
                                 addAll(listOf("--request-option", "language=$resolvedLang"))
-                            }
-                            voiceId.isNotEmpty() -> {
-                                addAll(listOf("--request-option", "template_name=ip")); addAll(listOf("--request-option", "voice_id=$voiceId")); addAll(listOf("--request-option", "language=$resolvedLang"))
                             }
                             instruct.isNotEmpty() -> {
                                 addAll(listOf("--request-option", "template_name=freeform")); addAll(listOf("--request-option", "instruct=$instruct")); addAll(listOf("--request-option", "language=$resolvedLang"))

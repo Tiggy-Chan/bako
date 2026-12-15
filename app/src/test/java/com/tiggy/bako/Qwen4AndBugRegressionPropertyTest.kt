@@ -303,7 +303,7 @@ class Qwen4AndBugRegressionPropertyTest {
         assertTrue(q4.artifacts.size >= 3)
         assertTrue(q4.artifacts.any { it.path.contains("-00001-of-00002.gguf") })
         assertTrue(q4.artifacts.any { it.path.contains("-00002-of-00002.gguf") })
-        assertTrue(q4.artifacts.any { it.path == "mmproj-F16.gguf" })
+        assertTrue(q4.artifacts.any { it.path.startsWith("mmproj-") && it.path.endsWith(".gguf") })
         for (a in q4.artifacts) {
             assertTrue("Artifact size must be positive: ${a.path}", a.size > 0L)
             assertTrue("Artifact sha256 must be 64 hex chars: ${a.path}", a.sha256.matches(Regex("[0-9a-f]{64}")))

@@ -143,6 +143,15 @@ static void ProveHexagonIovaInvariants() {
         const auto p = PlanHexagonOffload(q4Ud);
         assert(p.valid && p.neededSessions == 4 && p.nGpuLayers == -1 && p.nUbatch == 128 && !p.spillDenseToOpenCl);
     }
+    // Nanbeige4.3-3B looped transformer (~2.16 GiB HTP weights): MUST stay on 1 single HTP0 session
+    // AND keep both 4K F16 KV (704 MiB -> 935 tok/s prefill) and 8K Q8_0 KV (748 MiB) on HTP0!
+    {
+        HexagonPlanInput nbHex{4, 2560ULL * kMiB, 2158ULL * kMiB, 44, 0, true, false};
+        const auto p = PlanHexagonOffload(nbHex);
+        assert(p.valid && p.neededSessions == 1 && p.nGpuLayers == -1 && p.nBatch == 512 && p.nUbatch == 512);
+        assert(ShouldOffloadKqvToHexagon(4096, true, 704ULL * kMiB, 1, 2158ULL * kMiB, 350ULL * kMiB));
+        assert(ShouldOffloadKqvToHexagon(8192, true, 748ULL * kMiB, 1, 2158ULL * kMiB, 350ULL * kMiB));
+    }
     assert(ShouldOffloadKqvToHexagon(4096, true));
     assert(ShouldOffloadKqvToHexagon(65536, true));
     assert(!ShouldOffloadKqvToHexagon(131072, true));

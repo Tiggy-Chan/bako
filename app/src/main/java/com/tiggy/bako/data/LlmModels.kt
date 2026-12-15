@@ -123,14 +123,14 @@ data class LlmConversation(
     val id: String,
     val title: String,
     val modelId: String,
-    val thinking: Boolean = false,
+    val thinking: Boolean = true,
     val messages: List<LlmMessage> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     /** Optional per-conversation system prompt overriding the global default in Settings. */
     val systemPrompt: String? = null,
     val pinned: Boolean = false,
-    val reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking)
+    val reasoningEffort: ReasoningEffort = if (thinking) ReasoningEffort.XHigh else ReasoningEffort.Off
 ) {
     init {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "会话 ID 无效" }; require(title.length <= 120 && modelId.matches(Regex("[A-Za-z0-9_.:-]{1,120}"))) { "会话信息无效" }

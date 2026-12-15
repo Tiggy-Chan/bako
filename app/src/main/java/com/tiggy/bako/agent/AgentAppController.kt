@@ -45,11 +45,11 @@ class AndroidAgentAppController(
         val caps = runCatching { LocalLlamaChatEngine.probeBackends() }.getOrNull()
         val theme = qwenPrefs.getString("themeMode", ThemeMode.System.name) ?: ThemeMode.System.name
         val ggufBackend = GgufComputeBackend.fromPref(llmPrefs.getString("ggufBackend", null), llmPrefs.getBoolean("ggufUseVulkanGpu", false)).prefKey
-        val kvPrec = llmPrefs.getString("ggufKvPrecision", KvCachePrecision.Fp16.name) ?: KvCachePrecision.Fp16.name
+        val kvPrec = llmPrefs.getString("ggufKvPrecision", KvCachePrecision.Q8_0.name) ?: KvCachePrecision.Q8_0.name
         val ocrBackend = ocrPrefs.getString("ocr_backend", "auto") ?: "auto"
         val thermal = ThermalPowerProfile.fromPref(llmPrefs.getString("thermalProfile", null)).name
-        val ctx = llmPrefs.getInt("contextTokens", 4096)
-        val maxNew = llmPrefs.getInt("maxNewTokens", 1024)
+        val ctx = llmPrefs.getInt("contextTokens", 8192)
+        val maxNew = llmPrefs.getInt("maxNewTokens", 2048)
         val threads = llmPrefs.getInt("threads", 4)
         val temp = llmPrefs.getFloat("temperature", 0.7f)
         val agentEnabled = ExternalProviderRepository.isAgentModeEnabled(appContext)

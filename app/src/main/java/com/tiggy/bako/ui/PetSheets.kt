@@ -73,7 +73,7 @@ import kotlin.math.roundToInt
                 Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = OmniColors.Accent)
-                        Text(if (petState.diyRunning) petState.diyStage.ifBlank { "正在自制桌宠…" } else "正在导入角色包…", color = OmniColors.Ink, style = MaterialTheme.typography.bodySmall)
+                        Text(if (petState.diyRunning) petState.diyStage.ifBlank { "正在自制角色…" } else "正在导入角色包…", color = OmniColors.Ink, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -253,11 +253,21 @@ import kotlin.math.roundToInt
                     }
                 }
                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line); SectionLabel(tr(R.string.pet_voice_binding_title))
-                // Built-in Ming-3.0-tts voices
+                // Built-in Ming-3.0-tts voices + feminine emotion-design voice + cloned profiles
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val emotionVoiceSelected = voiceBinding.voiceProfileId.isBlank() && voiceBinding.voiceId.isBlank()
+                    ComposerChip(label = "少女情绪音色", selected = emotionVoiceSelected,
+                        onClick = { val prev = petState.customizationFor(activePet.id); PetRepository.updateCustomization(context, activePet.id, prev.copy(voiceIdOverride = "", voiceProfileId = "")) })
                     SpeechFamily.Ming3Tts.builtInVoices.forEach { voice ->
                         val selected = voiceBinding.voiceProfileId.isBlank() && voiceBinding.voiceId == voice
-                        ComposerChip(label = voice, selected = selected,
+                        val voiceLabel = when (voice) {
+                            "US_Emma" -> "US_Emma（女）"
+                            "UK_Charlotte" -> "UK_Charlotte（女）"
+                            "US_James" -> "US_James（男）"
+                            "UK_George" -> "UK_George（男）"
+                            else -> voice
+                        }
+                        ComposerChip(label = voiceLabel, selected = selected,
                             onClick = { val prev = petState.customizationFor(activePet.id); PetRepository.updateCustomization(context, activePet.id, prev.copy(voiceIdOverride = voice, voiceProfileId = "")) })
                     }
                     speechState?.savedProfiles?.forEach { profile ->
@@ -266,11 +276,21 @@ import kotlin.math.roundToInt
                             onClick = { val prev = petState.customizationFor(activePet.id); PetRepository.updateCustomization(context, activePet.id, prev.copy(voiceProfileId = profile.id)) })
                     }
                 }
+                val emotionSupported = voiceBinding.voiceProfileId.isNotBlank() || voiceBinding.voiceId.isBlank()
+                Text(
+                    text = if (emotionSupported) "情绪风格（已生效 · 锁定声线）" else "内置角色音色为固定声线；点下方情绪将自动切换为「少女情绪音色」",
+                    color = OmniColors.Dim,
+                    style = MaterialTheme.typography.labelSmall
+                )
                 // Emotion presets
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SpeechSettings.MING_EMOTION_PRESETS.forEach { emo ->
-                        ComposerChip(label = emo, selected = voiceBinding.emotion == emo,
-                            onClick = { val prev = petState.customizationFor(activePet.id); PetRepository.updateCustomization(context, activePet.id, prev.copy(emotionOverride = emo)) })
+                        ComposerChip(label = emo, selected = emotionSupported && voiceBinding.emotion == emo,
+                            onClick = {
+                                val prev = petState.customizationFor(activePet.id)
+                                val nextVoiceId = if (voiceBinding.voiceProfileId.isNotBlank()) prev.voiceIdOverride else ""
+                                PetRepository.updateCustomization(context, activePet.id, prev.copy(voiceIdOverride = nextVoiceId, emotionOverride = emo))
+                            })
                     }
                 }
                 if (speechViewModel != null) {

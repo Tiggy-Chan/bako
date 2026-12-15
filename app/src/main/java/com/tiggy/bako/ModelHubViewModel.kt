@@ -76,6 +76,17 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
             }
         }
         refreshStorage()
+        viewModelScope.launch {
+            RemoteCatalogManager.loadCached(application)
+            val updated = RemoteCatalogManager.refreshIfStale(application)
+            if (updated || RemoteCatalogManager.remoteRecommendations(_state.value.category).isNotEmpty()) {
+                _state.update { cur ->
+                    if (cur.showingRecommendations && cur.query.isBlank()) {
+                        cur.copy(searchResults = HuggingFaceHubClient.curatedRecommendations(cur.category))
+                    } else cur
+                }
+            }
+        }
     }
     fun setMirrorMode(mode: HubMirrorMode) {
         runCatching {

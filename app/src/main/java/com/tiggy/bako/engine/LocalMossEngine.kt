@@ -19,14 +19,21 @@ class LocalMossEngine(private val context: Context, private val repository: Moss
         if (!outputDirectory.isDirectory && !outputDirectory.mkdirs()) throw IOException("无法创建 MOSS 输出目录")
         val outputFile = File(outputDirectory, "$jobId.png"); val partialFile = File(outputDirectory, "$jobId.part.png"); check(!outputFile.exists()) { "MOSS 输出文件已存在" }
         partialFile.delete(); val effectiveThreads = (threadsOverride ?: settings.local.threads).coerceIn(2, 8)
-        val options = SdCliMossOptions(diffusionModel = repository.artifactPath(MossModelRepository.SFT_FILE),
+        LocalLlamaChatEngine.configureHexagonSkels(context, "burst")
+        val sftFile = repository.artifactPath(MossModelRepository.SFT_FILE)
+        val canUseHexagonNpu = runCatching { LocalLlamaChatEngine.probeBackends().hasHexagonRuntime }.getOrDefault(false)
+        val effectiveDiskStreaming = canUseHexagonNpu && sftFile.length() > 2_650_000_000L
+        val effectiveMaxVramGb = if (effectiveDiskStreaming) 2.2f else null
+        val options = SdCliMossOptions(diffusionModel = sftFile,
             textEncoder = repository.artifactPath(MossModelRepository.TEXT_ENCODER_FILE), vae = repository.artifactPath(MossModelRepository.VAE_FILE),
             tokenizer = repository.artifactPath(MossModelRepository.TOKENIZER_FILE), output = partialFile, prompt = settings.localModelPrompt(),
             negativePrompt = settings.negativePrompt, width = settings.local.width, height = settings.local.height, steps = settings.local.steps, seed = settings.seed,
-            cfg = settings.local.cfg, shift = settings.shift, threads = effectiveThreads, useOpenCl = settings.local.useOpenCl, vaeTiling = settings.local.vaeTiling)
+            cfg = settings.local.cfg, shift = settings.shift, threads = effectiveThreads, useOpenCl = settings.local.useOpenCl && !canUseHexagonNpu,
+            useHexagonNpu = canUseHexagonNpu, vaeTiling = settings.local.vaeTiling, diskStreaming = effectiveDiskStreaming, maxVramGb = effectiveMaxVramGb)
         val worker = InferenceWorkerClient(context)
         try {
-            val backendLabel = if (settings.local.useOpenCl) "OpenCL" else "CPU"; onUpdate(EngineUpdate(0f, "正在启动 MOSS 本机", "stable-diffusion.cpp · $backendLabel · ${settings.local.steps} 步")); activeWorker = worker
+            val backendLabel = when { canUseHexagonNpu -> "Hexagon HTP0 NPU"; settings.local.useOpenCl -> "OpenCL"; else -> "CPU" }
+            onUpdate(EngineUpdate(0f, "正在启动 MOSS 本机", "stable-diffusion.cpp · $backendLabel · ${settings.local.steps} 步")); activeWorker = worker
             if (cancelRequested) throw CancellationException("已取消 MOSS 本机生成")
             val openClCacheDir = File(context.cacheDir, "opencl-kernels").apply { mkdirs() }.absolutePath
             suspend fun runOnce(cmdOptions: SdCliMossOptions): Pair<Int, String> {
@@ -40,10 +47,11 @@ class LocalMossEngine(private val context: Context, private val repository: Moss
             var (exitCode, outputTail) = runOnce(options)
             currentCoroutineContext().ensureActive()
             if (cancelRequested) throw CancellationException("已取消 MOSS 本机生成")
-            if ((exitCode != 0 || partialFile.length() < 128L) && settings.local.useOpenCl && !cancelRequested) {
+            if ((exitCode != 0 || partialFile.length() < 128L) && (canUseHexagonNpu || settings.local.useOpenCl) && !cancelRequested) {
                 partialFile.delete()
-                onUpdate(EngineUpdate(0.02f, "OpenCL 启动失败，自动回退 CPU 重试…", "切换 CPU 后端重试"))
-                val retry = runOnce(options.copy(useOpenCl = false))
+                val fb = if (canUseHexagonNpu) "Hexagon NPU 不可用，自动回退 CPU 重试…" else "OpenCL 启动失败，自动回退 CPU 重试…"
+                onUpdate(EngineUpdate(0.02f, fb, "切换 CPU 后端重试"))
+                val retry = runOnce(options.copy(useOpenCl = false, useHexagonNpu = false))
                 exitCode = retry.first; outputTail = retry.second
                 currentCoroutineContext().ensureActive()
                 if (cancelRequested) throw CancellationException("已取消 MOSS 本机生成")

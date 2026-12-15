@@ -52,10 +52,22 @@ import java.io.File
     val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle(); val pendingPairRequests by LocalApiServerController.pendingPairRequests.collectAsStateWithLifecycle()
     val context = LocalContext.current; val appVersion = remember(context) { AppUpdateManager.currentAppVersion(context) }
     var page by rememberSaveable { mutableStateOf(AppPage.Workspace) }; var previewImagePath by remember { mutableStateOf<String?>(null) }
-    var showModeSheet by remember { mutableStateOf(false) }; var showComputeSheet by remember { mutableStateOf(false) }; val spotlight = remember { SpotlightController() }; val scope = rememberCoroutineScope()
+    var showModeSheet by remember { mutableStateOf(false) }; var showComputeSheet by remember { mutableStateOf(false) }
+    var showDiagnosticsConsent by remember { mutableStateOf(false) }
+    val spotlight = remember { SpotlightController() }; val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         if (com.tiggy.bako.BuildConfig.ENABLE_SELF_UPDATER) { AppUpdateManager.autoCheckOnce(context) }
-        if (!OnboardingPreferences.hasCompleted(context)) { delay(350L); spotlight.start(fromSettings = false) }
+        val consent = com.tiggy.bako.diagnostics.DiagnosticsConsentStore.ensureLoaded(context)
+        if (consent.autoUploadEnabled) {
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportPendingCrashIfConsented(context) }
+            }
+        }
+        if (!OnboardingPreferences.hasCompleted(context)) {
+            delay(350L); spotlight.start(fromSettings = false)
+        } else if (!consent.hasPrompted) {
+            delay(400L); showDiagnosticsConsent = true
+        }
     }
     val activity = WorkspaceActivity(buildSet {
         if (llmState.phase == LlmPhase.Generating || llmState.phase == LlmPhase.Loading) add(AppDomain.Conversation)
@@ -74,7 +86,10 @@ import java.io.File
                 OnboardingPreferences.markCompleted(context)
                 scope.launch {
                     if (!wide && drawer.isOpen) drawer.close()
-                    if (!fromSettings) { viewModel.setDomain(AppDomain.Conversation); page = AppPage.Workspace }
+                    if (!fromSettings) {
+                        viewModel.setDomain(AppDomain.Conversation); page = AppPage.Workspace
+                        if (!com.tiggy.bako.diagnostics.DiagnosticsConsentStore.hasPrompted(context)) { showDiagnosticsConsent = true }
+                    }
                 }
             }
         }
@@ -165,6 +180,21 @@ import java.io.File
         WorkspaceModeSheet(currentDomain = state.domain, activity = activity, onSelect = { picked -> showModeSheet = false; viewModel.setDomain(picked); page = AppPage.Workspace }, onDismiss = { showModeSheet = false })
     }
     if (showComputeSheet) { ComputeTargetSheet(onDismiss = { showComputeSheet = false }) }
+    if (showDiagnosticsConsent) {
+        DiagnosticsConsentDialog(
+            onAccept = {
+                com.tiggy.bako.diagnostics.DiagnosticsConsentStore.recordInitialDecision(context, allowAutoUpload = true)
+                showDiagnosticsConsent = false
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportPendingCrashIfConsented(context) }
+                }
+            },
+            onDecline = {
+                com.tiggy.bako.diagnostics.DiagnosticsConsentStore.recordInitialDecision(context, allowAutoUpload = false)
+                showDiagnosticsConsent = false
+            }
+        )
+    }
     // Host Phone A owner-approval dialog for incoming LAN pairing requests
     pendingPairRequests.firstOrNull()?.let { req ->
         AlertDialog(onDismissRequest = { LocalApiServerController.denyPendingPeer(req.requestId) }, containerColor = OmniColors.Raised, title = { Text(tr(R.string.peer_approve_dialog_title), color = OmniColors.Ink) },

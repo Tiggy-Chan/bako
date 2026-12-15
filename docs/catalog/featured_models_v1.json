@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-15",
+  "categories": {
+    "gguf_chat": [
+      {
+        "repo": "tiggychan/Nanbeige4.3-3B-Hexagon-NPU-GGUF",
+        "description": "Nanbeige4.3 3B Hexagon NPU 专属优化版（QKV 三路融合 + 双语 Agent imatrix · 单会话直塞 · 2.50 GB）",
+        "tags": ["gguf", "nanbeige", "hexagon-npu", "imatrix", "agent", "apache-2.0"]
+      },
+      {
+        "repo": "Nanbeige/Nanbeige4.3-3B-GGUF",
+        "description": "南北阁 Nanbeige4.3 3B 官方原版量化（512K 上下文 · Q4_K_M / Q6_K / Q8_0）",
+        "tags": ["gguf", "nanbeige", "qat", "agent", "apache-2.0"]
+      },
+      {
+        "repo": "unsloth/gemma-4-E4B-it-GGUF",
+        "description": "Google Gemma 4 E4B（Apache-2.0 · 文本/视觉/音频多模态 · 强指令遵循与低幻觉）",
+        "tags": ["gguf", "gemma4", "apache-2.0"]
+      },
+      {
+        "repo": "unsloth/gemma-4-E2B-it-GGUF",
+        "description": "Google Gemma 4 E2B（Apache-2.0 · 紧凑端侧多模态主力）",
+        "tags": ["gguf", "gemma4", "apache-2.0"]
+      },
+      {
+        "repo": "unsloth/Inkling-2-Mini-GGUF",
+        "description": "Inkling-2-Mini 26B-A4B 循环 MoE，1M 上下文 + 识图（建议 16 GB+ 内存）",
+        "tags": ["gguf", "inkling2", "moe"]
+      },
+      {
+        "repo": "tiggychan/bako-models",
+        "description": "Qwen4 35B-A3B 100% 高通 Hexagon HTP 原生量化（HEX-IQ2_XXS / Q2_K / Q3_K_M / Q4_K_M · MTP + 闪存按需 PLE）",
+        "tags": ["gguf", "qwen4", "hexagon-npu", "moe"]
+      },
+      {
+        "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+        "description": "Qwen4 35B-A3B 旗舰混合 MoE，1M 上下文 + 识图 + MTP + 懒加载 PLE（建议 16–24 GB）",
+        "tags": ["gguf", "qwen4", "moe"]
+      }
+    ],
+    "sd_image": [
+      {
+        "repo": "unsloth/Qwen-Image-2.1-Turbo-GGUF",
+        "description": "通义 Qwen-Image 2.1 Turbo 8 步 GGUF（高通 Hexagon NPU 加速 + TAEQI 2.1 极速解码）",
+        "tags": ["qwen-image", "turbo", "hexagon-npu", "gguf"]
+      },
+      {
+        "repo": "unsloth/FLUX.2-klein-4B-GGUF",
+        "description": "Black Forest Labs 4B 4 步极速出图与参考图编辑（Q4_0 2.46 GB 单会话常驻 Hexagon NPU · Apache-2.0）",
+        "tags": ["flux2", "hexagon-npu", "gguf", "apache-2.0"]
+      },
+      {
+        "repo": "unsloth/Z-Image-Turbo-GGUF",
+        "description": "通义 Z-Image 6B Turbo 8 步出图与中英文文字排版（Apache-2.0 · 与 FLUX.2-klein-4B 共用编码器）",
+        "tags": ["z-image", "gguf", "apache-2.0"]
+      },
+      {
+        "repo": "unsloth/flux-3-image-klein-GGUF",
+        "description": "FLUX.3 Image Klein 新一代紧凑流匹配生图与编辑（AA ELO ~1039）",
+        "tags": ["flux3", "gguf"]
+      },
+      {
+        "repo": "unsloth/ERNIE-Image-Turbo-GGUF",
+        "description": "百度 ERNIE-Image Turbo 8 步中英文海报文字与写实生图（Apache-2.0）",
+        "tags": ["ernie-image", "gguf", "apache-2.0"]
+      }
+    ],
+    "music_audio": [
+      {
+        "repo": "audio-cpp/audio.cpp-gguf",
+        "description": "含 ACE-Step 1.5 Turbo（MIT · 2B DiT 弹性适配 4–16 GB）、HeartMuLa 3B（Apache-2.0）与 Stable Audio 3 单文件 GGUF",
+        "tags": ["ace-step", "heartmula", "stable-audio", "gguf", "mit"]
+      },
+      {
+        "repo": "audio-cpp/Yue2-3B-GGUF",
+        "description": "YuE2-3B 支持 ABC 乐谱思考与 MIDI 导出（约 2.9 GB）",
+        "tags": ["yue2", "gguf"]
+      }
+    ],
+    "speech_tts": [
+      {
+        "repo": "audio-cpp/Ming-3.0-TTS-0.5B-GGUF",
+        "description": "蚂蚁 Ming-3.0-tts 0.5B（MIT · 44.1 kHz · 零样本克隆与 14 副语言标签）",
+        "tags": ["ming3-tts", "gguf", "mit"]
+      },
+      {
+        "repo": "audio-cpp/audio.cpp-gguf",
+        "description": "含 Qwen3-TTS 0.6B/1.7B（Apache-2.0 · 97ms 首包）、Breeze TTS 2、VoxCPM2 与 MOSS-TTS-Nano",
+        "tags": ["qwen3-tts", "breeze-tts", "voxcpm2", "gguf"]
+      },
+      {
+        "repo": "gradium/phonon-31m-en-audiocpp",
+        "description": "Gradium Phonon 31M 英文极速语音（Apache-2.0 · 仅 81 MB）",
+        "tags": ["phonon", "gguf", "apache-2.0"]
+      }
+    ],
+    "speech_asr": [
+      {
+        "repo": "FunAudioLLM/SenseVoiceSmall-GGUF-audiocpp",
+        "description": "SenseVoice-Small（Apache-2.0 · 242 MB 极速无幻觉中英粤日韩识别）",
+        "tags": ["sensevoice", "asr", "gguf"]
+      },
+      {
+        "repo": "audio-cpp/audio.cpp-gguf",
+        "description": "含 Qwen3-ASR 0.6B/1.7B（Apache-2.0 · 52 语种 + 22 中文方言）、MOSS-Transcribe-Diarize 与 Parakeet-TDT v3（欧美语种）",
+        "tags": ["qwen3-asr", "moss-transcribe", "parakeet", "gguf"]
+      }
+    ],
+    "video_wan": [
+      {
+        "repo": "hum-ma/Wan2.2-TI2V-5B-Turbo-GGUF",
+        "description": "4 步加速版 Wan2.2 5B 文生/图生视频（手机端 Hexagon NPU 经验证主力基线）",
+        "tags": ["wan2.2", "hexagon-npu", "gguf"]
+      },
+      {
+        "repo": "lym00/Wan2.1_T2V_1.3B_SelfForcing_VACE-GGUF",
+        "description": "4 步蒸馏 Wan2.1 1.3B SelfForcing（Q4_0 ~1.2 GB · 单会话常驻 Hexagon NPU · 更快更省内存）",
+        "tags": ["wan2.1", "selfforcing", "hexagon-npu", "gguf"]
+      },
+      {
+        "repo": "samuelchristlie/Wan2.1-T2V-1.3B-GGUF",
+        "description": "轻量 1.3B 视频生成（Q4_0 ~825 MB · 8–12 GB 手机运行更快）",
+        "tags": ["wan2.1", "gguf"]
+      }
+    ],
+    "document_ocr": [
+      {
+        "repo": "PaddlePaddle/PaddleOCR-VL-1.8-GGUF",
+        "description": "飞桨 PaddleOCR-VL 1.8（0.9B · Apache-2.0 · 109 语种文档/表格/公式解析）",
+        "tags": ["paddleocr", "ocr", "gguf", "apache-2.0"]
+      },
+      {
+        "repo": "42ailab/DeepSeek-OCR-2-GGUF",
+        "description": "DeepSeek-OCR-2 开源文档转 Markdown 视觉解析（Apache-2.0）",
+        "tags": ["deepseek-ocr", "ocr", "gguf", "apache-2.0"]
+      }
+    ],
+    "decision_gguf": [
+      {
+        "repo": "mradermacher/OneJev1.6-4B-GGUF",
+        "description": "OneJev 1.6 4B（Apache-2.0 · Decision Index 62.0 · 8 GB 手机流畅运行）",
+        "tags": ["onejev", "decision-model", "gguf"]
+      },
+      {
+        "repo": "mradermacher/elephant-1-GGUF",
+        "description": "Base Labs Elephant-1 9B 旗舰概率决策模型（AA Decision Index 66.4）",
+        "tags": ["elephant-1", "decision-model", "gguf"]
+      }
+    ]
+  }
+}
