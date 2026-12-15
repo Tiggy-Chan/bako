@@ -2,6 +2,8 @@ package com.tiggy.bako.engine
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -29,10 +31,16 @@ import java.util.UUID
  */
 class SpeechEngine(private val context: Context, private val hubModels: InstalledHubModelsRepository = InstalledHubModelsRepository.get(context)) : AutoCloseable {
     private var mediaPlayer: MediaPlayer? = null
+    @Volatile private var liveAudioTrack: AudioTrack? = null
     private var preparing = false
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var activeWorker: InferenceWorkerClient? = null
     @Volatile private var cancelRequested = false
+    init {
+        LocalInferenceCoordinator.shared.registerEvictor("speech:warm-tts") {
+            NativeEngineBridge.unloadTtsSession()
+        }
+    }
     private val progressUpdater = object : Runnable {
         override fun run() {
             val player = mediaPlayer ?: return
@@ -153,9 +161,20 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
         preparing = false; handler.removeCallbacks(progressUpdater)
         mediaPlayer?.release()
         mediaPlayer = null; _isPlaying.value = false
+        releaseLiveTrack()
+    }
+    private fun releaseLiveTrack() {
+        val track = liveAudioTrack ?: return
+        liveAudioTrack = null
+        runCatching { track.pause() }
+        runCatching { track.flush() }
+        runCatching { track.stop() }
+        runCatching { track.release() }
     }
     fun cancelGeneration() {
         cancelRequested = true
+        NativeEngineBridge.cancelTts()
+        releaseLiveTrack()
         activeWorker?.cancel()
     }
     /**
@@ -185,7 +204,12 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
             tempIn.delete()
         }
     }
-    suspend fun executeSynthesis(settings: SpeechSettings, onUpdate: (EngineUpdate) -> Unit): SpeechClip = withContext(Dispatchers.IO) {
+    suspend fun executeSynthesis(
+        settings: SpeechSettings,
+        streamPlay: Boolean = false,
+        onLivePlaybackStarted: () -> Unit = {},
+        onUpdate: (EngineUpdate) -> Unit
+    ): SpeechClip = withContext(Dispatchers.IO) {
         cancelRequested = false; currentCoroutineContext().ensureActive(); settings.validate(); val missing = missingComponents(settings.modelId)
         if (missing.isNotEmpty()) { throw IOException("本机语音模型缺少：${missing.joinToString("、")}") }
         val resolved = resolveTarget(settings.modelId); val requiredRam = (resolved.modelBytes * 1.45).toLong().coerceIn(1_200_000_000L, 8_000_000_000L)
@@ -193,26 +217,78 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
             requiredAvailRamBytes = (requiredRam * 0.42).toLong().coerceAtLeast(800_000_000L), taskLabel = resolved.label)
         if (memCheck.warning && !memCheck.message.isNullOrBlank()) { onUpdate(EngineUpdate(null, memCheck.message)) }
         val clipId = "${resolved.family.wire}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"; val outputFile = File(speechDir, "$clipId.wav")
-        val partialFile = File(speechDir, "$clipId.part.wav"); val workDir = File(context.cacheDir, "speech-$clipId"); val worker = InferenceWorkerClient(context); val startedMs = System.currentTimeMillis()
+        val partialFile = File(speechDir, "$clipId.part.wav"); val workDir = File(context.cacheDir, "speech-$clipId"); val startedMs = System.currentTimeMillis()
+        if (streamPlay) { releasePlayer() }
         try {
             if (!workDir.mkdirs()) throw IOException("无法创建语音临时目录")
+            NativeProcessEnv.ensureWritableTempEnv(context)
             val refFile = settings.referenceAudioPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
-            val command = buildAudioCppTtsCommand(AudioCppTtsOptions(family = resolved.family, modelPath = resolved.modelPath, output = partialFile, text = settings.text,
+            val baseCmd = buildAudioCppTtsCommand(AudioCppTtsOptions(family = resolved.family, modelPath = resolved.modelPath, output = partialFile, text = settings.text,
                 mode = settings.mode, language = settings.language, voiceId = settings.voiceId, instruct = settings.instruct, emotion = settings.emotion, dialect = settings.dialect,
                 speed = settings.speed, pitch = settings.pitch, referenceAudio = refFile, referenceText = settings.referenceText, seed = settings.seed,
                 guidanceScale = settings.guidanceScale, threads = settings.threads, useVulkan = settings.useVulkan, qwenVariant = resolved.qwenVariant))
-            val accelLabel = if (settings.useVulkan) "Vulkan GPU" else "CPU"
-            onUpdate(EngineUpdate(progress = null, stage = "正在加载 ${resolved.label}", log = "${resolved.label} · $accelLabel · ${settings.threads} 线程")); activeWorker = worker
+            // For longer utterances with live playback, stream decoded PCM chunks immediately to AudioTrack;
+            // for short audition utterances (<= 28 chars), warm in-memory offline synthesis finishes in ~2s with lower overhead.
+            val useStreamingMode = streamPlay && settings.text.trim().length > 28 && resolved.family == SpeechFamily.Ming3Tts
+            val command = if (useStreamingMode) {
+                baseCmd + listOf("--mode", "streaming", "--request-option", "stream_frames_per_event=6", "--request-option", "stream_chunk_policy=grow")
+            } else baseCmd
+            val accelLabel = if (settings.useVulkan) "Vulkan GPU" else "CPU 热会话"
+            onUpdate(EngineUpdate(progress = 0.08f, stage = "正在准备 ${resolved.label}", log = "${resolved.label} · $accelLabel · ${settings.threads} 线程"))
             if (cancelRequested) throw CancellationException("已取消语音合成")
-            val parser = SpeechProgressParser(); val tailLock = Any(); var outputTail = ""
-            val exitCode = worker.run(jobId = clipId, engine = InferenceWorkerProtocol.ENGINE_YUE2, args = command, workDir = workDir.absolutePath) { chunk ->
-                synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); parser.feed(chunk).forEach { ev -> dispatchSpeechEvent(ev, onUpdate) } }
+
+            val logLock = Any(); val errorLines = mutableListOf<String>()
+            var streamedAny = false
+            var firstChunkMs = 0L
+            val ttsCallback = object : TtsStreamCallback {
+                override fun onPcmChunk(pcm16: ShortArray, sampleRate: Int) {
+                    if (cancelRequested || pcm16.isEmpty() || !streamPlay) return
+                    val track = liveAudioTrack ?: run {
+                        val rate = sampleRate.coerceIn(8000, 96000)
+                        val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(8192)
+                        AudioTrack.Builder()
+                            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                            .setBufferSizeInBytes(minBuf * 4)
+                            .setTransferMode(AudioTrack.MODE_STREAM)
+                            .build()
+                            .also { it.play(); liveAudioTrack = it }
+                    }
+                    if (!streamedAny) {
+                        streamedAny = true
+                        firstChunkMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(1L)
+                        _isPlaying.value = true
+                        onLivePlaybackStarted()
+                        onUpdate(EngineUpdate(0.7f, "正在实时播报", "首包延迟 ${String.format(Locale.US, "%.2f", firstChunkMs / 1000f)} 秒"))
+                    }
+                    var off = 0
+                    while (off < pcm16.size && !cancelRequested) {
+                        val n = minOf(4096, pcm16.size - off)
+                        val written = runCatching { track.write(pcm16, off, n, AudioTrack.WRITE_BLOCKING) }.getOrDefault(-1)
+                        if (written <= 0) break
+                        off += written
+                    }
+                }
+                override fun onLog(message: String) {
+                    when (message) {
+                        "stage:loading" -> onUpdate(EngineUpdate(0.15f, "正在加载 ${resolved.label}"))
+                        "stage:warm_hit" -> onUpdate(EngineUpdate(0.25f, "模型已热驻留 · 正在合成"))
+                        "stage:synthesizing" -> onUpdate(EngineUpdate(0.35f, "正在合成语音"))
+                        "stage:done" -> onUpdate(EngineUpdate(0.95f, "语音已生成"))
+                        else -> synchronized(logLock) { errorLines += message }
+                    }
+                }
             }
-            synchronized(tailLock) { parser.finish().forEach { ev -> dispatchSpeechEvent(ev, onUpdate) } }; currentCoroutineContext().ensureActive()
-            if (cancelRequested) throw CancellationException("已取消语音合成")
+
+            val exitCode = NativeEngineBridge.runTtsStream(command.toTypedArray(), workDir.absolutePath, partialFile.absolutePath, ttsCallback)
+            currentCoroutineContext().ensureActive()
+            if (cancelRequested || exitCode == 4) {
+                releaseLiveTrack()
+                throw CancellationException("已取消语音合成")
+            }
             if (exitCode != 0 || partialFile.length() < 512L) {
-                val detail = outputTail.lines().filterNot { it.startsWith("[TRACE") || it.startsWith("[TIMING") }
-                    .joinToString("\n").trim().takeLast(600)
+                releaseLiveTrack()
+                val detail = synchronized(logLock) { errorLines.joinToString("\n").trim().takeLast(600) }
                 if (detail.contains("missing model package file 'config'", ignoreCase = true)) {
                     throw IOException("该社区语音 GGUF 不是 audio.cpp 自包含格式（缺少内嵌 config.json 与声码器）。请在「模型」页删除后，从推荐的 audio-cpp/audio.cpp-gguf 下载对应模型。")
                 }
@@ -224,9 +300,23 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
             val clip = SpeechClip(id = clipId, text = settings.text.trim(), modelLabel = resolved.label, familyWire = resolved.family.wire, mode = settings.mode,
                 voiceSummary = voiceSummary, audioPath = outputFile.absolutePath, durationSec = info.durationSec, sampleRate = info.sampleRate.takeIf { it > 0 } ?: 44100,
                 elapsedSec = elapsedSec, createdAt = System.currentTimeMillis())
-            saveMetadata(clip); onUpdate(EngineUpdate(progress = 1f, stage = "语音已生成", log = "${String.format(Locale.US, "%.1f", info.durationSec)} 秒 · 用时 ${String.format(Locale.US, "%.1f", elapsedSec)} 秒"))
+            saveMetadata(clip)
+            val ttfaNote = if (firstChunkMs > 0L) " · 首包 ${String.format(Locale.US, "%.2f", firstChunkMs / 1000f)}s" else ""
+            onUpdate(EngineUpdate(progress = 1f, stage = "语音已生成", log = "${String.format(Locale.US, "%.1f", info.durationSec)} 秒 · 总计 ${String.format(Locale.US, "%.1f", elapsedSec)} 秒$ttfaNote"))
+            if (streamedAny) {
+                // Allow AudioTrack buffer to finish draining cleanly before resetting playing state
+                val drainMs = ((info.durationSec * 1000f).toLong() - (System.currentTimeMillis() - startedMs - firstChunkMs)).coerceIn(150L, 12_000L)
+                val step = 100L; var waited = 0L
+                while (waited < drainMs && !cancelRequested && liveAudioTrack != null) {
+                    delay(step); waited += step
+                }
+                releaseLiveTrack()
+                _isPlaying.value = false
+            }
             clip
         } catch (error: Throwable) {
+            releaseLiveTrack()
+            _isPlaying.value = false
             if (cancelRequested) throw CancellationException("已取消语音合成") else throw error
         } finally {
             activeWorker = null; partialFile.delete(); workDir.deleteRecursively()

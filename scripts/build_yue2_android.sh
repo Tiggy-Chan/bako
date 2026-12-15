@@ -139,7 +139,12 @@ YUE2_PREFIX_FLAGS="-ffile-prefix-map=$ROOT=. -ffile-prefix-map=$BUILD_ROOT=."
     -c "$SRC/app/cli/main.cpp" \
     -o "$JNI_OBJ_DIR/yue2_cli_main.o"
 
-"$CLANGXX" -std=c++17 -O3 -fPIC $YUE2_PREFIX_FLAGS \
+"$CLANGXX" -std=c++17 -O3 -fPIC -fopenmp=libomp $YUE2_PREFIX_FLAGS \
+    -I"$OUT_BUILD/generated" \
+    -I"$SRC" \
+    -I"$SRC/include" \
+    -I"$SRC/external/ggml/include" \
+    -I"$VULKAN_STAGE/include" \
     -c "$ROOT/scripts/native/yue2_jni_bridge.cpp" \
     -o "$JNI_OBJ_DIR/yue2_jni_bridge.o"
 

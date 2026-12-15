@@ -347,6 +347,7 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
         synthesisJob = viewModelScope.launch {
             val app = getApplication<Application>(); val keepAliveTitle = app.getString(R.string.nav_voice); InferenceKeepAliveManager.begin(app, keepAliveTitle, job.stageDescription, onCancel = ::cancelSynthesis)
             try {
+                var streamedLive = false
                 val clip = if (remoteClient != null) {
                     val startedMs = System.currentTimeMillis(); val remoteTtsModel = remoteState.remoteModelsFor("tts").firstOrNull()?.id.orEmpty()
                     val refFile = settings.referenceAudioPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
@@ -359,7 +360,7 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
                         voiceSummary = settings.voiceId.ifBlank { settings.mode.name }, elapsedSec = elapsedSec)
                 } else {
                     coordinator.withInference("speech:$jobId") {
-                        engine.executeSynthesis(settings) { upd ->
+                        engine.executeSynthesis(settings, streamPlay = autoPlay, onLivePlaybackStarted = { streamedLive = true }) { upd ->
                             InferenceKeepAliveManager.update(upd.stage, upd.progress)
                             _state.update { cur ->
                                 val updatedLogs = if (!upd.log.isNullOrBlank()) {
@@ -375,8 +376,11 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
                     _state.update { it.copy(running = false, progress = null, statusText = "", activeJob = null, error = "另一项本地推理正在进行中，请稍后再试", chatReadAloudMessageId = null) }
                     return@launch
                 }
-                _state.update { cur -> cur.copy(running = false, progress = 1f, statusText = "", activeJob = null, clips = listOf(clip) + cur.clips.filterNot { it.id == clip.id }, error = null) }
-                if (autoPlay) { engine.playClip(clip) { _state.update { cur -> if (cur.chatReadAloudMessageId == chatMsgId) cur.copy(chatReadAloudMessageId = null) else cur } } }
+                _state.update { cur ->
+                    cur.copy(running = false, progress = 1f, statusText = "", activeJob = null, clips = listOf(clip) + cur.clips.filterNot { it.id == clip.id }, error = null,
+                        chatReadAloudMessageId = if (streamedLive && cur.chatReadAloudMessageId == chatMsgId) null else cur.chatReadAloudMessageId)
+                }
+                if (autoPlay && !streamedLive) { engine.playClip(clip) { _state.update { cur -> if (cur.chatReadAloudMessageId == chatMsgId) cur.copy(chatReadAloudMessageId = null) else cur } } }
             } catch (_: CancellationException) {
                 _state.update { it.copy(running = false, progress = null, statusText = "", activeJob = null, chatReadAloudMessageId = null) }
             } catch (err: Throwable) {

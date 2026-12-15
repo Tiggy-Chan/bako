@@ -138,6 +138,15 @@ if [[ "$SD_ENABLE_HEXAGON" != "0" && -f "$HEXAGON_SD_LIB" ]]; then
     SD_USE_UPSTREAM_GGML_FLAG=ON
     KLEIDIAI_TAG="v1.32.0"
     KLEIDIAI_MD5="05f1953428ffe8e8c7f585dc6d508887"
+    MEASURE_OPT_PATCH="$ROOT/patches/llama-ggml-measure-graph-optimize.patch"
+    if [[ -f "$MEASURE_OPT_PATCH" ]]; then
+        if git -C "$ROOT/third_party/llama.cpp" apply --check "$MEASURE_OPT_PATCH" >/dev/null 2>&1; then
+            git -C "$ROOT/third_party/llama.cpp" apply "$MEASURE_OPT_PATCH"
+        elif ! git -C "$ROOT/third_party/llama.cpp" apply --reverse --check "$MEASURE_OPT_PATCH" >/dev/null 2>&1; then
+            echo "third_party/llama.cpp is incompatible with $(basename "$MEASURE_OPT_PATCH")" >&2
+            exit 1
+        fi
+    fi
     echo "Omni Pocket: enabling Qualcomm Hexagon HTP NPU in libsd_jni.so ($HEXAGON_SD_LIB)"
 fi
 

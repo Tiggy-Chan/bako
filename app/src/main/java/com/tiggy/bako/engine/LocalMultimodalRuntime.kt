@@ -237,7 +237,8 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         val refTxt = referenceText.ifBlank { profile?.referenceText.orEmpty() }; val modelId = resolveTtsModelId(requestedModelId)
         val settings = SpeechSettings(text = text, modelId = modelId, mode = if (refFile != null) SpeechTaskMode.Clone else SpeechTaskMode.Speak, language = language.ifBlank { "auto" },
             voiceId = voiceId, referenceAudioPath = refFile?.absolutePath.orEmpty(), referenceAudioLabel = profile?.name ?: refFile?.name.orEmpty(), referenceText = refTxt)
-        val clip = coordinator.withInference("local-api:tts:${modelId.ifBlank { "ming3_tts" }}") {
+        val clip = coordinator.withInference("speech:local-api-tts:${modelId.ifBlank { "ming3_tts" }}") {
+            unloadResidentEngines()
             speechEngine.executeSynthesis(settings) { upd -> upd.stage?.let(onProgress) }
         } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
         LocalArtifactOutput(file = File(clip.audioPath), mimeType = "audio/wav", modelId = modelId.ifBlank { "ming3_tts" }, summary = "已生成语音 (${String.format(java.util.Locale.US, "%.1fs", clip.durationSec)})")
