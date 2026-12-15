@@ -93,6 +93,8 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
         } else { maxOutInputError = null; llmViewModel.setMaxNewTokens(parsed); focusManager.clearFocus() }
     }
     val scope = rememberCoroutineScope(); var exportingDiagnostics by remember { mutableStateOf(false) }; var showFeedbackDialog by remember { mutableStateOf(false) }; var showOemSteps by remember { mutableStateOf(false) }
+    val diagnosticsConsent by com.tiggy.bako.diagnostics.DiagnosticsConsentStore.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { com.tiggy.bako.diagnostics.DiagnosticsConsentStore.ensureLoaded(context) }
     var ignoringBatteryOpt by remember { mutableStateOf(OemBackgroundGuide.isIgnoringBatteryOptimizations(context)) }; val oemFamily = remember { OemBackgroundGuide.detectCurrentOem() }
     val oemGuidance = remember(oemFamily) { OemBackgroundGuide.guidanceFor(oemFamily) }
     @Composable fun tabLabel(tab: SettingsTab): String = when (tab) {
@@ -211,6 +213,18 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                             item(key = "diagnostics-export") {
                                 SectionLabel("排障与诊断", Modifier.padding(top = 18.dp))
                                 SettingRow(
+                                    title = "允许自动上传脱敏错误日志",
+                                    detail = "仅在崩溃或报错时上传至 logs.bako.run，绝不含聊天内容、密钥与序列号；关闭即纯本机离线",
+                                    onClick = { com.tiggy.bako.diagnostics.DiagnosticsConsentStore.setAutoUploadEnabled(context, !diagnosticsConsent.autoUploadEnabled) },
+                                    trailing = {
+                                        Switch(
+                                            checked = diagnosticsConsent.autoUploadEnabled,
+                                            onCheckedChange = { com.tiggy.bako.diagnostics.DiagnosticsConsentStore.setAutoUploadEnabled(context, it) }
+                                        )
+                                    }
+                                )
+                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                                SettingRow(
                                     title = "导出脱敏诊断包 (.zip)",
                                     detail = "打包 SoC/内存、引擎就绪态与近期日志，自动剥离 API Key、Token、对话内容与序列号",
                                     onClick = {
@@ -249,10 +263,10 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                     }
                                 )
                                 SettingRow(
-                                    title = "预览并提交脱敏报错反馈",
-                                    detail = "审阅自动脱敏后的设备环境、最近异常退出记录与日志摘要，确认后再提交至 GitHub 或导出分享",
+                                    title = "预览并主动上传脱敏日志",
+                                    detail = "审阅自动脱敏后的设备环境、异常退出记录与日志摘要，确认后一键上传至 logs.bako.run 或提交 GitHub",
                                     onClick = { showFeedbackDialog = true },
-                                    trailing = { TextButton(onClick = { showFeedbackDialog = true }) { Text("反馈") } }
+                                    trailing = { TextButton(onClick = { showFeedbackDialog = true }) { Text("上传") } }
                                 )
                                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }

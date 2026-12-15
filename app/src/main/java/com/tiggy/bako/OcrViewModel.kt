@@ -154,7 +154,9 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) {
                 _state.update { it.copy(activeJob = null, streamingPreview = "") }
             } catch (t: Throwable) {
-                _state.update { it.copy(activeJob = null, streamingPreview = "", error = t.message ?: "文档解析失败") }
+                val errMsg = t.message ?: "文档解析失败"
+                _state.update { it.copy(activeJob = null, streamingPreview = "", error = errMsg) }
+                viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(app, errMsg, "ocr") } }
             } finally {
                 InferenceKeepAliveManager.end()
             }
