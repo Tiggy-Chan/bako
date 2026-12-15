@@ -21,10 +21,10 @@ class LlmModelsTest {
 
         val nanbeige = ggufChat.single { it.id == "nanbeige4.3-3b" }
         assertEquals("nanbeige", nanbeige.family)
-        assertEquals("Nanbeige/Nanbeige4.3-3B-GGUF", nanbeige.repo)
-        assertEquals("Nanbeige4.3-3B-Q4_K_M.gguf", nanbeige.ggufEntryFile)
-        assertEquals(2_793_675_360L, nanbeige.totalBytes)
-        assertEquals("13e6af49c47760a4f05cb438ca6d0828ff351f937e9f3fd78ae87a54b23c67d8",
+        assertEquals("tiggychan/Nanbeige4.3-3B-Hexagon-NPU-GGUF", nanbeige.repo)
+        assertEquals("Nanbeige4.3-3B-HEX-IQ4_NL.gguf", nanbeige.ggufEntryFile)
+        assertEquals(2_684_932_928L, nanbeige.totalBytes)
+        assertEquals("7348e0bd0cf0a5b6a28022b156c60ddd6d42de765b3f213dad540a2a4b6fe645",
             nanbeige.artifacts.single().sha256)
         assertEquals(nanbeige, LlmCatalog.parse(LlmCatalog.manifest(nanbeige)).single())
 
@@ -38,9 +38,9 @@ class LlmModelsTest {
 
         val qwen4 = ggufChat.single { it.id == "qwen4-35b-a3b" }
         assertEquals("qwen4", qwen4.family)
-        assertEquals("unsloth/Qwen4-35B-A3B-GGUF", qwen4.repo)
-        assertEquals("UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf", qwen4.ggufEntryFile)
-        assertEquals("mmproj-F16.gguf", qwen4.ggufMmprojFile)
+        assertEquals("tiggychan/bako-models", qwen4.repo)
+        assertEquals("qwen4-35b-a3b-npu/HEX-IQ2_XXS/Qwen4-35B-A3B-HEX-IQ2_XXS-00001-of-00002.gguf", qwen4.ggufEntryFile)
+        assertEquals("mmproj-Qwen4-35B-A3B-F16.gguf", qwen4.ggufMmprojFile)
         assertEquals(3, qwen4.artifacts.size)
         assertEquals(qwen4, LlmCatalog.parse(LlmCatalog.manifest(qwen4)).single())
         assertEquals("elephant-1", decision.id)

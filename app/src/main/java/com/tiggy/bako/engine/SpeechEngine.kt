@@ -213,6 +213,9 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
             if (exitCode != 0 || partialFile.length() < 512L) {
                 val detail = outputTail.lines().filterNot { it.startsWith("[TRACE") || it.startsWith("[TIMING") }
                     .joinToString("\n").trim().takeLast(600)
+                if (detail.contains("missing model package file 'config'", ignoreCase = true)) {
+                    throw IOException("该社区语音 GGUF 不是 audio.cpp 自包含格式（缺少内嵌 config.json 与声码器）。请在「模型」页删除后，从推荐的 audio-cpp/audio.cpp-gguf 下载对应模型。")
+                }
                 throw IOException("本机语音合成失败（退出码 $exitCode）${if (detail.isEmpty()) "" else "\n$detail"}")
             }
             if (outputFile.exists() || !partialFile.renameTo(outputFile)) { throw IOException("无法保存生成的语音文件") }

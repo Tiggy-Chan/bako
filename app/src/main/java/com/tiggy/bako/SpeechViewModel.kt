@@ -296,10 +296,24 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
         }
         val cloned = voiceProfileId.takeIf { it.isNotBlank() }?.let { id -> cur.savedProfiles.firstOrNull { it.id == id } }; val chosenFamily = engine.resolveFamily(chosenModelId)
         val modelLabel = if (chosenModelId.isBlank()) { "Ming-3.0-tts 0.5B" } else { cur.customModels.firstOrNull { it.id == chosenModelId }?.name ?: chosenFamily.displayName }
-        val speechSettings = if (cloned != null && java.io.File(cloned.audioPath).isFile) {
-            cur.settings.copy(text = cleanText, modelId = chosenModelId, mode = SpeechTaskMode.Clone, referenceAudioPath = cloned.audioPath, referenceAudioLabel = cloned.name,
-                referenceText = cloned.referenceText, emotion = emotion)
-        } else { cur.settings.copy(text = cleanText, modelId = chosenModelId, mode = SpeechTaskMode.Speak, voiceId = voiceId.ifBlank { cur.settings.voiceId }, emotion = emotion.ifBlank { cur.settings.emotion }) }
+        val speechSettings = when {
+            cloned != null && java.io.File(cloned.audioPath).isFile -> {
+                cur.settings.copy(text = cleanText, modelId = chosenModelId, mode = SpeechTaskMode.Clone, referenceAudioPath = cloned.audioPath, referenceAudioLabel = cloned.name,
+                    referenceText = cloned.referenceText, voiceId = "", emotion = emotion, instruct = "")
+            }
+            voiceId.isNotBlank() -> {
+                // Explicit built-in IP voice (`US_Emma`, `US_James`, `UK_George`, `UK_Charlotte`):
+                // clear `emotion` and `instruct` so Ming-3.0-tts uses `template_name=ip` with the chosen voice.
+                cur.settings.copy(text = cleanText, modelId = chosenModelId, mode = SpeechTaskMode.Speak, voiceId = voiceId, emotion = "", dialect = "", instruct = "")
+            }
+            else -> {
+                // Emotion-driven character voice without a reference clip: use Ming `voice_design`
+                // with an explicit feminine voice profile so moods like 「严肃」 never drift into a male voice.
+                val effEmo = emotion.ifBlank { "温柔" }
+                val voiceDesignInstruct = "年轻清澈的少女女声，语气$effEmo，吐字自然清晰、节奏平稳"
+                cur.settings.copy(text = cleanText, modelId = chosenModelId, mode = SpeechTaskMode.Design, voiceId = "", emotion = "", dialect = "", instruct = voiceDesignInstruct)
+            }
+        }
         if (cur.running) cancelSynthesis()
         launchSynthesis(settings = speechSettings, modelLabel = modelLabel, clearDraft = false, autoPlay = true, chatMsgId = messageId)
     }

@@ -647,17 +647,17 @@
     <string name="chat_attach_image">上传图片</string>
     <string name="chat_image_attached_title">已附加图片</string>
     <string name="chat_image_vision_ready">视觉组件就绪，直接发送即可识图对话</string>
-    <string name="chat_image_missing_mmproj">当前模型未绑定视觉组件（mmproj）</string>
+    <string name="chat_image_missing_mmproj">当前模型未附加视觉组件</string>
     <string name="image_img2img_strength">重绘强度（0.05–1.0）</string>
     <string name="inference_notif_channel">本机生成进度</string>
     <string name="inference_notif_channel_desc">在本地生成图像、视频或音乐时保持后台运行并显示实时进度</string>
-    <string name="models_bind_mmproj">绑定 mmproj</string>
-    <string name="models_replace_mmproj">更换 mmproj</string>
+    <string name="models_bind_mmproj">附加视觉组件</string>
+    <string name="models_replace_mmproj">更换视觉组件</string>
     <string name="models_vision_badge">识图</string>
-    <string name="models_import_add_mmproj">附加配套视觉文件（mmproj，可选）</string>
-    <string name="models_import_mmproj_paired_fmt">已配套 mmproj：%1$s（%2$s）</string>
-    <string name="models_import_mmproj_target_label">选择要绑定该视觉文件的 GGUF 对话模型</string>
-    <string name="models_import_mmproj_no_target">请先导入或下载一个 GGUF 对话模型，再绑定 mmproj。</string>
+    <string name="models_import_add_mmproj">附加识图视觉组件（可选）</string>
+    <string name="models_import_mmproj_paired_fmt">已配对视觉组件：%1$s（%2$s）</string>
+    <string name="models_import_mmproj_target_label">选择要绑定该视觉组件的对话模型</string>
+    <string name="models_import_mmproj_no_target">请先导入或下载一个对话模型，再附加视觉组件。</string>
     <string name="models_ram_guide_title">本机内存约 %1$s GB · 起步模型建议</string>
     <string name="models_ram_guide_low">推荐 0.6B–2B 对话、阅读摘要、本地知识库与轻量生图；暂不建议尝试视频模型。</string>
     <string name="models_ram_guide_mid">推荐 1.7B–4B 对话、知识库、Qwen-Image / MOSS 生图与 0.8B–4B 决策；视频建议先清理后台。</string>
@@ -873,8 +873,8 @@
     <string name="models_sec_asr_builtin">离线语音转写（内置推荐）</string>
     <string name="models_sec_ocr_builtin">离线文档扫描 OCR（内置推荐）</string>
     <string name="models_sensevoice_note">242 MB Q8 · 23 语种中英粤日韩 · 极速本地录音转文字与对话语音输入</string>
-    <string name="models_lfm3_note">1.31 GB Q4_K_M + mmproj · 19 语言 · 原生端到端离线语音通话（S2S）</string>
-    <string name="models_paddleocr_note">1.28 GB Q8_0 + FP16 mmproj · 109 语种 · 适配手机原生 FP16/I8MM 加速的文档/表格/公式解析</string>
+    <string name="models_lfm3_note">1.31 GB · 19 语种离线端到端语音通话</string>
+    <string name="models_paddleocr_note">1.28 GB · 109 语种文档/表格/公式识别（支持 NPU）</string>
     <string name="models_esrgan_note">17 MB safetensors · 轻量 6 块架构，复用 stable-diffusion.cpp 本机快速 4× 超分放大</string>
     <string name="models_birefnet_note">109 MB FP16 ONNX · MIT · 离线发丝级主体分割与透明 PNG 抠图</string>
     <string name="ref_image_t2i">文生图</string>
@@ -1080,20 +1080,20 @@
     <string name="peer_incoming_uri_title">连接远端 Bako 设备</string>
     <string name="peer_incoming_uri_body">是否与 %1$s（%2$s:%3$d）配对并切换为远端推理？</string>
 
-    <string name="pet_settings_section">伙伴与桌宠</string>
-    <string name="pet_settings_title">桌宠与人设设置</string>
+    <string name="pet_settings_section">角色与伙伴</string>
+    <string name="pet_settings_title">角色与人设设置</string>
     <string name="pet_status_shown">对话页已显示</string>
     <string name="pet_status_hidden">已隐藏</string>
     <string name="pet_picker_title">选择伙伴角色</string>
     <string name="pet_menu_switch">切换角色</string>
     <string name="pet_menu_snooze_1h">隐藏 1 小时</string>
-    <string name="pet_menu_settings">宠物设置</string>
-    <string name="pet_enable_in_app">在对话页显示桌宠</string>
+    <string name="pet_menu_settings">角色设置</string>
+    <string name="pet_enable_in_app">在对话页显示角色</string>
     <string name="pet_enable_in_app_desc">在输入框上方实时反映思考、工具调用、审批与完成状态</string>
-    <string name="pet_snoozed_notice">桌宠当前处于临时隐藏状态</string>
+    <string name="pet_snoozed_notice">角色当前处于临时隐藏状态</string>
     <string name="pet_wake_now">立即唤醒</string>
     <string name="pet_active_character">当前角色</string>
-    <string name="pet_scale_label" formatted="false">桌宠大小（50%–300%）</string>
+    <string name="pet_scale_label" formatted="false">角色大小（50%–300%）</string>
     <string name="pet_quiet_mode">安静模式</string>
     <string name="pet_quiet_mode_desc">隐藏日常闲聊气泡，仅保留工具审批等重要提醒</string>
     <string name="pet_persona_enable">启用角色性格提示词</string>
@@ -1104,23 +1104,23 @@
     <string name="pet_voice_test">试听音色</string>
     <string name="pet_import_zip">导入 .zip 角色包</string>
     <string name="pet_diy_create">本地生图自制</string>
-    <string name="pet_playstore_pack_hint">商店版仅内置 Bako 酱，支持导入任意标准 .zip 角色包或使用本地生图 + BiRefNet 抠图一键自制专属桌宠。</string>
+    <string name="pet_playstore_pack_hint">商店版仅内置 Bako 酱，支持导入任意标准 .zip 角色包或使用本地生图 + BiRefNet 抠图一键自制专属角色。</string>
     <string name="pet_community_attribution_note">社区 AI 娘形象均为非商业社区同人创作（画师署名：ZipZipPipe、上善无形 CC BY-NC-SA 4.0，详见「关于 → 开源与素材声明」）。</string>
-    <string name="pet_diy_dialog_title">用本地生图 + 抠图自制桌宠</string>
+    <string name="pet_diy_dialog_title">用本地生图 + 抠图自制角色</string>
     <string name="pet_diy_dialog_desc">调用本机（或已连远端 Bako）生图模型绘制角色，再通过 BiRefNet-lite 自动去除背景并打包安装为专属角色。</string>
     <string name="pet_diy_name_label">角色名称</string>
     <string name="pet_diy_visual_label">外观画面描述</string>
     <string name="pet_diy_persona_label">性格人设提示词（可选）</string>
     <string name="pet_diy_start">开始生成</string>
 
-    <string name="pet_overlay_section">桌面悬浮窗桌宠（App 外）</string>
-    <string name="pet_overlay_enable">开启系统悬浮窗桌宠</string>
+    <string name="pet_overlay_section">桌面悬浮伙伴（App 外）</string>
+    <string name="pet_overlay_enable">开启系统悬浮伙伴</string>
     <string name="pet_overlay_enable_desc">默认关闭。在 Bako 切到后台跑 Wan2.2 视频 / YuE2 音乐 / Agent 时贴边提醒并支持气泡内直接审批；回到 Bako 前台自动隐藏。</string>
     <string name="pet_overlay_grant_btn">授予悬浮窗权限</string>
     <string name="pet_overlay_app_info_btn">打开应用信息</string>
     <string name="pet_overlay_mode_active">有事时显示</string>
     <string name="pet_overlay_mode_always">一直显示</string>
-    <string name="pet_overlay_hidden_today">悬浮窗桌宠今天已隐藏</string>
+    <string name="pet_overlay_hidden_today">悬浮伙伴今天已隐藏</string>
 
     <string name="nav_companion_room">Bako</string>
     <string name="mode_desc_companion_room">高清立绘互动、本地记忆与轻量语音陪伴</string>

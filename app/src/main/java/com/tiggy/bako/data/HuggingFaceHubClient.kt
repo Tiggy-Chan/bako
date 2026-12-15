@@ -91,6 +91,8 @@ object HubCompanionArtifacts {
     val QWEN3_4B_BASE_TE = shared("Qwen3-4B-Q4_K_M.gguf", 2_497_281_312L, "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a", "unsloth/Qwen3-4B-GGUF")
     val QWEN3_8B_BASE_TE = shared("Qwen3-8B-Q4_K_M.gguf", 5_027_784_512L, "120307ba529eb2439d6c430d94104dabd578497bc7bfe7e322b5d9933b449bd4", "unsloth/Qwen3-8B-GGUF")
     val QWEN3_VL_4B_INSTRUCT = shared("Qwen3VL-4B-Instruct-Q4_K_M.gguf", 2_497_281_664L, "66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a", "Qwen/Qwen3-VL-4B-Instruct-GGUF")
+    val QWEN3_VL_8B_INSTRUCT = shared("Qwen3VL-8B-Instruct-Q4_K_M.gguf", 5_027_784_800L, "67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2", "Qwen/Qwen3-VL-8B-Instruct-GGUF")
+    val TAEQI_2_1 = shared("taeqi2_1.safetensors", 30_591_264L, "6578b31cc5e336233a2c842eba61b56425bbcac97c7088705f7c7db93291887e", "madebyollin/taeqi2_1")
     val MINISTRAL_3_3B_INSTRUCT = shared("Ministral-3-3B-Instruct-2512-Q4_K_M.gguf", 2_146_497_824L, "fd46fc371ff0509bfa8657ac956b7de8534d7d9baaa4947975c0648c3aa397f4", "unsloth/Ministral-3-3B-Instruct-2512-GGUF")
 }
 
@@ -151,7 +153,19 @@ object HuggingFaceHubClient {
                 HubSearchCategory.Embedding -> { add("filter=gguf"); val effective = if (trimmed.isEmpty()) "embedding" else trimmed; add("search=${HubUrlRewriter.encodeSegment(effective)}") }
             }
         }
-        val url = "$base/api/models?${params.joinToString("&")}"; val body = ResumableHttpDownloader.fetchText(url, settings); parseSearchResults(body, category)
+        val url = "$base/api/models?${params.joinToString("&")}"; val body = ResumableHttpDownloader.fetchText(url, settings); val remote = parseSearchResults(body, category)
+        if (trimmed.isNotEmpty() && (category == HubSearchCategory.SpeechTts || category == HubSearchCategory.SpeechAsr || category == HubSearchCategory.MusicAudio)) {
+            val tokens = trimmed.lowercase(Locale.ROOT).split(Regex("[\\s/_-]+")).filter { it.length >= 2 }
+            val officialMatches = builtInCuratedRecommendations(category).filter { repo ->
+                val hay = "${repo.id} ${repo.name} ${repo.summary} ${repo.tags.joinToString(" ")}".lowercase(Locale.ROOT)
+                tokens.isNotEmpty() && tokens.any { hay.contains(it) }
+            }
+            if (officialMatches.isNotEmpty()) {
+                val seen = officialMatches.map { it.id.lowercase(Locale.ROOT) }.toSet()
+                return@withContext officialMatches + remote.filterNot { it.id.lowercase(Locale.ROOT) in seen }
+            }
+        }
+        remote
     }
     suspend fun listDownloadableOptions(repo: String, category: HubSearchCategory, settings: HubSettings, revision: String = "main"): List<HfRepoOption> = withContext(Dispatchers.IO) {
         require(repo.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))) { "仓库格式应为 owner/repo" }; val base = settings.effectiveBaseUrl
@@ -304,6 +318,7 @@ object HuggingFaceHubClient {
         val isFlux2Klein9B = repoLower.contains("flux.2-klein-9b") || repoLower.contains("flux-2-klein-9b") || repoLower.contains("flux2-klein-9b") || repoLower.contains("flux.2-klein-base-9b")
         val isFlux3Klein = repoLower.contains("flux-3-image-klein") || repoLower.contains("flux3-image-klein") || repoLower.contains("flux.3-image-klein")
         val isErnieImage = repoLower.contains("ernie-image") || repoLower.contains("ernie_image")
+        val isQwenImage21 = repoLower.contains("qwen-image-2.1") || repoLower.contains("qwen_image_2.1") || repoLower.contains("qwen-image-21")
         val candidates = files.filter { file ->
             val lower = file.path.lowercase(Locale.ROOT); val name = lower.substringAfterLast('/'); val validExt = lower.endsWith(".safetensors") || lower.endsWith(".gguf") || lower.endsWith(".ckpt")
             if (!validExt) return@filter false
@@ -325,7 +340,21 @@ object HuggingFaceHubClient {
             val modularFlux2Klein9B = isFlux2Klein9B || fileLower.contains("flux-2-klein-9b") || fileLower.contains("flux2-klein-9b")
             val modularFlux3Klein = isFlux3Klein || fileLower.contains("flux-3-image-klein") || fileLower.contains("flux3-image-klein")
             val modularErnieImage = isErnieImage || fileLower.contains("ernie-image") || fileLower.contains("ernie_image")
+            val modularQwenImage21 = isQwenImage21 || fileLower.contains("qwen-image-2.1") || fileLower.contains("qwen_image_2.1")
             val (bundleFiles, companionNote, meta) = when {
+                modularQwenImage21 -> {
+                    val companions = listOf(HubCompanionArtifacts.QWEN3_VL_8B_INSTRUCT, HubCompanionArtifacts.TAEQI_2_1)
+                    val isTurbo = repoLower.contains("turbo") || fileLower.contains("turbo")
+                    Triple(listOf(file) + companions, "自动附带共享 Qwen3-VL-8B 编码器 + TAEQI 2.1（30 MB 极速解码 · 支持高通 Hexagon NPU 加速）", buildMap {
+                        put("arch", "qwen_image_21")
+                        put("llmCompanion", HubCompanionArtifacts.QWEN3_VL_8B_INSTRUCT.sharedCompanionKey.orEmpty())
+                        put("taeCompanion", HubCompanionArtifacts.TAEQI_2_1.sharedCompanionKey.orEmpty())
+                        put("defaultSteps", if (isTurbo) "8" else "20")
+                        put("defaultCfg", if (isTurbo) "1.0" else "4.0")
+                        if (isTurbo) put("sigmas", "qwen-image-2.1-turbo")
+                        put("modelArgs", "qwen_image_2_1_prefix_cache_type=q8_0")
+                    })
+                }
                 modularFlux3Klein -> {
                     val companions = listOf(HubCompanionArtifacts.QWEN3_VL_4B_INSTRUCT, HubCompanionArtifacts.FLUX2_AE_VAE); val isBase = repoLower.contains("base") || fileLower.contains("base")
                     Triple(listOf(file) + companions, "自动附带共享 Qwen3-VL-4B 文本编码器 + FLUX.2 VAE（支持文生图与参考图编辑）", mapOf("arch" to "flux3_klein",
@@ -491,12 +520,21 @@ object HuggingFaceHubClient {
     }
     private fun extractSpeechTtsOptions(repo: String, revision: String, files: List<HfDownloadFile>): List<HfRepoOption> {
         val byPath = files.associateBy { it.path }; val results = mutableListOf<HfRepoOption>()
+        val repoLower = repo.lowercase(Locale.ROOT)
+        val isOfficialAudioCppRepo = repoLower.startsWith("audio-cpp/") || repoLower.startsWith("gradium/") || repoLower.startsWith("funaudiollm/")
         files.filter { file ->
-            val lower = file.path.lowercase(Locale.ROOT); lower.endsWith(".gguf") && !lower.contains("mmproj") && !lower.contains("imatrix") && !lower.contains("vocalrender") && file.size >= 50_000_000L
+            val lower = file.path.lowercase(Locale.ROOT); val name = lower.substringAfterLast('/')
+            lower.endsWith(".gguf") && !lower.contains("mmproj") && !lower.contains("imatrix") && !lower.contains("vocalrender") &&
+                !name.startsWith("codec") && !name.contains("audio_tokenizer") && !name.contains("audio-tokenizer") && file.size >= 50_000_000L
         }.forEach { file ->
             val lower = file.path.lowercase(Locale.ROOT); val fileName = file.path.substringAfterLast('/')
             val family = SpeechFamily.detectFromName("$repo/${file.path}") ?: return@forEach; val quant = extractQuantTag(fileName)
             val isSplit = SPLIT_GGUF_REGEX.containsMatchIn(fileName); val dirPrefix = file.path.substringBeforeLast('/', "")
+            val hasSiblingConfig = byPath.keys.any { k ->
+                val kl = k.lowercase(Locale.ROOT)
+                (dirPrefix.isEmpty() && kl == "config.json") || (dirPrefix.isNotEmpty() && kl == "${dirPrefix.lowercase(Locale.ROOT)}/config.json")
+            }
+            val looksIncompatibleThirdParty = !isOfficialAudioCppRepo && !hasSiblingConfig
             val siblingVoice = if (family == SpeechFamily.GradiumPhonon) {
                 val expected = if (dirPrefix.isEmpty()) "default-voice.safetensors" else "$dirPrefix/default-voice.safetensors"; byPath[expected]
             } else null
@@ -529,10 +567,24 @@ object HuggingFaceHubClient {
                     "PocketTTS ($lang) · ${quant ?: "GGUF"}" to mapOf("family" to family.wire, "defaultLang" to lang.lowercase(Locale.ROOT))
                 }
             }
+            val warningText = when {
+                isSplit -> "分片 GGUF 文件暂不支持单文件直接加载"
+                looksIncompatibleThirdParty -> "非 audio.cpp 自包含格式（缺少内嵌 config.json 与声码器），请改从 audio-cpp/audio.cpp-gguf 下载"
+                else -> null
+            }
             results += HfRepoOption(id = sanitizeModelId("speech", repo, file.path), label = label, repo = repo, revision = revision, type = HubModelType.SpeechTts,
-                format = HfFileFormat.Gguf, entryFile = file.path, files = bundle, totalBytes = bundle.sumOf { it.size }, quantTag = quant, splitWarning = if (isSplit) "分片 GGUF 文件暂不支持单文件直接加载" else null,
-                companionSummary = if (siblingVoice != null) { "含默认预置音色 ${siblingVoice.path.substringAfterLast('/')}" } else { "单文件自包含 GGUF（已内嵌声码器、说话人编码与词表）" }, metadata = meta,
-                splitWarningKey = if (isSplit) HubSplitWarning.SplitGguf else null, companionNoteKey = if (siblingVoice != null) HubCompanionNote.PhononDefaultVoice else HubCompanionNote.SelfContainedAudioGguf)
+                format = HfFileFormat.Gguf, entryFile = file.path, files = bundle, totalBytes = bundle.sumOf { it.size }, quantTag = quant, splitWarning = warningText,
+                companionSummary = when {
+                    looksIncompatibleThirdParty -> "第三方拆分 GGUF（可能缺少 config.json，建议优先使用 audio-cpp/audio.cpp-gguf）"
+                    siblingVoice != null -> "含默认预置音色 ${siblingVoice.path.substringAfterLast('/')}"
+                    else -> "单文件自包含 GGUF（已内嵌声码器、说话人编码与词表）"
+                }, metadata = meta,
+                splitWarningKey = if (isSplit) HubSplitWarning.SplitGguf else null,
+                companionNoteKey = when {
+                    looksIncompatibleThirdParty -> null
+                    siblingVoice != null -> HubCompanionNote.PhononDefaultVoice
+                    else -> HubCompanionNote.SelfContainedAudioGguf
+                })
         }
         fun ttsFamilyRank(familyWire: String?): Int = when (familyWire) {
             SpeechFamily.Ming3Tts.wire -> 0; SpeechFamily.MossTtsNano.wire -> 1; SpeechFamily.BreezeTts.wire -> 2; SpeechFamily.VoxCpm2.wire -> 3; SpeechFamily.Qwen3Tts.wire -> 4
@@ -628,9 +680,18 @@ object HuggingFaceHubClient {
         HubSearchCategory.SpeechS2S -> listOf("LFM3-Audio", "Ming-3.0-Audio"); HubSearchCategory.DocumentOcr -> listOf("PaddleOCR-VL", "DeepSeek-OCR-2", "DeepSeek-OCR", "dots.ocr")
         HubSearchCategory.Embedding -> listOf("Qwen3-Embedding", "bge-small-zh", "bge-m3", "nomic-embed")
     }
-    fun curatedRecommendations(category: HubSearchCategory): List<HfRepoSummary> = when (category) {
+    fun curatedRecommendations(category: HubSearchCategory): List<HfRepoSummary> {
+        val remote = RemoteCatalogManager.remoteRecommendations(category)
+        val builtIn = builtInCuratedRecommendations(category)
+        if (remote.isEmpty()) return builtIn
+        val seen = remote.map { it.id.lowercase(Locale.ROOT) }.toSet()
+        return remote + builtIn.filterNot { it.id.lowercase(Locale.ROOT) in seen }
+    }
+    private fun builtInCuratedRecommendations(category: HubSearchCategory): List<HfRepoSummary> = when (category) {
         HubSearchCategory.GgufChat -> listOf(
-            HfRepoSummary("Nanbeige/Nanbeige4.3-3B-GGUF", "Nanbeige", "Nanbeige4.3-3B-GGUF", 0, 0, "text-generation", listOf("gguf", "nanbeige", "qat", "agent"), false, "南北阁 Nanbeige4.3 3B 官方 QAT 量化（512K 上下文 · 强工具调用与思考 · Q4_K_M 仅 2.6 GB）"),
+            HfRepoSummary("tiggychan/Nanbeige4.3-3B-Hexagon-NPU-GGUF", "tiggychan", "Nanbeige4.3-3B-Hexagon-NPU-GGUF", 0, 0, "text-generation", listOf("gguf", "nanbeige", "hexagon-npu", "imatrix", "agent"), false, "Nanbeige4.3 3B 高通 Hexagon NPU 专属融合量化（HEX-IQ4_NL 2.50 GB / 极速 HEX-MXFP4 2.10 GB · 单会话高吞吐）"),
+            HfRepoSummary("Nanbeige/Nanbeige4.3-3B-GGUF", "Nanbeige", "Nanbeige4.3-3B-GGUF", 0, 0, "text-generation", listOf("gguf", "nanbeige", "qat", "agent"), false, "南北阁 Nanbeige4.3 3B 官方原版量化（512K 上下文 · 强工具调用与思考 · Q4_K_M 仅 2.6 GB）"),
+            HfRepoSummary("tiggychan/bako-models", "tiggychan", "Qwen4-35B-A3B Hexagon NPU (HEX-IQ2/Q2/Q3/Q4)", 0, 0, "image-text-to-text", listOf("gguf", "qwen4", "qwen4exp", "hexagon-npu", "moe"), false, "Qwen4 35B-A3B 100% 高通 Hexagon HTP 原生量化（含 HEX-IQ2_XXS/Q2_K/Q3_K_M/Q4_K_M · 零回退 · MTP + 闪存按需 PLE）"),
             HfRepoSummary("unsloth/Qwen4-35B-A3B-GGUF", "unsloth", "Qwen4-35B-A3B-GGUF", 0, 0, "image-text-to-text", listOf("gguf", "qwen4", "qwen4exp", "moe"), false, "Qwen4 35B-A3B 旗舰混合 MoE，1M 上下文 + 识图 + 内置 MTP 投机加速 + 闪存按需 PLE（建议 16–24 GB 内存）", "curated_qwen4_35b_a3b"),
             HfRepoSummary("unsloth/Inkling-2-Mini-GGUF", "unsloth", "Inkling-2-Mini-GGUF", 0, 0, "image-text-to-text", listOf("gguf", "inkling2", "moe"), false, "Thinking Machines 26B-A4B 循环 MoE，1M 上下文 + 识图（建议 16 GB+ 内存）", "curated_inkling2_mini"),
             HfRepoSummary("AtomicChat/Inkling-2-Mini-Uncensored-GGUF", "AtomicChat", "Inkling-2-Mini-Uncensored-GGUF", 0, 0, "image-text-to-text", listOf("gguf", "inkling2", "moe"), false, "Inkling-2-Mini 26B-A4B MoE 社区去限制微调版，支持识图（建议 16 GB+ 内存）", "curated_inkling2_mini_uncensored"),
@@ -663,10 +724,11 @@ object HuggingFaceHubClient {
             HfRepoSummary("waseigo/elephant-1-decision-GGUF", "waseigo", "elephant-1-decision-GGUF", 0, 0, "text-classification", listOf("gguf", "elephant-1", "decision-model"), false, "Elephant-1 9B 社区 GGUF 镜像版本", "curated_elephant_mirror")
         )
         HubSearchCategory.SdImage -> listOf(
+            HfRepoSummary("unsloth/Qwen-Image-2.1-Turbo-GGUF", "unsloth", "Qwen-Image-2.1-Turbo-GGUF", 0, 0, "text-to-image", listOf("qwen-image", "turbo", "hexagon-npu", "gguf"), false, "通义 Qwen-Image 2.1 Turbo 8 步 GGUF（高通 Hexagon NPU + TAEQI 2.1 极速解码）"),
+            HfRepoSummary("unsloth/FLUX.2-klein-4B-GGUF", "unsloth", "FLUX.2-klein-4B-GGUF", 0, 0, "text-to-image", listOf("flux2", "hexagon-npu", "gguf"), false, "Black Forest Labs 4B 4 步极速出图与参考图编辑（Q4_0 2.46 GB 单会话常驻 Hexagon NPU）", "curated_flux2"),
             HfRepoSummary("unsloth/flux-3-image-klein-GGUF", "unsloth", "flux-3-image-klein-GGUF", 0, 0, "text-to-image", listOf("flux3", "gguf"), false, "BFL 新一代 FLUX.3 Image Klein，支持文生图与参考图编辑（AA ELO ~1039）", "curated_flux3_klein"),
             HfRepoSummary("unsloth/ERNIE-Image-Turbo-GGUF", "unsloth", "ERNIE-Image-Turbo-GGUF", 0, 0, "text-to-image", listOf("ernie-image", "gguf"), false, "百度 ERNIE-Image Turbo，8 步高质量出图与中英文文字排版", "curated_ernie_image"),
             HfRepoSummary("unsloth/Z-Image-Turbo-GGUF", "unsloth", "Z-Image-Turbo-GGUF", 0, 0, "text-to-image", listOf("z-image", "gguf"), false, "通义 Z-Image 6B Turbo，8 步高质量出图与中英文文字渲染", "curated_zimage"),
-            HfRepoSummary("unsloth/FLUX.2-klein-4B-GGUF", "unsloth", "FLUX.2-klein-4B-GGUF", 0, 0, "text-to-image", listOf("flux2", "gguf"), false, "Black Forest Labs 4B 4 步极速出图与参考图编辑（Q4 仅 2.5 GB）", "curated_flux2"),
             HfRepoSummary("unsloth/FLUX.2-klein-9B-GGUF", "unsloth", "FLUX.2-klein-9B-GGUF", 0, 0, "text-to-image", listOf("flux2", "gguf"), false, "BFL FLUX.2 Klein 9B 高画质 4 步生图与编辑（12 GB+ 手机推荐）", "curated_flux2_9b"),
             HfRepoSummary("stabilityai/sdxl-turbo", "stabilityai", "sdxl-turbo", 0, 0, "text-to-image", listOf("sdxl", "turbo"), false, "1–4 步快速出图，单文件 safetensors", "curated_sdxl_turbo"),
             HfRepoSummary("stabilityai/sd-turbo", "stabilityai", "sd-turbo", 0, 0, "text-to-image", listOf("sd2", "turbo"), false, "轻量快速文生图，内存占用低", "curated_sd_turbo"),
@@ -678,7 +740,8 @@ object HuggingFaceHubClient {
             HfRepoSummary("hum-ma/Wan2.2-TI2V-5B-Turbo-GGUF", "hum-ma", "Wan2.2-TI2V-5B-Turbo-GGUF", 0, 0, "text-to-video", listOf("wan2.2", "gguf"), false, "4 步加速版 Wan2.2 5B，支持文生/图生视频", "curated_wan22_turbo"),
             HfRepoSummary("QuantStack/Wan2.2-TI2V-5B-GGUF", "QuantStack", "Wan2.2-TI2V-5B-GGUF", 0, 0, "text-to-video", listOf("wan2.2", "gguf"), false, "官方 Wan2.2 5B 全系列量化（Q3–Q8 可选）", "curated_wan22_qs"),
             HfRepoSummary("unsloth/Wan2.2-TI2V-5B-GGUF", "unsloth", "Wan2.2-TI2V-5B-GGUF", 0, 0, "text-to-video", listOf("wan2.2", "gguf"), false, "Unsloth 动态量化 Wan2.2-TI2V-5B", "curated_wan22_unsloth"),
-            HfRepoSummary("samuelchristlie/Wan2.1-T2V-1.3B-GGUF", "samuelchristlie", "Wan2.1-T2V-1.3B-GGUF", 0, 0, "text-to-video", listOf("wan2.1", "gguf"), false, "轻量 1.3B 视频模型，低内存手机运行更快", "curated_wan21_13b"),
+            HfRepoSummary("lym00/Wan2.1_T2V_1.3B_SelfForcing_VACE-GGUF", "lym00", "Wan2.1-1.3B SelfForcing (4步极速 NPU)", 0, 0, "text-to-video", listOf("wan2.1", "gguf", "turbo"), false, "1.3B 4 步蒸馏轻量视频模型（Q4_0 约 1.2 GB，高通 HTP0 单会话全驻留）", "curated_wan21_sf13b"),
+            HfRepoSummary("samuelchristlie/Wan2.1-T2V-1.3B-GGUF", "samuelchristlie", "Wan2.1-T2V-1.3B-GGUF", 0, 0, "text-to-video", listOf("wan2.1", "gguf"), false, "轻量 1.3B 视频模型（Q4_0 仅 825 MB），低内存手机与 NPU 运行更快", "curated_wan21_13b"),
             HfRepoSummary("off-grid-ai/Wan2.1-T2V-1.3B-GGUF", "off-grid-ai", "Wan2.1-T2V-1.3B-GGUF", 0, 0, "text-to-video", listOf("wan2.1", "gguf"), false, "Wan2.1 1.3B 端侧多量化 GGUF 合集", "curated_wan21_offgrid"))
         HubSearchCategory.MusicAudio -> listOf(
             HfRepoSummary("audio-cpp/audio.cpp-gguf", "audio-cpp", "audio.cpp-gguf", 0, 0, "text-to-audio", listOf("ace-step", "heartmula", "stable-audio", "gguf"), false, "含 ACE-Step 1.5 Turbo、HeartMuLa 3B、Stable Audio 3 Small/Medium 单文件 GGUF", "curated_audiocpp"),

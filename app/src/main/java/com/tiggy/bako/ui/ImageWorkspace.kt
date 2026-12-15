@@ -192,7 +192,13 @@ private const val ImagePickerMime = "image/*"
         }
     ) { padding ->
         if (state.jobs.isEmpty()) {
-            ImageEmptyState(padding, backendReady, onModels)
+            ImageEmptyState(padding, backendReady, onModels) { presetPrompt ->
+                when (backend) {
+                    ImageGenerationBackend.QwenLocal -> viewModel.setPrompt(presetPrompt)
+                    ImageGenerationBackend.MossLocal -> viewModel.updateMossSettings { it.copy(prompt = presetPrompt) }
+                    ImageGenerationBackend.CustomSd -> viewModel.updateCustomSdSettings { it.copy(prompt = presetPrompt) }
+                }
+            }
         } else { ImageTranscript(state, viewModel, enhanceViewModel, padding, "image-edit" in features, onPreview) }
     }
     when (sheet) {
@@ -233,11 +239,35 @@ private fun backendReady(state: QwenUiState, backend: ImageGenerationBackend): B
     }
 }
 
-@Composable private fun ImageEmptyState(padding: PaddingValues, backendReady: Boolean, onModels: () -> Unit) {
+private const val BAKO_CHAN_PORTRAIT_PROMPT =
+    "Full-body anime character design sheet of \"Bako-chan\", a personified mascot girl for an offline on-device AI studio named Bako (meaning \"box\" in Japanese). Clean modern Japanese anime cel-shading with crisp fine dark-blue lineart on a pure solid white background (#FFFFFF), matching the clean editorial style of contemporary AI-girl character illustrations.\n\n" +
+    "Visual motifs derived directly from a frosted-glass pocket holding a luminous sapphire orb:\n" +
+    "- Hair & Face: Soft silver-white to pale ice-blue shoulder-length bob hair with subtle translucent highlights, gentle intelligent expression, clear sapphire-blue eyes (#366ADE) with crisp white catchlights, wearing two tiny translucent frosted-glass cube hairpins on her left temple.\n" +
+    "- Outfit: Minimalist Apple/iOS-inspired quiet high-fashion tech-academic outfit — a tailored frost-white short coat (#F5F7FC) over a pale slate-blue pleated dress (#E2EAF8), clean silver trim, white thigh-high socks, and sleek frost-white Mary Jane shoes. On the front of her coat/apron is a semi-transparent frosted-glass rounded pocket with a softly glowing sapphire-blue core orb (#4880F5) floating gently inside it.\n" +
+    "- Prop & Pose: Standing front-facing three-quarter pose, holding a tiny sleek translucent frosted-glass box with a glowing sapphire-blue orb nestled inside near her chest.\n" +
+    "- Strict constraints: Quiet, restrained, refined aesthetic; NO neon purple/green/pink glow, NO busy cyberpunk clutter, NO text, NO watermark, pure white background (#FFFFFF)."
+
+private const val BAKO_CHAN_SPRITES_PROMPT =
+    "Chibi (2.5-head proportion) companion sprite sheet of \"Bako-chan\" (silver-white to ice-blue bob hair, two tiny frosted-glass cube hairpins, sapphire-blue eyes, frost-white minimalist coat with a translucent glass pocket holding a tiny glowing blue orb).\n\n" +
+    "Layout: Clean 3x2 grid (6 evenly spaced poses, no overlapping, no grid borders, pure solid white background #FFFFFF) in crisp cel-shaded anime chibi style with clean outlines:\n" +
+    "1. Idle: standing peacefully hugging a tiny frosted-glass box with a glowing blue orb, gentle smile.\n" +
+    "2. Thinking: tilting head with one finger on chin, small translucent blue orb hovering above her head.\n" +
+    "3. Working: focused expression typing on a tiny floating translucent glass tablet.\n" +
+    "4. Happy: cheerful wink with both hands raised slightly, tiny blue sparkle inside her glass box.\n" +
+    "5. Surprised / Approval Needed: wide curious eyes holding up a tiny polite frosted-glass check card.\n" +
+    "6. Sleepy: sitting curled gently beside her frosted-glass box with closed peaceful eyes.\n\n" +
+    "Consistent character proportions and colors (#F5F7FC, #E2EAF8, #366ADE) across all 6 poses. No text, no watermarks."
+
+@Composable private fun ImageEmptyState(padding: PaddingValues, backendReady: Boolean, onModels: () -> Unit, onFillPrompt: (String) -> Unit) {
     Box(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr(R.string.image_empty_title), color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            if (!backendReady) {
+            if (backendReady) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ComposerChip(label = "Bako 酱立绘提示词", onClick = { onFillPrompt(BAKO_CHAN_PORTRAIT_PROMPT) })
+                    ComposerChip(label = "Bako 酱 6 态 Q 版", onClick = { onFillPrompt(BAKO_CHAN_SPRITES_PROMPT) })
+                }
+            } else {
                 Text(tr(R.string.image_model_not_ready), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = onModels, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr(R.string.common_open_models)) }
             }
