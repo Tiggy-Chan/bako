@@ -11,5 +11,19 @@
         <uses-native-library
             android:name="libcdsprpc.so"
             android:required="false" />
+
+        <!-- Opt-in Accessibility GUI bridge (OFF by default; strictly excluded from Play Store flavor) -->
+        <service
+            android:name="com.tiggy.bako.gui.BakoGuiAccessibilityService"
+            android:exported="false"
+            android:label="Bako GUI 助手（可选）"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/bako_gui_accessibility_service" />
+        </service>
     </application>
 </manifest>

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gui_accessibility_service_desc">Bako 社区版可选手机 GUI 操控服务：仅在用户授权并确认后读取屏幕元素（自动脱敏密码框）并执行点击、输入与导航。</string>
+</resources>

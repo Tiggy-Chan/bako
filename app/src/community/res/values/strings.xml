@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gui_accessibility_service_desc">Optional on-device GUI automation for Bako Agent (community edition). Reads screen elements with password redaction and executes user-approved taps and navigation.</string>
+</resources>
