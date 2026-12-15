@@ -53,12 +53,43 @@
       </p>
       <ul>
         <li><strong>Bako</strong>: dedicated interactive companion space with touch petting, local affinity leveling, editable on-device memories, props, and optional auto local TTS read-aloud.</li>
-        <li><strong>In-App Pet, Optional Floating Overlay &amp; Home Widget</strong>: stays synced across foreground chat, background Wan2.2 / YuE2 / Agent tasks, radial quick actions, offline quick-ask ASR, and inline tool approval.</li>
+        <li><strong>In-App Companion, Optional Floating Overlay &amp; Home Widget</strong>: stays synced across foreground chat, background Wan2.2 / YuE2 / Agent tasks, radial quick actions, offline quick-ask ASR, and inline tool approval.</li>
         <li><strong>Extensible Character Packs</strong>: import custom <code>.zip</code> packs or generate your own locally; the <code>community</code> flavor additionally includes community non-commercial AI character packs with full artist attribution, while <code>playStore</code> ships strictly with official Bako-chan.</li>
       </ul>
     </td>
   </tr>
 </table>
+
+<details>
+<summary><strong>Bako-chan Original Generation Prompts (click to expand — also built into Image Studio as quick test presets)</strong></summary>
+
+#### Prompt 1: Bako-chan Full-Body Character Portrait
+```text
+Full-body anime character design sheet of "Bako-chan", a personified mascot girl for an offline on-device AI studio named Bako (meaning "box" in Japanese). Clean modern Japanese anime cel-shading with crisp fine dark-blue lineart on a pure solid white background (#FFFFFF), matching the clean editorial style of contemporary AI-girl character illustrations.
+
+Visual motifs derived directly from a frosted-glass pocket holding a luminous sapphire orb:
+- Hair & Face: Soft silver-white to pale ice-blue shoulder-length bob hair with subtle translucent highlights, gentle intelligent expression, clear sapphire-blue eyes (#366ADE) with crisp white catchlights, wearing two tiny translucent frosted-glass cube hairpins on her left temple.
+- Outfit: Minimalist Apple/iOS-inspired quiet high-fashion tech-academic outfit — a tailored frost-white short coat (#F5F7FC) over a pale slate-blue pleated dress (#E2EAF8), clean silver trim, white thigh-high socks, and sleek frost-white Mary Jane shoes. On the front of her coat/apron is a semi-transparent frosted-glass rounded pocket with a softly glowing sapphire-blue core orb (#4880F5) floating gently inside it.
+- Prop & Pose: Standing front-facing three-quarter pose, holding a tiny sleek translucent frosted-glass box with a glowing sapphire-blue orb nestled inside near her chest.
+- Strict constraints: Quiet, restrained, refined aesthetic; NO neon purple/green/pink glow, NO busy cyberpunk clutter, NO text, NO watermark, pure white background (#FFFFFF).
+```
+
+#### Prompt 2: Bako-chan 3×2 6-State Chibi Sprite Sheet
+```text
+Chibi (2.5-head proportion) companion sprite sheet of "Bako-chan" (silver-white to ice-blue bob hair, two tiny frosted-glass cube hairpins, sapphire-blue eyes, frost-white minimalist coat with a translucent glass pocket holding a tiny glowing blue orb).
+
+Layout: Clean 3x2 grid (6 evenly spaced poses, no overlapping, no grid borders, pure solid white background #FFFFFF) in crisp cel-shaded anime chibi style with clean outlines:
+1. Idle: standing peacefully hugging a tiny frosted-glass box with a glowing blue orb, gentle smile.
+2. Thinking: tilting head with one finger on chin, small translucent blue orb hovering above her head.
+3. Working: focused expression typing on a tiny floating translucent glass tablet.
+4. Happy: cheerful wink with both hands raised slightly, tiny blue sparkle inside her glass box.
+5. Surprised / Approval Needed: wide curious eyes holding up a tiny polite frosted-glass check card.
+6. Sleepy: sitting curled gently beside her frosted-glass box with closed peaceful eyes.
+
+Consistent character proportions and colors (#F5F7FC, #E2EAF8, #366ADE) across all 6 poses. No text, no watermarks.
+```
+
+</details>
 
 ---
 
