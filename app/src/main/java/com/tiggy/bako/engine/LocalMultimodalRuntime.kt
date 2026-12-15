@@ -136,12 +136,13 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         thinking: Boolean, reasoningEffort: ReasoningEffort, thinkingBudgetTokens: Int, onDelta: (String) -> Boolean): LocalChatCompletionOutput =
         chatCompletionWithSession("", requestedModelId, messages, imagePaths, maxTokens, contextTokens, temperature, topP, repeatPenalty, thinking, reasoningEffort, thinkingBudgetTokens, onDelta)
     override suspend fun chatCompletionWithSession(sessionKey: String, requestedModelId: String, messages: List<Pair<String, String>>, imagePaths: List<String>, maxTokens: Int, contextTokens: Int,
-        temperature: Float, topP: Float, repeatPenalty: Float, thinking: Boolean, reasoningEffort: ReasoningEffort, thinkingBudgetTokens: Int, onDelta: (String) -> Boolean): LocalChatCompletionOutput = opMutex.withLock {
+        temperature: Float, topP: Float, repeatPenalty: Float, thinking: Boolean, reasoningEffort: ReasoningEffort, thinkingBudgetTokens: Int, onDelta: (String) -> Boolean): LocalChatCompletionOutput =
+        withContext(Dispatchers.IO) { opMutex.withLock {
         val target = resolveChatTarget(requestedModelId); val threads = llmPrefs.getInt("threads", 4).coerceIn(2, 8)
         // Inherit the user's Chat context window and max-output settings when the API client omits them.
-        val effectiveContextTokens = maxOf(contextTokens, llmPrefs.getInt("contextTokens", 4096)).coerceIn(1024, 1_048_576)
+        val effectiveContextTokens = maxOf(contextTokens, llmPrefs.getInt("contextTokens", 8192)).coerceIn(1024, 1_048_576)
         val effectiveMaxTokens = if (maxTokens > 0) { maxTokens.coerceIn(16, 65_536) } else { llmPrefs.getInt("maxNewTokens", 8192).coerceAtLeast(128).coerceAtMost(65_536) }
-        val kvPrecision = runCatching { KvCachePrecision.valueOf(llmPrefs.getString("ggufKvPrecision", KvCachePrecision.Fp16.name).orEmpty()) }.getOrDefault(KvCachePrecision.Fp16)
+        val kvPrecision = runCatching { KvCachePrecision.valueOf(llmPrefs.getString("ggufKvPrecision", KvCachePrecision.Q8_0.name).orEmpty()) }.getOrDefault(KvCachePrecision.Q8_0)
         val backend = GgufComputeBackend.fromPref(raw = llmPrefs.getString("ggufBackend", null), legacyGpuFlag = llmPrefs.getBoolean("ggufUseVulkanGpu", false)); val mnnOpenCl = llmPrefs.getBoolean("mnnUseOpenCl", false)
         // Reuse a stable per-session / per-model conversation key so LlamaChatSession's exact token-level
         // commonPrefix() and disk KV snapshot restore kick in across multi-turn tool loops & weight eviction.
@@ -168,11 +169,24 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                     runCatching { llamaChat.unload() }
                     throw e
                 }
+                // Auto-trim oldest middle turns if a multi-turn Agent prompt exceeds contextTokens,
+                // instead of failing or falsely blacklisting the healthy Hexagon NPU / GPU backend.
+                if (nativeResult.error.contains("超过上下文") && normalizedMessages.size > 2) {
+                    val trimmed = buildList {
+                        add(normalizedMessages.first())
+                        addAll(normalizedMessages.takeLast(2))
+                    }
+                    emittedAny = false
+                    nativeResult = llamaChat.generate(conversationId = convId, messages = trimmed, maxNewTokens = effectiveMaxTokens, thinking = reasoningEffort.isEnabled, sampling = sampling,
+                        imagePaths = imagePaths, reasoningEffort = reasoningEffort, thinkingBudgetTokens = thinkingBudgetTokens, callback = LlmStreamCallback { token -> emittedAny = true; onDelta(token) })
+                }
                 // Mirror LlmViewModel's Adreno Vulkan/NPU fallback: if GPU/NPU fails before emitting any
                 // token (e.g. vk::Device::createComputePipeline shader link error), destroy the broken
                 // context immediately, blacklist that backend for this process, and retry cleanly on CPU.
+                // Never treat logical context-budget or cancellation errors as GPU/NPU hardware faults.
+                val isLogicalError = nativeResult.error.contains("超过上下文") || nativeResult.error.contains("已取消")
                 val runningOnNonCpu = activeBackend != GgufComputeBackend.Cpu && !llamaChat.activeBackendLabel.startsWith("CPU", ignoreCase = true)
-                if (nativeResult.finish == 3 && !emittedAny && runningOnNonCpu) {
+                if (nativeResult.finish == 3 && !emittedAny && runningOnNonCpu && !isLogicalError) {
                     LocalLlamaChatEngine.recordFailedBackend(activeBackend); runCatching { llamaChat.unload() }
                     val cpuErr = llamaChat.load(modelFile = target.entryFile, modelKey = target.id, threads = threads, contextTokens = effectiveContextTokens, kvPrecision = kvPrecision,
                         backend = GgufComputeBackend.Cpu, mmprojFile = target.mmprojFile)
@@ -186,7 +200,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                         }
                     }
                 }
-                if (nativeResult.error.isNotBlank()) {
+                if (nativeResult.error.isNotBlank() && !isLogicalError) {
                     // Never leave a failed/corrupted native Vulkan/GPU context cached for the next request.
                     runCatching { llamaChat.unload() }
                 }
@@ -202,9 +216,9 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         val (cleanText, reasoning) = splitReasoning(result.text, reasoningEffort.isEnabled)
         LocalChatCompletionOutput(modelId = target.id, text = cleanText, reasoning = reasoning, promptTokens = result.promptTokens.coerceAtLeast(1),
             completionTokens = result.generatedTokens.coerceAtLeast(1), prefillMs = result.prefillUs / 1000L, decodeMs = result.decodeUs / 1000L)
-    }
+    } }
     override suspend fun embedTexts(requestedModelId: String, inputs: List<String>): Pair<String, List<FloatArray>> =
-        opMutex.withLock {
+        withContext(Dispatchers.IO) { opMutex.withLock {
             require(inputs.isNotEmpty()) { "input 不能为空" }; hubRepo.refresh(); val embModels = hubRepo.listByType(HubModelType.Embedding)
             val chosen = embModels.firstOrNull { it.id == requestedModelId || it.name.equals(requestedModelId, true) }
                 ?: embModels.firstOrNull() ?: throw IOException("本机未安装 Embedding GGUF 模型，请先在模型页下载")
@@ -214,9 +228,9 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                 inputs.map { text -> embedEngine.embed(text) ?: throw IOException("向量编码失败") }
             } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
             chosen.id to vectors
-        }
+        } }
     override suspend fun synthesizeSpeech(text: String, requestedModelId: String, voiceId: String, language: String, referenceAudioFile: File?, referenceText: String, voiceProfileId: String, onProgress: (String) -> Unit
-        ): LocalArtifactOutput = opMutex.withLock {
+        ): LocalArtifactOutput = withContext(Dispatchers.IO) { opMutex.withLock {
         val profile = voiceProfileId.takeIf { it.isNotBlank() }?.let { id -> listSavedVoiceProfiles().firstOrNull { it.id == id || it.name.equals(id, ignoreCase = true) } }
         val refFile = referenceAudioFile?.takeIf { it.isFile }
             ?: profile?.audioPath?.let(::File)?.takeIf { it.isFile }
@@ -227,23 +241,24 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
             speechEngine.executeSynthesis(settings) { upd -> upd.stage?.let(onProgress) }
         } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
         LocalArtifactOutput(file = File(clip.audioPath), mimeType = "audio/wav", modelId = modelId.ifBlank { "ming3_tts" }, summary = "已生成语音 (${String.format(java.util.Locale.US, "%.1fs", clip.durationSec)})")
-    }
-    override suspend fun transcribeAudio(audioFile: File, requestedModelId: String, language: String, onProgress: (String) -> Unit): AsrRecord = opMutex.withLock {
+    } }
+    override suspend fun transcribeAudio(audioFile: File, requestedModelId: String, language: String, onProgress: (String) -> Unit): AsrRecord = withContext(Dispatchers.IO) { opMutex.withLock {
         val (modelId, modelName, modelFile, family) = resolveAsrTarget(requestedModelId); val lang = AsrLanguage.entries.firstOrNull { it.code.equals(language, true) } ?: AsrLanguage.Auto
         coordinator.withInference("local-api:asr:$modelId") {
             asrEngine.transcribe(audioFile = audioFile, title = audioFile.nameWithoutExtension, modelFile = modelFile, modelId = modelId, modelName = modelName, family = family,
                 settings = AsrSettings(language = lang), onUpdate = { upd -> upd.stage?.let(onProgress) })
         } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
-    }
-    override suspend fun recognizeDocument(imageFile: File, mode: OcrTaskMode, requestedModelId: String, onProgress: (String) -> Unit): OcrRecord = opMutex.withLock {
+    } }
+    override suspend fun recognizeDocument(imageFile: File, mode: OcrTaskMode, requestedModelId: String, onProgress: (String) -> Unit): OcrRecord = withContext(Dispatchers.IO) { opMutex.withLock {
         val (modelId, modelName, modelFile, mmprojFile, flavor) = resolveOcrTarget(requestedModelId)
+        val ocrBackend = GgufComputeBackend.fromPref(appContext.getSharedPreferences("omni_ocr_prefs", Context.MODE_PRIVATE).getString("ocr_backend", "auto"), legacyGpuFlag = false)
         coordinator.withInference("local-api:ocr:$modelId") {
             runCatching { llamaChat.unload() }; runCatching { mnnChat.unload() }; runCatching { embedEngine.unload() }; runCatching { decisionEngine.unload() }
             ocrEngine.recognize(imageFile = imageFile, title = imageFile.nameWithoutExtension, mode = mode, modelFile = modelFile, mmprojFile = mmprojFile, modelId = modelId,
-                modelName = modelName, flavor = flavor, threads = 6, onStreamText = {}, onUpdate = { upd -> upd.stage?.let(onProgress) })
+                modelName = modelName, flavor = flavor, threads = 6, preferredBackend = ocrBackend, onStreamText = {}, onUpdate = { upd -> upd.stage?.let(onProgress) })
         } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
-    }
-    override suspend fun generateImage(prompt: String, requestedModelId: String, width: Int, height: Int, steps: Int, seed: Long, onProgress: (String) -> Unit): LocalArtifactOutput = opMutex.withLock {
+    } }
+    override suspend fun generateImage(prompt: String, requestedModelId: String, width: Int, height: Int, steps: Int, seed: Long, onProgress: (String) -> Unit): LocalArtifactOutput = withContext(Dispatchers.IO) { opMutex.withLock {
         hubRepo.refresh(); val sdModels = hubRepo.listByType(HubModelType.SdImage)
         val qwenReady = qwenImageRepo.status().ready; val mossReady = mossRepo.status().ready
         val wantQwen = requestedModelId.equals("qwen_image21", true) || requestedModelId.contains("qwen-image", true)
@@ -261,7 +276,8 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
             when {
                 pickedSd != null -> {
                     val base = CustomSdSettings.defaultsFor(pickedSd, CustomSdSettings())
-                    val settings = base.copy(modelId = pickedSd.id, prompt = prompt, width = w, height = h, steps = steps.coerceIn(1, 30), seed = effectiveSeed)
+                    val effectiveSteps = if (pickedSd.metadata["sigmas"]?.isNotBlank() == true) base.steps else steps.coerceIn(1, 30)
+                    val settings = base.copy(modelId = pickedSd.id, prompt = prompt, width = w, height = h, steps = effectiveSteps, seed = effectiveSeed)
                     pickedSd.id to sdImageEngine.executeGeneration(jobId, settings, threads = 6) { upd -> upd.stage?.let(onProgress) }
                 }
                 qwenReady && !wantMoss -> {
@@ -289,9 +305,9 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
             }
         } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
         val (usedModelId, genRes) = result; LocalArtifactOutput(file = genRes.file, mimeType = "image/png", modelId = usedModelId, summary = "已生成 ${genRes.width}×${genRes.height} 图像")
-    }
+    } }
     override suspend fun upscaleImage(inputImageFile: File, onProgress: (String) -> Unit): LocalArtifactOutput =
-        opMutex.withLock {
+        withContext(Dispatchers.IO) { opMutex.withLock {
             val status = upscalerRepo.status(); check(status.ready) { "请先在模型页下载 Real-ESRGAN 4× 超分模型" }; val modelFile = File(status.directory, "RealESRGAN_x4plus_6B.safetensors").takeIf { it.isFile }
                 ?: status.directory.listFiles()?.firstOrNull { it.extension.equals("safetensors", true) }
                 ?: throw IOException("未找到 Real-ESRGAN 权重文件")
@@ -300,32 +316,32 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                 enhanceEngine.upscaleEsrgan(staged, modelFile, tileSize = 128, threads = 6) { upd -> upd.stage?.let(onProgress) }
             } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
             LocalArtifactOutput(file = res.outputFile, mimeType = "image/png", modelId = "realesrgan_x4", summary = "已完成 4× 超分 (${res.width}×${res.height})")
-        }
+        } }
     override suspend fun cutoutImage(inputImageFile: File, onProgress: (String) -> Unit): LocalArtifactOutput =
-        opMutex.withLock {
+        withContext(Dispatchers.IO) { opMutex.withLock {
             val status = mattingRepo.status(); check(status.ready) { "请先在模型页下载 BiRefNet-lite 智能抠图模型" }; val modelFile = status.directory.listFiles()?.firstOrNull { it.extension.equals("onnx", true) }
                 ?: throw IOException("未找到 BiRefNet ONNX 权重文件")
             val staged = enhanceEngine.stageInputFilePng(inputImageFile, maxInputSide = 1024)
             val res = coordinator.withInference("local-api:cutout") { enhanceEngine.removeBackground(staged, modelFile) { upd -> upd.stage?.let(onProgress) } } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
             LocalArtifactOutput(file = res.outputFile, mimeType = "image/png", modelId = "birefnet_lite", summary = "已完成透明背景抠图 (${res.width}×${res.height})")
-        }
-    override suspend fun generateMusic(style: String, lyrics: String, title: String, durationSec: Int, bpm: Int, requestedModelId: String, onProgress: (String) -> Unit): LocalArtifactOutput = opMutex.withLock {
+        } }
+    override suspend fun generateMusic(style: String, lyrics: String, title: String, durationSec: Int, bpm: Int, requestedModelId: String, onProgress: (String) -> Unit): LocalArtifactOutput = withContext(Dispatchers.IO) { opMutex.withLock {
         val modelId = if (requestedModelId == "yue2_music") "" else requestedModelId
         val settings = MusicSettings(modelId = modelId, title = title.ifBlank { style.take(24) }, style = style, lyrics = lyrics, targetDurationSec = durationSec.coerceIn(10, 90), bpm = bpm.coerceIn(60, 180))
         val job = MusicJob(title = settings.title, settings = settings)
         val track = coordinator.withInference("local-api:music") { unloadResidentEngines(); musicEngine.executeGeneration(job) { upd -> upd.stage?.let(onProgress) } } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
         LocalArtifactOutput(file = File(track.audioPath), mimeType = "audio/wav", modelId = modelId.ifBlank { "yue2_music" }, summary = "已生成音乐 (${track.durationSec.toInt()}s)")
-    }
+    } }
     override suspend fun generateVideo(prompt: String, inputImageFile: File?, width: Int, height: Int, numFrames: Int, steps: Int, requestedModelId: String, onProgress: (String) -> Unit
-        ): LocalArtifactOutput = opMutex.withLock {
+        ): LocalArtifactOutput = withContext(Dispatchers.IO) { opMutex.withLock {
         val modelId = if (requestedModelId == "wan22_video") "" else requestedModelId
         val settings = VideoSettings(modelId = modelId, prompt = prompt, inputImageUri = inputImageFile?.let { Uri.fromFile(it) }, width = width, height = height, numFrames = numFrames, steps = steps.coerceIn(2, 12))
         val job = VideoJob(settings = settings)
         val item = coordinator.withInference("local-api:video") { unloadResidentEngines(); videoEngine.executeGeneration(job) { upd -> upd.stage?.let(onProgress) } } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
         LocalArtifactOutput(file = File(item.videoPath), mimeType = "video/webm", modelId = modelId.ifBlank { "wan22_video" },
             summary = "已生成本地视频 (${item.resolution}, ${String.format(java.util.Locale.US, "%.1fs", item.durationSec)})")
-    }
-    override suspend fun runDecision(stateText: String, questions: List<DecisionQuestion>, requestedModelId: String): Pair<String, DecisionResult> = opMutex.withLock {
+    } }
+    override suspend fun runDecision(stateText: String, questions: List<DecisionQuestion>, requestedModelId: String): Pair<String, DecisionResult> = withContext(Dispatchers.IO) { opMutex.withLock {
         hubRepo.refresh(); val decisionHub = hubRepo.listByType(HubModelType.DecisionGguf).firstOrNull { it.id == requestedModelId || it.name.equals(requestedModelId, true) }; val builtInId = "elephant-1"
         val res = coordinator.withInference("local-api:decision") {
             runCatching { llamaChat.unload() }; runCatching { mnnChat.unload() }; runCatching { embedEngine.unload() }; runCatching { ocrEngine.unload() }; val usedId: String
@@ -341,7 +357,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
             usedId to parseDecisionResult(raw.resultJson, plan)
         } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
         res
-    }
+    } }
     override suspend fun searchKnowledgeBases(query: String, knowledgeBaseId: String?, topK: Int): List<KnowledgeHit> = withContext(Dispatchers.IO) {
         val bases = kbStore.listBases(); val targets = if (!knowledgeBaseId.isNullOrBlank()) { bases.filter { it.id == knowledgeBaseId || it.name.equals(knowledgeBaseId, true) } } else { bases }
         val chunks = targets.flatMap { kbStore.loadChunksForBase(it.id) }
@@ -358,7 +374,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         llamaChat.cancel(); mnnChat.cancel(); embedEngine.cancel(); decisionEngine.cancel(); speechEngine.cancelGeneration(); asrEngine.cancelActive(); ocrEngine.cancelActive()
         enhanceEngine.cancelActive(); mossEngine.cancelGeneration(); sdImageEngine.cancelGeneration(); musicEngine.cancelGeneration(); videoEngine.cancelGeneration()
     }
-    override suspend fun unloadAll() { opMutex.withLock { unloadResidentEngines() } }
+    override suspend fun unloadAll() { withContext(Dispatchers.IO) { opMutex.withLock { unloadResidentEngines() } } }
     private data class ResolvedChatTarget(val id: String, val isGguf: Boolean, val entryFile: File, val mmprojFile: File?)
     private fun resolveChatTarget(requestedId: String): ResolvedChatTarget {
         hubRepo.refresh(); val builtInChats = llmRepo.catalog.filter { it.kind == LlmModelKind.Chat }; val hubChats = hubRepo.listByType(HubModelType.GgufChat) + hubRepo.listByType(HubModelType.MnnChat)

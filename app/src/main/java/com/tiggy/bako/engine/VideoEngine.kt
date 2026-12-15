@@ -112,16 +112,30 @@ class VideoEngine(private val context: Context, private val hubModels: Installed
                     scheduler = "piflow"; val maxRawT = if (useTwoStep) "0.93" else "0.96"; extraSampleArgs = "min_raw_t=0,max_raw_t=$maxRawT,final_step_size_scale=0.6"
                 } else { scheduler = null; extraSampleArgs = null }
             } else { piH3Adapter = null; scheduler = null; extraSampleArgs = null }
-            val maxVramGb = if (useDiskStreaming) computeDiskStreamBudgetGb(hwRamGb) else null
+            LocalLlamaChatEngine.configureHexagonSkels(context, "burst")
+            val canUseHexagonNpu = settings.useOpenCl &&
+                runCatching { LocalLlamaChatEngine.probeBackends().hasHexagonRuntime }.getOrDefault(false)
+            // Keep Hexagon HTP0 working set <= 2.2 GiB via disk streaming so single-session 3.19 GiB VMEM never overflows.
+            val effectiveDiskStreaming = useDiskStreaming || (canUseHexagonNpu && weights.dit.length() > 2_400_000_000L)
+            val maxVramGb = when {
+                canUseHexagonNpu && effectiveDiskStreaming -> 2.2f
+                effectiveDiskStreaming -> computeDiskStreamBudgetGb(hwRamGb)
+                else -> null
+            }
             // Preserve MiniMax-H3 native 256x256 ViT RoPE tiling; auto-enable VAE tiling on <=14 GB phones for Wan.
             val effectiveVaeTiling = if (isMiniMaxH3) false else (settings.vaeTiling || hwRamGb < 14.0)
             val options = SdCliVideoOptions(diffusionModel = weights.dit, textEncoder = weights.textEncoder, vae = weights.vae, output = partialFile, prompt = settings.prompt,
                 width = settings.width, height = settings.height, frames = settings.numFrames, fps = effectiveFps, steps = settings.steps, seed = settings.seed, shift = settings.shift,
-                initImage = initImageFile, threads = settings.threads, negativePrompt = settings.negativePrompt, cfgScale = settings.cfgScale, useOpenCl = settings.useOpenCl,
+                initImage = initImageFile, threads = settings.threads, negativePrompt = settings.negativePrompt, cfgScale = settings.cfgScale,
+                useOpenCl = settings.useOpenCl && !canUseHexagonNpu, useHexagonNpu = canUseHexagonNpu,
                 vaeTiling = effectiveVaeTiling, arch = weights.arch, audioVae = weights.audioVae, piH3Adapter = piH3Adapter, useRefImageFlag = weights.isRef2Va,
-                diskStreaming = useDiskStreaming, maxVramGb = maxVramGb, scheduler = scheduler, extraSampleArgs = extraSampleArgs)
+                diskStreaming = effectiveDiskStreaming, maxVramGb = maxVramGb, scheduler = scheduler, extraSampleArgs = extraSampleArgs)
             val accelLabel = buildList {
-                add(if (settings.useOpenCl) "OpenCL DiT / CPU VAE" else "CPU")
+                add(when {
+                    canUseHexagonNpu -> "Hexagon HTP0 NPU / CPU VAE"
+                    settings.useOpenCl -> "OpenCL DiT / CPU VAE"
+                    else -> "CPU"
+                })
                 if (useDiskStreaming) add("Disk Stream")
                 if (piH3Adapter != null) add("pi-H3")
             }.joinToString(" · ")
@@ -132,7 +146,12 @@ class VideoEngine(private val context: Context, private val hubModels: Installed
             val openClCacheDir = File(context.cacheDir, "opencl-kernels").apply { mkdirs() }.absolutePath
             suspend fun runOnce(cmdOptions: SdCliVideoOptions): Pair<Int, String> {
                 val parser = SdCliProgressParser(); val tailLock = Any(); var tail = ""
-                val code = worker.run(jobId = videoId, engine = InferenceWorkerProtocol.ENGINE_SD, args = buildSdCliVideoCommand(cmdOptions), openClCacheDir = openClCacheDir) { chunk ->
+                val cmdArgs = buildSdCliVideoCommand(cmdOptions)
+                android.util.Log.i("VideoEngine", "Launching sd-jni: ${cmdArgs.joinToString(" ")}")
+                val code = worker.run(jobId = videoId, engine = InferenceWorkerProtocol.ENGINE_SD, args = cmdArgs, openClCacheDir = openClCacheDir) { chunk ->
+                    chunk.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("|") }.forEach { line ->
+                        android.util.Log.i("VideoEngine", line.take(300))
+                    }
                     synchronized(tailLock) { tail = (tail + chunk).takeLast(4_000); parser.feed(chunk).forEach { event -> dispatchEvent(event, onUpdate) } }
                 }
                 synchronized(tailLock) { parser.finish().forEach { event -> dispatchEvent(event, onUpdate) } }
@@ -141,10 +160,11 @@ class VideoEngine(private val context: Context, private val hubModels: Installed
             var (exitCode, outputTail) = runOnce(options)
             currentCoroutineContext().ensureActive()
             if (cancelRequested) throw CancellationException("已取消视频生成")
-            if ((exitCode != 0 || partialFile.length() < 1024L) && settings.useOpenCl && !cancelRequested) {
+            if ((exitCode != 0 || partialFile.length() < 1024L) && (canUseHexagonNpu || settings.useOpenCl) && !cancelRequested) {
                 partialFile.delete()
-                onUpdate(EngineUpdate(0.02f, "OpenCL 启动失败，自动回退 CPU 重试…", "切换 CPU 后端重试"))
-                val retry = runOnce(options.copy(useOpenCl = false))
+                val fallbackStage = if (canUseHexagonNpu) "Hexagon NPU 不可用，自动回退 CPU 重试…" else "OpenCL 启动失败，自动回退 CPU 重试…"
+                onUpdate(EngineUpdate(0.02f, fallbackStage, "切换 CPU 后端重试"))
+                val retry = runOnce(options.copy(useOpenCl = false, useHexagonNpu = false))
                 exitCode = retry.first; outputTail = retry.second
                 currentCoroutineContext().ensureActive()
                 if (cancelRequested) throw CancellationException("已取消视频生成")

@@ -23,6 +23,7 @@ ANDROID_PLATFORM="android-28"
 PATCHES=(
     "$ROOT/patches/sd-opencl-conv3d-bias.patch"
     "$ROOT/patches/sd-piflow-h3.patch"
+    "$ROOT/patches/sd-upstream-ggml-diag-mask.patch"
 )
 GGML_PATCHES=(
     "$ROOT/patches/sd-ggml-opencl-mali.patch"
@@ -126,6 +127,20 @@ checkout_dependency "opencl-icd-loader" \
     "https://github.com/KhronosGroup/OpenCL-ICD-Loader.git" \
     "$OPENCL_ICD_REVISION"
 
+SD_ENABLE_HEXAGON="${SD_ENABLE_HEXAGON:-1}"
+HEXAGON_SD_LIB="$ROOT/build/hexagon-android/lib/libggml-hexagon-sd.a"
+USE_HEXAGON=OFF
+GGML_SRC_DIR="$SD_SRC/ggml"
+SD_USE_UPSTREAM_GGML_FLAG=OFF
+if [[ "$SD_ENABLE_HEXAGON" != "0" && -f "$HEXAGON_SD_LIB" ]]; then
+    USE_HEXAGON=ON
+    GGML_SRC_DIR="$ROOT/third_party/llama.cpp/ggml"
+    SD_USE_UPSTREAM_GGML_FLAG=ON
+    KLEIDIAI_TAG="v1.32.0"
+    KLEIDIAI_MD5="05f1953428ffe8e8c7f585dc6d508887"
+    echo "Omni Pocket: enabling Qualcomm Hexagon HTP NPU in libsd_jni.so ($HEXAGON_SD_LIB)"
+fi
+
 OPENCL_HEADERS="$DEPS_ROOT/opencl-headers-src"
 OPENCL_ICD_SRC="$DEPS_ROOT/opencl-icd-loader-src"
 OPENCL_ICD_BUILD="$DEPS_ROOT/opencl-icd-loader-build"
@@ -207,7 +222,8 @@ SD_CMAKE_ARGS=(
     -DSD_OPENCL=ON
     -DSD_SYCL=OFF
     -DSD_USE_SYSTEM_GGML=OFF
-    -DSD_USE_UPSTREAM_GGML=OFF
+    -DSD_USE_UPSTREAM_GGML="$SD_USE_UPSTREAM_GGML_FLAG"
+    -DSD_GGML_SOURCE_DIR="$GGML_SRC_DIR"
     -DSD_VULKAN=OFF
     -DSD_WEBP=ON
     -DSD_WEBM=ON
@@ -248,16 +264,21 @@ SD_CLI_INCLUDES=(
     -I"$SD_SRC/thirdparty"
     -I"$SD_SRC/thirdparty/libwebm"
     -I"$SD_SRC/thirdparty/libwebp/src"
-    -I"$SD_SRC/ggml/include"
+    -I"$GGML_SRC_DIR/include"
 )
 
-"$CLANGXX" -std=c++17 -O3 -fPIC -DSD_USE_WEBP -DSD_USE_WEBM $PREFIX_MAP_FLAGS \
+"$CLANGXX" -std=c++17 -O3 -fPIC -DGGML_MAX_NAME=160 -DSD_USE_WEBP -DSD_USE_WEBM $PREFIX_MAP_FLAGS \
     -Dmain=omni_sd_cli_main \
     "${SD_CLI_INCLUDES[@]}" \
     -c "$SD_SRC/examples/cli/main.cpp" \
     -o "$JNI_OBJ_DIR/sd_cli_main.o"
 
+SD_BRIDGE_FLAGS=()
+if [[ "$USE_HEXAGON" == "ON" ]]; then
+    SD_BRIDGE_FLAGS+=(-DOMNI_SD_HEXAGON -DGGML_MAX_NAME=160 -I"$GGML_SRC_DIR/include")
+fi
 "$CLANGXX" -std=c++17 -O3 -fPIC $PREFIX_MAP_FLAGS \
+    "${SD_BRIDGE_FLAGS[@]}" \
     -c "$ROOT/scripts/native/sd_jni_bridge.cpp" \
     -o "$JNI_OBJ_DIR/sd_jni_bridge.o"
 
@@ -275,6 +296,11 @@ STATIC_LIBS=(
     "$SD_BUILD/ggml/src/libggml-cpu.a"
     "$SD_BUILD/ggml/src/ggml-opencl/libggml-opencl.a"
     "$SD_BUILD/ggml/src/libggml-base.a"
+)
+if [[ "$USE_HEXAGON" == "ON" ]]; then
+    STATIC_LIBS+=("$HEXAGON_SD_LIB")
+fi
+STATIC_LIBS+=(
     "$SD_BUILD/thirdparty/libwebm/libwebm.a"
     "$SD_BUILD/thirdparty/libwebp/libwebpmux.a"
     "$SD_BUILD/thirdparty/libwebp/libwebp.a"

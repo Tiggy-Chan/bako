@@ -6,8 +6,15 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
+#include <sys/stat.h>
 #include <vector>
+
+#ifdef OMNI_SD_HEXAGON
+#include "ggml-backend.h"
+extern "C" ggml_backend_reg_t ggml_backend_hexagon_reg(void);
+#endif
 
 extern int omni_sd_cli_main(int argc, const char* argv[]);
 
@@ -69,7 +76,32 @@ JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunSd
             setenv("TEMP", cacheDir.c_str(), 1);
             setenv("TEMPDIR", cacheDir.c_str(), 1);
         }
+#ifdef OMNI_SD_HEXAGON
+        // Derive `<app>/files/hexagon-skels` sibling of `<app>/cache/opencl-kernels` so :engine finds bundled HTP DSP skels.
+        const size_t cachePos = cacheDir.rfind("/cache/");
+        if (cachePos != std::string::npos) {
+            const std::string skelDir = cacheDir.substr(0, cachePos) + "/files/hexagon-skels";
+            struct stat st{};
+            if (stat(skelDir.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+                setenv("GGML_HEXAGON_LIBHTP_DIR", skelDir.c_str(), 1);
+                const std::string dspPath = skelDir + ";/vendor/lib/rfsa/adsp;/vendor/dsp/cdsp;/system/lib/rfsa/adsp";
+                setenv("ADSP_LIBRARY_PATH", dspPath.c_str(), 1);
+                if (getenv("GGML_HEXAGON_POWER_MODE") == nullptr) {
+                    setenv("GGML_HEXAGON_POWER_MODE", "burst", 1);
+                }
+            }
+        }
+#endif
     }
+#ifdef OMNI_SD_HEXAGON
+    static std::once_flag sHexRegOnce;
+    std::call_once(sHexRegOnce, []() {
+        if (ggml_backend_reg_t reg = ggml_backend_hexagon_reg()) {
+            ggml_backend_register(reg);
+            __android_log_print(ANDROID_LOG_INFO, kTag, "Registered Qualcomm Hexagon HTP NPU backend in libsd_jni.so");
+        }
+    });
+#endif
     // Lower scheduling priority in-process (replaces legacy /system/bin/nice subprocess wrapper).
     nice(10);
     const jsize count = env->GetArrayLength(argsArray);

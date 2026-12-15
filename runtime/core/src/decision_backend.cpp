@@ -304,10 +304,32 @@ bool DecisionLlm::loadGguf(const std::string& ggufPath, bool causalAttention, st
         static std::once_flag backendOnce;
         std::call_once(backendOnce, [] { ggml_backend_load_all(); });
         auto modelParams = llama_model_default_params();
-        modelParams.n_gpu_layers = 0; modelParams.load_mode = LLAMA_LOAD_MODE_MMAP;
+        ggml_backend_dev_t selectedDevs[2] = {nullptr, nullptr};
+        bool tryHex = false;
+#if defined(__ANDROID__)
+        const uint64_t fileSz = std::filesystem::file_size(mImpl->modelPath);
+        // Compact causal Hub decision GGUFs (<= 2.6 GiB) run directly on Qualcomm Hexagon HTP0 NPU with zero GPU/CPU contention.
+        if (causalAttention && fileSz <= 2791728742ULL) {
+            if (ggml_backend_dev_t htpDev = ggml_backend_dev_by_name("HTP0")) {
+                selectedDevs[0] = htpDev;
+                modelParams.devices = selectedDevs;
+                modelParams.n_gpu_layers = -1;
+                tryHex = true;
+            }
+        }
+#endif
+        if (!tryHex) modelParams.n_gpu_layers = 0;
+        modelParams.load_mode = LLAMA_LOAD_MODE_MMAP;
         modelParams.progress_callback = [](float, void* data) -> bool { return !static_cast<std::atomic<bool>*>(data)->load(); };
         modelParams.progress_callback_user_data = &mImpl->cancelled;
         mImpl->model = llama_model_load_from_file(mImpl->modelPath.string().c_str(), modelParams);
+        if (mImpl->model == nullptr && tryHex && !mImpl->cancelled.load()) {
+            modelParams = llama_model_default_params();
+            modelParams.n_gpu_layers = 0; modelParams.load_mode = LLAMA_LOAD_MODE_MMAP;
+            modelParams.progress_callback = [](float, void* data) -> bool { return !static_cast<std::atomic<bool>*>(data)->load(); };
+            modelParams.progress_callback_user_data = &mImpl->cancelled;
+            mImpl->model = llama_model_load_from_file(mImpl->modelPath.string().c_str(), modelParams);
+        }
         if (mImpl->model == nullptr) {
             error = mImpl->cancelled.load() ? "Loading cancelled" : "Failed to load Decision GGUF (check file and free memory)";
             return false;

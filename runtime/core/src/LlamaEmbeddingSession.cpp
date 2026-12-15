@@ -51,8 +51,29 @@ bool LlamaEmbeddingSession::Load(const std::string& modelPath, int threads, int 
     impl_->cancelled.store(false);
     EnsureEmbeddingBackendInit();
     llama_model_params mparams = llama_model_default_params();
-    mparams.n_gpu_layers = 0;
+    ggml_backend_dev_t selectedDevs[2] = {nullptr, nullptr};
+    bool tryHexagon = false;
+#if defined(__ANDROID__)
+    if (ggml_backend_dev_t htpDev = ggml_backend_dev_by_name("HTP0")) {
+        selectedDevs[0] = htpDev;
+        mparams.devices = selectedDevs;
+        mparams.n_gpu_layers = -1;
+        mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
+        tryHexagon = true;
+    } else
+#endif
+    {
+        mparams.n_gpu_layers = 0;
+        mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
+    }
     impl_->model = llama_model_load_from_file(modelPath.c_str(), mparams);
+    if (impl_->model == nullptr && tryHexagon) {
+        tryHexagon = false;
+        mparams = llama_model_default_params();
+        mparams.n_gpu_layers = 0;
+        mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
+        impl_->model = llama_model_load_from_file(modelPath.c_str(), mparams);
+    }
     if (impl_->model == nullptr) { error = "Failed to load GGUF embedding model"; return false; }
     if (llama_model_has_encoder(impl_->model) && llama_model_has_decoder(impl_->model)) {
         impl_->Clear();
@@ -63,10 +84,26 @@ bool LlamaEmbeddingSession::Load(const std::string& modelPath, int threads, int 
     const int trainCtx = std::max(512, llama_model_n_ctx_train(impl_->model));
     const int reqCtx = std::clamp(contextTokens, 512, std::min(trainCtx, 4096));
     const int nThreads = std::clamp(threads, 1, 8);
-    llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = static_cast<uint32_t>(reqCtx); cparams.n_batch = static_cast<uint32_t>(reqCtx); cparams.n_ubatch = static_cast<uint32_t>(reqCtx); cparams.n_seq_max = 1;
-    cparams.n_threads = nThreads; cparams.n_threads_batch = nThreads; cparams.embeddings = true; cparams.pooling_type = LLAMA_POOLING_TYPE_UNSPECIFIED; cparams.no_perf = true;
-    impl_->context = llama_init_from_model(impl_->model, cparams);
+    auto makeEmbCtx = [&](bool useHex) -> llama_context* {
+        llama_context_params cparams = llama_context_default_params();
+        cparams.n_ctx = static_cast<uint32_t>(reqCtx); cparams.n_batch = static_cast<uint32_t>(reqCtx); cparams.n_ubatch = static_cast<uint32_t>(reqCtx); cparams.n_seq_max = 1;
+        cparams.n_threads = nThreads; cparams.n_threads_batch = nThreads; cparams.embeddings = true; cparams.pooling_type = LLAMA_POOLING_TYPE_UNSPECIFIED; cparams.no_perf = true;
+        if (useHex) { cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED; }
+        return llama_init_from_model(impl_->model, cparams);
+    };
+    impl_->context = makeEmbCtx(tryHexagon);
+    if (impl_->context == nullptr && tryHexagon) {
+        // Safely fall back to CPU if an encoder-only embedding model has unsupported HTP ops.
+        tryHexagon = false;
+        llama_model_free(impl_->model);
+        mparams = llama_model_default_params();
+        mparams.n_gpu_layers = 0;
+        mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
+        impl_->model = llama_model_load_from_file(modelPath.c_str(), mparams);
+        if (impl_->model == nullptr) { impl_->Clear(); error = "Failed to load GGUF embedding model"; return false; }
+        impl_->vocab = llama_model_get_vocab(impl_->model);
+        impl_->context = makeEmbCtx(false);
+    }
     if (impl_->context == nullptr) {
         impl_->Clear();
         error = "Failed to initialize embedding context"; return false;
@@ -74,7 +111,7 @@ bool LlamaEmbeddingSession::Load(const std::string& modelPath, int threads, int 
     impl_->maxTokens = static_cast<int>(llama_n_ctx(impl_->context));
     impl_->embeddingDim = llama_model_n_embd_out(impl_->model);
     if (impl_->embeddingDim <= 0) { impl_->embeddingDim = llama_model_n_embd(impl_->model); }
-    BAKO_LOGI(kEmbLogTag, "Loaded embedding model dim=%d n_ctx=%d encoderOnly=%d pooling=%d", impl_->embeddingDim, impl_->maxTokens, impl_->encoderOnly ? 1 : 0,
+    BAKO_LOGI(kEmbLogTag, "Loaded embedding model backend=%s dim=%d n_ctx=%d encoderOnly=%d pooling=%d", tryHexagon ? "Hexagon-HTP0" : "CPU", impl_->embeddingDim, impl_->maxTokens, impl_->encoderOnly ? 1 : 0,
         static_cast<int>(llama_pooling_type(impl_->context)));
     return impl_->embeddingDim > 0;
 }
