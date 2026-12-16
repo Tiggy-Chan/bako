@@ -8,12 +8,13 @@
 <h1 align="center">Bako</h1>
 
 <p align="center">
-  <strong>Eight AI modalities. One local box. Zero cloud.</strong><br />
-  On-device Chat &amp; Agent Workbench (with Offline Voice Call &amp; Bako Companion), Decision, Image &amp; Edit, Music, Video, Voice (TTS), Transcribe (ASR) &amp; Scan (OCR) Studio for Android (<code>arm64-v8a</code>).
+  <strong>Agent-First. Eight AI modalities. One local box. Zero cloud.</strong><br />
+  An <strong>Agent-First</strong> multimodal AI workbench running 100% on Android (<code>arm64-v8a</code>) — one autonomous Agent orchestrating Chat, Code, Decision, Image &amp; Edit, Music, Video, Voice (TTS), Transcribe (ASR), Scan (OCR), Offline Voice Call, and <strong>Bako-chan</strong> directly on device silicon.
 </p>
 
 <p align="center">
   <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.9-3A6FE0?style=flat-square" alt="Releases" /></a>
+  <img src="https://img.shields.io/badge/Paradigm-Agent--First%20Multimodal-2E64DC?style=flat-square" alt="Agent-First Multimodal" />
   <a href="https://bako.run"><img src="https://img.shields.io/badge/Website-bako.run-111318?style=flat-square" alt="Website" /></a>
   <a href="https://logs.bako.run"><img src="https://img.shields.io/badge/Public%20Logs%20%26%20Wishes-logs.bako.run-2E7D32?style=flat-square" alt="Public Transparency Hub" /></a>
   <img src="https://img.shields.io/badge/Android-9%2B%20(arm64--v8a)-1F2328?style=flat-square" alt="Android 9+ arm64-v8a" />
@@ -27,10 +28,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/showcase/hero-en.png" width="100%" alt="Bako — Chat, Decision, Image, Music, and Video running locally on Android" />
+  <img src="docs/assets/showcase/hero-en.png" width="100%" alt="Bako — Agent-First Multimodal AI running locally on Android" />
 </p>
 
-**Bako** *(formerly Omni Pocket)* turns your device into a completely self-contained multimodal AI studio — and now a local **Agent workbench**, **Streamable HTTP MCP server**, **zero-config peer compute hub**, and **on-device companion home** starring our official mascot **Bako-chan**. Every token, probability distribution, painting, 48 kHz audio track, and video frame is computed directly on your device — **no cloud accounts, no API keys, no remote workstation, and no internet connection required after downloading weights**.
+**Bako** *(formerly Omni Pocket)* is an **Agent-First, 8-modality on-device AI studio** built for Android. Instead of siloing models into isolated toy tabs, Bako puts an autonomous **local Agent** at the center: speak or type your goal once, and it plans multi-step tool loops across all **8 local AI modalities** (Chat &amp; Live Voice, Calibrated Decision, Image &amp; 4× Super-Resolution / Cutout, Uncapped Music, Wan2.2 Video, Streaming TTS, ASR Transcription, and Document OCR), edits sandboxed workspace code with inline HTML/SVG previews, manages app settings &amp; downloads, exposes a **Streamable HTTP MCP server (`POST /mcp`)**, shares compute over **zero-config LAN / NFC peer pairing**, and lives alongside our official companion **Bako-chan**. Every token, probability distribution, image, 48 kHz audio track, and video frame runs directly on your device — **zero cloud lock-in, zero artificial software caps, and 100% Airplane-Mode ready after downloading weights**.
 
 ---
 

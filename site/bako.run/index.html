@@ -6,9 +6,9 @@
 <meta name="color-scheme" content="light dark" />
 <meta name="theme-color" content="#f5f7fb" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)" />
-<meta name="description" content="Bako — 八种 AI 模态，装进一台手机。100% 端侧本地运行的 Agent-First 多模态 AI 工作台，原生支持高通 Hexagon NPU、MCP 服务端、零配置互联与官方伙伴 Bako 酱。" />
+<meta name="description" content="Bako — Agent-First 全模态端侧本地 AI 工作台。一个自主 Agent 离线统一编排对话、代码、决策、图像与精修、音乐、视频、语音、转写与 OCR 八大原生模态，支持高通 Hexagon NPU、MCP 服务端与官方伙伴 Bako 酱。" />
 <link rel="icon" type="image/svg+xml" href="/assets/logo-mark.svg" />
-<title>Bako — 八种 AI 模态，装进一台手机</title>
+<title>Bako — Agent-First 全模态端侧本地 AI 工作台</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; }
   html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
@@ -1144,7 +1144,7 @@
     </a>
     <nav class="nav-links" aria-label="Primary Navigation">
       <a href="#live-demo" data-i18n="nav_demo">真机实录</a>
-      <a href="#modalities" data-i18n="nav_modalities">八大模态</a>
+      <a href="#modalities" data-i18n="nav_modalities">Agent &amp; 全模态</a>
       <a href="#architecture" data-i18n="nav_arch">NPU &amp; MCP</a>
       <a href="#bako-chan" data-i18n="nav_bako">Bako 酱</a>
       <a href="#transparency" data-i18n="nav_trust">隐私与透明</a>
@@ -1167,14 +1167,14 @@
         <a class="release-pill" href="https://github.com/Tiggy-Chan/bako/releases/latest" target="_blank" rel="noopener">
           <span class="release-dot" aria-hidden="true"></span>
           <strong>v0.2.9</strong>
-          <span data-i18n="hero_pill">全模态 Hexagon NPU · Agent-First · 公开透明闭环</span>
+          <span data-i18n="hero_pill">Agent-First 编排 · 八大全模态本地引擎 · Hexagon NPU</span>
         </a>
         <h1>
-          <span data-i18n="hero_h1_a">八种 AI 模态，</span>
+          <span data-i18n="hero_h1_a">Agent-First，全模态，</span>
           <span class="accent-word" data-i18n="hero_h1_b">装进一台手机。</span>
         </h1>
         <p class="hero-desc" data-i18n="hero_desc">
-          Bako 是运行在 Android 端侧的 Agent-First 全模态本地 AI 工作台。对话、决策、图像与精修、音乐、视频、语音合成、转写、文档 OCR 以及官方伙伴 Bako 酱，全部直接在手机芯片上离线计算——无需云端账号，不设人为软件上限。
+          Bako 是运行在 Android 端侧的 Agent-First 全模态本地 AI 工作台。以自主 Agent 作为统一中枢，一句自然语言即可在手机本机串联调度对话、代码沙盒、决策、图像与精修、音乐、视频、语音合成、转写与文档 OCR 八大原生模态——零云端锁定，不设人为软件上限。
         </p>
         <div class="hero-cta">
           <a class="btn btn-primary" href="https://github.com/Tiggy-Chan/bako/releases/latest" target="_blank" rel="noopener" data-i18n="cta_download">下载 Android APK</a>
@@ -1191,12 +1191,12 @@
             <div class="ov-brand">
               <div class="ov-logo"><img src="/assets/logo-mark.svg" alt="Bako 冰晶玻璃标志" width="28" height="28" /></div>
               <div>
-                <div class="ov-title" data-i18n="ov_title">Bako 口袋全模态终端</div>
-                <div class="ov-sub">arm64-v8a · 16 KB Pure JNI · Offline</div>
+                <div class="ov-title" data-i18n="ov_title">Bako · Agent-First 全模态终端</div>
+                <div class="ov-sub">Agent Harness · 8 Modalities · 16 KB Pure JNI</div>
               </div>
             </div>
             <div class="ov-pills">
-              <span class="ov-pill" data-i18n="ov_p1">对话 &amp; Agent</span>
+              <span class="ov-pill" data-i18n="ov_p1">Agent 自主编排</span>
               <span class="ov-pill" data-i18n="ov_p2">图像 &amp; 4× 超分</span>
               <span class="ov-pill" data-i18n="ov_p3">无上限音乐</span>
               <span class="ov-pill" data-i18n="ov_p4">Wan2.2 视频</span>
@@ -1207,20 +1207,20 @@
 
         <div class="hero-spec-bar">
           <div class="spec-cell">
-            <div class="spec-icon">0%</div>
-            <div><div class="spec-val" data-i18n="sp1_v">零云端依赖</div><div class="spec-lbl" data-i18n="sp1_l">下载权重即可开飞行模式</div></div>
+            <div class="spec-icon">AG</div>
+            <div><div class="spec-val" data-i18n="sp1_v">Agent-First</div><div class="spec-lbl" data-i18n="sp1_l">自然语言多步编排 17+ 本地工具</div></div>
           </div>
           <div class="spec-cell">
             <div class="spec-icon">8×</div>
-            <div><div class="spec-val" data-i18n="sp2_v">八大原生模态</div><div class="spec-lbl" data-i18n="sp2_l">对话/决策/图/乐/影/语/写/扫</div></div>
+            <div><div class="spec-val" data-i18n="sp2_v">八大全模态</div><div class="spec-lbl" data-i18n="sp2_l">对话/决策/图/乐/影/语/写/扫</div></div>
           </div>
           <div class="spec-cell">
             <div class="spec-icon">NPU</div>
             <div><div class="spec-val" data-i18n="sp3_v">Hexagon HTP</div><div class="spec-lbl" data-i18n="sp3_l">全模态 cDSP 独立加速</div></div>
           </div>
           <div class="spec-cell">
-            <div class="spec-icon">Z3</div>
-            <div><div class="spec-val">27 / 27</div><div class="spec-lbl" data-i18n="sp4_l">形式化不变量证明护航</div></div>
+            <div class="spec-icon">0%</div>
+            <div><div class="spec-val" data-i18n="sp4_v">零云端依赖</div><div class="spec-lbl" data-i18n="sp4_l">下载权重即可飞行模式离线跑</div></div>
           </div>
         </div>
       </div>
@@ -1292,9 +1292,9 @@
   <section id="modalities" data-dock-sprite="working" data-dock-zh="音乐不锁 60 秒，生图自动同步到目录，能力边界交给模型与芯片。" data-dock-en="No 60s music cutoff, auto Library sync—boundaries belong to silicon, not software caps.">
     <div class="wrap">
       <div class="section-head reveal">
-        <div class="kicker"><span class="kicker-dot"></span>EIGHT LOCAL MODALITIES</div>
-        <h2 class="section-title" data-i18n="mod_title">一个安静的盒子，完整驾驭八种端侧 AI 能力</h2>
-        <p class="section-lead" data-i18n="mod_lead">不阉割能力、不强加保守的软件硬上限——把真正的性能边界交给底层模型、推理引擎与手机芯片。</p>
+        <div class="kicker"><span class="kicker-dot"></span>AGENT-FIRST × EIGHT MODALITIES</div>
+        <h2 class="section-title" data-i18n="mod_title">一个端侧 Agent，完整驾驭八大全模态原生引擎</h2>
+        <p class="section-lead" data-i18n="mod_lead">告别割裂的单功能玩具：Agent 既能端到端自主规划跨模态任务，也能随时切换直达任意专业工作区，且绝不强加保守的软件硬上限。</p>
       </div>
 
       <div class="bento">
@@ -1558,13 +1558,13 @@
 <script>
 const I18N = {
   zh: {
-    nav_demo: "真机实录", nav_modalities: "八大模态", nav_arch: "NPU & MCP", nav_bako: "Bako 酱", nav_trust: "隐私与透明", nav_logs: "公开日志与许愿墙", nav_dl: "下载 APK",
-    hero_pill: "全模态 Hexagon NPU · Agent-First · 公开透明闭环",
-    hero_h1_a: "八种 AI 模态，", hero_h1_b: "装进一台手机。",
-    hero_desc: "Bako 是运行在 Android 端侧的 Agent-First 全模态本地 AI 工作台。对话、决策、图像与精修、音乐、视频、语音合成、转写、文档 OCR 以及官方伙伴 Bako 酱，全部直接在手机芯片上离线计算——无需云端账号，不设人为软件上限。",
+    nav_demo: "真机实录", nav_modalities: "Agent & 全模态", nav_arch: "NPU & MCP", nav_bako: "Bako 酱", nav_trust: "隐私与透明", nav_logs: "公开日志与许愿墙", nav_dl: "下载 APK",
+    hero_pill: "Agent-First 编排 · 八大全模态本地引擎 · Hexagon NPU",
+    hero_h1_a: "Agent-First，全模态，", hero_h1_b: "装进一台手机。",
+    hero_desc: "Bako 是运行在 Android 端侧的 Agent-First 全模态本地 AI 工作台。以自主 Agent 作为统一中枢，一句自然语言即可在手机本机串联调度对话、代码沙盒、决策、图像与精修、音乐、视频、语音合成、转写与文档 OCR 八大原生模态——零云端锁定，不设人为软件上限。",
     cta_download: "下载 Android APK", cta_logs: "公开日志与许愿墙",
-    ov_title: "Bako 口袋全模态终端", ov_p1: "对话 & Agent", ov_p2: "图像 & 4× 超分", ov_p3: "无上限音乐", ov_p4: "Wan2.2 视频", ov_p5: "流式语音 & OCR",
-    sp1_v: "零云端依赖", sp1_l: "下载权重即可开飞行模式", sp2_v: "八大原生模态", sp2_l: "对话/决策/图/乐/影/语/写/扫", sp3_v: "Hexagon HTP", sp3_l: "全模态 cDSP 独立加速", sp4_l: "形式化不变量证明护航",
+    ov_title: "Bako · Agent-First 全模态终端", ov_p1: "Agent 自主编排", ov_p2: "图像 & 4× 超分", ov_p3: "无上限音乐", ov_p4: "Wan2.2 视频", ov_p5: "流式语音 & OCR",
+    sp1_v: "Agent-First", sp1_l: "自然语言多步编排 17+ 本地工具", sp2_v: "八大全模态", sp2_l: "对话/决策/图/乐/影/语/写/扫", sp3_v: "Hexagon HTP", sp3_l: "全模态 cDSP 独立加速", sp4_v: "零云端依赖", sp4_l: "下载权重即可飞行模式离线跑",
     demo_title: "拒绝概念渲染，每一帧都来自真实 Android 手机",
     demo_lead: "在零售 Snapdragon 8 Gen 3 手机上全程离线录制与截图。点击右侧任意场景，即时切换手机屏幕中的实机录屏与界面。",
     d_tour_t: "实机动态导览", d_tour_s: "Bako 空间、本机 API 与互联实录",
@@ -1573,8 +1573,8 @@ const I18N = {
     d_mcp_t: "本机 API & MCP", d_mcp_s: "POST /mcp 与扫码配对令牌",
     d_peer_t: "零配置手机互联", d_peer_s: "mDNS 自动发现与 NFC 碰一碰直连",
     d_hub_t: "模型中心与榜单", d_hub_s: "Artificial Analysis 实时榜单与镜像拉取",
-    mod_title: "一个安静的盒子，完整驾驭八种端侧 AI 能力",
-    mod_lead: "不阉割能力、不强加保守的软件硬上限——把真正的性能边界交给底层模型、推理引擎与手机芯片。",
+    mod_title: "一个端侧 Agent，完整驾驭八大全模态原生引擎",
+    mod_lead: "告别割裂的单功能玩具：Agent 既能端到端自主规划跨模态任务，也能随时切换直达任意专业工作区，且绝不强加保守的软件硬上限。",
     m1_tag: "对话 · AGENT · 语音通话", m1_title: "Agent-First 对话与零 PRoot 代码工作台",
     m1_desc: "默认直入 Agent 编排模式，自主调度本机生图/超分/抠图/音频/视频、沙盒工作区代码编辑、离线 HTML/SVG 原生渲染预览、本地 RAG 知识库与 Silero VAD + Smart-Turn 离线语音通话；同时支持外接云端 API 并在顶栏清晰标识，离线一键切回本地模型。",
     m2_tag: "图像 · 超分 · 抠图", m2_title: "文生图、局部重绘与 4× 精修",
@@ -1603,13 +1603,13 @@ const I18N = {
     tm_logs: "已公开脱敏日志", tm_devices: "覆盖真机机型", tm_issues: "当前公示问题", tm_fixed: "已修复 / 跟进中"
   },
   en: {
-    nav_demo: "Live Proof", nav_modalities: "Modalities", nav_arch: "NPU & MCP", nav_bako: "Bako-chan", nav_trust: "Transparency", nav_logs: "Public Logs & Wishes", nav_dl: "Download APK",
-    hero_pill: "All-Modality Hexagon NPU · Agent-First · Radical Transparency",
-    hero_h1_a: "Eight AI modalities.", hero_h1_b: "One local box.",
-    hero_desc: "Bako is an Agent-First multimodal AI studio running natively on Android silicon. Chat, Decision, Image & Edit, Music, Video, TTS, ASR, OCR, and official companion Bako-chan execute completely offline—zero cloud accounts, zero artificial software caps.",
+    nav_demo: "Live Proof", nav_modalities: "Agent & Modalities", nav_arch: "NPU & MCP", nav_bako: "Bako-chan", nav_trust: "Transparency", nav_logs: "Public Logs & Wishes", nav_dl: "Download APK",
+    hero_pill: "Agent-First Orchestration · 8 Local Modalities · Hexagon NPU",
+    hero_h1_a: "Agent-First, all modalities.", hero_h1_b: "One local phone.",
+    hero_desc: "Bako is an Agent-First, 8-modality on-device AI workbench for Android. One autonomous Agent plans and orchestrates Chat, sandboxed Code, Decision, Image & Edit, Music, Video, TTS, ASR, and Document OCR directly on phone silicon—zero cloud lock-in, zero artificial software caps.",
     cta_download: "Download Android APK", cta_logs: "Public Logs & Wishes",
-    ov_title: "Bako Pocket AI Studio", ov_p1: "Chat & Agent", ov_p2: "Image & 4× Upscale", ov_p3: "Uncapped Music", ov_p4: "Wan2.2 Video", ov_p5: "Streaming TTS & OCR",
-    sp1_v: "Zero Cloud", sp1_l: "Works in Airplane Mode", sp2_v: "8 Modalities", sp2_l: "Unified Native Studio", sp3_v: "Hexagon HTP", sp3_l: "Dedicated cDSP Offload", sp4_l: "Z3 Formal Invariant Proofs",
+    ov_title: "Bako · Agent-First Multimodal Box", ov_p1: "Autonomous Agent", ov_p2: "Image & 4× Upscale", ov_p3: "Uncapped Music", ov_p4: "Wan2.2 Video", ov_p5: "Streaming TTS & OCR",
+    sp1_v: "Agent-First", sp1_l: "Multi-step loop over 17+ local tools", sp2_v: "8 Modalities", sp2_l: "Unified On-Device Engines", sp3_v: "Hexagon HTP", sp3_l: "Dedicated cDSP Offload", sp4_v: "Zero Cloud", sp4_l: "100% Airplane-Mode Ready",
     demo_title: "Zero mockups. Every frame captured on a retail Android phone.",
     demo_lead: "Recorded and screenshotted 100% offline on Snapdragon 8 Gen 3. Pick any workflow on the right to inspect live on-device footage.",
     d_tour_t: "Live Tour", d_tour_s: "Bako Space, Local API & Peer Connect",
@@ -1618,8 +1618,8 @@ const I18N = {
     d_mcp_t: "Local API & MCP", d_mcp_s: "POST /mcp & QR peer pairing",
     d_peer_t: "Peer Compute", d_peer_s: "mDNS discovery & NFC tap-to-pair",
     d_hub_t: "Model Hub", d_hub_s: "Live Artificial Analysis leaderboards",
-    mod_title: "One calm box for eight on-device AI workloads",
-    mod_lead: "No feature gating and no conservative software caps—real boundaries belong strictly to the model, runtime, and silicon.",
+    mod_title: "One on-device Agent orchestrating eight native AI modalities",
+    mod_lead: "No fragmented single-purpose tabs—let the Agent chain cross-modality workflows autonomously or jump straight into any studio, with zero artificial software caps.",
     m1_tag: "CHAT · AGENT · LIVE VOICE", m1_title: "Agent-First Chat & Zero-PRoot Code Workbench",
     m1_desc: "Orchestrates local image/upscale/cutout/audio/video tools, sandboxed workspace edits, offline HTML/SVG WebView preview, local RAG, and Silero VAD + Smart-Turn voice calls—plus clear unified Cloud/Local switching.",
     m2_tag: "IMAGE · UPSCALE · CUTOUT", m2_title: "Text-to-Image, Inpaint & 4× Super-Resolution",
@@ -1730,6 +1730,7 @@ function updateDock(sec) {
 function applyLang() {
   const dict = I18N[lang];
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  document.title = lang === "zh" ? "Bako — Agent-First 全模态端侧本地 AI 工作台" : "Bako — Agent-First Multimodal On-Device AI Studio";
   document.querySelectorAll("[data-i18n]").forEach(el => {
     const k = el.dataset.i18n;
     if (dict[k]) el.textContent = dict[k];
