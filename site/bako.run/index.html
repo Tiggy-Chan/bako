@@ -420,7 +420,7 @@
     background: #f5f7fd;
     overflow: hidden;
   }
-  .hero-art-frame img {
+  .hero-art-frame > img {
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -428,7 +428,7 @@
     filter: var(--art-filter);
     transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .hero-canvas:hover .hero-art-frame img { transform: scale(1.018); }
+  .hero-canvas:hover .hero-art-frame > img { transform: scale(1.018); }
 
   /* Subtle frosted panel anchored in the clean top-left breathing space of bako-hero.webp */
   .hero-overlay-card {
@@ -919,7 +919,7 @@
     animation: orbitSpin 36s linear infinite;
     pointer-events: none;
   }
-  .bako-portrait-box img {
+  .bako-portrait-box > img {
     position: relative;
     z-index: 2;
     max-height: 360px;
@@ -927,17 +927,25 @@
     filter: drop-shadow(0 16px 28px rgba(16, 28, 56, 0.16));
     transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .bako-portrait-box:hover img { transform: translateY(-4px) scale(1.02); }
+  .bako-portrait-box:hover > img { transform: translateY(-4px) scale(1.02); }
   .bako-tap-hint {
     position: relative;
     z-index: 2;
     margin-top: 0.75rem;
-    font-size: 0.74rem;
+    font-size: 0.76rem;
     color: var(--dim);
     font-family: var(--font-mono);
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
+    justify-content: center;
+    gap: 0.42rem;
+    max-width: 100%;
+    text-align: center;
+  }
+  .bako-tap-hint img {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
   }
   .sprite-grid {
     display: grid;
