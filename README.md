@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.8-3A6FE0?style=flat-square" alt="Releases" /></a>
+  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.9-3A6FE0?style=flat-square" alt="Releases" /></a>
   <a href="https://bako.run"><img src="https://img.shields.io/badge/Website-bako.run-111318?style=flat-square" alt="Website" /></a>
   <a href="https://logs.bako.run"><img src="https://img.shields.io/badge/Public%20Logs%20%26%20Wishes-logs.bako.run-2E7D32?style=flat-square" alt="Public Transparency Hub" /></a>
   <img src="https://img.shields.io/badge/Android-9%2B%20(arm64--v8a)-1F2328?style=flat-square" alt="Android 9+ arm64-v8a" />
@@ -99,7 +99,7 @@ Consistent character proportions and colors (#F5F7FC, #E2EAF8, #366ADE) across a
 
 ---
 
-## What's New in v0.2.8 & Recent Highlights
+## What's New in v0.2.9 & Recent Highlights
 
 - **All-Modality Qualcomm Hexagon HTP NPU Acceleration**: extended Hexagon HTP0 offload beyond Chat (**Nanbeige4.3-3B** & 100%-HTP-native **Qwen4-35B-A3B**) to **Document OCR** (`PaddleOCR-VL 1.5`, 9.0s / 77.8 tok/s), **Video** (`Wan2.2-5B` DiT on HTP0 without stalling display GPU), **Image Generation** (`Qwen-Image 2.1 Turbo GGUF` + disk streaming), and **Embeddings / Decision GGUFs**, alongside Mali / XRing OpenCL stability fixes.
 - **Agent-First Workbench with Inline HTML/SVG Preview & Library Sync**: Agent mode is enabled by default with progressive tool routing, inline strictly-offline HTML/SVG WebView rendering, native audio/video players inside chat bubbles, automatic chat-to-Library media sync for multi-turn refinement (e.g. `upscale_image` / cutout), and unified Local + External Cloud API model switching.

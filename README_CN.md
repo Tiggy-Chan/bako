@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.8-3A6FE0?style=flat-square" alt="Releases" /></a>
+  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.9-3A6FE0?style=flat-square" alt="Releases" /></a>
   <a href="https://bako.run"><img src="https://img.shields.io/badge/官网-bako.run-111318?style=flat-square" alt="Bako 官网" /></a>
   <a href="https://logs.bako.run"><img src="https://img.shields.io/badge/公开日志与许愿墙-logs.bako.run-2E7D32?style=flat-square" alt="公开日志与许愿墙" /></a>
   <img src="https://img.shields.io/badge/Android-9%2B%20(arm64--v8a)-1F2328?style=flat-square" alt="Android 9+ arm64-v8a" />
@@ -99,7 +99,7 @@ Consistent character proportions and colors (#F5F7FC, #E2EAF8, #366ADE) across a
 
 ---
 
-## v0.2.8 及近期核心进展
+## v0.2.9 及近期核心进展
 
 - **全模态高通 Hexagon HTP NPU 加速**：将 Hexagon HTP0 NPU 加速从对话（**Nanbeige4.3-3B** 融合版与 100% HTP 原生 **Qwen4-35B-A3B**）全面扩展至 **文档 OCR**（`PaddleOCR-VL 1.5`，实机 9.0s / 77.8 tok/s）、**视频生成**（`Wan2.2-5B` DiT 跑 HTP0，零显示 GPU 卡顿）、**生图**（`Qwen-Image 2.1 Turbo GGUF` + 磁盘流式）与 **Embedding / 决策 GGUF**，并彻底修复 Mali / 玄戒 O3 OpenCL 兼容。
 - **Agent-First 统一工作台、HTML/SVG 沙盒预览与目录同步**：默认直入 Agent 编排，支持离线 HTML/SVG 原生渲染、气泡内音视频直播、对话产物自动同步至「工作目录」并支持跨轮次超分/精修，以及统一本地与云端 API 模型选择器。
