@@ -249,6 +249,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
             unloadResidentEngines()
             speechEngine.executeSynthesis(settings) { upd -> upd.stage?.let(onProgress) }
         } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
+        MediaLibrarySync.notifyChanged()
         LocalArtifactOutput(file = File(clip.audioPath), mimeType = "audio/wav", modelId = modelId.ifBlank { "ming3_tts" }, summary = "已生成语音 (${String.format(java.util.Locale.US, "%.1fs", clip.durationSec)})")
     } }
     override suspend fun transcribeAudio(audioFile: File, requestedModelId: String, language: String, onProgress: (String) -> Unit): AsrRecord = withContext(Dispatchers.IO) { opMutex.withLock {
@@ -313,7 +314,9 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                 else -> error("本机未安装图像生成模型（请前往模型页下载 Qwen-Image 2.1 或 FLUX / Z-Image 模型）")
             }
         } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
-        val (usedModelId, genRes) = result; LocalArtifactOutput(file = genRes.file, mimeType = "image/png", modelId = usedModelId, summary = "已生成 ${genRes.width}×${genRes.height} 图像")
+        val (usedModelId, genRes) = result
+        MediaLibrarySync.registerImageArtifact(appContext, genRes.file, prompt, genRes.width, genRes.height, usedModelId)
+        LocalArtifactOutput(file = genRes.file, mimeType = "image/png", modelId = usedModelId, summary = "已生成 ${genRes.width}×${genRes.height} 图像")
     } }
     override suspend fun upscaleImage(inputImageFile: File, onProgress: (String) -> Unit): LocalArtifactOutput =
         withContext(Dispatchers.IO) { opMutex.withLock {
@@ -324,6 +327,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
             val res = coordinator.withInference("local-api:upscale") {
                 enhanceEngine.upscaleEsrgan(staged, modelFile, tileSize = 128, threads = 6) { upd -> upd.stage?.let(onProgress) }
             } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
+            MediaLibrarySync.registerImageArtifact(appContext, res.outputFile, "4× 超分 · ${inputImageFile.nameWithoutExtension}", res.width, res.height, "Real-ESRGAN 4×")
             LocalArtifactOutput(file = res.outputFile, mimeType = "image/png", modelId = "realesrgan_x4", summary = "已完成 4× 超分 (${res.width}×${res.height})")
         } }
     override suspend fun cutoutImage(inputImageFile: File, onProgress: (String) -> Unit): LocalArtifactOutput =
@@ -332,13 +336,15 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                 ?: throw IOException("未找到 BiRefNet ONNX 权重文件")
             val staged = enhanceEngine.stageInputFilePng(inputImageFile, maxInputSide = 1024)
             val res = coordinator.withInference("local-api:cutout") { enhanceEngine.removeBackground(staged, modelFile) { upd -> upd.stage?.let(onProgress) } } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
+            MediaLibrarySync.registerImageArtifact(appContext, res.outputFile, "透明抠图 · ${inputImageFile.nameWithoutExtension}", res.width, res.height, "BiRefNet-lite")
             LocalArtifactOutput(file = res.outputFile, mimeType = "image/png", modelId = "birefnet_lite", summary = "已完成透明背景抠图 (${res.width}×${res.height})")
         } }
     override suspend fun generateMusic(style: String, lyrics: String, title: String, durationSec: Int, bpm: Int, requestedModelId: String, onProgress: (String) -> Unit): LocalArtifactOutput = withContext(Dispatchers.IO) { opMutex.withLock {
         val modelId = if (requestedModelId == "yue2_music") "" else requestedModelId
-        val settings = MusicSettings(modelId = modelId, title = title.ifBlank { style.take(24) }, style = style, lyrics = lyrics, targetDurationSec = durationSec.coerceIn(10, 90), bpm = bpm.coerceIn(60, 180))
+        val settings = MusicSettings(modelId = modelId, title = title.ifBlank { style.take(24) }, style = style, lyrics = lyrics, targetDurationSec = durationSec.coerceAtLeast(10), bpm = bpm.coerceIn(50, 220))
         val job = MusicJob(title = settings.title, settings = settings)
         val track = coordinator.withInference("local-api:music") { unloadResidentEngines(); musicEngine.executeGeneration(job) { upd -> upd.stage?.let(onProgress) } } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
+        MediaLibrarySync.notifyChanged()
         LocalArtifactOutput(file = File(track.audioPath), mimeType = "audio/wav", modelId = modelId.ifBlank { "yue2_music" }, summary = "已生成音乐 (${track.durationSec.toInt()}s)")
     } }
     override suspend fun generateVideo(prompt: String, inputImageFile: File?, width: Int, height: Int, numFrames: Int, steps: Int, requestedModelId: String, onProgress: (String) -> Unit
@@ -347,6 +353,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         val settings = VideoSettings(modelId = modelId, prompt = prompt, inputImageUri = inputImageFile?.let { Uri.fromFile(it) }, width = width, height = height, numFrames = numFrames, steps = steps.coerceIn(2, 12))
         val job = VideoJob(settings = settings)
         val item = coordinator.withInference("local-api:video") { unloadResidentEngines(); videoEngine.executeGeneration(job) { upd -> upd.stage?.let(onProgress) } } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
+        MediaLibrarySync.notifyChanged()
         LocalArtifactOutput(file = File(item.videoPath), mimeType = "video/webm", modelId = modelId.ifBlank { "wan22_video" },
             summary = "已生成本地视频 (${item.resolution}, ${String.format(java.util.Locale.US, "%.1fs", item.durationSec)})")
     } }

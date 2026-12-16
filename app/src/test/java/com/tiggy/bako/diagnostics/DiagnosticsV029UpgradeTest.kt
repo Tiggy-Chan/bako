@@ -65,9 +65,50 @@ class DiagnosticsV029UpgradeTest {
     @Test
     fun powSolveAndVerifyRoundTrip() {
         val ts = 1_797_430_000L
-        val proof = DiagnosticsPow.solve("wish", "支持批量导出聊天记录", ts)
-        assertTrue(DiagnosticsPow.verify("wish", "支持批量导出聊天记录", proof.timestampSec, proof.nonce))
+        val emojiTitle = "希望支持更长音乐时长🎵🎶✨以及批量导出全部对话记录到 Markdown 和 PDF 文档，方便整理备份🚀".take(80)
+        val proof = DiagnosticsPow.solve("wish", emojiTitle, ts)
+        assertTrue(DiagnosticsPow.verify("wish", emojiTitle, proof.timestampSec, proof.nonce))
         assertFalse(DiagnosticsPow.verify("wish", "篡改后的标题", proof.timestampSec, proof.nonce))
+    }
+
+    @Test
+    fun binaryTombstoneExtractorFiltersNonPrintableBytesAndKeepsSymbols() {
+        val fakeProto = byteArrayOf(0x0A, 0x00, 0x12, 0x1F, 0x00, 0xFF.toByte()) +
+            "SIGSEGV fault in libomni_decision.so ggml_vulkan_compute".toByteArray() +
+            byteArrayOf(0x00, 0x01, 0x02, 0x80.toByte()) +
+            "random noise without keywords".toByteArray() +
+            byteArrayOf(0x00) +
+            "Abort message: libMNN.so assertion failed".toByteArray()
+        assertTrue(DiagnosticsExporter.looksLikeBinaryBytes(fakeProto))
+        val extracted = DiagnosticsExporter.extractPrintableTombstoneStrings(fakeProto)
+        assertTrue(extracted.contains("libomni_decision.so"))
+        assertTrue(extracted.contains("libMNN.so"))
+        assertFalse(extracted.contains("random noise"))
+        assertTrue(extracted.all { it == '\n' || it.code in 0x20..0x7E })
+    }
+
+    @Test
+    fun musicSettingsAllowUnrestrictedPositiveDuration() {
+        val threeMin = com.tiggy.bako.data.MusicSettings(style = "pop", targetDurationSec = 180)
+        threeMin.validate()
+        val sixMin = com.tiggy.bako.data.MusicSettings(style = "orchestral", targetDurationSec = 360)
+        sixMin.validate()
+        var threw = false
+        try {
+            com.tiggy.bako.data.MusicSettings(style = "pop", targetDurationSec = 2).validate()
+        } catch (_: IllegalArgumentException) {
+            threw = true
+        }
+        assertTrue(threw)
+    }
+
+    @Test
+    fun mnnNormalizeCapsMessageCountBelowNativeLimit() {
+        val huge = (0 until 600).flatMap { i -> listOf("user" to "u$i", "assistant" to "a$i") } + ("user" to "last")
+        val clean = ChatEngineGuards.normalizeAlternatingMessages(huge)
+        assertTrue(clean.size <= 1002)
+        assertEquals("system", clean.first().first)
+        assertEquals("user", clean.last().first)
     }
 
     @Test

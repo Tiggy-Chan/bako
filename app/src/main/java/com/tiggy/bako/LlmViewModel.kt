@@ -573,8 +573,15 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         if (!snapshot.ready || snapshot.busy) return
         val attachedImage = snapshot.attachedImagePath; val attached = snapshot.attachedDocument; val conversation = snapshot.conversation ?: return
         val externalBrain = snapshot.activeExternalProvider; val useAgentHarness = snapshot.agentModeEnabled || externalBrain != null
-        if (useAgentHarness && attached == null) {
-            sendViaAgentHarness(snapshot, conversation, externalBrain, attachedImage)
+        if (useAgentHarness && (attached == null || externalBrain != null)) {
+            if (attached != null && externalBrain != null) {
+                val question = snapshot.draft.trim().ifBlank { "请总结并分析这份文档的核心内容。" }
+                val docPrompt = "文档《${attached.fileName}》内容如下：\n\n${attached.text.take(48_000)}\n\n用户请求：$question"
+                _state.update { it.copy(attachedDocument = null, drafts = it.drafts + (conversation.id to docPrompt)) }
+                sendViaAgentHarness(_state.value, conversation, externalBrain, attachedImage)
+            } else {
+                sendViaAgentHarness(snapshot, conversation, externalBrain, attachedImage)
+            }
             return
         }
         val choice = snapshot.chatModels.firstOrNull { it.id == conversation.modelId }
@@ -638,9 +645,21 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
     }
     private suspend fun runAgentHarnessTurn(conversationId: String, messageId: String, externalProvider: ExternalLlmProfile?, apiKey: String, attachedImage: String?) {
         val ctx = getApplication<Application>(); val runtime = ComputeTargetManager.backendFor(ctx); val harness = OmniAgentHarness(runtime); val snapshot = _state.value
-        val conv = snapshot.conversations.firstOrNull { it.id == conversationId } ?: return; val remoteState = ComputeTargetManager.state.value; val turns = conv.messages
-            .dropLast(1).filter { it.status != LlmMessageStatus.Failed && it.content.isNotBlank() }
-            .map { it.role to it.content }
+        val conv = snapshot.conversations.firstOrNull { it.id == conversationId } ?: return; val remoteState = ComputeTargetManager.state.value
+        val priorMessages = conv.messages.dropLast(1).filter { it.status != LlmMessageStatus.Failed }
+        val turns = priorMessages.mapNotNull { msg ->
+            val artifactNote = if (msg.artifacts.isNotEmpty()) {
+                msg.artifacts.joinToString("\n") { art ->
+                    "[Generated ${art.kind.wire}: ${art.label} | path=${art.filePath}${if (art.summary.isNotBlank()) " | ${art.summary}" else ""}]"
+                }
+            } else ""
+            val combined = listOf(msg.content.trim(), artifactNote).filter { it.isNotBlank() }.joinToString("\n")
+            if (combined.isBlank()) null else (msg.role to combined)
+        }
+        val recentImageArtifact = priorMessages.asReversed().firstNotNullOfOrNull { msg ->
+            msg.artifacts.lastOrNull { it.kind == AgentArtifactKind.Image && File(it.filePath).isFile }?.filePath
+                ?: msg.imagePath?.takeIf { File(it).isFile }
+        }
         val systemPrompt = conv.effectiveSystemPrompt(snapshot.systemPrompt) + PetRepository.effectiveSystemPromptSuffix()
         val activeCaps = snapshot.selectedModelChoice?.capabilities ?: ModelCapabilityProfile.BINARY_THINKING
         val effectiveEffort = if (externalProvider != null) conv.reasoningEffort else activeCaps.normalize(conv.reasoningEffort)
@@ -666,6 +685,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     systemPrompt = systemPrompt,
                     conversationTurns = turns,
                     attachedImagePath = attachedImage,
+                    recentImageArtifactPath = recentImageArtifact,
                     workspaceDir = workspaceDir,
                     skills = skills,
                     externalMcpTools = externalMcpTools,
@@ -957,8 +977,10 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             if (_state.value.ready) { updateActiveMessage(LlmMessageStatus.Interrupted); _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null) } }
             throw error
         } catch (error: Throwable) {
+            val errMsg = error.message ?: error.toString()
             updateActiveMessage(LlmMessageStatus.Failed)
-            _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, error = if (it.selectedId == conversationId) error.message ?: error.toString() else it.error) }
+            _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, error = if (it.selectedId == conversationId) errMsg else it.error) }
+            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "chat") } }
         } finally {
             activeConversationId = null; activeMessageId = null; activeBackend = null; operation = null; dispatchQueuedFollowUpIfAny()
         }
@@ -1090,8 +1112,10 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             if (_state.value.ready) { updateActiveMessage(LlmMessageStatus.Interrupted); _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, documentProgress = null) } }
             throw error
         } catch (error: Throwable) {
+            val errMsg = error.message ?: error.toString()
             updateActiveMessage(LlmMessageStatus.Failed)
-            _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, documentProgress = null, error = if (it.selectedId == conversationId) error.message ?: error.toString() else it.error) }
+            _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, documentProgress = null, error = if (it.selectedId == conversationId) errMsg else it.error) }
+            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "chat") } }
         } finally {
             _state.update { it.copy(documentProgress = null) }; activeConversationId = null; activeMessageId = null; activeBackend = null; operation = null
         }
@@ -1109,6 +1133,9 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     LlmUsage(result.promptTokens, result.generatedTokens, result.droppedMessages, result.prefillUs, result.decodeUs)
                 } else if (it.selectedId == conversationId) null else it.usage
             )
+        }
+        if (result.error.isNotBlank() && result.finish != 1) {
+            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), result.error, "chat") } }
         }
     }
     fun cancel() {

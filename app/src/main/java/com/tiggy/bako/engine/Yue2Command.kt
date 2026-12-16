@@ -23,7 +23,7 @@ internal data class AudioCppMusicOptions(val family: AudioCppFamily, val modelPa
     val yueModelFile: String = YUE2_MODEL_FILE, val yueVaeFile: String = YUE2_VAE_FILE, val aceStepDitVariant: String? = null)
 
 internal fun buildYue2Command(options: Yue2Options): List<String> {
-    require(options.style.isNotBlank()) { "音乐风格不能为空" }; require(options.durationSec in 10..240) { "时长必须为 10–240 秒" }; require(options.odeSteps in 4..64) { "ODE 步数必须为 4–64" }
+    require(options.style.isNotBlank()) { "音乐风格不能为空" }; require(options.durationSec >= 10) { "时长至少为 10 秒" }; require(options.odeSteps in 4..64) { "ODE 步数必须为 4–64" }
     require(options.seed >= 0) { "seed 不能为负数" }; require(options.bpm in 50..220) { "BPM 必须为 50–220" }; require(options.threads in 2..8); require(options.output.extension.equals("wav", ignoreCase = true))
     options.guidanceScale?.let { require(it.isFinite() && it in 0f..20f) { "引导强度必须在 0 到 20 之间" } }
     // The target length bounds the semantic stream; the model may stop earlier at its own end token.
@@ -47,7 +47,7 @@ internal fun buildAudioCppMusicCommand(options: AudioCppMusicOptions): List<Stri
             lyrics = options.lyrics, cot = options.cot, seed = options.seed, durationSec = options.durationSec, odeSteps = options.odeSteps, guidanceScale = options.guidanceScale,
             threads = options.threads, useVulkan = options.useVulkan, modelFileName = options.yueModelFile, vaeFileName = options.yueVaeFile))
     }
-    require(options.style.isNotBlank()) { "音乐风格不能为空" }; require(options.durationSec in 10..240) { "时长必须为 10–240 秒" }; require(options.odeSteps in 4..64) { "步数必须为 4–64" }
+    require(options.style.isNotBlank()) { "音乐风格不能为空" }; require(options.durationSec >= 10) { "时长至少为 10 秒" }; require(options.odeSteps in 4..64) { "步数必须为 4–64" }
     require(options.seed >= 0) { "seed 不能为负数" }; require(options.bpm in 50..220) { "BPM 必须为 50–220" }; require(options.threads in 2..8); require(options.output.extension.equals("wav", ignoreCase = true))
     options.guidanceScale?.let { require(it.isFinite() && it in 0f..20f) { "引导强度必须在 0 到 20 之间" } }
     val backend = if (options.useVulkan) "vulkan" else "cpu"

@@ -85,6 +85,7 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
             val status = runCatching { builtInRepo.status() }.getOrNull(); val clips = runCatching { engine.preloadClips() }.getOrDefault(emptyList()); val curModelId = _state.value.settings.modelId
             _state.update { it.copy(builtInModelStatus = status, clips = clips, activeFamily = engine.resolveFamily(curModelId), activeQwenVariant = engine.resolveQwenVariant(curModelId)) }
         }
+        viewModelScope.launch(Dispatchers.IO) { MediaLibrarySync.events.collect { refreshClipsFromDiskSync() } }
     }
     fun refreshBuiltInStatus() { viewModelScope.launch(Dispatchers.IO) { val status = runCatching { builtInRepo.status() }.getOrNull(); _state.update { it.copy(builtInModelStatus = status) } } }
     fun missingComponents(modelId: String = _state.value.settings.modelId): List<String> {
@@ -401,6 +402,11 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
     fun stopPlayback() { engine.stopPlayback(); _state.update { it.copy(chatReadAloudMessageId = null) } }
     fun reuseClip(clip: SpeechClip) { updateSettings(persist = false) { it.copy(text = clip.text, mode = clip.mode) } }
     fun deleteClip(clip: SpeechClip) { viewModelScope.launch(Dispatchers.IO) { engine.deleteClip(clip); _state.update { cur -> cur.copy(clips = cur.clips.filterNot { it.id == clip.id }) } } }
+    fun refreshClipsFromDisk() { viewModelScope.launch(Dispatchers.IO) { refreshClipsFromDiskSync() } }
+    private fun refreshClipsFromDiskSync() {
+        val clips = runCatching { engine.preloadClips() }.getOrNull() ?: return
+        _state.update { it.copy(clips = clips) }
+    }
     fun clearError() = _state.update { it.copy(error = null) }
     // --- Built-in Ming-3.0-tts-0.5B Q8_0 download / verify / delete ---
     fun downloadBuiltInModel() {
