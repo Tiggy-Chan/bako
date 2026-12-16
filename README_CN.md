@@ -8,12 +8,13 @@
 <h1 align="center">Bako</h1>
 
 <p align="center">
-  <strong>八种模态，装进一个本地 AI 盒子。全端本地离线，零云端依赖。</strong><br />
-  运行在 Android 手机端（<code>arm64-v8a</code>）的本地多模态 AI 对话与 Agent 工作台（含离线语音通话与 Bako 陪伴空间）、决策、图像与精修、音乐、视频、语音（TTS）、转写（ASR）与文档扫描（OCR）应用。
+  <strong>Agent-First · 八大全模态，装进一个本地 AI 盒子。全端本地离线，零云端依赖。</strong><br />
+  运行在 Android 手机端（<code>arm64-v8a</code>）的 <strong>Agent-First 全模态本地 AI 工作台</strong> —— 以端侧自主 Agent 为核心，自然语言统一编排对话、代码、决策、图像与精修、音乐、视频、语音（TTS）、转写（ASR）、文档扫描（OCR）、离线语音通话与官方伙伴 <strong>Bako 酱</strong>。
 </p>
 
 <p align="center">
   <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.9-3A6FE0?style=flat-square" alt="Releases" /></a>
+  <img src="https://img.shields.io/badge/核心范式-Agent--First%20全模态-2E64DC?style=flat-square" alt="Agent-First 全模态" />
   <a href="https://bako.run"><img src="https://img.shields.io/badge/官网-bako.run-111318?style=flat-square" alt="Bako 官网" /></a>
   <a href="https://logs.bako.run"><img src="https://img.shields.io/badge/公开日志与许愿墙-logs.bako.run-2E7D32?style=flat-square" alt="公开日志与许愿墙" /></a>
   <img src="https://img.shields.io/badge/Android-9%2B%20(arm64--v8a)-1F2328?style=flat-square" alt="Android 9+ arm64-v8a" />
@@ -27,10 +28,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/showcase/hero-zh.png" width="100%" alt="Bako — 对话、决策、图像、音乐、视频五模态全端本地实机运行界面" />
+  <img src="docs/assets/showcase/hero-zh.png" width="100%" alt="Bako — Agent-First 全模态本地 AI 实机运行界面" />
 </p>
 
-**Bako**（原 Omni Pocket）把你的设备变成完全独立的离线多模态 AI 工作台 —— 并在 `v0.2.6` 全面进化为集 **本地代码与多模态 Agent 工作台**、**标准 Streamable HTTP MCP 服务端**、**手机间零配置碰一碰/局域网算力互联** 与 **官方伙伴 Bako 酱陪伴生态** 于一体的口袋 AI 终端。每一段流式思考、每一次概率决策、每一幅图像、每一首 48 kHz 立体声乐曲、每一帧视频，都直接在你的设备本机完成计算 —— **无需云端账号、无需 API Key、无需远程电脑工作站，下载权重后开飞行模式也能全程使用**。
+**Bako**（原 Omni Pocket）是一款面向 Android 的 **Agent-First 全模态端侧 AI 工作台**。不同于把不同模型割裂在独立页面里的传统工具，Bako 以 **端侧自主 Agent** 作为统一中枢：用一句自然语言即可自主规划并串联本机全部 **8 大原生 AI 模态**（流式对话与离线语音通话、校准概率决策、生图与 4× 超分/发丝抠图、无时长上限音乐创作、Wan2.2 视频生成、热驻留流式语音 TTS、离线转写 ASR 与文档 OCR），同时支持沙盒代码读写与离线 HTML/SVG 实时渲染、应用自控与模型管理、标准 **Streamable HTTP MCP 服务端（`POST /mcp`）**、**手机间零配置 NFC/mDNS 算力互联**，以及官方伙伴 **Bako 酱** 全程陪伴。每一段推理、每一幅画作、每一首 48 kHz 乐曲与每一帧视频都直接在你的手机芯片上完成 —— **无需云端账号、不设人为软件上限，下载权重后开飞行模式即可全程使用**。
 
 ---
 
