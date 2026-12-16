@@ -13,7 +13,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.7-3A6FE0?style=flat-square" alt="Releases" /></a>
+  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.8-3A6FE0?style=flat-square" alt="Releases" /></a>
+  <a href="https://bako.run"><img src="https://img.shields.io/badge/Website-bako.run-111318?style=flat-square" alt="Website" /></a>
+  <a href="https://logs.bako.run"><img src="https://img.shields.io/badge/Public%20Logs%20%26%20Wishes-logs.bako.run-2E7D32?style=flat-square" alt="Public Transparency Hub" /></a>
   <img src="https://img.shields.io/badge/Android-9%2B%20(arm64--v8a)-1F2328?style=flat-square" alt="Android 9+ arm64-v8a" />
   <img src="https://img.shields.io/badge/Inference-100%25%20On--Device-2E7D32?style=flat-square" alt="100% On-Device" />
   <img src="https://img.shields.io/badge/Languages-14-5B6678?style=flat-square" alt="14 Languages" />
@@ -21,7 +23,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md"><strong>English</strong></a> · <a href="README_CN.md">简体中文</a> · <a href="https://github.com/Tiggy-Chan/bako/releases">Download APK</a>
+  <a href="README.md"><strong>English</strong></a> · <a href="README_CN.md">简体中文</a> · <a href="https://bako.run">Official Website</a> · <a href="https://logs.bako.run">Public Logs &amp; Wish Wall</a> · <a href="https://github.com/Tiggy-Chan/bako/releases">Download APK</a>
 </p>
 
 <p align="center">
@@ -60,8 +62,12 @@
   </tr>
 </table>
 
-<details>
-<summary><strong>Bako-chan Original Generation Prompts (click to expand — also built into Image Studio as quick test presets)</strong></summary>
+### Bako-chan Original Generation Prompts
+
+Below are the exact original character design prompts used to create **Bako-chan** (also built into Image Studio and the new-chat quick draw shortcut for local generation testing & fan art):
+
+<details open>
+<summary><strong>Prompt 1: Bako-chan Full-Body Character Portrait &amp; Prompt 2: 3×2 6-State Chibi Sprite Sheet</strong></summary>
 
 #### Prompt 1: Bako-chan Full-Body Character Portrait
 ```text
@@ -93,7 +99,15 @@ Consistent character proportions and colors (#F5F7FC, #E2EAF8, #366ADE) across a
 
 ---
 
-## What's New in v0.2.6
+## What's New in v0.2.8 & Recent Highlights
+
+- **All-Modality Qualcomm Hexagon HTP NPU Acceleration**: extended Hexagon HTP0 offload beyond Chat (**Nanbeige4.3-3B** & 100%-HTP-native **Qwen4-35B-A3B**) to **Document OCR** (`PaddleOCR-VL 1.5`, 9.0s / 77.8 tok/s), **Video** (`Wan2.2-5B` DiT on HTP0 without stalling display GPU), **Image Generation** (`Qwen-Image 2.1 Turbo GGUF` + disk streaming), and **Embeddings / Decision GGUFs**, alongside Mali / XRing OpenCL stability fixes.
+- **Agent-First Workbench with Inline HTML/SVG Preview & Library Sync**: Agent mode is enabled by default with progressive tool routing, inline strictly-offline HTML/SVG WebView rendering, native audio/video players inside chat bubbles, automatic chat-to-Library media sync for multi-turn refinement (e.g. `upscale_image` / cutout), and unified Local + External Cloud API model switching.
+- **Warm Real-Time Streaming TTS & Uncapped Local Capabilities**: upgraded `audio.cpp` with persistent warm session caching and live `AudioTrack` PCM streaming; lifted conservative software caps (such as the old 60s music cutoff) so true boundaries belong to the underlying model, runtime, and device silicon.
+- **Radical Transparency Hub (`logs.bako.run`) & In-App Wish Wall**: optional diagnostics are redacted strictly on-device (stripping chats, prompts, API keys, LAN IPs, and serials), published verbatim at [`https://logs.bako.run`](https://logs.bako.run) with severity grading and developer replies, and synced back privately per device via `receipt_token` inside **Settings → My Feedback & Wish Progress**.
+- **Website Launch (`bako.run`)**: full bilingual product showcase and live transparency bridge at [`https://bako.run`](https://bako.run).
+
+### Core Platform Architecture (v0.2.6+)
 
 <table>
   <tr>
@@ -175,10 +189,10 @@ Every screenshot, animation, image, and video clip below was captured live on a 
 
 | Modality | Built-in & Community Models | Local Runtime & Acceleration | Key Capabilities |
 | :--- | :--- | :--- | :--- |
-| **Chat & Live Voice** | Built-in **Qwen4-35B-A3B** (1M ctx + Vision + MTP), `Inkling-2-Mini` (MoE + Vision), `Qwen3.5 0.8B / 2B / 4B` (MNN), **LFM3-Audio 2B** (Native S2S) + any single-file **GGUF** (`Qwen3.5`, `Qwen3-VL`, `MiniCPM5`, `Gemma 4`, `Qwen3`, `Llama 3`, `DeepSeek-R1`) with paired **`mmproj`**, MNN bundles, and GGUF Embeddings | `libMNN.so` + `llama.cpp` (`mtmd` vision + **Arm KleidiAI**, 4× Hexagon HTP NPU / Vulkan / OpenCL) + `libyue2_jni.so` (`audio.cpp`) + `Silero VAD v6.2` / `Smart-Turn v3.2` | Streaming replies, `<think>` trace, **Agent-First Code & Multimodal Workbench** (sandboxed files + offline HTML/SVG preview + MCP client), **Offline Live Voice Call**, **Local RAG**, Markdown / PDF / share-card export |
+| **Chat & Live Voice** | Built-in **Nanbeige4.3-3B** (Hexagon NPU default), **Qwen4-35B-A3B** (1M ctx + Vision + HTP), `Inkling-2-Mini` (MoE + Vision), **LFM3-Audio 2B** (Native S2S) + any single-file **GGUF** (`Qwen3.5`, `Qwen3-VL`, `MiniCPM5`, `Gemma 4`, `Qwen3`, `Llama 3`, `DeepSeek-R1`) with paired **`mmproj`**, MNN bundles, and GGUF Embeddings | `libMNN.so` + `llama.cpp` (`mtmd` vision + **Arm KleidiAI**, 4× Hexagon HTP NPU / Vulkan / OpenCL) + `libyue2_jni.so` (`audio.cpp`) + `Silero VAD v6.2` / `Smart-Turn v3.2` | Streaming replies, `<think>` trace, **Agent-First Code & Multimodal Workbench** (sandboxed files + offline HTML/SVG preview + MCP client + unified Cloud/Local picker), **Offline Live Voice Call**, **Local RAG**, Markdown / PDF / share-card export |
 | **Decision** | Built-in [`baselabs/elephant-1`](https://huggingface.co/baselabs/elephant-1) 9B (`Q4_K_M`) + community **OneJev 1.6 (0.8B / 4B / 9B)** & **Elephant-1** GGUFs (`qev-labels-v2`) | `llama.cpp` + Arm KleidiAI (block-bidirectional full-attention, ARMv8.2 dotprod+fp16, configurable threads) | Single-pass calibrated probabilities & confidence scores for **Choice**, **Yes/No**, and **Score** prompts, Markdown / PDF export |
 | **Image & Edit** | **Qwen-Image 2.1**, **MOSS-Image SFT**, **Real-ESRGAN 4×** (17 MB), **BiRefNet-lite** (109 MB, MIT), plus community **FLUX.3/2-Klein**, **ERNIE-Image-Turbo**, **Z-Image-Turbo**, and **SD 1.5 / SDXL** | MNN + unified 16KB-aligned `libsd_jni.so` (`stable-diffusion.cpp` OpenCL + `--mmap` + disk streaming + ESRGAN) + 16KB-aligned `onnxruntime-android` | Text-to-image, img2img & reference editing, **4× Super-Resolution**, **Hair-level Smart Cutout (transparent PNG)**, **Finger-Paint Inpaint Mask**, **ControlNet Canny**, JSON layouts |
-| **Music** | Built-in **YuE2-3B** + downloadable **ACE-Step 1.5 Turbo/Base**, **HeartMuLa 3B**, and **Stable Audio 3 Small/Medium** GGUFs | Unified 16KB-aligned `libyue2_jni.so` ([audio.cpp](https://github.com/0xShug0/audio.cpp), `armv8.2-a+dotprod` CPU + **Vulkan GPU** in `:engine` process) | 48 kHz stereo WAV synthesis, vocals/instrumentals/SFX, melody CoT with readable **ABC musical notation**, **`.abc` & Standard MIDI (`.mid`) export** for DAWs, native `MediaCodec` `.m4a` export |
+| **Music** | Built-in **YuE2-3B** + downloadable **ACE-Step 1.5 Turbo/Base**, **HeartMuLa 3B**, and **Stable Audio 3 Small/Medium** GGUFs | Unified 16KB-aligned `libyue2_jni.so` ([audio.cpp](https://github.com/0xShug0/audio.cpp), `armv8.2-a+dotprod` CPU + **Vulkan GPU** in `:engine` process) | 48 kHz stereo WAV synthesis, vocals/instrumentals/SFX, **zero artificial software duration cap**, melody CoT with readable **ABC musical notation**, **`.abc` & Standard MIDI (`.mid`) export** for DAWs, native `MediaCodec` `.m4a` export |
 | **Video** | Built-in **Wan2.2-TI2V-5B-Turbo** + community **MiniMax-H3 (pi-H3 2/4-step AV)**, **Wan2.2-5B**, and **Wan2.1-1.3B** GGUF DiT weights | Unified 16KB-aligned `libsd_jni.so` (`SD_WEBM=ON`, `pi-Flow` scheduler, **universal `--mmap` + disk weight streaming** with 12 GB / 16 GB RAM budgets, `diffusion=GPUOpenCL, te=CPU, vae=CPU` in `:engine` process) | Text-to-video, first-frame / reference-image video (`FL2VA` / `Ref2VA`), joint audio+video (24 fps WebM), native `MediaCodec` H.264/AAC `.mp4` sharing, VAE tiling |
 | **Voice (TTS)** | Built-in **Ming-3.0-tts 0.5B** (MIT, 44.1 kHz, Q8_0 1.62 GB) + downloadable **MOSS-TTS-Nano 100M** (184 MB), **Breeze TTS 2**, **VoxCPM2**, **Qwen3-TTS 12Hz**, and **Phonon 31M (EN, 81 MB)** single-file GGUFs | Unified 16KB-aligned `libyue2_jni.so` ([audio.cpp](https://github.com/0xShug0/audio.cpp), `armv8.2-a+dotprod` CPU + **Vulkan GPU** in `:engine` process, zero `espeak-ng`/Python deps) | Offline text-to-speech, **zero-shot voice cloning** (WAV/MP3/M4A auto-decoded via `MediaCodec`), **natural-language voice design**, 14 paralinguistic vocal tags, emotion/speed/Cantonese/Sichuanese controls, **1-tap Chat read-aloud**, and `.wav` / `.m4a` export |
 | **Transcribe (ASR)** | Built-in **SenseVoice-Small** (Apache-2.0, 242 MB, 23 langs) + downloadable **Qwen3-ASR 0.6B/1.7B**, **MOSS-Transcribe-Diarize** (speaker labels + timestamps), **Parakeet-TDT 0.6B v3**, **Nemotron 3.5 ASR**, and **Fun-ASR-Nano** GGUFs | Unified 16KB-aligned `libyue2_jni.so` (`audio.cpp`, CPU NEON + Vulkan GPU in `:engine` process) + native `AudioRecord` & `MediaCodec` audio/video decoder | Real-time offline recording, audio/video import to text & **SRT subtitles**, speaker diarization, **1-tap Meeting Notes via local Chat LLM**, `.txt` / `.srt` / `.md` export |
