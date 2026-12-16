@@ -413,6 +413,7 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
                 }
                 appendLog(TaskDomain.Video, if (cancelled) "视频生成已取消" else "视频生成异常: ${error.message}", job.id)
                 finishTask(TaskDomain.Video, job.id, alert = message) { it.copy(status = if (cancelled) "视频生成已取消" else "视频生成失败", error = message) }
+                if (!cancelled && !message.isNullOrBlank()) { viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), message, "video") } } }
             }
         }
     }
@@ -548,6 +549,7 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
                 }
                 appendLog(TaskDomain.Music, if (cancelled) "音乐生成已取消" else "音乐生成异常：${error.message}", job.id)
                 finishTask(TaskDomain.Music, job.id, alert = message) { it.copy(status = if (cancelled) "音乐生成已取消" else "音乐生成失败", error = message) }
+                if (!cancelled && !message.isNullOrBlank()) { viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), message, "music") } } }
             }
         }
     }
@@ -995,6 +997,7 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
         } catch (error: Throwable) {
             val errorMsg = error.message ?: error.toString(); appendLog(TaskDomain.Image, "图像生成失败：$errorMsg", job.id); updateJob(job.id) { it.copy(state = "failed", error = errorMsg) }
             finishTask(TaskDomain.Image, job.id, alert = errorMsg) { it.copy(status = "图像生成失败", error = errorMsg) }
+            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errorMsg, "image") } }
         } finally {
             partialOutput.delete()
             input?.delete()

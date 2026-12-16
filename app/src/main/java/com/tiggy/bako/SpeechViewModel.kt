@@ -384,7 +384,9 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
             } catch (_: CancellationException) {
                 _state.update { it.copy(running = false, progress = null, statusText = "", activeJob = null, chatReadAloudMessageId = null) }
             } catch (err: Throwable) {
-                _state.update { it.copy(running = false, progress = null, statusText = "", activeJob = null, error = err.message ?: "本机语音合成失败", chatReadAloudMessageId = null) }
+                val errMsg = err.message ?: "本机语音合成失败"
+                _state.update { it.copy(running = false, progress = null, statusText = "", activeJob = null, error = errMsg, chatReadAloudMessageId = null) }
+                viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "tts") } }
             } finally {
                 InferenceKeepAliveManager.end()
             }

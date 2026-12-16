@@ -226,14 +226,19 @@ class DecisionViewModel(application: Application, private val coordinator: Local
                 val (plan, result) = checkNotNull(outcome) { "Another inference task is currently running" }
                 when {
                     result.cancelled -> _state.update { it.copy(phase = DecisionPhase.Idle, progress = 0) }
-                    result.error.isNotBlank() -> _state.update { it.copy(phase = DecisionPhase.Idle, error = result.error, progress = 0) }
+                    result.error.isNotBlank() -> {
+                        _state.update { it.copy(phase = DecisionPhase.Idle, error = result.error, progress = 0) }
+                        viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), result.error, "decision") } }
+                    }
                     else -> { val answers = parseDecisionResult(result.resultJson, requireNotNull(plan)); _state.update { it.copy(phase = DecisionPhase.Idle, result = answers, error = null) } }
                 }
             } catch (error: CancellationException) {
                 _state.update { it.copy(phase = DecisionPhase.Idle, progress = 0) }
                 throw error
             } catch (error: Throwable) {
-                _state.update { it.copy(phase = DecisionPhase.Idle, progress = 0, error = error.message ?: error.toString()) }
+                val errMsg = error.message ?: error.toString()
+                _state.update { it.copy(phase = DecisionPhase.Idle, progress = 0, error = errMsg) }
+                viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "decision") } }
             } finally {
                 operation = null
             }

@@ -55,6 +55,16 @@ object DiagnosticsRedactor {
     private val WIN_HOME_REGEX = Regex("(?i)([A-Z]:\\\\Users\\\\)([^\\\\\\s\"'<>`]+)(\\\\)")
     private val ANDROID_WORKSPACE_FILE_REGEX = Regex("/(?:sdcard|storage/emulated/\\d+)/Download/Bako/workspaces/[^/\\s\"'<>`]+/")
     private val IPV4_REGEX = Regex("(?<![\\d.])(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})(?![\\d.])")
+    private val SOCKET_HOST_REGEX = Regex("(?i)(Unable to resolve host \"|failed to connect to )([A-Za-z0-9](?:[A-Za-z0-9-]*\\.)+[A-Za-z]{2,})([\"/\\s:])")
+    private val PUBLIC_HOST_ALLOWLIST = setOf(
+        "bako.run", "logs.bako.run", "huggingface.co", "hf-mirror.com", "github.com", "api.github.com",
+        "api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "openrouter.ai",
+        "api.deepseek.com", "api.groq.com", "dashscope.aliyuncs.com", "ark.cn-beijing.volces.com"
+    )
+    private fun isPublicAllowedHost(host: String): Boolean {
+        val lower = host.lowercase(Locale.US)
+        return PUBLIC_HOST_ALLOWLIST.any { allowed -> lower == allowed || lower.endsWith(".$allowed") }
+    }
     /**
      * Redacts API keys, auth headers, JSON secret fields, PEM private key blocks, email addresses,
      * local user home paths, and (optionally) private LAN IPv4 addresses while preserving `127.0.0.1`.
@@ -70,6 +80,10 @@ object DiagnosticsRedactor {
         out = EMAIL_REGEX.replace(out, "[REDACTED_EMAIL]"); out = MAC_HOME_REGEX.replace(out, "/Users/[REDACTED]/"); out = LINUX_HOME_REGEX.replace(out, "/home/[REDACTED]/")
         out = WIN_HOME_REGEX.replace(out) { m -> "${m.groupValues[1]}[REDACTED]${m.groupValues[3]}" }
         out = ANDROID_WORKSPACE_FILE_REGEX.replace(out, "/sdcard/Download/Bako/workspaces/[REDACTED]/")
+        out = SOCKET_HOST_REGEX.replace(out) { m ->
+            val host = m.groupValues[2]
+            if (isPublicAllowedHost(host)) m.value else "${m.groupValues[1]}[REDACTED_HOST]${m.groupValues[3]}"
+        }
         if (maskLanIps) {
             out = IPV4_REGEX.replace(out) { m ->
                 val a = m.groupValues[1].toIntOrNull() ?: return@replace m.value; val b = m.groupValues[2].toIntOrNull() ?: return@replace m.value
@@ -77,7 +91,9 @@ object DiagnosticsRedactor {
                 if (a !in 0..255 || b !in 0..255 || c !in 0..255 || d !in 0..255) { return@replace m.value }
                 // Always preserve loopback (127.0.0.1) and unspecified bind address (0.0.0.0).
                 if (a == 127 || (a == 0 && b == 0 && c == 0 && d == 0)) { return@replace m.value }
-                val isPrivateLan = a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31) || (a == 169 && b == 254) || (a == 100 && b in 64..127)
+                // Include RFC 1918, link-local, CGNAT (100.64/10), and RFC 2544 / proxy Fake-IP (198.18/15).
+                val isPrivateLan = a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31) ||
+                    (a == 169 && b == 254) || (a == 100 && b in 64..127) || (a == 198 && b in 18..19)
                 if (isPrivateLan) "[REDACTED_LAN_IP]" else m.value
             }
         }
@@ -104,7 +120,7 @@ data class DiagnosticsModelEntry(val id: String, val modality: String, val engin
 
 data class DiagnosticsApiLogEntry(val timestampMs: Long, val statusCode: Int, val method: String, val path: String, val durationMs: Long)
 
-data class DiagnosticsExitReasonEntry(val timestampIso: String, val reasonName: String, val status: Int, val pssMb: Long, val rssMb: Long, val description: String, val timestampMs: Long = 0L)
+data class DiagnosticsExitReasonEntry(val timestampIso: String, val reasonName: String, val status: Int, val pssMb: Long, val rssMb: Long, val description: String, val timestampMs: Long = 0L, val traceExcerpt: String = "")
 
 data class DiagnosticsFeedbackPreview(
     val title: String,
@@ -124,7 +140,8 @@ data class DiagnosticsBundleData(val generatedAtIso: String, val appVersionName:
     val deviceBrand: String, val deviceModel: String, val socModel: String, val primaryAbi: String, val totalRamMb: Long, val availRamMb: Long, val storageRootType: String,
     val ignoringBatteryOptimizations: Boolean, val isHyperOs: Boolean, val oemFamily: String, val readyModels: List<DiagnosticsModelEntry>,
     val ggufCapabilities: GgufBackendCapabilities, val activeComputeBackend: String, val localApiRunning: Boolean, val localApiPort: Int, val localApiAuthRequired: Boolean,
-    val apiRequestLogs: List<DiagnosticsApiLogEntry>, val rawLogcat: String, val recentExitReasons: List<DiagnosticsExitReasonEntry> = emptyList())
+    val apiRequestLogs: List<DiagnosticsApiLogEntry>, val rawLogcat: String, val recentExitReasons: List<DiagnosticsExitReasonEntry> = emptyList(),
+    val buildType: String = "release", val breadcrumbs: String = "", val lastJavaCrash: String = "")
 
 /**
  * Collects redacted device/runtime diagnostics and packages them into a shareable `.zip` archive
@@ -139,11 +156,36 @@ object DiagnosticsExporter {
     const val MAX_FEEDBACK_URL_BODY_CHARS = 2800
     const val MAX_UPLOAD_BYTES = 256 * 1024
     const val GITHUB_NEW_ISSUE_URL = "https://github.com/Tiggy-Chan/bako/issues/new"
-    private const val LOGCAT_MAX_LINES = 400
+    private const val LOGCAT_MAX_LINES = 600
+    private const val MAX_LOG_TAIL_BYTES = 4096
+    private const val MAX_TRACE_EXCERPT_BYTES = 3200
+    private const val MIN_SIGNALED_KILL_RSS_KB = 1_536_000L // 1.5 GiB: ignore low-RSS swipe/background kills
     private const val DIAGNOSTICS_CACHE_DIR = "diagnostics"
     private const val MAX_RETAINED_ZIPS = 5
     private const val AUTO_REPORT_DEDUP_WINDOW_MS = 5L * 60L * 1000L
     private val recentAutoReportedFingerprints = ConcurrentHashMap<String, Long>()
+    private val HIGH_SIGNAL_LOG_TAGS = listOf(
+        "BakoDiag", "OmniLlama", "OmniLlm", "OmniDecision", "OmniOcr", "OmniAudio", "OmniSd", "OmniMnn",
+        "AndroidRuntime", "DEBUG", "libc", "FATAL", "vulkan", "OpenCL", "Adreno", "Mali", "adsprpc",
+        "dsp-client", "fastrpc", "llama", "ggml", "MNN", "sd_cli", "audio_cpp", "ort", "OOM"
+    )
+    private val NOISY_UI_LOG_TAGS = listOf(
+        "ImeTracker", "InsetsController", "HandWritingStubImpl", "HWUI", "Quality", "Choreographer",
+        "WindowOnBackDispatcher", "BufferQueueConsumer", "BufferQueueProducer", "BLASTBufferQueue",
+        "SurfaceComposerClient", "VRI[MainActivity]", "DecorView", "OplusZoomWindow", "FixedFlowFrameManager",
+        "uniperf client", "RtgSchedManager", "RtgSchedIpcFile", "InputMethodManager", "MIUIInput", "MirrorManager"
+    )
+    /** Keeps high-signal Bako/engine/crash logcat lines ahead of noisy Android UI framework spam. */
+    internal fun filterHighSignalLogcat(rawLogcat: String): String {
+        if (rawLogcat.isBlank()) return ""
+        val lines = rawLogcat.lineSequence().map { it.trimEnd() }.filter { it.isNotBlank() }.toList()
+        val highSignal = lines.filter { line ->
+            HIGH_SIGNAL_LOG_TAGS.any { tag -> line.contains(tag, ignoreCase = true) } ||
+                line.contains(" E ") || line.contains(" F ") ||
+                (NOISY_UI_LOG_TAGS.none { noisy -> line.contains(noisy) } && line.contains("com.tiggy.bako"))
+        }
+        return if (highSignal.size >= 6) highSignal.takeLast(80).joinToString("\n") else lines.takeLast(60).joinToString("\n")
+    }
     /**
      * Collects sanitized runtime telemetry on Android and writes a redacted diagnostics `.zip`
      * file into `<cacheDir>/diagnostics/`, ready to share via [FileProvider].
@@ -173,13 +215,16 @@ object DiagnosticsExporter {
         val title = "[$cleanCategory] $titleSuffix"
         val primaryExit = data.recentExitReasons.firstOrNull()?.reasonName.orEmpty()
         val fingerprint = computeFingerprint(data.appVersionName, cleanCategory, cleanErr, primaryExit)
+        val filteredLogcat = filterHighSignalLogcat(data.rawLogcat)
         val logTail = DiagnosticsRedactor.truncateUtf8Tail(
-            DiagnosticsRedactor.redact(data.rawLogcat),
-            maxBytes = 1400
+            DiagnosticsRedactor.redact(filteredLogcat),
+            maxBytes = MAX_LOG_TAIL_BYTES
         ).trim()
+        val cleanBreadcrumbs = DiagnosticsRedactor.truncateUtf8Tail(DiagnosticsRedactor.redact(data.breadcrumbs), maxBytes = 2400).trim()
+        val cleanJavaCrash = DiagnosticsRedactor.truncateUtf8Tail(DiagnosticsRedactor.redact(data.lastJavaCrash), maxBytes = 2400).trim()
         val md = buildString {
             append("### Environment (Auto-Redacted)\n")
-            append("- **App**: Bako v${data.appVersionName} (${data.appVersionCode})\n")
+            append("- **App**: Bako v${data.appVersionName} (${data.appVersionCode}, `${data.buildType}`)\n")
             append("- **Device**: ${data.deviceBrand} ${data.deviceModel} · SoC `${data.socModel}` · ABI `${data.primaryAbi}`\n")
             append("- **OS**: Android ${data.androidRelease} (API ${data.androidSdkInt}) · OEM `${data.oemFamily}`\n")
             append("- **RAM**: ${data.totalRamMb} MB total / ${data.availRamMb} MB avail\n")
@@ -191,10 +236,19 @@ object DiagnosticsExporter {
                     append("- `${ex.timestampIso}` **${ex.reasonName}** (status=${ex.status}, PSS=${ex.pssMb}MB, RSS=${ex.rssMb}MB)")
                     if (ex.description.isNotBlank()) append(": ${ex.description.take(160)}")
                     append('\n')
+                    if (ex.traceExcerpt.isNotBlank()) {
+                        append("```\n").append(ex.traceExcerpt.take(1200)).append("\n```\n")
+                    }
                 }
             }
             if (cleanErr.isNotBlank()) {
                 append("\n### Error Summary\n```\n").append(cleanErr).append("\n```\n")
+            }
+            if (cleanBreadcrumbs.isNotBlank()) {
+                append("\n### Runtime Breadcrumbs (No Chat Content)\n```\n").append(cleanBreadcrumbs).append("\n```\n")
+            }
+            if (cleanJavaCrash.isNotBlank()) {
+                append("\n### Last Java Crash Trace\n```\n").append(cleanJavaCrash).append("\n```\n")
             }
             if (logTail.isNotBlank()) {
                 append("\n### Redacted Log Tail\n```\n").append(logTail).append("\n```\n")
@@ -207,6 +261,7 @@ object DiagnosticsExporter {
             put("generated_at", data.generatedAtIso)
             put("app_version", data.appVersionName)
             put("app_version_code", data.appVersionCode)
+            put("build_type", data.buildType)
             put("android_sdk", data.androidSdkInt)
             put("android_release", data.androidRelease)
             put("device_brand", data.deviceBrand)
@@ -226,6 +281,8 @@ object DiagnosticsExporter {
             put("error", cleanErr)
             put("summary_markdown", md)
             put("log_tail", logTail)
+            if (cleanBreadcrumbs.isNotBlank()) put("breadcrumbs", cleanBreadcrumbs)
+            if (cleanJavaCrash.isNotBlank()) put("last_java_crash", cleanJavaCrash)
             if (data.recentExitReasons.isNotEmpty()) {
                 put("exit_reasons", JSONArray().apply {
                     data.recentExitReasons.take(3).forEach { ex ->
@@ -233,6 +290,7 @@ object DiagnosticsExporter {
                             put("timestamp", ex.timestampIso); put("reason", ex.reasonName); put("status", ex.status)
                             put("pss_mb", ex.pssMb); put("rss_mb", ex.rssMb)
                             if (ex.description.isNotBlank()) put("description", ex.description)
+                            if (ex.traceExcerpt.isNotBlank()) put("trace_excerpt", ex.traceExcerpt)
                         })
                     }
                 })
@@ -271,7 +329,7 @@ object DiagnosticsExporter {
      * HTTPS-only structured submission to Bako's diagnostics relay endpoint (`https://logs.bako.run/v1/diagnostics`).
      * Enforces HTTPS + <= 256 KB payload cap and never transmits without user consent or explicit manual upload.
      */
-    fun submitToRelayEndpoint(endpointUrl: String, preview: DiagnosticsFeedbackPreview, userNote: String = "", trigger: String = "manual"): Result<String> = runCatching {
+    fun submitToRelayEndpoint(endpointUrl: String, preview: DiagnosticsFeedbackPreview, userNote: String = "", trigger: String = "manual", context: Context? = null): Result<String> = runCatching {
         val trimmed = endpointUrl.trim()
         require(trimmed.startsWith("https://", ignoreCase = true)) { "脱敏日志上报接口仅允许使用 https://" }
         val payloadObj = if (preview.structuredPayloadJson.isNotBlank()) {
@@ -291,32 +349,63 @@ object DiagnosticsExporter {
         if (cleanNote.isNotBlank()) payloadObj.put("note", cleanNote)
         val payload = payloadObj.toString().toByteArray(StandardCharsets.UTF_8)
         require(payload.size <= MAX_UPLOAD_BYTES) { "诊断载荷超过 256 KB 上限" }
+        val pow = DiagnosticsPow.solve("diag", preview.fingerprint.ifBlank { "unknown" })
         val conn = (URL(trimmed).openConnection() as HttpsURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 12_000
             readTimeout = 15_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            setRequestProperty("User-Agent", "Bako-Diagnostics/1")
+            setRequestProperty("User-Agent", "Bako-Diagnostics/2")
             setRequestProperty("X-Bako-Schema", "1")
+            setRequestProperty("X-Bako-Client-Ver", payloadObj.optString("app_version", "unknown"))
+            setRequestProperty("X-Bako-Pow-Ts", pow.timestampSec.toString())
+            setRequestProperty("X-Bako-Pow-Nonce", pow.nonce.toString())
         }
         try {
             conn.outputStream.use { it.write(payload) }
             val code = conn.responseCode
             val resp = runCatching {
-                (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText().take(400) }.orEmpty()
+                (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText().take(1024) }.orEmpty()
             }.getOrDefault("")
             check(code in 200..299) { "上报失败（HTTP $code）${if (resp.isNotBlank()) "：$resp" else ""}" }
+            if (context != null && resp.isNotBlank()) {
+                runCatching {
+                    val obj = JSONObject(resp)
+                    val reportId = obj.optString("id")
+                    val receiptToken = obj.optString("receipt_token")
+                    if (reportId.isNotBlank() && receiptToken.isNotBlank()) {
+                        DiagnosticsSubmissionStore.recordSubmission(
+                            context,
+                            TrackedSubmission(
+                                kind = "log",
+                                id = reportId,
+                                receiptToken = receiptToken,
+                                fingerprint = obj.optString("fingerprint", preview.fingerprint),
+                                category = preview.category,
+                                title = preview.title,
+                                submittedAtIso = obj.optString("received_at"),
+                                severity = obj.optString("severity", "pending"),
+                                status = obj.optString("status", "received"),
+                                reply = obj.optString("reply"),
+                                fixedVersion = obj.optString("fixed_version")
+                            )
+                        )
+                    }
+                }
+            }
             resp.ifBlank { "HTTP $code" }
         } finally {
             conn.disconnect()
         }
     }
     /**
-     * Cold-start crash/LMK reporter: strictly no-op unless the user explicitly granted consent.
+     * Cold-start crash/LMK reporter: strictly no-op unless the user explicitly granted consent
+     * and the build is a release build (debug dev builds never pollute production telemetry).
      * Reports at most once per unique `ApplicationExitInfo` timestamp.
      */
     fun reportPendingCrashIfConsented(context: Context): Boolean {
+        if (com.tiggy.bako.BuildConfig.DEBUG) return false
         val appCtx = context.applicationContext
         val consent = DiagnosticsConsentStore.ensureLoaded(appCtx)
         if (!consent.autoUploadEnabled) return false
@@ -324,18 +413,21 @@ object DiagnosticsExporter {
         val latest = exits.firstOrNull { it.timestampMs > consent.lastReportedExitTimestampMs } ?: return false
         val data = collectBundleData(appCtx)
         val preview = formatFeedbackPreview(data, errorSummary = "Previous process exit: ${latest.reasonName} (status=${latest.status}) ${latest.description}".trim(), category = "crash_exit")
-        val res = submitToRelayEndpoint(consent.endpointUrl, preview, trigger = "auto_exit")
+        val res = submitToRelayEndpoint(consent.endpointUrl, preview, trigger = "auto_exit", context = appCtx)
         if (res.isSuccess) {
             DiagnosticsConsentStore.markExitReported(appCtx, latest.timestampMs)
+            DiagnosticsBreadcrumbs.clearLastJavaCrash(appCtx)
             return true
         }
         return false
     }
     /**
-     * Runtime error auto-reporter: strictly no-op unless the user explicitly granted consent.
-     * Deduplicates identical fingerprints within a 5-minute window to avoid flooding the server.
+     * Runtime error auto-reporter: strictly no-op unless the user explicitly granted consent
+     * and the build is a release build. Deduplicates identical fingerprints within a 5-minute window.
      */
     fun reportRuntimeErrorIfConsented(context: Context, errorSummary: String, category: String): Boolean {
+        DiagnosticsBreadcrumbs.record(context, category, "error: ${errorSummary.take(160)}")
+        if (com.tiggy.bako.BuildConfig.DEBUG) return false
         val appCtx = context.applicationContext
         val consent = DiagnosticsConsentStore.current(appCtx)
         if (!consent.autoUploadEnabled || errorSummary.isBlank()) return false
@@ -345,7 +437,7 @@ object DiagnosticsExporter {
         val prev = recentAutoReportedFingerprints[preview.fingerprint]
         if (prev != null && now - prev < AUTO_REPORT_DEDUP_WINDOW_MS) return false
         recentAutoReportedFingerprints[preview.fingerprint] = now
-        return submitToRelayEndpoint(consent.endpointUrl, preview, trigger = "auto_runtime").isSuccess
+        return submitToRelayEndpoint(consent.endpointUrl, preview, trigger = "auto_runtime", context = appCtx).isSuccess
     }
     /** Builds a `FileProvider` share [Intent] for the exported diagnostics ZIP archive. */
     fun buildShareIntent(context: Context, zipFile: File): Intent {
@@ -439,7 +531,8 @@ object DiagnosticsExporter {
             ignoringBatteryOptimizations = OemBackgroundGuide.isIgnoringBatteryOptimizations(context), isHyperOs = XiaomiFocusHelper.isHyperOsDevice(),
             oemFamily = OemBackgroundGuide.detectCurrentOem().name, readyModels = readyModels, ggufCapabilities = ggufCaps, activeComputeBackend = activeBackend,
             localApiRunning = apiStatus.running, localApiPort = if (apiStatus.running) apiStatus.port else (apiConfig?.port ?: apiStatus.port),
-            localApiAuthRequired = apiConfig?.requireAuth ?: false, apiRequestLogs = apiLogs, rawLogcat = captureAppLogcat(), recentExitReasons = collectRecentExitReasons(context))
+            localApiAuthRequired = apiConfig?.requireAuth ?: false, apiRequestLogs = apiLogs, rawLogcat = captureAppLogcat(), recentExitReasons = collectRecentExitReasons(context),
+            buildType = if (com.tiggy.bako.BuildConfig.DEBUG) "debug" else "release", breadcrumbs = DiagnosticsBreadcrumbs.readRecent(context), lastJavaCrash = DiagnosticsBreadcrumbs.peekLastJavaCrash(context))
     }
     private fun collectRecentExitReasons(context: Context): List<DiagnosticsExitReasonEntry> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
@@ -458,7 +551,16 @@ object DiagnosticsExporter {
                 .filter { info ->
                     if (info.reason !in reportableReasons) return@filter false
                     val desc = info.description.orEmpty()
-                    !desc.contains("installPackageLI", ignoreCase = true) && !desc.contains("force-stop", ignoreCase = true)
+                    if (desc.contains("installPackageLI", ignoreCase = true) ||
+                        desc.contains("force-stop", ignoreCase = true) ||
+                        desc.contains("StartBgAppCleanup", ignoreCase = true) ||
+                        desc.contains("GameMode", ignoreCase = true)
+                    ) return@filter false
+                    // Ignore routine low-RSS SIGKILL (user swiped away or OEM background killer).
+                    if (info.reason == ApplicationExitInfo.REASON_SIGNALED && info.status == 9 && info.rss < MIN_SIGNALED_KILL_RSS_KB) {
+                        return@filter false
+                    }
+                    true
                 }
                 .map { info ->
                     val reasonName = when (info.reason) {
@@ -472,6 +574,12 @@ object DiagnosticsExporter {
                         ApplicationExitInfo.REASON_FREEZER -> "FREEZER"
                         else -> "REASON_${info.reason}"
                     }
+                    val traceExcerpt = if (info.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
+                        info.reason == ApplicationExitInfo.REASON_CRASH ||
+                        info.reason == ApplicationExitInfo.REASON_ANR
+                    ) {
+                        readExitTraceExcerpt(info)
+                    } else ""
                     DiagnosticsExitReasonEntry(
                         timestampIso = formatIsoUtc(info.timestamp),
                         reasonName = reasonName,
@@ -479,10 +587,48 @@ object DiagnosticsExporter {
                         pssMb = info.pss / 1024L,
                         rssMb = info.rss / 1024L,
                         description = DiagnosticsRedactor.redact(info.description.orEmpty().trim()).take(200),
-                        timestampMs = info.timestamp
+                        timestampMs = info.timestamp,
+                        traceExcerpt = traceExcerpt
                     )
                 }
         }.getOrDefault(emptyList())
+    }
+    /** Extracts a compact, redacted crash/tombstone/ANR trace excerpt from [ApplicationExitInfo]. */
+    private fun readExitTraceExcerpt(info: ApplicationExitInfo): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return ""
+        return runCatching {
+            info.traceInputStream?.use { stream ->
+                val raw = stream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
+                    val sb = StringBuilder()
+                    var line = reader.readLine()
+                    var kept = 0
+                    while (line != null && sb.length < MAX_TRACE_EXCERPT_BYTES * 2 && kept < 80) {
+                        val trimmed = line.trim()
+                        val relevant = trimmed.startsWith("signal ") ||
+                            trimmed.startsWith("Abort message:") ||
+                            trimmed.startsWith("Cause:") ||
+                            trimmed.startsWith("#") ||
+                            trimmed.startsWith("backtrace:") ||
+                            trimmed.startsWith("at ") ||
+                            trimmed.startsWith("Caused by:") ||
+                            trimmed.startsWith("\"main\"") ||
+                            trimmed.contains("Exception") ||
+                            trimmed.contains("Error") ||
+                            trimmed.contains("libomni_") ||
+                            trimmed.contains("libggml") ||
+                            trimmed.contains("libMNN") ||
+                            trimmed.contains("com.tiggy.bako")
+                        if (relevant || kept < 12) {
+                            sb.append(line).append('\n')
+                            kept++
+                        }
+                        line = reader.readLine()
+                    }
+                    sb.toString()
+                }
+                DiagnosticsRedactor.truncateUtf8Tail(DiagnosticsRedactor.redact(raw), maxBytes = MAX_TRACE_EXCERPT_BYTES).trim()
+            }.orEmpty()
+        }.getOrDefault("")
     }
     private fun readPackageVersion(context: Context): Pair<String, Long> = runCatching {
         val pm = context.packageManager

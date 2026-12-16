@@ -58,9 +58,15 @@ import java.io.File
     LaunchedEffect(Unit) {
         if (com.tiggy.bako.BuildConfig.ENABLE_SELF_UPDATER) { AppUpdateManager.autoCheckOnce(context) }
         val consent = com.tiggy.bako.diagnostics.DiagnosticsConsentStore.ensureLoaded(context)
+        val tracked = com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.ensureLoaded(context)
         if (consent.autoUploadEnabled) {
             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportPendingCrashIfConsented(context) }
+            }
+        }
+        if (tracked.isNotEmpty()) {
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.syncStatuses(context) }
             }
         }
         if (!OnboardingPreferences.hasCompleted(context)) {

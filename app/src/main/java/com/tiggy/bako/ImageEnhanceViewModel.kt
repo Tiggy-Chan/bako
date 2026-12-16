@@ -173,7 +173,9 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
             } catch (_: CancellationException) {
                 _state.update { it.copy(processing = false, stage = "") }
             } catch (t: Throwable) {
-                _state.update { it.copy(processing = false, error = t.message ?: "$title 失败") }
+                val errMsg = t.message ?: "$title 失败"
+                _state.update { it.copy(processing = false, error = errMsg) }
+                viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "enhance") } }
             } finally {
                 staged?.delete()
                 InferenceKeepAliveManager.end()
@@ -209,7 +211,9 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
             } catch (_: CancellationException) {
                 _state.update { it.copy(processing = false, stage = "") }
             } catch (t: Throwable) {
-                _state.update { it.copy(processing = false, error = t.message ?: "$title 失败") }
+                val errMsg = t.message ?: "$title 失败"
+                _state.update { it.copy(processing = false, error = errMsg) }
+                viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "enhance") } }
             } finally {
                 InferenceKeepAliveManager.end()
             }

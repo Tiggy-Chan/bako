@@ -851,6 +851,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                             val turnImagePaths = listOfNotNull(conversation.messages.lastOrNull { it.role == "user" }?.imagePath?.takeIf { File(it).isFile })
                             val requestedBackend = snapshot.ggufBackend; var activeBackendPref = LocalLlamaChatEngine.resolveEffectiveBackend(requestedBackend)
                             var fellBackToCpu = activeBackendPref != requestedBackend; var fallbackReason: String? = null
+                            com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.record(getApplication(), "chat", "gguf_load model=$modelId backend=${activeBackendPref.prefKey} ctx=$contextTokens kv=${snapshot.ggufKvPrecision.name} vision=${mmprojFile != null}")
                             var error = llamaEngine.load(modelFile = entry, modelKey = modelKey, threads = threads, contextTokens = contextTokens,
                                 kvPrecision = snapshot.ggufKvPrecision, backend = activeBackendPref, mmprojFile = mmprojFile)
                             if (error != null && activeBackendPref != GgufComputeBackend.Cpu && !cancelRequested) {
@@ -914,6 +915,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                             check(hubRepository.isPresent(hubModel)) { "模型文件缺失，请重新下载" }; val entry = hubRepository.entryFile(hubModel); llamaEngine.unload(); activeBackend = ChatEngineBackend.Mnn
                             if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
                             val mnnCtx = contextTokens.coerceAtMost(65536); val maxNewTokens = snapshot.maxNewTokens.coerceAtMost((mnnCtx - 256).coerceAtLeast(128))
+                            com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.record(getApplication(), "chat", "mnn_load model=$modelId opencl=${snapshot.mnnUseOpenCl} ctx=$mnnCtx")
                             val error = mnnEngine.load(config = entry, modelKey = "${hubModel.id}:${hubModel.installedAt}", threads = threads, contextTokens = mnnCtx, useOpenCl = snapshot.mnnUseOpenCl)
                             if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
                             check(error == null) { error.orEmpty() }; _state.update { it.copy(loadedModelId = modelId, loadedEffectiveContext = mnnCtx, loadedTrainContext = 0, phase = LlmPhase.Generating) }; var raw = ""
@@ -937,6 +939,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     check(status.ready) { "模型未通过校验：${status.message}" }
                     if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
                     val mnnCtx = contextTokens.coerceAtMost(65536); val maxNewTokens = snapshot.maxNewTokens.coerceAtMost((mnnCtx - 256).coerceAtLeast(128))
+                    com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.record(getApplication(), "chat", "mnn_builtin_load model=$modelId opencl=${snapshot.mnnUseOpenCl} ctx=$mnnCtx")
                     val error = mnnEngine.load(config = File(status.directory, "config.json"), modelKey = status.spec.revision, threads = threads, contextTokens = mnnCtx, useOpenCl = snapshot.mnnUseOpenCl)
                     if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
                     check(error == null) { error.orEmpty() }; _state.update { it.copy(loadedModelId = modelId, loadedEffectiveContext = mnnCtx, loadedTrainContext = 0, phase = LlmPhase.Generating) }; var raw = ""
