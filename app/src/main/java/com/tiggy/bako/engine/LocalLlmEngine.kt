@@ -107,6 +107,8 @@ class LocalLlmEngine(private val cacheDirectory: File) : AutoCloseable {
     private val lifecycle = ReentrantReadWriteLock()
     @Volatile private var handle = 0L
     private var loadedKey: String? = null
+    @Volatile var effectiveContextTokens: Int = 0
+        private set
     suspend fun load(config: File, modelKey: String, threads: Int, contextTokens: Int, useOpenCl: Boolean = false): String? =
         execution.withLock {
             withContext(Dispatchers.Default) {
@@ -116,7 +118,7 @@ class LocalLlmEngine(private val cacheDirectory: File) : AutoCloseable {
                 // Publish the handle first so cancel() can interrupt the load; only the write lock may free it.
                 replaceHandle(created); val modelCacheDir = isolatedCacheDir(config, modelKey)
                 val error = lifecycle.read { nativeLoad(created, config.absolutePath, modelCacheDir.absolutePath, threads, contextTokens, useOpenCl) }
-                if (error != null) replaceHandle(0L) else loadedKey = effectiveKey
+                if (error != null) replaceHandle(0L) else { loadedKey = effectiveKey; effectiveContextTokens = contextTokens }
                 error
             }
         }
@@ -134,6 +136,7 @@ class LocalLlmEngine(private val cacheDirectory: File) : AutoCloseable {
     }
     private fun replaceHandle(next: Long) = lifecycle.write {
         val previous = handle; handle = next; loadedKey = null
+        if (next == 0L) effectiveContextTokens = 0
         if (previous != next) nativeDestroy(previous)
     }
     suspend fun generate(conversationId: String, messages: List<Pair<String, String>>, maxNewTokens: Int, thinking: Boolean, sampling: ChatSamplingParams = ChatSamplingParams(), callback: LlmStreamCallback
@@ -142,7 +145,9 @@ class LocalLlmEngine(private val cacheDirectory: File) : AutoCloseable {
             lifecycle.readLock().lock()
             try {
                 val current = handle; check(current != 0L) { "模型尚未加载" }
-                nativeGenerate(current, conversationId, messages.map { it.first }.toTypedArray(), messages.map { it.second }.toTypedArray(), maxNewTokens, thinking,
+                val cleanMessages = ChatEngineGuards.normalizeAlternatingMessages(messages)
+                val safeMaxNewTokens = ChatEngineGuards.clampMaxNewTokens(maxNewTokens, effectiveContextTokens)
+                nativeGenerate(current, conversationId, cleanMessages.map { it.first }.toTypedArray(), cleanMessages.map { it.second }.toTypedArray(), safeMaxNewTokens, thinking,
                     sampling.temperature, sampling.topP, sampling.repeatPenalty, callback)
             } finally {
                 lifecycle.readLock().unlock()

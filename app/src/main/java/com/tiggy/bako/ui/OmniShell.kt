@@ -113,7 +113,7 @@ fun AppDomain.icon(): ImageVector = when (this) {
     Column(modifier.fillMaxHeight().width(SidebarWidth).background(OmniColors.Sidebar).statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp)) {
         // Top controls zone: Brand + New Chat + Search/Selection slot
         Column(Modifier.fillMaxWidth().spotlightAnchor(SpotlightAnchor.SidebarTopControls)) {
-            Row(Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 OmniBrandMark(modifier = Modifier.size(26.dp), cornerRadius = 7.dp); Spacer(Modifier.width(9.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Bako", color = OmniColors.Ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -134,8 +134,8 @@ fun AppDomain.icon(): ImageVector = when (this) {
                 }
             }
             Spacer(Modifier.height(4.dp))
-            // Fixed-height utility slot: Search field or Batch Selection bar (zero layout jump)
-            Box(Modifier.fillMaxWidth().height(40.dp)) {
+            // Utility slot: Search field or Batch Selection bar (grows gracefully under large fonts)
+            Box(Modifier.fillMaxWidth().heightIn(min = 40.dp)) {
                 if (selecting) {
                     val allVisibleSelected = visibleIds.isNotEmpty() && visibleIds.all { it in selectedIds }
                     Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.AccentSoft, modifier = Modifier.fillMaxSize()) {
@@ -236,7 +236,7 @@ fun AppDomain.icon(): ImageVector = when (this) {
         // Bottom Context Bar: Batch Action Bar while selecting, or Compact 5-item Utility Dock
         if (selecting) {
             val selectedConversations = llmState.conversations.filter { it.id in selectedIds }; val shouldPin = selectedConversations.isEmpty() || selectedConversations.any { !it.pinned }
-            Row(Modifier.fillMaxWidth().height(58.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(onClick = { llmViewModel.setConversationsPinned(selectedIds, shouldPin); selecting = false; selectedIds = emptySet() }, enabled = selectedIds.isNotEmpty(), shape = RoundedCornerShape(10.dp),
                     color = OmniColors.Raised, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.weight(1f).fillMaxHeight()) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
@@ -262,7 +262,9 @@ fun AppDomain.icon(): ImageVector = when (this) {
                 BottomDockItem(label = tr(R.string.nav_dock_library), icon = Icons.Outlined.FolderOpen, selected = page == AppPage.Library,
                     onClick = { onPage(AppPage.Library); onNavigated() }, modifier = Modifier.weight(1f))
                 BottomDockItem(label = tr(R.string.nav_dock_models), icon = Icons.Outlined.Memory, selected = page == AppPage.Models, onClick = { onPage(AppPage.Models); onNavigated() }, modifier = Modifier.weight(1f))
-                BottomDockItem(label = tr(R.string.nav_dock_settings), icon = Icons.Outlined.Settings, selected = page == AppPage.Settings,
+                val trackedFeedback by com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.items.collectAsStateWithLifecycle()
+                val hasUnreadFeedback = remember(trackedFeedback) { com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.unreadCount(trackedFeedback) > 0 }
+                BottomDockItem(label = tr(R.string.nav_dock_settings), icon = Icons.Outlined.Settings, selected = page == AppPage.Settings, badgeDot = hasUnreadFeedback,
                     onClick = { onPage(AppPage.Settings); onNavigated() }, modifier = Modifier.weight(1f))
                 BottomDockItem(label = tr(R.string.nav_dock_about), icon = Icons.Outlined.Info, selected = page == AppPage.About, badgeDot = hasAppUpdate,
                     onClick = { onPage(AppPage.About); onNavigated() }, modifier = Modifier.weight(1f))
@@ -356,7 +358,7 @@ fun AppDomain.icon(): ImageVector = when (this) {
                                         selected -> BorderStroke(0.75.dp, OmniColors.Accent.copy(alpha = 0.45f)); lastUsed -> BorderStroke(0.75.dp, OmniColors.Dim.copy(alpha = 0.5f))
                                         darkTheme -> BorderStroke(0.5.dp, OmniColors.Line); else -> BorderStroke(0.5.dp, OmniColors.Line.copy(alpha = 0.7f))
                                     }
-                                    Surface(onClick = { onSelectDomain(item) }, shape = RoundedCornerShape(10.dp), color = tileColor, border = tileBorder, modifier = Modifier.weight(1f).height(56.dp)) {
+                                    Surface(onClick = { onSelectDomain(item) }, shape = RoundedCornerShape(10.dp), color = tileColor, border = tileBorder, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                                         Box(Modifier.fillMaxSize()) {
                                             Column(Modifier.fillMaxSize().padding(horizontal = 3.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                                 Icon(item.icon(), contentDescription = null, tint = if (selected) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(19.dp)); Spacer(Modifier.height(3.dp))
@@ -419,7 +421,7 @@ fun AppDomain.icon(): ImageVector = when (this) {
 }
 
 @Composable private fun BottomDockItem(label: String, icon: ImageVector, selected: Boolean, badgeDot: Boolean = false, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(10.dp), color = if (selected) OmniColors.Selected else Color.Transparent, modifier = modifier.height(54.dp)) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(10.dp), color = if (selected) OmniColors.Selected else Color.Transparent, modifier = modifier.heightIn(min = 54.dp)) {
         Column(Modifier.fillMaxSize().padding(horizontal = 2.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Box {
                 Icon(icon, contentDescription = label, tint = if (selected) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(19.dp))

@@ -154,6 +154,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                 mnnChat.unload(); LocalLlamaChatEngine.configureCacheDir(File(appContext.cacheDir, "llama-cl"))
                 LocalLlamaChatEngine.configureKvCacheDir(File(appContext.cacheDir, "llama-kv")); LocalLlamaChatEngine.configureHexagonSkels(appContext, "burst")
                 var activeBackend = LocalLlamaChatEngine.resolveEffectiveBackend(backend)
+                com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.record(appContext, "agent", "gguf_load model=${target.id} backend=${activeBackend.prefKey} ctx=$effectiveContextTokens kv=${kvPrecision.name} vision=${target.mmprojFile != null}")
                 var err = llamaChat.load(modelFile = target.entryFile, modelKey = target.id, threads = threads, contextTokens = effectiveContextTokens, kvPrecision = kvPrecision,
                     backend = activeBackend, mmprojFile = target.mmprojFile)
                 if (err != null && activeBackend != GgufComputeBackend.Cpu) {
@@ -162,8 +163,10 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                         backend = GgufComputeBackend.Cpu, mmprojFile = target.mmprojFile)
                 }
                 check(err == null) { err ?: "加载 GGUF 模型失败" }; var emittedAny = false
+                val loadedCtx = llamaChat.effectiveContextTokens.takeIf { it > 0 } ?: effectiveContextTokens
+                val safeMaxTokens = ChatEngineGuards.clampMaxNewTokens(effectiveMaxTokens, loadedCtx)
                 var nativeResult = try {
-                    llamaChat.generate(conversationId = convId, messages = normalizedMessages, maxNewTokens = effectiveMaxTokens, thinking = reasoningEffort.isEnabled, sampling = sampling, imagePaths = imagePaths,
+                    llamaChat.generate(conversationId = convId, messages = normalizedMessages, maxNewTokens = safeMaxTokens, thinking = reasoningEffort.isEnabled, sampling = sampling, imagePaths = imagePaths,
                         reasoningEffort = reasoningEffort, thinkingBudgetTokens = thinkingBudgetTokens, callback = LlmStreamCallback { token -> emittedAny = true; onDelta(token) })
                 } catch (e: Throwable) {
                     runCatching { llamaChat.unload() }
@@ -177,7 +180,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                         addAll(normalizedMessages.takeLast(2))
                     }
                     emittedAny = false
-                    nativeResult = llamaChat.generate(conversationId = convId, messages = trimmed, maxNewTokens = effectiveMaxTokens, thinking = reasoningEffort.isEnabled, sampling = sampling,
+                    nativeResult = llamaChat.generate(conversationId = convId, messages = trimmed, maxNewTokens = safeMaxTokens, thinking = reasoningEffort.isEnabled, sampling = sampling,
                         imagePaths = imagePaths, reasoningEffort = reasoningEffort, thinkingBudgetTokens = thinkingBudgetTokens, callback = LlmStreamCallback { token -> emittedAny = true; onDelta(token) })
                 }
                 // Mirror LlmViewModel's Adreno Vulkan/NPU fallback: if GPU/NPU fails before emitting any
@@ -191,8 +194,10 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                     val cpuErr = llamaChat.load(modelFile = target.entryFile, modelKey = target.id, threads = threads, contextTokens = effectiveContextTokens, kvPrecision = kvPrecision,
                         backend = GgufComputeBackend.Cpu, mmprojFile = target.mmprojFile)
                     if (cpuErr == null) {
+                        val cpuCtx = llamaChat.effectiveContextTokens.takeIf { it > 0 } ?: effectiveContextTokens
+                        val cpuMaxTokens = ChatEngineGuards.clampMaxNewTokens(effectiveMaxTokens, cpuCtx)
                         nativeResult = try {
-                            llamaChat.generate(conversationId = convId, messages = normalizedMessages, maxNewTokens = effectiveMaxTokens, thinking = reasoningEffort.isEnabled, sampling = sampling,
+                            llamaChat.generate(conversationId = convId, messages = normalizedMessages, maxNewTokens = cpuMaxTokens, thinking = reasoningEffort.isEnabled, sampling = sampling,
                                 imagePaths = imagePaths, reasoningEffort = reasoningEffort, thinkingBudgetTokens = thinkingBudgetTokens, callback = LlmStreamCallback { token -> emittedAny = true; onDelta(token) })
                         } catch (e: Throwable) {
                             runCatching { llamaChat.unload() }
@@ -206,9 +211,12 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                 }
                 nativeResult
             } else {
-                llamaChat.unload(); val err = mnnChat.load(config = target.entryFile, modelKey = target.id, threads = threads, contextTokens = effectiveContextTokens.coerceAtMost(65_536), useOpenCl = mnnOpenCl)
+                llamaChat.unload(); val mnnCtx = effectiveContextTokens.coerceAtMost(65_536)
+                com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.record(appContext, "agent", "mnn_load model=${target.id} opencl=$mnnOpenCl ctx=$mnnCtx")
+                val err = mnnChat.load(config = target.entryFile, modelKey = target.id, threads = threads, contextTokens = mnnCtx, useOpenCl = mnnOpenCl)
                 check(err == null) { err ?: "加载 MNN 模型失败" }
-                mnnChat.generate(conversationId = convId, messages = normalizedMessages, maxNewTokens = effectiveMaxTokens, thinking = reasoningEffort.isEnabled, sampling = sampling,
+                val mnnMaxTokens = ChatEngineGuards.clampMaxNewTokens(effectiveMaxTokens, mnnCtx)
+                mnnChat.generate(conversationId = convId, messages = normalizedMessages, maxNewTokens = mnnMaxTokens, thinking = reasoningEffort.isEnabled, sampling = sampling,
                     callback = LlmStreamCallback { token -> onDelta(token) })
             }
         } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")

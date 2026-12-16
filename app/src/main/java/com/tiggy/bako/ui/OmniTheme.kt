@@ -4,6 +4,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import com.tiggy.bako.data.ThemeMode
 
 @Immutable
@@ -51,5 +53,7 @@ object OmniColors {
         surface = palette.surface, onSurface = palette.ink, surfaceVariant = palette.field, onSurfaceVariant = palette.muted, surfaceContainerLowest = palette.background,
         surfaceContainerLow = palette.surface, surfaceContainer = palette.surface, surfaceContainerHigh = palette.raised, surfaceContainerHighest = palette.raised,
         outline = palette.line, outlineVariant = palette.line, error = palette.danger, scrim = palette.scrim)
-    CompositionLocalProvider(LocalOmniPalette provides palette) { MaterialTheme(colorScheme = scheme, content = content) }
+    val baseDensity = LocalDensity.current
+    val clampedDensity = Density(density = baseDensity.density, fontScale = baseDensity.fontScale.coerceIn(0.85f, 1.35f))
+    CompositionLocalProvider(LocalOmniPalette provides palette, LocalDensity provides clampedDensity) { MaterialTheme(colorScheme = scheme, content = content) }
 }

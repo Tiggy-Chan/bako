@@ -33,7 +33,8 @@ class LocalLlamaChatEngine : AutoCloseable {
                 val mmprojPath = mmprojFile?.takeIf { it.isFile }?.absolutePath.orEmpty(); val effectiveKey = "$modelKey:$mmprojPath:$threads:$contextTokens:${kvPrecision.nativeMode}:${backend.nativeCode}"
                 if (handle != 0L && loadedKey == effectiveKey) return@withContext null
                 replaceHandle(0L); val created = nativeCreate(); check(created != 0L) { "无法创建 GGUF 对话会话" }; replaceHandle(created)
-                val error = lifecycle.read { nativeLoad(created, modelFile.absolutePath, mmprojPath, threads, contextTokens, kvPrecision.nativeMode, backend.nativeCode) }
+                val rawError = lifecycle.read { nativeLoad(created, modelFile.absolutePath, mmprojPath, threads, contextTokens, kvPrecision.nativeMode, backend.nativeCode) }
+                val error = rawError?.let { ChatEngineGuards.formatFriendlyGgufLoadError(it) }
                 if (error != null) {
                     replaceHandle(0L)
                 } else {
@@ -55,7 +56,8 @@ class LocalLlamaChatEngine : AutoCloseable {
             lifecycle.readLock().lock()
             try {
                 val current = handle; check(current != 0L) { "GGUF 模型尚未加载" }
-                nativeGenerate(current, conversationId, messages.map { it.first }.toTypedArray(), messages.map { it.second }.toTypedArray(), imagePaths.toTypedArray(), maxNewTokens,
+                val safeMaxNewTokens = ChatEngineGuards.clampMaxNewTokens(maxNewTokens, effectiveContextTokens)
+                nativeGenerate(current, conversationId, messages.map { it.first }.toTypedArray(), messages.map { it.second }.toTypedArray(), imagePaths.toTypedArray(), safeMaxNewTokens,
                     reasoningEffort.nativeCode, thinkingBudgetTokens, sampling.temperature, sampling.topP, sampling.topK, sampling.repeatPenalty, callback)
             } finally {
                 lifecycle.readLock().unlock()
