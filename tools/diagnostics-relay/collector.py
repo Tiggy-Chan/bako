@@ -539,88 +539,136 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
-<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none';" />
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d1d1f'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='-apple-system,sans-serif' font-size='18' font-weight='700' fill='%23ffffff'%3EB%3C/text%3E%3C/svg%3E" />
+<link rel="icon" type="image/svg+xml" href="/assets/logo-mark.svg" />
 <title>Bako · 公开脱敏日志与许愿墙</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
   body, h1, h2, h3, p, ul, ol, pre, figure { margin: 0; }
   button, input, select { font: inherit; color: inherit; }
+  img { display: block; max-width: 100%; height: auto; }
 
   :root {
     color-scheme: light dark;
-    --bg: #f5f5f7;
+    --bg: #f6f7f9;
+    --bg-grid: rgba(15, 23, 42, 0.045);
+    --bg-glow: radial-gradient(60% 40% at 50% 0%, rgba(46, 100, 220, 0.09) 0%, rgba(46, 100, 220, 0) 72%);
     --surface: #ffffff;
     --surface-raised: #ffffff;
-    --surface-subtle: #f2f2f7;
-    --nav-bg: rgba(245, 245, 247, 0.78);
-    --nav-bg-solid: rgba(245, 245, 247, 0.97);
-    --ink: #1d1d1f;
-    --muted: #515154;
-    --dim: #68686d;
-    --line: rgba(0, 0, 0, 0.08);
-    --line-strong: rgba(0, 0, 0, 0.14);
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.03);
-    --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.05), 0 12px 32px rgba(0, 0, 0, 0.05);
-    --accent: #0071e3;
-    --accent-soft: rgba(0, 113, 227, 0.10);
-    --accent-border: rgba(0, 113, 227, 0.22);
+    --surface-subtle: #f1f3f7;
+    --nav-bg: rgba(246, 247, 249, 0.78);
+    --nav-bg-solid: rgba(246, 247, 249, 0.97);
+    --ink: #111318;
+    --muted: #4b5260;
+    --dim: #646c7a;
+    --line: rgba(15, 23, 42, 0.085);
+    --line-strong: rgba(15, 23, 42, 0.16);
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.04);
+    --shadow-md: 0 2px 6px rgba(15, 23, 42, 0.05), 0 16px 38px rgba(15, 23, 42, 0.07);
+    --accent: #2e64dc;
+    --accent-soft: rgba(46, 100, 220, 0.10);
+    --accent-border: rgba(46, 100, 220, 0.24);
 
     --p0-fg: #c92a2a; --p0-bg: rgba(201, 42, 42, 0.10); --p0-bar: #e03131;
     --p1-fg: #b45309; --p1-bg: rgba(180, 83, 9, 0.11); --p1-bar: #d97706;
-    --p2-fg: #0062cc; --p2-bg: rgba(0, 113, 227, 0.10); --p2-bar: #0071e3;
-    --p3-fg: #515154; --p3-bg: rgba(81, 81, 84, 0.09); --p3-bar: #86868b;
+    --p2-fg: #0062cc; --p2-bg: rgba(46, 100, 220, 0.10); --p2-bar: #2e64dc;
+    --p3-fg: #4b5260; --p3-bg: rgba(75, 82, 96, 0.09); --p3-bar: #868e9c;
 
     --st-fixed-fg: #1b7f4b; --st-fixed-bg: rgba(27, 127, 75, 0.10); --st-fixed-dot: #22a06b;
-    --st-fixing-fg: #0062cc; --st-fixing-bg: rgba(0, 113, 227, 0.10); --st-fixing-dot: #0071e3;
+    --st-fixing-fg: #0062cc; --st-fixing-bg: rgba(46, 100, 220, 0.10); --st-fixing-dot: #2e64dc;
     --st-triaging-fg: #9a6700; --st-triaging-bg: rgba(154, 103, 0, 0.11); --st-triaging-dot: #d97706;
-    --st-muted-fg: #515154; --st-muted-bg: rgba(81, 81, 84, 0.09); --st-muted-dot: #86868b;
+    --st-muted-fg: #4b5260; --st-muted-bg: rgba(75, 82, 96, 0.09); --st-muted-dot: #868e9c;
 
-    --radius-lg: 20px;
-    --radius-md: 14px;
+    --jk: #1d57c5; --js: #1c7448; --jn: #a95a07; --jb: #7c3aed; --jred-bg: rgba(46, 100, 220, 0.12); --jred-fg: #1d57c5;
+
+    --radius-xl: 24px;
+    --radius-lg: 18px;
+    --radius-md: 13px;
     --radius-sm: 10px;
-    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     accent-color: var(--accent);
   }
 
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #08090c;
+    --bg-grid: rgba(255, 255, 255, 0.045);
+    --bg-glow: radial-gradient(62% 40% at 50% 0%, rgba(72, 128, 245, 0.16) 0%, rgba(72, 128, 245, 0) 72%);
+    --surface: #111319;
+    --surface-raised: #171a22;
+    --surface-subtle: #1b1f29;
+    --nav-bg: rgba(8, 9, 12, 0.76);
+    --nav-bg-solid: rgba(12, 14, 19, 0.97);
+    --ink: #f3f5f9;
+    --muted: #a2aab8;
+    --dim: #8f98a8;
+    --line: rgba(255, 255, 255, 0.09);
+    --line-strong: rgba(255, 255, 255, 0.18);
+    --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 10px 26px rgba(0, 0, 0, 0.40);
+    --shadow-md: 0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 18px 44px rgba(0, 0, 0, 0.56);
+    --accent: #5c94ff;
+    --accent-soft: rgba(92, 148, 255, 0.14);
+    --accent-border: rgba(92, 148, 255, 0.30);
+
+    --p0-fg: #ff6b72; --p0-bg: rgba(255, 107, 114, 0.16); --p0-bar: #ff5c66;
+    --p1-fg: #ffb357; --p1-bg: rgba(255, 179, 87, 0.15); --p1-bar: #ff9f2e;
+    --p2-fg: #75b4ff; --p2-bg: rgba(117, 180, 255, 0.15); --p2-bar: #5c94ff;
+    --p3-fg: #a2aab8; --p3-bg: rgba(162, 170, 184, 0.14); --p3-bar: #636b7a;
+
+    --st-fixed-fg: #5cd697; --st-fixed-bg: rgba(92, 214, 151, 0.15); --st-fixed-dot: #34c759;
+    --st-fixing-fg: #75b4ff; --st-fixing-bg: rgba(117, 180, 255, 0.15); --st-fixing-dot: #5c94ff;
+    --st-triaging-fg: #f5c451; --st-triaging-bg: rgba(245, 196, 81, 0.15); --st-triaging-dot: #ffd60a;
+    --st-muted-fg: #a2aab8; --st-muted-bg: rgba(162, 170, 184, 0.14); --st-muted-dot: #8e96a5;
+
+    --jk: #7db4ff; --js: #7ee2b8; --jn: #f4c97a; --jb: #c4a1ff; --jred-bg: rgba(92, 148, 255, 0.22); --jred-fg: #a8cbff;
+  }
+
   @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #000000;
-      --surface: #141416;
-      --surface-raised: #1c1c1f;
-      --surface-subtle: #1f1f23;
-      --nav-bg: rgba(10, 10, 12, 0.78);
-      --nav-bg-solid: rgba(16, 16, 18, 0.97);
-      --ink: #f5f5f7;
-      --muted: #a1a1a6;
-      --dim: #94949c;
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #08090c;
+      --bg-grid: rgba(255, 255, 255, 0.045);
+      --bg-glow: radial-gradient(62% 40% at 50% 0%, rgba(72, 128, 245, 0.16) 0%, rgba(72, 128, 245, 0) 72%);
+      --surface: #111319;
+      --surface-raised: #171a22;
+      --surface-subtle: #1b1f29;
+      --nav-bg: rgba(8, 9, 12, 0.76);
+      --nav-bg-solid: rgba(12, 14, 19, 0.97);
+      --ink: #f3f5f9;
+      --muted: #a2aab8;
+      --dim: #8f98a8;
       --line: rgba(255, 255, 255, 0.09);
-      --line-strong: rgba(255, 255, 255, 0.16);
-      --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 8px 24px rgba(0, 0, 0, 0.35);
-      --shadow-md: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 14px 36px rgba(0, 0, 0, 0.48);
-      --accent: #2997ff;
-      --accent-soft: rgba(41, 151, 255, 0.15);
-      --accent-border: rgba(41, 151, 255, 0.28);
+      --line-strong: rgba(255, 255, 255, 0.18);
+      --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 10px 26px rgba(0, 0, 0, 0.40);
+      --shadow-md: 0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 18px 44px rgba(0, 0, 0, 0.56);
+      --accent: #5c94ff;
+      --accent-soft: rgba(92, 148, 255, 0.14);
+      --accent-border: rgba(92, 148, 255, 0.30);
 
       --p0-fg: #ff6b72; --p0-bg: rgba(255, 107, 114, 0.16); --p0-bar: #ff5c66;
       --p1-fg: #ffb357; --p1-bg: rgba(255, 179, 87, 0.15); --p1-bar: #ff9f2e;
-      --p2-fg: #66b2ff; --p2-bg: rgba(102, 178, 255, 0.15); --p2-bar: #2997ff;
-      --p3-fg: #a1a1a6; --p3-bg: rgba(161, 161, 166, 0.14); --p3-bar: #636366;
+      --p2-fg: #75b4ff; --p2-bg: rgba(117, 180, 255, 0.15); --p2-bar: #5c94ff;
+      --p3-fg: #a2aab8; --p3-bg: rgba(162, 170, 184, 0.14); --p3-bar: #636b7a;
 
       --st-fixed-fg: #5cd697; --st-fixed-bg: rgba(92, 214, 151, 0.15); --st-fixed-dot: #34c759;
-      --st-fixing-fg: #66b2ff; --st-fixing-bg: rgba(102, 178, 255, 0.15); --st-fixing-dot: #2997ff;
+      --st-fixing-fg: #75b4ff; --st-fixing-bg: rgba(117, 180, 255, 0.15); --st-fixing-dot: #5c94ff;
       --st-triaging-fg: #f5c451; --st-triaging-bg: rgba(245, 196, 81, 0.15); --st-triaging-dot: #ffd60a;
-      --st-muted-fg: #a1a1a6; --st-muted-bg: rgba(161, 161, 166, 0.14); --st-muted-dot: #8e8e93;
+      --st-muted-fg: #a2aab8; --st-muted-bg: rgba(162, 170, 184, 0.14); --st-muted-dot: #8e96a5;
+
+      --jk: #7db4ff; --js: #7ee2b8; --jn: #f4c97a; --jb: #c4a1ff; --jred-bg: rgba(92, 148, 255, 0.22); --jred-fg: #a8cbff;
     }
   }
 
   body {
     font-family: var(--font-sans);
-    background: var(--bg);
+    background-color: var(--bg);
+    background-image: var(--bg-glow), radial-gradient(var(--bg-grid) 1px, transparent 1px);
+    background-size: 100% 620px, 24px 24px;
+    background-repeat: no-repeat, repeat;
     color: var(--ink);
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
@@ -629,8 +677,9 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
 
   a { color: var(--accent); text-decoration: none; }
   a:hover { text-decoration: underline; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 
+  /* Sticky Glass Topbar */
   .topbar {
     position: sticky;
     top: 0;
@@ -643,64 +692,65 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     .topbar { background: var(--nav-bg-solid); }
   }
-
   .topbar-inner {
-    max-width: 1020px;
+    max-width: 1100px;
     margin-inline: auto;
-    padding: 8px calc(20px + env(safe-area-inset-right, 0px)) 8px calc(20px + env(safe-area-inset-left, 0px));
-    min-height: 54px;
+    padding: 0.55rem calc(1.25rem + env(safe-area-inset-right, 0px)) 0.55rem calc(1.25rem + env(safe-area-inset-left, 0px));
+    min-block-size: 3.5rem;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: 1rem;
   }
-
   .brand-link {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 0.6rem;
     color: var(--ink);
-    font-weight: 650;
-    font-size: 15px;
-    letter-spacing: -0.015em;
-  }
-  .brand-link:hover { text-decoration: none; opacity: 0.85; }
-
-  .brand-mark {
-    width: 24px;
-    height: 24px;
-    border-radius: 7px;
-    background: var(--ink);
-    color: var(--bg);
-    display: inline-grid;
-    place-items: center;
-    font-size: 13px;
     font-weight: 700;
+    font-size: 0.96rem;
+    letter-spacing: -0.02em;
   }
-
+  .brand-link:hover { text-decoration: none; opacity: 0.86; }
+  .brand-logo {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
   .brand-sep { color: var(--dim); font-weight: 400; }
-  .brand-sub { color: var(--muted); font-weight: 500; font-size: 14px; }
+  .brand-sub { color: var(--muted); font-weight: 500; font-size: 0.88rem; }
 
   .nav-right {
     display: flex;
     align-items: center;
-    gap: 14px;
-    font-size: 13px;
+    gap: 0.9rem;
+    font-size: 0.84rem;
   }
   .nav-link { color: var(--muted); font-weight: 500; }
   .nav-link:hover { color: var(--ink); text-decoration: none; }
-
+  .theme-btn {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--muted);
+    min-block-size: 1.95rem;
+    padding: 0.2rem 0.65rem;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .theme-btn:hover { border-color: var(--line-strong); color: var(--ink); }
   .ro-pill {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
+    gap: 0.4rem;
+    padding: 0.26rem 0.68rem;
     border-radius: 999px;
     background: var(--surface);
     border: 1px solid var(--line);
     color: var(--muted);
-    font-size: 12px;
-    font-weight: 500;
+    font-size: 0.76rem;
+    font-weight: 550;
   }
   .ro-dot {
     width: 6px;
@@ -711,66 +761,151 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
   }
 
   .container {
-    max-width: 1020px;
+    max-width: 1100px;
     margin-inline: auto;
-    padding: 40px calc(20px + env(safe-area-inset-right, 0px)) calc(76px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
+    padding: 2.4rem calc(1.25rem + env(safe-area-inset-right, 0px)) calc(4.8rem + env(safe-area-inset-bottom, 0px)) calc(1.25rem + env(safe-area-inset-left, 0px));
   }
 
-  /* Hero */
+  /* Hero with Bako-chan Duty Card */
   .hero {
-    margin-bottom: 28px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.32fr) minmax(240px, 0.68fr);
+    gap: 1.8rem;
+    align-items: stretch;
+    margin-bottom: 1.8rem;
   }
   .hero-kicker {
-    font-size: 12.5px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 650;
+    letter-spacing: 0.06em;
     color: var(--accent);
-    margin-bottom: 8px;
+    margin-bottom: 0.55rem;
   }
   .hero h1 {
-    font-size: clamp(28px, 4.5vw, 40px);
-    font-weight: 700;
-    letter-spacing: -0.03em;
-    line-height: 1.18;
-    margin-bottom: 12px;
+    font-size: clamp(1.85rem, 1.15rem + 2.2vw, 2.7rem);
+    font-weight: 750;
+    letter-spacing: -0.035em;
+    line-height: 1.15;
+    text-wrap: balance;
+    margin-bottom: 0.85rem;
   }
   .hero-lead {
-    max-width: 740px;
-    font-size: 15.5px;
+    font-size: 0.96rem;
     color: var(--muted);
     line-height: 1.68;
+    max-width: 58ch;
+    text-wrap: pretty;
   }
-  .hero-lead strong { color: var(--ink); font-weight: 600; }
+  .hero-lead strong { color: var(--ink); font-weight: 650; }
 
-  .promises {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px 22px;
-    margin-top: 18px;
-    padding-top: 16px;
-    border-top: 1px solid var(--line);
-    font-size: 13px;
-    color: var(--muted);
+  .flow-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.65rem;
+    margin-top: 1.35rem;
   }
-  .promise-item {
+  .flow-step {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    padding: 0.75rem 0.9rem;
+    box-shadow: var(--shadow-sm);
+  }
+  .flow-num {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--accent);
+    margin-bottom: 0.2rem;
+  }
+  .flow-title {
+    font-size: 0.83rem;
+    font-weight: 650;
+    color: var(--ink);
+  }
+  .flow-sub {
+    font-size: 0.74rem;
+    color: var(--dim);
+    margin-top: 0.15rem;
+    line-height: 1.45;
+  }
+
+  /* Bako-chan Transparency Duty Card */
+  .bako-guard {
+    position: relative;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-xl);
+    padding: 1.1rem 1.2rem;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+  }
+  .bako-guard::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 150px;
+    background: radial-gradient(circle at 50% 25%, rgba(72, 128, 245, 0.14), transparent 72%);
+    pointer-events: none;
+  }
+  .bako-guard.no-img { display: none; }
+  .guard-top {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.74rem;
+    color: var(--dim);
+    font-family: var(--font-mono);
+  }
+  .guard-badge {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-  }
-  .promise-check {
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
+    gap: 0.35rem;
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
     background: var(--accent-soft);
     color: var(--accent);
-    display: inline-grid;
-    place-items: center;
-    font-size: 10px;
-    font-weight: 700;
-    flex-shrink: 0;
+    font-weight: 650;
   }
+  .guard-stage {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 0.6rem;
+    margin-block: 0.55rem 0.45rem;
+    min-block-size: 136px;
+  }
+  .guard-portrait {
+    height: 148px;
+    width: auto;
+    filter: drop-shadow(0 10px 18px rgba(15, 23, 42, 0.15));
+  }
+  .guard-sprite {
+    width: 62px;
+    height: 62px;
+    object-fit: contain;
+    filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.14));
+  }
+  .guard-note {
+    position: relative;
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 0.55rem 0.75rem;
+    font-size: 0.78rem;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .guard-note strong { color: var(--ink); font-weight: 650; }
 
-  /* Unified Bento Metrics Bar */
+  /* Bento Metrics Bar */
   .metrics {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -779,29 +914,20 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-sm);
     overflow: hidden;
-    margin-bottom: 28px;
+    margin-bottom: 1.65rem;
   }
-  .metric {
-    padding: 18px 20px;
-    position: relative;
-  }
-  .metric:not(:last-child) {
-    border-inline-end: 1px solid var(--line);
-  }
+  .metric { padding: 1.05rem 1.2rem; }
+  .metric:not(:last-child) { border-inline-end: 1px solid var(--line); }
   .metric-val {
-    font-size: 26px;
-    font-weight: 700;
+    font-size: 1.6rem;
+    font-weight: 720;
     letter-spacing: -0.03em;
     font-variant-numeric: tabular-nums;
     line-height: 1.2;
   }
-  .metric-lbl {
-    font-size: 12.5px;
-    color: var(--dim);
-    margin-top: 4px;
-  }
+  .metric-lbl { font-size: 0.77rem; color: var(--dim); margin-top: 0.25rem; }
   .metric-bar {
-    margin-top: 10px;
+    margin-top: 0.55rem;
     height: 4px;
     border-radius: 999px;
     background: var(--surface-subtle);
@@ -811,19 +937,18 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
     height: 100%;
     border-radius: inherit;
     background: var(--st-fixed-dot);
-    transition: width 0.4s ease;
+    transition: width 0.35s ease;
   }
 
-  /* Toolbar: Segmented tabs + search + filters */
+  /* Toolbar */
   .toolbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    gap: 0.9rem;
     flex-wrap: wrap;
-    margin-bottom: 18px;
+    margin-bottom: 0.9rem;
   }
-
   .segmented {
     display: inline-flex;
     padding: 4px;
@@ -836,15 +961,16 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
     border: 0;
     background: transparent;
     color: var(--muted);
-    padding: 7px 16px;
+    min-block-size: 2.15rem;
+    padding: 0.38rem 0.95rem;
     border-radius: 9px;
-    font-size: 13.5px;
+    font-size: 0.85rem;
     font-weight: 550;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+    gap: 0.45rem;
+    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
   }
   .seg-btn:hover:not(.active) { color: var(--ink); }
   .seg-btn.active {
@@ -853,36 +979,32 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.10), 0 0 0 0.5px var(--line);
   }
   .seg-count {
-    font-size: 11.5px;
-    font-weight: 600;
-    padding: 1px 7px;
+    font-size: 0.72rem;
+    font-weight: 650;
+    padding: 0.08rem 0.45rem;
     border-radius: 999px;
     background: var(--surface-subtle);
     color: var(--dim);
     font-variant-numeric: tabular-nums;
   }
-  .seg-btn.active .seg-count {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
+  .seg-btn.active .seg-count { background: var(--accent-soft); color: var(--accent); }
 
   .controls {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 0.6rem;
     flex-wrap: wrap;
     flex: 1 1 auto;
     justify-content: flex-end;
   }
-
   .search-wrap {
     position: relative;
-    flex: 1 1 210px;
-    max-width: 280px;
+    flex: 1 1 220px;
+    max-width: 300px;
   }
   .search-icon {
     position: absolute;
-    inset-inline-start: 12px;
+    inset-inline-start: 0.75rem;
     top: 50%;
     transform: translateY(-50%);
     color: var(--dim);
@@ -890,14 +1012,28 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
     width: 14px;
     height: 14px;
   }
+  .search-kbd {
+    position: absolute;
+    inset-inline-end: 0.6rem;
+    top: 50%;
+    transform: translateY(-50%);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: var(--dim);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 0.05rem 0.38rem;
+    pointer-events: none;
+  }
   .search-input {
     width: 100%;
-    height: 36px;
-    padding: 0 12px 0 34px;
+    min-block-size: 2.3rem;
+    padding: 0.35rem 2.2rem 0.35rem 2.1rem;
     border-radius: 10px;
     border: 1px solid var(--line);
     background: var(--surface);
-    font-size: 13.5px;
+    font-size: 0.84rem;
     outline: none;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
   }
@@ -906,32 +1042,61 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
   }
-
   .filter-select {
-    height: 36px;
-    padding: 0 28px 0 12px;
+    min-block-size: 2.3rem;
+    padding: 0.35rem 1.75rem 0.35rem 0.75rem;
     border-radius: 10px;
     border: 1px solid var(--line);
     background: var(--surface);
-    font-size: 13px;
+    font-size: 0.82rem;
     color: var(--ink);
     cursor: pointer;
     -webkit-appearance: none;
     appearance: none;
     background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(135deg, var(--dim) 50%, transparent 50%);
-    background-position: calc(100% - 14px) 15px, calc(100% - 9px) 15px;
+    background-position: calc(100% - 14px) 52%, calc(100% - 9px) 52%;
     background-size: 5px 5px, 5px 5px;
     background-repeat: no-repeat;
   }
   .filter-select:hover { border-color: var(--line-strong); }
 
-  .quick-bar {
+  /* Quick Status Pills Row */
+  .quick-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 14px;
-    font-size: 12.5px;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    margin-bottom: 1rem;
+  }
+  .quick-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .q-pill {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--muted);
+    padding: 0.24rem 0.72rem;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 550;
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+  .q-pill:hover { border-color: var(--line-strong); color: var(--ink); }
+  .q-pill.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
+    font-weight: 650;
+  }
+  .quick-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 0.78rem;
     color: var(--dim);
   }
   .reset-link {
@@ -940,24 +1105,19 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
     color: var(--accent);
     cursor: pointer;
     padding: 0;
-    font-size: 12.5px;
-    font-weight: 500;
+    font-size: 0.78rem;
+    font-weight: 600;
   }
   .reset-link:hover { text-decoration: underline; }
 
-  /* Issue & Wish Cards */
-  .list {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-
+  /* Cards */
+  .list { display: flex; flex-direction: column; gap: 0.9rem; }
   .card {
     position: relative;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius-lg);
-    padding: 20px 22px 18px 25px;
+    padding: 1.25rem 1.35rem 1.15rem 1.55rem;
     box-shadow: var(--shadow-sm);
     transition: border-color 0.18s ease, box-shadow 0.18s ease;
     overflow: hidden;
@@ -970,10 +1130,7 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
     width: 3.5px;
     background: var(--card-bar, var(--p3-bar));
   }
-  .card:hover {
-    border-color: var(--line-strong);
-    box-shadow: var(--shadow-md);
-  }
+  .card:hover { border-color: var(--line-strong); box-shadow: var(--shadow-md); }
   .card.sev-bar-p0 { --card-bar: var(--p0-bar); }
   .card.sev-bar-p1 { --card-bar: var(--p1-bar); }
   .card.sev-bar-p2 { --card-bar: var(--p2-bar); }
@@ -984,36 +1141,22 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 0.65rem;
     flex-wrap: wrap;
-    margin-bottom: 10px;
+    margin-bottom: 0.6rem;
   }
-  .badges {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    flex-wrap: wrap;
-  }
-
+  .badges { display: flex; align-items: center; gap: 0.42rem; flex-wrap: wrap; }
   .badge {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    font-size: 11.5px;
-    font-weight: 600;
-    padding: 3px 9px;
+    gap: 0.32rem;
+    font-size: 0.73rem;
+    font-weight: 620;
+    padding: 0.18rem 0.58rem;
     border-radius: 999px;
     line-height: 1.4;
-    letter-spacing: 0.005em;
   }
-  .badge-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: currentColor;
-    flex-shrink: 0;
-  }
-
+  .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
   .sev-p0 { background: var(--p0-bg); color: var(--p0-fg); }
   .sev-p1 { background: var(--p1-bg); color: var(--p1-fg); }
   .sev-p2 { background: var(--p2-bg); color: var(--p2-fg); }
@@ -1029,61 +1172,54 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
   .card-id {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
-    font-size: 12px;
+    gap: 0.6rem;
+    font-size: 0.76rem;
     color: var(--dim);
     font-variant-numeric: tabular-nums;
   }
   .fp-code {
     font-family: var(--font-mono);
-    font-size: 11.5px;
-    padding: 2px 7px;
+    font-size: 0.72rem;
+    padding: 0.12rem 0.45rem;
     border-radius: 6px;
     background: var(--surface-subtle);
     color: var(--muted);
   }
 
   .card-title {
-    font-size: 16.5px;
-    font-weight: 650;
+    font-size: 1.03rem;
+    font-weight: 660;
     letter-spacing: -0.015em;
-    line-height: 1.42;
+    line-height: 1.45;
     color: var(--ink);
-    word-break: break-word;
+    overflow-wrap: anywhere;
   }
-
   .meta-row {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px 14px;
-    margin-top: 8px;
-    font-size: 12.5px;
+    gap: 0.4rem 0.9rem;
+    margin-top: 0.55rem;
+    font-size: 0.78rem;
     color: var(--dim);
   }
-  .device-chips {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
+  .device-chips { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.35rem; }
   .dev-chip {
-    font-size: 11.5px;
+    font-size: 0.72rem;
     color: var(--muted);
     background: var(--surface-subtle);
-    padding: 2px 8px;
+    padding: 0.14rem 0.52rem;
     border-radius: 6px;
     font-variant-numeric: tabular-nums;
   }
 
-  /* Developer reply block */
   .reply {
-    margin-top: 14px;
-    padding: 12px 15px;
+    margin-top: 0.9rem;
+    padding: 0.78rem 0.95rem;
     border-radius: var(--radius-md);
     background: var(--surface-subtle);
     border-inline-start: 2.5px solid var(--accent);
-    font-size: 13.5px;
+    font-size: 0.86rem;
     line-height: 1.65;
     color: var(--ink);
   }
@@ -1091,29 +1227,20 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 4px;
+    gap: 0.5rem;
+    margin-bottom: 0.25rem;
   }
-  .reply-lbl {
-    font-size: 11.5px;
-    font-weight: 650;
-    color: var(--accent);
-    letter-spacing: 0.01em;
-  }
-  .reply-time {
-    font-size: 11px;
-    color: var(--dim);
-    font-variant-numeric: tabular-nums;
-  }
+  .reply-lbl { font-size: 0.73rem; font-weight: 680; color: var(--accent); }
+  .reply-time { font-size: 0.7rem; color: var(--dim); font-variant-numeric: tabular-nums; }
 
-  /* Native details disclosure with smooth modern animation */
+  /* Native details disclosure */
   .samples-wrap {
-    margin-top: 14px;
-    padding-top: 12px;
+    margin-top: 0.9rem;
+    padding-top: 0.75rem;
     border-top: 1px solid var(--line);
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 0.5rem;
   }
   details.sample-item {
     border: 1px solid var(--line);
@@ -1121,27 +1248,22 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
     background: var(--surface-raised);
     overflow: hidden;
   }
-  details.sample-item[open] {
-    border-color: var(--line-strong);
-  }
+  details.sample-item[open] { border-color: var(--line-strong); }
   details.sample-item > summary {
     list-style: none;
     cursor: pointer;
-    padding: 10px 13px;
+    padding: 0.62rem 0.85rem;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px 9px;
-    font-size: 12.5px;
+    gap: 0.35rem 0.6rem;
+    font-size: 0.79rem;
     color: var(--muted);
     user-select: none;
     transition: background-color 0.14s ease, color 0.14s ease;
   }
   details.sample-item > summary::-webkit-details-marker { display: none; }
-  details.sample-item > summary:hover {
-    background: var(--surface-subtle);
-    color: var(--ink);
-  }
+  details.sample-item > summary:hover { background: var(--surface-subtle); color: var(--ink); }
   details.sample-item > summary::before {
     content: "";
     width: 6px;
@@ -1153,20 +1275,16 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
     margin-inline-start: 2px;
     transition: transform 0.18s ease;
   }
-  details.sample-item[open] > summary::before {
-    transform: rotate(45deg);
-  }
-  .smp-main { font-weight: 550; color: var(--ink); }
-  .smp-sub { color: var(--dim); margin-inline-start: auto; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  details.sample-item[open] > summary::before { transform: rotate(45deg); }
+  .smp-main { font-weight: 600; color: var(--ink); }
+  .smp-sub { color: var(--dim); margin-inline-start: auto; font-size: 0.73rem; font-variant-numeric: tabular-nums; }
 
   details.sample-item::details-content {
     interpolate-size: allow-keywords;
     overflow: clip;
     contain: layout;
   }
-  details.sample-item:not([open])::details-content {
-    block-size: 0;
-  }
+  details.sample-item:not([open])::details-content { block-size: 0; }
   @media (prefers-reduced-motion: no-preference) {
     details.sample-item::details-content {
       transition: block-size 0.24s ease, content-visibility 0.24s ease;
@@ -1175,96 +1293,104 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
   }
 
   .sample-body {
-    padding: 12px 14px 14px;
+    padding: 0.8rem 0.9rem 0.9rem;
     border-top: 1px solid var(--line);
     background: var(--surface-subtle);
   }
   .kv-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 8px 14px;
-    margin-bottom: 12px;
-    padding: 10px 12px;
+    gap: 0.5rem 0.9rem;
+    margin-bottom: 0.75rem;
+    padding: 0.65rem 0.8rem;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 8px;
-    font-size: 12px;
+    font-size: 0.76rem;
   }
-  .kv-k { color: var(--dim); font-size: 11px; }
-  .kv-v { color: var(--ink); font-weight: 550; font-family: var(--font-mono); font-size: 11.5px; word-break: break-all; }
+  .kv-k { color: var(--dim); font-size: 0.7rem; }
+  .kv-v { color: var(--ink); font-weight: 580; font-family: var(--font-mono); font-size: 0.74rem; overflow-wrap: anywhere; }
 
   .raw-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 6px;
-    font-size: 11.5px;
+    gap: 0.5rem;
+    margin-bottom: 0.45rem;
+    font-size: 0.74rem;
     color: var(--dim);
   }
   .copy-btn {
     border: 1px solid var(--line);
     background: var(--surface);
     color: var(--muted);
-    padding: 3px 10px;
+    padding: 0.2rem 0.65rem;
     border-radius: 7px;
-    font-size: 11.5px;
-    font-weight: 500;
+    font-size: 0.73rem;
+    font-weight: 550;
     cursor: pointer;
-    transition: border-color 0.14s ease, color 0.14s ease;
   }
   .copy-btn:hover { border-color: var(--line-strong); color: var(--ink); }
 
   pre.raw-json {
-    padding: 12px 14px;
+    padding: 0.8rem 0.9rem;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 10px;
     overflow-x: auto;
-    max-height: 420px;
-    font-size: 11.5px;
-    line-height: 1.55;
+    max-height: 440px;
+    font-size: 0.74rem;
+    line-height: 1.58;
     color: var(--muted);
     font-family: var(--font-mono);
     white-space: pre-wrap;
-    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+  .jk { color: var(--jk); }
+  .js { color: var(--js); }
+  .jn { color: var(--jn); }
+  .jb { color: var(--jb); }
+  .jred {
+    background: var(--jred-bg);
+    color: var(--jred-fg);
+    padding: 0 3px;
+    border-radius: 4px;
+    font-weight: 600;
   }
 
-  /* Wish Guide & Empty */
+  /* Callout & Empty */
   .callout {
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius-lg);
-    padding: 18px 22px;
-    margin-bottom: 16px;
+    padding: 1.15rem 1.35rem;
+    margin-bottom: 1rem;
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 16px;
-    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
     box-shadow: var(--shadow-sm);
   }
-  .callout-title { font-size: 14.5px; font-weight: 650; margin-bottom: 4px; }
-  .callout-desc { font-size: 13.5px; color: var(--muted); max-width: 700px; }
-
-  .wish-detail {
-    margin-top: 8px;
-    font-size: 14px;
-    color: var(--muted);
-    white-space: pre-wrap;
-    line-height: 1.65;
-  }
+  .callout-sprite { width: 54px; height: 54px; object-fit: contain; flex-shrink: 0; }
+  .callout-title { font-size: 0.92rem; font-weight: 660; margin-bottom: 0.2rem; }
+  .callout-desc { font-size: 0.84rem; color: var(--muted); }
+  .wish-detail { margin-top: 0.5rem; font-size: 0.88rem; color: var(--muted); white-space: pre-wrap; line-height: 1.65; }
 
   .empty {
     text-align: center;
-    padding: 52px 24px;
+    padding: 3rem 1.5rem;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius-lg);
     color: var(--muted);
     box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
   }
-  .empty-title { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
-  .empty-sub { font-size: 13.5px; color: var(--dim); max-width: 440px; margin-inline: auto; }
+  .empty-sprite { width: 72px; height: 72px; object-fit: contain; margin-bottom: 0.2rem; }
+  .empty-title { font-size: 0.96rem; font-weight: 650; color: var(--ink); }
+  .empty-sub { font-size: 0.84rem; color: var(--dim); max-width: 44ch; }
 
   .skeleton {
     height: 118px;
@@ -1275,28 +1401,37 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
   }
 
   footer {
-    margin-top: 44px;
-    padding-top: 22px;
+    margin-top: 2.8rem;
+    padding-top: 1.4rem;
     border-top: 1px solid var(--line);
-    font-size: 12.5px;
+    font-size: 0.78rem;
     color: var(--dim);
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 0.4rem;
   }
   .footer-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
     flex-wrap: wrap;
-    gap: 8px 18px;
+    gap: 0.5rem 1.2rem;
   }
 
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: 1fr; }
+    .flow-steps { grid-template-columns: 1fr; }
+    .bako-guard { flex-direction: row; align-items: center; gap: 1rem; }
+    .guard-stage { margin: 0; min-block-size: auto; }
+    .guard-portrait { height: 108px; }
+    .guard-sprite { display: none; }
+    .guard-top { display: none; }
+  }
   @media (max-width: 760px) {
-    .container { padding: 26px calc(14px + env(safe-area-inset-right, 0px)) calc(56px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px)); }
+    .container { padding-block: 1.6rem calc(3.6rem + env(safe-area-inset-bottom, 0px)); }
     .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .metric:not(:last-child) { border-inline-end: 0; }
-    .metric { border-bottom: 1px solid var(--line); padding: 14px 16px; }
+    .metric { border-bottom: 1px solid var(--line); padding: 0.9rem 1rem; }
     .metric:nth-child(odd) { border-inline-end: 1px solid var(--line); }
     .metric:last-child { grid-column: 1 / -1; border-inline-end: 0; border-bottom: 0; }
     .toolbar { align-items: stretch; }
@@ -1304,21 +1439,18 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
     .seg-btn { flex: 1; justify-content: center; }
     .controls { justify-content: stretch; }
     .search-wrap { max-width: none; flex: 1 1 100%; }
-    .filter-select { flex: 1 1 calc(50% - 5px); }
-    .card { padding: 16px 16px 15px 19px; }
-    .smp-sub { display: none; }
-    .ro-pill { display: none; }
+    .filter-select { flex: 1 1 calc(50% - 0.3rem); }
+    .card { padding: 1rem 1rem 0.95rem 1.2rem; }
+    .smp-sub, .ro-pill, .search-kbd { display: none; }
   }
   @media (max-width: 480px) {
     .brand-sep, .brand-sub { display: none; }
   }
-
   @media (forced-colors: active) {
-    .card, .metrics, .badge, .reply, details.sample-item { border: 1px solid CanvasText; }
+    .card, .metrics, .badge, .reply, details.sample-item, .flow-step, .bako-guard { border: 1px solid CanvasText; }
     .card::before { forced-color-adjust: none; background: Highlight; }
     .seg-btn.active { outline: 2px solid Highlight; }
   }
-
   .hidden { display: none !important; }
 </style>
 </head>
@@ -1326,7 +1458,7 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand-link" href="https://bako.run" rel="noopener">
-      <span class="brand-mark" aria-hidden="true">B</span>
+      <img class="brand-logo" src="/assets/logo-mark.svg" alt="Bako" width="26" height="26" onerror="this.style.display='none'" />
       <span>Bako</span>
       <span class="brand-sep">/</span>
       <span class="brand-sub">公开日志与许愿墙</span>
@@ -1334,31 +1466,60 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
     <nav class="nav-right" aria-label="站点导航">
       <a class="nav-link" href="https://bako.run" rel="noopener">官网</a>
       <a class="nav-link" href="https://github.com/Tiggy-Chan/bako" target="_blank" rel="noopener">GitHub</a>
-      <span class="ro-pill"><span class="ro-dot" aria-hidden="true"></span>仅 App 内提交 · 只读公示</span>
+      <button type="button" class="theme-btn" id="theme-toggle" aria-label="切换深浅色主题">自动</button>
+      <span class="ro-pill"><span class="ro-dot" aria-hidden="true"></span>只读公示</span>
     </nav>
   </div>
 </header>
 
 <main class="container">
   <section class="hero">
-    <div class="hero-kicker">PUBLIC TRANSPARENCY HUB</div>
-    <h1>脱敏诊断日志与社区许愿墙</h1>
-    <p class="hero-lead">
-      <strong>诚挚感谢每一位让 Bako 变得更好的朋友。</strong>
-      端侧本地 AI 面对成百上千种芯片、内存与系统驱动组合，每一份自愿上传的脱敏诊断日志与每一条真诚许愿，都在直接推动真机问题的定位与版本迭代。
-    </p>
-    <div class="promises">
-      <span class="promise-item"><span class="promise-check" aria-hidden="true">✓</span>原样展示脱敏后的日志样本，绝不含聊天内容、密钥或序列号</span>
-      <span class="promise-item"><span class="promise-check" aria-hidden="true">✓</span>逐条分级并公开开发者答复</span>
-      <span class="promise-item"><span class="promise-check" aria-hidden="true">✓</span>可在 Bako App「设置 → 我的反馈与许愿进度」精准同步个人状态</span>
+    <div>
+      <div class="hero-kicker">PUBLIC TRANSPARENCY HUB</div>
+      <h1>脱敏诊断日志与社区许愿墙</h1>
+      <p class="hero-lead">
+        <strong>诚挚感谢每一位让 Bako 变得更好的朋友。</strong>
+        端侧本地 AI 需要面对成百上千种芯片、内存与系统驱动组合。每一份自愿上传的脱敏诊断日志与每一条真诚许愿，都在直接推动真机问题的定位与版本迭代。
+      </p>
+      <div class="flow-steps">
+        <div class="flow-step">
+          <div class="flow-num">01 · ON-DEVICE REDACTION</div>
+          <div class="flow-title">App 端先剥离隐私</div>
+          <div class="flow-sub">上传前自动剥离聊天、密钥、序列号与内网地址</div>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">02 · REAL-TIME PUBLIC</div>
+          <div class="flow-title">正式版原样实时公示</div>
+          <div class="flow-sub">不藏问题，逐条分级并公开开发者排查答复</div>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">03 · PRIVATE RECEIPT</div>
+          <div class="flow-title">私有回执精准同步</div>
+          <div class="flow-sub">在 App「我的反馈与许愿进度」仅同步本机状态</div>
+        </div>
+      </div>
     </div>
+
+    <aside class="bako-guard" aria-label="Bako 酱透明执勤">
+      <div class="guard-top">
+        <span class="guard-badge" id="guard-badge">Bako-chan · 值守中</span>
+        <span>logs.bako.run</span>
+      </div>
+      <div class="guard-stage">
+        <img class="guard-portrait" src="/assets/bako-chan/portrait.webp" alt="Bako 酱官方立绘" onerror="this.closest('.bako-guard').classList.add('no-img')" />
+        <img class="guard-sprite" id="guard-sprite" src="/assets/bako-chan/working.webp" alt="Bako 酱状态精灵" onerror="this.style.display='none'" />
+      </div>
+      <div class="guard-note" id="guard-note">
+        <strong>透明执勤中：</strong>正在协助逐条归类真机脱敏日志，点击任意卡片即可核验服务端原样 JSON。
+      </div>
+    </aside>
   </section>
 
   <section class="metrics" id="metrics" aria-label="统计概览">
     <div class="metric"><div class="metric-val">—</div><div class="metric-lbl">已收录脱敏日志</div></div>
     <div class="metric"><div class="metric-val">—</div><div class="metric-lbl">当前公示问题</div></div>
     <div class="metric"><div class="metric-val">—</div><div class="metric-lbl">覆盖真机机型</div></div>
-    <div class="metric"><div class="metric-val">—</div><div class="metric-lbl">已修复 / 跟进中</div></div>
+    <div class="metric"><div class="metric-val">—</div><div class="metric-lbl">已闭环进度</div></div>
     <div class="metric"><div class="metric-val">—</div><div class="metric-lbl">已公开许愿</div></div>
   </section>
 
@@ -1381,6 +1542,7 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
           <path d="M10.8 10.8L14 14" stroke-linecap="round"></path>
         </svg>
         <input type="search" id="search-input" class="search-input" placeholder="搜索机型、报错关键词或指纹…" aria-label="搜索日志" />
+        <kbd class="search-kbd" aria-hidden="true">/</kbd>
       </div>
       <select id="sev-select" class="filter-select" aria-label="按严重程度筛选">
         <option value="all">全部等级</option>
@@ -1404,9 +1566,18 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
   </div>
 
   <section id="logs-panel" role="tabpanel">
-    <div class="quick-bar">
-      <span id="result-summary">正在加载公示记录…</span>
-      <button type="button" id="reset-filters" class="reset-link hidden">重置筛选</button>
+    <div class="quick-row">
+      <div class="quick-pills" role="group" aria-label="快速状态筛选">
+        <button type="button" class="q-pill active" data-qst="all">全部</button>
+        <button type="button" class="q-pill" data-qst="fixed">已修复</button>
+        <button type="button" class="q-pill" data-qst="fixing">修复中</button>
+        <button type="button" class="q-pill" data-qst="triaging">排查中</button>
+        <button type="button" class="q-pill" data-qst="env_or_usage">使用/环境说明</button>
+      </div>
+      <div class="quick-meta">
+        <span id="result-summary">正在加载公示记录…</span>
+        <button type="button" id="reset-filters" class="reset-link hidden">重置筛选</button>
+      </div>
     </div>
     <div class="list" id="logs-list">
       <div class="skeleton"></div>
@@ -1416,10 +1587,11 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
 
   <section id="wishes-panel" role="tabpanel" class="hidden">
     <div class="callout">
+      <img class="callout-sprite" src="/assets/bako-chan/happy.webp" alt="Bako 酱" onerror="this.style.display='none'" />
       <div>
         <div class="callout-title">如何向 Bako 许愿？</div>
         <div class="callout-desc">
-          为防止脚本刷屏，本页面仅作只读展示。请打开手机上的 <strong>Bako App → 设置 → 反馈与许愿</strong> 提交想法；每条许愿都会先经开发者筛选评估，无论采纳与否，都会通过私有回执同步答复到你的 App。
+          为防止网页脚本刷屏，本页面严格只读。请打开手机上的 <strong>Bako App → 设置 → 许愿墙</strong> 提交需求；所有许愿都会先经筛选评估，无论采纳与否，都会通过私有回执精准同步答复到你的 App。
         </div>
       </div>
     </div>
@@ -1431,7 +1603,7 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
       <span id="footer-policy">正在读取留存与归档策略…</span>
       <span id="footer-updated"></span>
     </div>
-    <div>本页静态只读 · 正式版日志上传后实时同步，许愿经审核后公开 · 过期记录自动转入离线永久归档</div>
+    <div>正式版脱敏日志上传后实时公示，许愿经审核后公开；到期记录自动下架并转入离线永久归档。</div>
   </footer>
 </main>
 
@@ -1452,12 +1624,46 @@ let activeTab = "logs";
 let sevFilter = "all";
 let stFilter = "all";
 let searchQuery = "";
+let themeMode = "auto";
+try { themeMode = localStorage.getItem("bako_theme") || "auto"; } catch {}
+
+function applyTheme() {
+  const root = document.documentElement;
+  if (themeMode === "auto") root.removeAttribute("data-theme");
+  else root.setAttribute("data-theme", themeMode);
+  const map = { auto: "自动", dark: "深色", light: "浅色" };
+  document.getElementById("theme-toggle").textContent = map[themeMode] || "自动";
+}
+applyTheme();
+document.getElementById("theme-toggle").addEventListener("click", () => {
+  themeMode = themeMode === "auto" ? "dark" : themeMode === "dark" ? "light" : "auto";
+  try { localStorage.setItem("bako_theme", themeMode); } catch {}
+  applyTheme();
+});
 
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 function safeSev(v) { return Object.prototype.hasOwnProperty.call(SEV_LABELS, v) ? v : "pending"; }
 function safeSt(v) { return Object.prototype.hasOwnProperty.call(ST_LABELS, v) ? v : "received"; }
+function safeCat(v, fallback) { return Object.prototype.hasOwnProperty.call(CAT_LABELS, v) ? CAT_LABELS[v] : (v || fallback); }
+
+function highlightJson(rawText) {
+  const safe = esc(rawText);
+  return safe.replace(
+    /(&quot;(?:\\.|[^&\\]|&(?!quot;))*?&quot;)(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g,
+    (m, str, colon, bool, num) => {
+      if (str) {
+        if (colon) return `<span class="jk">${str}</span>${colon}`;
+        const marked = str.replace(/\[REDACTED[A-Z0-9_]*\]/g, r => `<span class="jred">${r}</span>`);
+        return `<span class="js">${marked}</span>`;
+      }
+      if (bool) return `<span class="jb">${bool}</span>`;
+      if (num) return `<span class="jn">${num}</span>`;
+      return m;
+    }
+  );
+}
 
 function fmtDate(iso) {
   if (!iso) return "";
@@ -1467,7 +1673,6 @@ function fmtDate(iso) {
     return d.toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
   } catch { return iso; }
 }
-
 function fmtFullDate(iso) {
   if (!iso) return "";
   try {
@@ -1475,6 +1680,15 @@ function fmtFullDate(iso) {
     if (Number.isNaN(d.getTime())) return iso;
     return d.toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
   } catch { return iso; }
+}
+
+function setGuardMood(sprite, badge, htmlNote) {
+  const sp = document.getElementById("guard-sprite");
+  const bg = document.getElementById("guard-badge");
+  const nt = document.getElementById("guard-note");
+  if (sp) sp.src = `/assets/bako-chan/${sprite}.webp`;
+  if (bg) bg.textContent = badge;
+  if (nt) nt.innerHTML = htmlNote;
 }
 
 function renderMetrics() {
@@ -1501,8 +1715,8 @@ function renderMetrics() {
       <div class="metric-lbl">覆盖真机机型</div>
     </div>
     <div class="metric">
-      <div class="metric-val">${esc(resolvedCount)} <span style="font-size:15px;font-weight:500;color:var(--dim)">/ ${esc(s.active_issues ?? 0)}</span></div>
-      <div class="metric-lbl">已闭环（含修复 ${esc(s.fixed_issues ?? 0)} · 跟进 ${esc(s.in_progress_issues ?? 0)} · ${pct}%）</div>
+      <div class="metric-val">${esc(resolvedCount)} <span style="font-size:0.95rem;font-weight:500;color:var(--dim)">/ ${esc(s.active_issues ?? 0)}</span></div>
+      <div class="metric-lbl">已闭环（修复 ${esc(s.fixed_issues ?? 0)} · 跟进 ${esc(s.in_progress_issues ?? 0)} · ${pct}%）</div>
       <div class="metric-bar"><div class="metric-bar-fill" style="width:${pct}%"></div></div>
     </div>
     <div class="metric">
@@ -1532,13 +1746,19 @@ function renderSamples(samples) {
           <div><div class="kv-k">推理后端 / 能力</div><div class="kv-v">${esc(smp.active_backend || "-")} (${esc(accels)})</div></div>
         </div>
         <div class="raw-bar">
-          <span>原样脱敏 JSON（服务端保存原文，未做任何删改）</span>
+          <span>原样脱敏 JSON（服务端保存原文，高亮标注隐私脱敏位）</span>
           <button type="button" class="copy-btn" data-copy-json="1">复制 JSON</button>
         </div>
-        <pre class="raw-json">${esc(rawJson)}</pre>
+        <pre class="raw-json">${highlightJson(rawJson)}</pre>
       </div>
     </details>`;
   }).join("") + `</div>`;
+}
+
+function syncQuickPills() {
+  document.querySelectorAll("[data-qst]").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.qst === stFilter);
+  });
 }
 
 function renderLogs() {
@@ -1561,21 +1781,28 @@ function renderLogs() {
   document.getElementById("reset-filters").classList.toggle("hidden", !filtered);
   document.getElementById("result-summary").textContent = filtered
     ? `筛选出 ${list.length} / ${all.length} 项公示问题`
-    : `共 ${all.length} 项公示问题，按严重程度与上报频次排序`;
+    : `共 ${all.length} 项公示问题，按严重程度与频次排序`;
 
   const el = document.getElementById("logs-list");
   if (!list.length) {
+    if (activeTab === "logs") {
+      setGuardMood("sleepy", "Bako-chan · 暂无匹配", "<strong>安安静静的：</strong>当前筛选条件下没有命中记录，试试清空关键词吧。");
+    }
     el.innerHTML = filtered
-      ? `<div class="empty"><div class="empty-title">当前筛选条件下暂无记录</div><div class="empty-sub">可以尝试清空搜索词或切换等级与状态筛选。</div></div>`
-      : `<div class="empty"><div class="empty-title">当前暂无公示日志</div><div class="empty-sub">有新的脱敏诊断日志上传后会实时展示在这里。</div></div>`;
+      ? `<div class="empty"><img class="empty-sprite" src="/assets/bako-chan/sleepy.webp" alt="" onerror="this.style.display='none'" /><div class="empty-title">当前筛选条件下暂无记录</div><div class="empty-sub">可以尝试清空搜索词或重置等级与状态筛选。</div></div>`
+      : `<div class="empty"><img class="empty-sprite" src="/assets/bako-chan/idle.webp" alt="" onerror="this.style.display='none'" /><div class="empty-title">当前暂无公示日志</div><div class="empty-sub">有新的正式版脱敏诊断日志上传后会实时公示在这里。</div></div>`;
     return;
+  }
+
+  if (activeTab === "logs") {
+    setGuardMood("working", "Bako-chan · 值守中", "<strong>透明执勤中：</strong>正在协助逐条归类真机脱敏日志，点击任意卡片即可核验服务端原样 JSON。");
   }
 
   el.innerHTML = list.map(i => {
     const sevKey = safeSev(i.severity);
     const stKey = safeSt(i.status);
     const verHtml = i.fixed_version ? `<span class="badge ver-badge">修复版本 ${esc(i.fixed_version)}</span>` : "";
-    const catLabel = CAT_LABELS[i.category] || i.category || "运行时";
+    const catLabel = safeCat(i.category, "运行时");
     const topDevs = (i.devices || []).slice(0, 3);
     const extraDevCount = Math.max(0, (i.device_count || 0) - topDevs.length);
     const devChips = topDevs.map(d => `<span class="dev-chip">${esc(d.name)} ×${esc(d.count)}</span>`).join("")
@@ -1619,15 +1846,16 @@ function renderWishes() {
   const el = document.getElementById("wishes-list");
   if (!list.length) {
     el.innerHTML = `<div class="empty">
+      <img class="empty-sprite" src="/assets/bako-chan/happy.webp" alt="" onerror="this.style.display='none'" />
       <div class="empty-title">许愿墙已就绪，等待首批社区愿望</div>
-      <div class="empty-sub">打开真机 Bako App →「设置 → 反馈与许愿」即可提交想法；筛选审核后会在此公开进度并同步至你的 App。</div>
+      <div class="empty-sub">打开真机 Bako App →「设置 → 许愿墙」即可提交想法；筛选审核后会在此公开进度并精准同步至你的 App。</div>
     </div>`;
     return;
   }
   el.innerHTML = list.map(w => {
     const stKey = safeSt(w.status);
     const verHtml = w.fixed_version ? `<span class="badge ver-badge">目标版本 ${esc(w.fixed_version)}</span>` : "";
-    const catLabel = CAT_LABELS[w.category] || w.category || "功能建议";
+    const catLabel = safeCat(w.category, "功能建议");
     const replyHtml = w.reply ? `<div class="reply">
       <div class="reply-head">
         <span class="reply-lbl">开发者回应</span>
@@ -1690,6 +1918,14 @@ document.addEventListener("click", e => {
     }
     return;
   }
+  const qstBtn = e.target.closest("[data-qst]");
+  if (qstBtn) {
+    stFilter = qstBtn.dataset.qst;
+    document.getElementById("st-select").value = stFilter;
+    syncQuickPills();
+    if (DATA) renderLogs();
+    return;
+  }
   const tabBtn = e.target.closest("[data-tab]");
   if (tabBtn) {
     activeTab = tabBtn.dataset.tab;
@@ -1701,17 +1937,40 @@ document.addEventListener("click", e => {
     document.getElementById("logs-panel").classList.toggle("hidden", activeTab !== "logs");
     document.getElementById("wishes-panel").classList.toggle("hidden", activeTab !== "wishes");
     document.getElementById("logs-controls").classList.toggle("hidden", activeTab !== "logs");
+    if (activeTab === "wishes") {
+      setGuardMood("happy", "Bako-chan · 收集愿望中", "<strong>欢迎在 App 内许愿：</strong>每条愿望经评估后都会通过私有回执把进度同步回你的手机。");
+    } else if (DATA) {
+      renderLogs();
+    }
+  }
+});
+
+document.addEventListener("keydown", e => {
+  const input = document.getElementById("search-input");
+  if (!input || activeTab !== "logs") return;
+  if ((e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")) {
+    e.preventDefault();
+    input.focus();
+    input.select();
+  } else if (e.key === "Escape" && document.activeElement === input) {
+    if (searchQuery) {
+      searchQuery = "";
+      input.value = "";
+      if (DATA) renderLogs();
+    }
+    input.blur();
   }
 });
 
 document.getElementById("sev-select").addEventListener("change", e => { sevFilter = e.target.value; if (DATA) renderLogs(); });
-document.getElementById("st-select").addEventListener("change", e => { stFilter = e.target.value; if (DATA) renderLogs(); });
+document.getElementById("st-select").addEventListener("change", e => { stFilter = e.target.value; syncQuickPills(); if (DATA) renderLogs(); });
 document.getElementById("search-input").addEventListener("input", e => { searchQuery = e.target.value; if (DATA) renderLogs(); });
 document.getElementById("reset-filters").addEventListener("click", () => {
   sevFilter = "all"; stFilter = "all"; searchQuery = "";
   document.getElementById("sev-select").value = "all";
   document.getElementById("st-select").value = "all";
   document.getElementById("search-input").value = "";
+  syncQuickPills();
   if (DATA) renderLogs();
 });
 
@@ -1763,23 +2022,57 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # Strictly zero raw-IP stdout/stderr access logging.
         pass
 
-    def _send_bytes(self, code, content_type, body_bytes):
+    def _send_bytes(self, code, content_type, body_bytes, cors_public=False, head_only=False):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body_bytes)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
+        if cors_public:
+            self.send_header("Vary", "Origin")
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin in ("https://bako.run", "https://www.bako.run"):
+                self.send_header("Access-Control-Allow-Origin", origin)
         if content_type.startswith("text/html"):
             self.send_header(
                 "Content-Security-Policy",
                 "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none';",
             )
         self.end_headers()
-        self.wfile.write(body_bytes)
+        if not head_only:
+            self.wfile.write(body_bytes)
 
-    def _send_json(self, code, payload):
-        self._send_bytes(code, "application/json; charset=utf-8", json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    def _send_json(self, code, payload, cors_public=False, head_only=False):
+        self._send_bytes(
+            code,
+            "application/json; charset=utf-8",
+            json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            cors_public=cors_public,
+            head_only=head_only,
+        )
+
+    def _health_payload(self):
+        log_bytes = dir_size_bytes(DATA_DIR, skip_dirs=("_meta", "_debug_quarantine"))
+        return {
+            "ok": True,
+            "service": "bako-diagnostics-hub",
+            "log_disk_mb": round(log_bytes / (1024 * 1024), 2),
+            "log_quota_mb": MAX_LOG_DISK_BYTES // (1024 * 1024),
+        }
+
+    def do_HEAD(self):
+        path = self.path.split("?", 1)[0].rstrip("/") or "/"
+        if path == "/":
+            self._send_bytes(200, "text/html; charset=utf-8", PUBLIC_HTML.encode("utf-8"), head_only=True)
+            return
+        if path in ("/health", "/v1/diagnostics/health", "/v1/bako/diagnostics/health"):
+            self._send_json(200, self._health_payload(), head_only=True)
+            return
+        if path == "/v1/public":
+            self._send_json(200, get_cached_public_payload(), cors_public=True, head_only=True)
+            return
+        self._send_bytes(404, "application/json; charset=utf-8", b'{"ok":false}', head_only=True)
 
     def _read_json(self, max_bytes):
         try:
@@ -1815,19 +2108,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_bytes(200, "text/html; charset=utf-8", PUBLIC_HTML.encode("utf-8"))
             return
         if path in ("/health", "/v1/diagnostics/health", "/v1/bako/diagnostics/health"):
-            log_bytes = dir_size_bytes(DATA_DIR, skip_dirs=("_meta", "_debug_quarantine"))
-            self._send_json(200, {
-                "ok": True,
-                "service": "bako-diagnostics-hub",
-                "log_disk_mb": round(log_bytes / (1024 * 1024), 2),
-                "log_quota_mb": MAX_LOG_DISK_BYTES // (1024 * 1024),
-            })
+            self._send_json(200, self._health_payload())
             return
         if path == "/v1/public":
             if not check_rate_limit(self, "public", 60, 60):
-                self._send_json(429, {"ok": False, "error": "rate_limited"})
+                self._send_json(429, {"ok": False, "error": "rate_limited"}, cors_public=True)
                 return
-            self._send_json(200, get_cached_public_payload())
+            self._send_json(200, get_cached_public_payload(), cors_public=True)
             return
         if path == "/v1/admin/pending":
             if not self._require_admin():

@@ -1,0 +1,1362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)" />
+<meta name="description" content="Bako — 八种 AI 模态，装进一台手机。100% 端侧本地运行的 Agent-First 多模态 AI 工作台，原生支持高通 Hexagon NPU、MCP 服务端、零配置互联与官方伙伴 Bako 酱。" />
+<link rel="icon" type="image/svg+xml" href="/assets/logo-mark.svg" />
+<title>Bako — 八种 AI 模态，装进一台手机</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body, h1, h2, h3, h4, p, ul, ol, pre, figure { margin: 0; }
+  button, input, select { font: inherit; color: inherit; }
+  img { display: block; max-width: 100%; height: auto; }
+
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9;
+    --bg-grid: rgba(15, 23, 42, 0.045);
+    --bg-glow: radial-gradient(60% 42% at 50% 0%, rgba(46, 100, 220, 0.09) 0%, rgba(46, 100, 220, 0) 70%);
+    --surface: #ffffff;
+    --surface-2: #f1f3f7;
+    --surface-glass: rgba(255, 255, 255, 0.72);
+    --nav-bg: rgba(246, 247, 249, 0.78);
+    --nav-bg-solid: rgba(246, 247, 249, 0.97);
+    --ink: #111318;
+    --muted: #4b5260;
+    --dim: #646c7a;
+    --line: rgba(15, 23, 42, 0.085);
+    --line-strong: rgba(15, 23, 42, 0.16);
+    --accent: #2e64dc;
+    --accent-hover: #2152c4;
+    --accent-soft: rgba(46, 100, 220, 0.10);
+    --accent-border: rgba(46, 100, 220, 0.24);
+    --success: #1b7f4b;
+    --success-dot: #22a06b;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.04);
+    --shadow-lg: 0 2px 6px rgba(15, 23, 42, 0.05), 0 24px 60px rgba(15, 23, 42, 0.09);
+    --code-bg: #11141c;
+    --code-ink: #e5e9f2;
+    --code-dim: #7f8a9f;
+    --code-key: #7db4ff;
+    --code-str: #7ee2b8;
+    --code-num: #f4c97a;
+    --radius-xl: 26px;
+    --radius-lg: 20px;
+    --radius-md: 14px;
+    --radius-sm: 10px;
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    accent-color: var(--accent);
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #08090c;
+    --bg-grid: rgba(255, 255, 255, 0.045);
+    --bg-glow: radial-gradient(62% 42% at 50% 0%, rgba(72, 128, 245, 0.16) 0%, rgba(72, 128, 245, 0) 70%);
+    --surface: #111319;
+    --surface-2: #181b23;
+    --surface-glass: rgba(20, 23, 31, 0.72);
+    --nav-bg: rgba(8, 9, 12, 0.76);
+    --nav-bg-solid: rgba(12, 14, 19, 0.97);
+    --ink: #f3f5f9;
+    --muted: #a2aab8;
+    --dim: #8992a3;
+    --line: rgba(255, 255, 255, 0.09);
+    --line-strong: rgba(255, 255, 255, 0.18);
+    --accent: #5c94ff;
+    --accent-hover: #79a8ff;
+    --accent-soft: rgba(92, 148, 255, 0.14);
+    --accent-border: rgba(92, 148, 255, 0.30);
+    --success: #5cd697;
+    --success-dot: #34c759;
+    --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 10px 28px rgba(0, 0, 0, 0.40);
+    --shadow-lg: 0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 28px 70px rgba(0, 0, 0, 0.58);
+    --code-bg: #0d1016;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #08090c;
+      --bg-grid: rgba(255, 255, 255, 0.045);
+      --bg-glow: radial-gradient(62% 42% at 50% 0%, rgba(72, 128, 245, 0.16) 0%, rgba(72, 128, 245, 0) 70%);
+      --surface: #111319;
+      --surface-2: #181b23;
+      --surface-glass: rgba(20, 23, 31, 0.72);
+      --nav-bg: rgba(8, 9, 12, 0.76);
+      --nav-bg-solid: rgba(12, 14, 19, 0.97);
+      --ink: #f3f5f9;
+      --muted: #a2aab8;
+      --dim: #8992a3;
+      --line: rgba(255, 255, 255, 0.09);
+      --line-strong: rgba(255, 255, 255, 0.18);
+      --accent: #5c94ff;
+      --accent-hover: #79a8ff;
+      --accent-soft: rgba(92, 148, 255, 0.14);
+      --accent-border: rgba(92, 148, 255, 0.30);
+      --success: #5cd697;
+      --success-dot: #34c759;
+      --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 10px 28px rgba(0, 0, 0, 0.40);
+      --shadow-lg: 0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 28px 70px rgba(0, 0, 0, 0.58);
+      --code-bg: #0d1016;
+    }
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bg);
+    background-image: var(--bg-glow), radial-gradient(var(--bg-grid) 1px, transparent 1px);
+    background-size: 100% 720px, 24px 24px;
+    background-repeat: no-repeat, repeat;
+    color: var(--ink);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow-x: clip;
+  }
+
+  a { color: inherit; text-decoration: none; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+  /* Sticky Glass Navigation */
+  .nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: var(--nav-bg);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 1px solid var(--line);
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .nav { background: var(--nav-bg-solid); }
+  }
+  .nav-inner {
+    max-width: 1140px;
+    margin-inline: auto;
+    padding: 0.6rem calc(1.25rem + env(safe-area-inset-right, 0px)) 0.6rem calc(1.25rem + env(safe-area-inset-left, 0px));
+    min-block-size: 3.6rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-weight: 700;
+    font-size: 1rem;
+    letter-spacing: -0.02em;
+  }
+  .brand img {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 1.4rem;
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+  .nav-links a { font-weight: 500; transition: color 0.15s ease; }
+  .nav-links a:hover { color: var(--ink); }
+
+  .nav-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .icon-btn {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--muted);
+    min-block-size: 2rem;
+    padding: 0.25rem 0.65rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    transition: border-color 0.15s ease, color 0.15s ease;
+  }
+  .icon-btn:hover { border-color: var(--line-strong); color: var(--ink); }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-block-size: 2.75rem;
+    padding: 0.65rem 1.25rem;
+    border-radius: 999px;
+    font-size: 0.92rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: transform 0.16s ease, background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+  .btn-sm { min-block-size: 2rem; padding: 0.3rem 0.85rem; font-size: 0.8rem; }
+  .btn-primary {
+    background: var(--accent);
+    color: #ffffff;
+    box-shadow: 0 2px 12px rgba(46, 100, 220, 0.28);
+  }
+  .btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
+  .btn-secondary {
+    background: var(--surface);
+    color: var(--ink);
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow-sm);
+  }
+  .btn-secondary:hover { border-color: var(--accent-border); background: var(--surface-2); transform: translateY(-1px); }
+  .btn-ghost {
+    background: transparent;
+    color: var(--muted);
+    padding-inline: 0.85rem;
+  }
+  .btn-ghost:hover { color: var(--ink); background: var(--surface-2); }
+
+  /* Sections */
+  .wrap {
+    max-width: 1140px;
+    margin-inline: auto;
+    padding-inline: calc(1.25rem + env(safe-area-inset-left, 0px)) calc(1.25rem + env(safe-area-inset-right, 0px));
+  }
+  section { padding-block: 4.5rem; }
+  .section-head {
+    max-width: 44rem;
+    margin-bottom: 2.25rem;
+  }
+  .kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.75rem;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.65rem;
+    font-family: var(--font-mono);
+  }
+  .section-title {
+    font-size: clamp(1.65rem, 1.15rem + 1.8vw, 2.5rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.18;
+    text-wrap: balance;
+    margin-bottom: 0.75rem;
+  }
+  .section-lead {
+    font-size: 1rem;
+    color: var(--muted);
+    text-wrap: pretty;
+    max-width: 60ch;
+  }
+
+  /* Hero */
+  .hero {
+    padding-block: 4rem 3.5rem;
+  }
+  .hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: 3rem;
+    align-items: center;
+  }
+  .release-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.3rem 0.85rem 0.3rem 0.6rem;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-sm);
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-bottom: 1.35rem;
+  }
+  .release-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--success-dot);
+    flex-shrink: 0;
+  }
+  .release-pill strong { color: var(--ink); font-weight: 650; }
+  .hero h1 {
+    font-size: clamp(2.15rem, 1.25rem + 3vw, 3.5rem);
+    font-weight: 750;
+    letter-spacing: -0.035em;
+    line-height: 1.12;
+    text-wrap: balance;
+    margin-bottom: 1.15rem;
+  }
+  .hero h1 .accent-word { color: var(--accent); }
+  .hero-desc {
+    font-size: 1.06rem;
+    color: var(--muted);
+    max-width: 52ch;
+    text-wrap: pretty;
+    margin-bottom: 1.85rem;
+    line-height: 1.68;
+  }
+  .hero-cta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: center;
+    margin-bottom: 2.2rem;
+  }
+
+  .spec-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--line);
+  }
+  .spec-val {
+    font-size: 1.05rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  .spec-lbl {
+    font-size: 0.75rem;
+    color: var(--dim);
+    margin-top: 0.15rem;
+  }
+
+  /* Hero Interactive Product + Bako-chan Stage */
+  .stage {
+    position: relative;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-xl);
+    padding: 1.5rem 1.5rem 1.25rem;
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+  }
+  .stage::before {
+    content: "";
+    position: absolute;
+    inset: -30% -10% auto;
+    height: 260px;
+    background: radial-gradient(closest-side, rgba(72, 128, 245, 0.13), transparent 72%);
+    pointer-events: none;
+  }
+  .stage-main {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(150px, 0.68fr);
+    gap: 1.1rem;
+    align-items: end;
+  }
+  .phone-frame {
+    position: relative;
+    background: #0d0f14;
+    border-radius: 26px;
+    padding: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.24);
+  }
+  .phone-screen {
+    border-radius: 20px;
+    overflow: hidden;
+    background: #0f1115;
+    aspect-ratio: 9 / 19.2;
+  }
+  .phone-screen img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top center;
+    transition: opacity 0.22s ease;
+  }
+
+  .mascot-column {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 0.65rem;
+  }
+  .mascot-bubble {
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 0.55rem 0.8rem;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    color: var(--ink);
+    width: 100%;
+    text-align: left;
+    box-shadow: var(--shadow-sm);
+  }
+  .mascot-bubble-tag {
+    display: block;
+    font-size: 0.68rem;
+    font-weight: 650;
+    color: var(--accent);
+    margin-bottom: 0.15rem;
+    font-family: var(--font-mono);
+  }
+  .mascot-art-wrap {
+    position: relative;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+    min-block-size: 240px;
+  }
+  .mascot-art-wrap::after {
+    content: "";
+    position: absolute;
+    bottom: 6px;
+    width: 72%;
+    height: 18px;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(46, 100, 220, 0.22), transparent);
+    filter: blur(4px);
+    z-index: 0;
+  }
+  .mascot-art {
+    position: relative;
+    z-index: 1;
+    max-height: 280px;
+    width: auto;
+    filter: drop-shadow(0 12px 22px rgba(15, 23, 42, 0.16));
+    transition: transform 0.25s ease;
+  }
+  .mascot-art:hover { transform: translateY(-3px); }
+
+  .stage-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 1.1rem;
+    padding-top: 0.95rem;
+    border-top: 1px solid var(--line);
+  }
+  .stage-tab {
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--muted);
+    padding: 0.32rem 0.72rem;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 550;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .stage-tab:hover { color: var(--ink); border-color: var(--line-strong); }
+  .stage-tab.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
+    font-weight: 650;
+  }
+
+  /* Bento Grid for 8 Modalities */
+  .bento {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 1rem;
+  }
+  .tile {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    padding: 1.45rem 1.5rem;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.85rem;
+    transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+    position: relative;
+    overflow: hidden;
+  }
+  .tile:hover {
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow-lg);
+    transform: translateY(-2px);
+  }
+  .span-7 { grid-column: span 7; }
+  .span-5 { grid-column: span 5; }
+  .span-6 { grid-column: span 6; }
+  .span-4 { grid-column: span 4; }
+  .span-3 { grid-column: span 3; }
+
+  .tile-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .tile-tag {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+  }
+  .tile-meta {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--dim);
+  }
+  .tile h3 {
+    font-size: 1.15rem;
+    font-weight: 680;
+    letter-spacing: -0.02em;
+    margin-bottom: 0.35rem;
+  }
+  .tile p {
+    font-size: 0.9rem;
+    color: var(--muted);
+    line-height: 1.62;
+    text-wrap: pretty;
+  }
+  .tile-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 0.25rem;
+  }
+  .mini-chip {
+    font-size: 0.74rem;
+    color: var(--muted);
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    padding: 0.18rem 0.55rem;
+    border-radius: 7px;
+    font-family: var(--font-mono);
+  }
+  .tile-media {
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    max-height: 190px;
+  }
+  .tile-media img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* Architecture & Interactive Code Proof */
+  .arch-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+    gap: 2rem;
+    align-items: start;
+  }
+  .arch-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+  .arch-item {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    padding: 1.15rem 1.25rem;
+    box-shadow: var(--shadow-sm);
+  }
+  .arch-item h3 {
+    font-size: 0.98rem;
+    font-weight: 650;
+    margin-bottom: 0.3rem;
+    letter-spacing: -0.015em;
+  }
+  .arch-item p {
+    font-size: 0.87rem;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+
+  .code-card {
+    background: var(--code-bg);
+    color: var(--code-ink);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    box-shadow: var(--shadow-lg);
+  }
+  .code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.02);
+    flex-wrap: wrap;
+  }
+  .code-tabs {
+    display: flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+  }
+  .code-tab {
+    border: 0;
+    background: transparent;
+    color: var(--code-dim);
+    padding: 0.3rem 0.68rem;
+    border-radius: 8px;
+    font-size: 0.76rem;
+    font-family: var(--font-mono);
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease;
+  }
+  .code-tab.active {
+    background: rgba(92, 148, 255, 0.16);
+    color: #ffffff;
+  }
+  .code-copy {
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.04);
+    color: #c5cede;
+    padding: 0.25rem 0.65rem;
+    border-radius: 7px;
+    font-size: 0.74rem;
+    cursor: pointer;
+  }
+  .code-copy:hover { border-color: rgba(255, 255, 255, 0.28); color: #ffffff; }
+  .code-body {
+    padding: 1.2rem 1.25rem;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 0.81rem;
+    line-height: 1.65;
+    white-space: pre;
+    color: var(--code-ink);
+  }
+  .ck { color: var(--code-key); }
+  .cs { color: var(--code-str); }
+  .cn { color: var(--code-num); }
+  .cc { color: var(--code-dim); }
+
+  /* Meet Bako-chan Showcase (Pure Visual + Interactive Sprites) */
+  .bako-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-xl);
+    padding: 2.25rem;
+    box-shadow: var(--shadow-lg);
+    display: grid;
+    grid-template-columns: minmax(220px, 0.75fr) minmax(0, 1.25fr);
+    gap: 2.5rem;
+    align-items: center;
+    position: relative;
+    overflow: hidden;
+  }
+  .bako-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 44%;
+    background: radial-gradient(circle at 42% 52%, rgba(72, 128, 245, 0.12), transparent 68%);
+    pointer-events: none;
+  }
+  .bako-portrait-box {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 1.25rem 1rem 0.5rem;
+    border-radius: var(--radius-lg);
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+  }
+  .bako-portrait-box img {
+    max-height: 360px;
+    width: auto;
+    filter: drop-shadow(0 16px 28px rgba(15, 23, 42, 0.16));
+  }
+  .bako-caption {
+    margin-top: 0.75rem;
+    font-size: 0.76rem;
+    color: var(--dim);
+    font-family: var(--font-mono);
+  }
+
+  .sprite-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.65rem;
+    margin-top: 1.45rem;
+  }
+  .sprite-btn {
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    border-radius: var(--radius-md);
+    padding: 0.65rem 0.4rem 0.55rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35rem;
+    cursor: pointer;
+    transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+  }
+  .sprite-btn:hover { transform: translateY(-2px); border-color: var(--line-strong); }
+  .sprite-btn.active {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+  }
+  .sprite-btn img {
+    width: 58px;
+    height: 58px;
+    object-fit: contain;
+  }
+  .sprite-btn span {
+    font-size: 0.72rem;
+    color: var(--muted);
+    font-weight: 550;
+  }
+  .sprite-btn.active span { color: var(--accent); font-weight: 650; }
+  .sprite-status {
+    margin-top: 0.9rem;
+    padding: 0.7rem 1rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    border-inline-start: 2.5px solid var(--accent);
+    font-size: 0.86rem;
+    color: var(--ink);
+  }
+
+  /* Live Transparency Bridge to logs.bako.run */
+  .trust-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-xl);
+    padding: 2.2rem 2.25rem;
+    box-shadow: var(--shadow-sm);
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    gap: 2rem;
+    align-items: center;
+  }
+  .trust-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.8rem;
+  }
+  .tm-box {
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    padding: 1rem 1.1rem;
+  }
+  .tm-num {
+    font-size: 1.6rem;
+    font-weight: 720;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+  }
+  .tm-lbl {
+    font-size: 0.76rem;
+    color: var(--dim);
+    margin-top: 0.25rem;
+  }
+
+  /* Footer */
+  footer {
+    border-top: 1px solid var(--line);
+    padding-block: 2.5rem calc(2.75rem + env(safe-area-inset-bottom, 0px));
+    color: var(--dim);
+    font-size: 0.83rem;
+  }
+  .foot-inner {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem 2rem;
+  }
+  .foot-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.2rem;
+  }
+  .foot-links a:hover { color: var(--ink); }
+
+  /* Responsive */
+  @media (max-width: 960px) {
+    .hero-grid, .arch-grid, .bako-card, .trust-card { grid-template-columns: 1fr; }
+    .nav-links { display: none; }
+    .span-7, .span-5, .span-6, .span-4, .span-3 { grid-column: span 12; }
+    .sprite-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 600px) {
+    section { padding-block: 3rem; }
+    .hero { padding-block: 2.4rem 2.2rem; }
+    .stage-main { grid-template-columns: 1fr; }
+    .mascot-art-wrap { min-block-size: 180px; }
+    .mascot-art { max-height: 200px; }
+    .spec-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bako-card, .trust-card { padding: 1.4rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
+  }
+  @media (forced-colors: active) {
+    .tile, .stage, .bako-card, .trust-card, .arch-item { border: 1px solid CanvasText; }
+  }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top">
+      <img src="/assets/logo-mark.svg" alt="Bako" width="26" height="26" />
+      <span>Bako</span>
+    </a>
+    <nav class="nav-links" aria-label="Primary Navigation">
+      <a href="#modalities" data-i18n="nav_modalities">八大模态</a>
+      <a href="#architecture" data-i18n="nav_arch">NPU &amp; MCP</a>
+      <a href="#bako-chan" data-i18n="nav_bako">Bako 酱</a>
+      <a href="#transparency" data-i18n="nav_trust">隐私与透明</a>
+      <a href="https://logs.bako.run" data-i18n="nav_logs">公开日志与许愿墙</a>
+    </nav>
+    <div class="nav-actions">
+      <button type="button" class="icon-btn" id="lang-toggle" aria-label="切换语言">EN</button>
+      <button type="button" class="icon-btn" id="theme-toggle" aria-label="切换深浅色主题">自动</button>
+      <a class="btn btn-primary btn-sm" href="https://github.com/Tiggy-Chan/bako/releases/latest" target="_blank" rel="noopener" data-i18n="nav_dl">下载 APK</a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <!-- Hero -->
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <a class="release-pill" href="https://github.com/Tiggy-Chan/bako/releases/latest" target="_blank" rel="noopener">
+          <span class="release-dot" aria-hidden="true"></span>
+          <strong>v0.2.8</strong>
+          <span data-i18n="hero_pill">全模态 Hexagon NPU · Agent-First · 100% 端侧本地</span>
+        </a>
+        <h1>
+          <span data-i18n="hero_h1_a">八种 AI 模态，</span><br />
+          <span class="accent-word" data-i18n="hero_h1_b">装进一台手机。</span>
+        </h1>
+        <p class="hero-desc" data-i18n="hero_desc">
+          Bako 是运行在 Android 端侧的 Agent-First 全模态本地 AI 工作台。对话、决策、图像与精修、音乐、视频、语音合成、语音转写、文档 OCR 以及官方伙伴 Bako 酱，全部直接在你的手机芯片上离线运行——无需云端账号，不设人为软件上限。
+        </p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="https://github.com/Tiggy-Chan/bako/releases/latest" target="_blank" rel="noopener" data-i18n="cta_download">下载 Android APK</a>
+          <a class="btn btn-secondary" href="https://logs.bako.run" data-i18n="cta_logs">公开日志与许愿墙</a>
+          <a class="btn btn-ghost" href="https://github.com/Tiggy-Chan/bako" target="_blank" rel="noopener">GitHub ↗</a>
+        </div>
+        <div class="spec-strip">
+          <div><div class="spec-val">100%</div><div class="spec-lbl" data-i18n="spec_offline">离线本地推理</div></div>
+          <div><div class="spec-val" data-i18n="spec_mod_val">8 模态</div><div class="spec-lbl" data-i18n="spec_mod">原生统一工作台</div></div>
+          <div><div class="spec-val">HTP NPU</div><div class="spec-lbl" data-i18n="spec_npu">高通全模态加速</div></div>
+          <div><div class="spec-val">16 KB</div><div class="spec-lbl" data-i18n="spec_jni">页对齐纯 JNI 隔离</div></div>
+        </div>
+      </div>
+
+      <!-- Right Interactive Product + Bako-chan Stage -->
+      <div class="stage">
+        <div class="stage-main">
+          <div class="phone-frame">
+            <div class="phone-screen">
+              <img id="stage-screen" src="/assets/showcase/ui-agent-workbench-zh.png" alt="Bako 手机端真实运行界面" />
+            </div>
+          </div>
+          <div class="mascot-column">
+            <div class="mascot-bubble">
+              <span class="mascot-bubble-tag" id="hero-bako-tag">Bako-chan · 待机中</span>
+              <span id="hero-bako-msg">所有模型都在这台手机里离线运行，随时可以开飞行模式。</span>
+            </div>
+            <div class="mascot-art-wrap">
+              <img class="mascot-art" src="/assets/bako-chan/portrait.webp" alt="Bako 酱官方立绘" />
+            </div>
+          </div>
+        </div>
+        <div class="stage-tabs" role="tablist" aria-label="真机实拍界面切换">
+          <button type="button" class="stage-tab active" data-screen="agent" data-i18n="tab_agent">Agent 工作台</button>
+          <button type="button" class="stage-tab" data-screen="companion" data-i18n="tab_bako">Bako 空间</button>
+          <button type="button" class="stage-tab" data-screen="mcp" data-i18n="tab_mcp">本机 API &amp; MCP</button>
+          <button type="button" class="stage-tab" data-screen="peer" data-i18n="tab_peer">零配置互联</button>
+          <button type="button" class="stage-tab" data-screen="music" data-i18n="tab_music">音乐与乐谱</button>
+          <button type="button" class="stage-tab" data-screen="decision" data-i18n="tab_decision">校准决策</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8 Modalities Bento Grid -->
+  <section id="modalities">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="kicker">EIGHT LOCAL MODALITIES</div>
+        <h2 class="section-title" data-i18n="mod_title">一个安静的盒子，完整驾驭八种端侧 AI 能力</h2>
+        <p class="section-lead" data-i18n="mod_lead">不阉割能力、不强加保守的软件硬上限——把真正的性能边界交给底层模型、推理引擎与手机芯片。</p>
+      </div>
+
+      <div class="bento">
+        <article class="tile span-7">
+          <div>
+            <div class="tile-top">
+              <span class="tile-tag" data-i18n="m1_tag">对话 · AGENT · 语音通话</span>
+              <span class="tile-meta">llama.cpp · MNN · KleidiAI</span>
+            </div>
+            <h3 data-i18n="m1_title">Agent-First 对话与零 PRoot 代码工作台</h3>
+            <p data-i18n="m1_desc">默认直入 Agent 编排模式，自主调度本机生图/超分/抠图/音频/视频、沙盒工作区代码编辑、离线 HTML/SVG 原生渲染预览、本地 RAG 知识库与 Silero VAD + Smart-Turn 离线语音通话；同时支持外接云端 API 并在离线时一键切回本地模型。</p>
+          </div>
+          <div class="tile-chips">
+            <span class="mini-chip">Nanbeige4.3-3B HTP</span>
+            <span class="mini-chip">Qwen4-35B-A3B 1M</span>
+            <span class="mini-chip">LFM3-Audio S2S</span>
+            <span class="mini-chip" data-i18n="chip_gguf">任意 GGUF + mmproj</span>
+          </div>
+        </article>
+
+        <article class="tile span-5">
+          <div>
+            <div class="tile-top">
+              <span class="tile-tag" data-i18n="m2_tag">图像 · 超分 · 抠图</span>
+              <span class="tile-meta">stable-diffusion.cpp · ONNX</span>
+            </div>
+            <h3 data-i18n="m2_title">文生图、局部重绘与 4× 精修</h3>
+            <p data-i18n="m2_desc">原生支持 Qwen-Image 2.1、FLUX、SDXL 与 Real-ESRGAN 4× 超分及 BiRefNet 发丝级透明抠图，对话中生成的图像自动同步至媒体目录并支持跨轮次继续精修。</p>
+          </div>
+          <div class="tile-media">
+            <img src="/assets/showcase/output-qwen-image.jpg" alt="Bako 手机端本地 Qwen-Image 2.1 实机直出画作" loading="lazy" />
+          </div>
+        </article>
+
+        <article class="tile span-5">
+          <div>
+            <div class="tile-top">
+              <span class="tile-tag" data-i18n="m3_tag">视频生成</span>
+              <span class="tile-meta">OpenCL · Hexagon HTP0</span>
+            </div>
+            <h3 data-i18n="m3_title">手机端 Wan2.2-5B 与音画同步生成</h3>
+            <p data-i18n="m3_desc">全架构 <code>--mmap</code> 与磁盘流式加载自适应 12/16 GB 内存，支持文生视频、首帧/参考图生视频与原生 MediaCodec 导出 H.264/AAC MP4。</p>
+          </div>
+          <div class="tile-chips">
+            <span class="mini-chip">Wan2.2-TI2V-5B</span>
+            <span class="mini-chip">MiniMax-H3 AV</span>
+            <span class="mini-chip">Wan2.1-1.3B</span>
+          </div>
+        </article>
+
+        <article class="tile span-7">
+          <div>
+            <div class="tile-top">
+              <span class="tile-tag" data-i18n="m4_tag">音乐创作 · 乐谱 · MIDI</span>
+              <span class="tile-meta">audio.cpp · 48 kHz Stereo</span>
+            </div>
+            <h3 data-i18n="m4_title">全曲人声/纯音乐合成，不设人为时长上限</h3>
+            <p data-i18n="m4_desc">内置 YuE2-3B 与可下载 ACE-Step 1.5、HeartMuLa 3B、Stable Audio 3；解除保守的 60 秒软件截断，按真实模型与硬件能力自由创作长曲，同步输出可读 ABC 乐谱与标准 MIDI（.mid）供 DAW 二次编曲。</p>
+          </div>
+          <div class="tile-chips">
+            <span class="mini-chip">YuE2-3B</span>
+            <span class="mini-chip" data-i18n="chip_uncapped">无软件时长上限</span>
+            <span class="mini-chip" data-i18n="chip_midi">.abc &amp; .mid 导出</span>
+            <span class="mini-chip">Vulkan GPU</span>
+          </div>
+        </article>
+
+        <article class="tile span-3">
+          <div>
+            <div class="tile-top"><span class="tile-tag" data-i18n="m5_tag">语音 TTS</span></div>
+            <h3 data-i18n="m5_title">热驻留流式播报</h3>
+            <p data-i18n="m5_desc">Ming-3.0-tts 与 MOSS-TTS-Nano 实时 PCM 流式开口，零样本声音克隆与自然语言捏音色。</p>
+          </div>
+        </article>
+
+        <article class="tile span-3">
+          <div>
+            <div class="tile-top"><span class="tile-tag" data-i18n="m6_tag">转写 ASR</span></div>
+            <h3 data-i18n="m6_title">录音与字幕提取</h3>
+            <p data-i18n="m6_desc">SenseVoice / Qwen3-ASR 离线转写、说话人分离与 SRT 字幕生成，一键交本地模型整理纪要。</p>
+          </div>
+        </article>
+
+        <article class="tile span-3">
+          <div>
+            <div class="tile-top"><span class="tile-tag" data-i18n="m7_tag">扫描 OCR</span></div>
+            <h3 data-i18n="m7_title">表格与公式解析</h3>
+            <p data-i18n="m7_desc">PaddleOCR-VL 1.5 端侧 HTP 实机 77.8 tok/s，将拍照与 PDF 直接转为干净 Markdown 与 LaTeX。</p>
+          </div>
+        </article>
+
+        <article class="tile span-3">
+          <div>
+            <div class="tile-top"><span class="tile-tag" data-i18n="m8_tag">校准决策</span></div>
+            <h3 data-i18n="m8_title">单次前向概率</h3>
+            <p data-i18n="m8_desc">Elephant-1 9B 与 OneJev 1.6 块双向注意力模型，单次推理给出校准概率分布与置信度。</p>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Architecture, Hexagon NPU & Local MCP -->
+  <section id="architecture">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="kicker">ARCHITECTURE &amp; OPEN PROTOCOL</div>
+        <h2 class="section-title" data-i18n="arch_title">把你的手机变成局域网内的开源 AI 算力节点</h2>
+        <p class="section-lead" data-i18n="arch_lead">原生高通 Hexagon HTP NPU、独立 :engine 隔离进程、标准 Streamable HTTP MCP 与零配置手机算力互联，为开发者而构建。</p>
+      </div>
+
+      <div class="arch-grid">
+        <div class="arch-list">
+          <div class="arch-item">
+            <h3 data-i18n="a1_t">全模态高通 Hexagon HTP NPU 加速</h3>
+            <p data-i18n="a1_d">将对话、文档 OCR、视频 DiT 与生图卸载至独立 cDSP，不抢占系统渲染 GPU，持久低功耗不掉帧；同时完整适配 Mali / XRing OpenCL 与 CPU 自动回退。</p>
+          </div>
+          <div class="arch-item">
+            <h3 data-i18n="a2_t">零配置手机互联（mDNS / NFC 碰一碰 / QR）</h3>
+            <p data-i18n="a2_d">另一台零模型手机无需手输 IP 与密钥，靠近碰一碰或扫码即可通过可撤销对端 Token 直接调用主力机全部 8 种本地模态。</p>
+          </div>
+          <div class="arch-item">
+            <h3 data-i18n="a3_t">27/27 Z3 形式化不变量证明 &amp; 16KB 纯 JNI</h3>
+            <p data-i18n="a3_d">零 shell 子进程调用，全部原生引擎 16 KB ELF 页对齐运行于私有 :engine 进程；核心热路径附带 Z3 SMT 形式化证明与属性测试护航。</p>
+          </div>
+        </div>
+
+        <div class="code-card">
+          <div class="code-head">
+            <div class="code-tabs" role="tablist">
+              <button type="button" class="code-tab active" data-code="mcp">POST /mcp</button>
+              <button type="button" class="code-tab" data-code="openai">OpenAI /v1</button>
+              <button type="button" class="code-tab" data-code="anthropic">Anthropic SSE</button>
+            </div>
+            <button type="button" class="code-copy" id="code-copy-btn">复制代码</button>
+          </div>
+          <pre class="code-body" id="code-display"></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Meet Bako-chan -->
+  <section id="bako-chan">
+    <div class="wrap">
+      <div class="bako-card">
+        <div class="bako-portrait-box">
+          <img src="/assets/bako-chan/portrait.webp" alt="Bako 酱官方全身立绘" loading="lazy" />
+          <div class="bako-caption">Bako-chan · Official Mascot</div>
+        </div>
+        <div>
+          <div class="kicker">OFFICIAL COMPANION</div>
+          <h2 class="section-title" data-i18n="bako_title">认识 Bako 酱，你的口袋端侧伙伴</h2>
+          <p class="section-lead" data-i18n="bako_desc">
+            灵感源自「霜白磨砂玻璃口袋中悬浮的一颗蓝宝石核」。Bako 酱原生内置于全部发行渠道，拥有独立互动空间、本机可编辑记忆、桌面悬浮伙伴与 6 态实时动态精灵——后台跑视频、作曲或执行 Agent 工具时，她会安静地陪伴并即时反馈当前状态。
+          </p>
+
+          <div class="sprite-grid" role="tablist" aria-label="Bako 酱 6 态精灵">
+            <button type="button" class="sprite-btn active" data-sprite="idle">
+              <img src="/assets/bako-chan/idle.webp" alt="Bako 酱待机" loading="lazy" />
+              <span data-i18n="sp_idle">待机</span>
+            </button>
+            <button type="button" class="sprite-btn" data-sprite="thinking">
+              <img src="/assets/bako-chan/thinking.webp" alt="Bako 酱思考" loading="lazy" />
+              <span data-i18n="sp_thinking">思考</span>
+            </button>
+            <button type="button" class="sprite-btn" data-sprite="working">
+              <img src="/assets/bako-chan/working.webp" alt="Bako 酱工作中" loading="lazy" />
+              <span data-i18n="sp_working">工作中</span>
+            </button>
+            <button type="button" class="sprite-btn" data-sprite="happy">
+              <img src="/assets/bako-chan/happy.webp" alt="Bako 酱开心" loading="lazy" />
+              <span data-i18n="sp_happy">完成</span>
+            </button>
+            <button type="button" class="sprite-btn" data-sprite="approval">
+              <img src="/assets/bako-chan/approval.webp" alt="Bako 酱等待审批" loading="lazy" />
+              <span data-i18n="sp_approval">审批</span>
+            </button>
+            <button type="button" class="sprite-btn" data-sprite="sleepy">
+              <img src="/assets/bako-chan/sleepy.webp" alt="Bako 酱小憩" loading="lazy" />
+              <span data-i18n="sp_sleepy">小憩</span>
+            </button>
+          </div>
+          <div class="sprite-status" id="sprite-caption">待机 · 抱着磨砂玻璃小盒安静守候，随时准备开始对话或调度本地工具。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Transparency & Privacy Bridge -->
+  <section id="transparency">
+    <div class="wrap">
+      <div class="trust-card">
+        <div>
+          <div class="kicker">RADICAL TRANSPARENCY</div>
+          <h2 class="section-title" data-i18n="trust_title">默认 100% 离线，所有诊断反馈完全公开透明</h2>
+          <p class="section-lead" data-i18n="trust_desc">
+            下载权重后即可全程飞行模式使用。如果你自愿授权上报报错日志或在 App 内许愿，所有日志会先在手机端剥离聊天记录、提示词、密钥与设备序列号，再原样公示于 logs.bako.run，并由开发者逐条分级答复，凭独立私有回执精准同步回你的 App。
+          </p>
+          <div style="margin-top:1.4rem;display:flex;flex-wrap:wrap;gap:0.75rem;">
+            <a class="btn btn-primary" href="https://logs.bako.run" data-i18n="trust_btn">访问公开日志与许愿墙 ↗</a>
+            <a class="btn btn-secondary" href="https://github.com/Tiggy-Chan/bako/blob/main/tools/diagnostics-relay/collector.py" target="_blank" rel="noopener" data-i18n="trust_src">审查收集端源码</a>
+          </div>
+        </div>
+        <div class="trust-metrics" aria-label="公开透明台实时统计">
+          <div class="tm-box"><div class="tm-num" id="live-logs">—</div><div class="tm-lbl" data-i18n="tm_logs">已公开脱敏日志</div></div>
+          <div class="tm-box"><div class="tm-num" id="live-devices">—</div><div class="tm-lbl" data-i18n="tm_devices">覆盖真机机型</div></div>
+          <div class="tm-box"><div class="tm-num" id="live-issues">—</div><div class="tm-lbl" data-i18n="tm_issues">当前公示问题</div></div>
+          <div class="tm-box"><div class="tm-num" id="live-fixed">—</div><div class="tm-lbl" data-i18n="tm_fixed">已修复 / 跟进中</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot-inner">
+    <div>© 2026 Bako · Tiggy-Chan · PolyForm Noncommercial 1.0.0</div>
+    <div class="foot-links">
+      <a href="https://logs.bako.run" data-i18n="nav_logs">公开日志与许愿墙</a>
+      <a href="https://github.com/Tiggy-Chan/bako" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/Tiggy-Chan/bako/releases" target="_blank" rel="noopener">Releases</a>
+      <a href="https://github.com/Tiggy-Chan/bako/blob/main/LICENSE" target="_blank" rel="noopener">License</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+const I18N = {
+  zh: {
+    nav_modalities: "八大模态", nav_arch: "NPU & MCP", nav_bako: "Bako 酱", nav_trust: "隐私与透明", nav_logs: "公开日志与许愿墙", nav_dl: "下载 APK",
+    hero_pill: "全模态 Hexagon NPU · Agent-First · 100% 端侧本地",
+    hero_h1_a: "八种 AI 模态，", hero_h1_b: "装进一台手机。",
+    hero_desc: "Bako 是运行在 Android 端侧的 Agent-First 全模态本地 AI 工作台。对话、决策、图像与精修、音乐、视频、语音合成、语音转写、文档 OCR 以及官方伙伴 Bako 酱，全部直接在你的手机芯片上离线运行——无需云端账号，不设人为软件上限。",
+    cta_download: "下载 Android APK", cta_logs: "公开日志与许愿墙",
+    spec_offline: "离线本地推理", spec_mod_val: "8 模态", spec_mod: "原生统一工作台", spec_npu: "高通全模态加速", spec_jni: "页对齐纯 JNI 隔离",
+    chip_gguf: "任意 GGUF + mmproj", chip_uncapped: "无软件时长上限", chip_midi: ".abc & .mid 导出",
+    tab_agent: "Agent 工作台", tab_bako: "Bako 空间", tab_mcp: "本机 API & MCP", tab_peer: "零配置互联", tab_music: "音乐与乐谱", tab_decision: "校准决策",
+    mod_title: "一个安静的盒子，完整驾驭八种端侧 AI 能力",
+    mod_lead: "不阉割能力、不强加保守的软件硬上限——把真正的性能边界交给底层模型、推理引擎与手机芯片。",
+    m1_tag: "对话 · AGENT · 语音通话", m1_title: "Agent-First 对话与零 PRoot 代码工作台",
+    m1_desc: "默认直入 Agent 编排模式，自主调度本机生图/超分/抠图/音频/视频、沙盒工作区代码编辑、离线 HTML/SVG 原生渲染预览、本地 RAG 知识库与 Silero VAD + Smart-Turn 离线语音通话；同时支持外接云端 API 并在离线时一键切回本地模型。",
+    m2_tag: "图像 · 超分 · 抠图", m2_title: "文生图、局部重绘与 4× 精修",
+    m2_desc: "原生支持 Qwen-Image 2.1、FLUX、SDXL 与 Real-ESRGAN 4× 超分及 BiRefNet 发丝级透明抠图，对话中生成的图像自动同步至媒体目录并支持跨轮次继续精修。",
+    m3_tag: "视频生成", m3_title: "手机端 Wan2.2-5B 与音画同步生成",
+    m3_desc: "全架构 --mmap 与磁盘流式加载自适应 12/16 GB 内存，支持文生视频、首帧/参考图生视频与原生 MediaCodec 导出 H.264/AAC MP4。",
+    m4_tag: "音乐创作 · 乐谱 · MIDI", m4_title: "全曲人声/纯音乐合成，不设人为时长上限",
+    m4_desc: "内置 YuE2-3B 与可下载 ACE-Step 1.5、HeartMuLa 3B、Stable Audio 3；解除保守的 60 秒软件截断，按真实模型与硬件能力自由创作长曲，同步输出可读 ABC 乐谱与标准 MIDI（.mid）供 DAW 二次编曲。",
+    m5_tag: "语音 TTS", m5_title: "热驻留流式播报", m5_desc: "Ming-3.0-tts 与 MOSS-TTS-Nano 实时 PCM 流式开口，零样本声音克隆与自然语言捏音色。",
+    m6_tag: "转写 ASR", m6_title: "录音与字幕提取", m6_desc: "SenseVoice / Qwen3-ASR 离线转写、说话人分离与 SRT 字幕生成，一键交本地模型整理纪要。",
+    m7_tag: "扫描 OCR", m7_title: "表格与公式解析", m7_desc: "PaddleOCR-VL 1.5 端侧 HTP 实机 77.8 tok/s，将拍照与 PDF 直接转为干净 Markdown 与 LaTeX。",
+    m8_tag: "校准决策", m8_title: "单次前向概率", m8_desc: "Elephant-1 9B 与 OneJev 1.6 块双向注意力模型，单次推理给出校准概率分布与置信度。",
+    arch_title: "把你的手机变成局域网内的开源 AI 算力节点",
+    arch_lead: "原生高通 Hexagon HTP NPU、独立 :engine 隔离进程、标准 Streamable HTTP MCP 与零配置手机算力互联，为开发者而构建。",
+    a1_t: "全模态高通 Hexagon HTP NPU 加速", a1_d: "将对话、文档 OCR、视频 DiT 与生图卸载至独立 cDSP，不抢占系统渲染 GPU，持久低功耗不掉帧；同时完整适配 Mali / XRing OpenCL 与 CPU 自动回退。",
+    a2_t: "零配置手机互联（mDNS / NFC 碰一碰 / QR）", a2_d: "另一台零模型手机无需手输 IP 与密钥，靠近碰一碰或扫码即可通过可撤销对端 Token 直接调用主力机全部 8 种本地模态。",
+    a3_t: "27/27 Z3 形式化不变量证明 & 16KB 纯 JNI", a3_d: "零 shell 子进程调用，全部原生引擎 16 KB ELF 页对齐运行于私有 :engine 进程；核心热路径附带 Z3 SMT 形式化证明与属性测试护航。",
+    bako_title: "认识 Bako 酱，你的口袋端侧伙伴",
+    bako_desc: "灵感源自「霜白磨砂玻璃口袋中悬浮的一颗蓝宝石核」。Bako 酱原生内置于全部发行渠道，拥有独立互动空间、本机可编辑记忆、桌面悬浮伙伴与 6 态实时动态精灵——后台跑视频、作曲或执行 Agent 工具时，她会安静地陪伴并即时反馈当前状态。",
+    sp_idle: "待机", sp_thinking: "思考", sp_working: "工作中", sp_happy: "完成", sp_approval: "审批", sp_sleepy: "小憩",
+    trust_title: "默认 100% 离线，所有诊断反馈完全公开透明",
+    trust_desc: "下载权重后即可全程飞行模式使用。如果你自愿授权上报报错日志或在 App 内许愿，所有日志会先在手机端剥离聊天记录、提示词、密钥与设备序列号，再原样公示于 logs.bako.run，并由开发者逐条分级答复，凭独立私有回执精准同步回你的 App。",
+    trust_btn: "访问公开日志与许愿墙 ↗", trust_src: "审查收集端源码",
+    tm_logs: "已公开脱敏日志", tm_devices: "覆盖真机机型", tm_issues: "当前公示问题", tm_fixed: "已修复 / 跟进中"
+  },
+  en: {
+    nav_modalities: "Modalities", nav_arch: "NPU & MCP", nav_bako: "Bako-chan", nav_trust: "Transparency", nav_logs: "Public Logs & Wishes", nav_dl: "Download APK",
+    hero_pill: "All-Modality Hexagon NPU · Agent-First · 100% On-Device",
+    hero_h1_a: "Eight AI modalities.", hero_h1_b: "One local box.",
+    hero_desc: "Bako is an Agent-First multimodal AI studio running natively on Android silicon. Chat, Decision, Image & Edit, Music, Video, TTS, ASR, OCR, and official companion Bako-chan execute completely offline—zero cloud accounts, zero artificial software caps.",
+    cta_download: "Download Android APK", cta_logs: "Public Logs & Wishes",
+    spec_offline: "Offline Local Compute", spec_mod_val: "8 Modalities", spec_mod: "Unified Studio", spec_npu: "Qualcomm HTP Offload", spec_jni: "16 KB Pure JNI",
+    chip_gguf: "Any GGUF + mmproj", chip_uncapped: "No Duration Cap", chip_midi: ".abc & .mid Export",
+    tab_agent: "Agent Studio", tab_bako: "Bako Space", tab_mcp: "Local API & MCP", tab_peer: "Peer Connect", tab_music: "Music & Score", tab_decision: "Decision",
+    mod_title: "One calm box for eight on-device AI workloads",
+    mod_lead: "No feature gating and no conservative software caps—real boundaries belong strictly to the model, runtime, and silicon.",
+    m1_tag: "CHAT · AGENT · LIVE VOICE", m1_title: "Agent-First Chat & Zero-PRoot Code Workbench",
+    m1_desc: "Orchestrates local image/upscale/cutout/audio/video tools, sandboxed workspace edits, offline HTML/SVG WebView preview, local RAG, and Silero VAD + Smart-Turn voice calls—plus seamless cloud API switching with 1-tap offline fallback.",
+    m2_tag: "IMAGE · UPSCALE · CUTOUT", m2_title: "Text-to-Image, Inpaint & 4× Super-Resolution",
+    m2_desc: "Runs Qwen-Image 2.1, FLUX, SDXL, Real-ESRGAN 4×, and BiRefNet hair-level transparent cutout natively; chat-generated media auto-syncs to Library for multi-turn refinement.",
+    m3_tag: "VIDEO GENERATION", m3_title: "Wan2.2-5B & Audio-Video Synthesis on Phone",
+    m3_desc: "Universal --mmap and disk weight streaming adapt to 12/16 GB RAM budgets with T2V, first-frame/reference video, and native MediaCodec H.264/AAC MP4 export.",
+    m4_tag: "MUSIC · ABC SCORE · MIDI", m4_title: "Full-Length Vocals & Instrumentals, Uncapped",
+    m4_desc: "Ships with YuE2-3B plus downloadable ACE-Step 1.5, HeartMuLa 3B, and Stable Audio 3. No artificial 60s software cutoff—compose freely with readable ABC notation and Standard MIDI (.mid) export.",
+    m5_tag: "VOICE TTS", m5_title: "Warm Streaming TTS", m5_desc: "Real-time PCM streaming via Ming-3.0-tts & MOSS-TTS-Nano with zero-shot cloning and voice design.",
+    m6_tag: "TRANSCRIBE ASR", m6_title: "Offline Audio & SRT", m6_desc: "SenseVoice & Qwen3-ASR live recording, speaker diarization, SRT subtitles, and 1-tap meeting notes.",
+    m7_tag: "SCAN OCR", m7_title: "Tables & LaTeX OCR", m7_desc: "PaddleOCR-VL 1.5 at 77.8 tok/s on HTP NPU turns photos & PDFs into clean Markdown and LaTeX.",
+    m8_tag: "DECISION", m8_title: "Calibrated Probabilities", m8_desc: "Single-pass bidirectional Elephant-1 9B & OneJev 1.6 scoring for Choice, Yes/No, and Rating prompts.",
+    arch_title: "Turn your phone into an open LAN AI compute node",
+    arch_lead: "Built for engineers with Qualcomm Hexagon HTP NPU offload, isolated :engine JNI processes, Streamable HTTP MCP, and zero-config peer pairing.",
+    a1_t: "All-Modality Qualcomm Hexagon HTP Offload", a1_d: "Offloads Chat, OCR, Video DiT, and Image generation onto dedicated cDSP without stalling the display GPU, alongside Mali/XRing OpenCL & automatic CPU fallback.",
+    a2_t: "Zero-Config Peer Sharing (mDNS / NFC / QR)", a2_d: "Pair a zero-model phone with a single tap or scan to invoke all 8 modalities over LAN using revocable per-peer tokens.",
+    a3_t: "27/27 Z3 Formal Proofs & 16 KB Pure JNI", a3_d: "Zero subprocesses; every native runtime ships 16 KB ELF-aligned inside a private :engine process backed by Z3 SMT invariant proofs.",
+    bako_title: "Meet Bako-chan, your on-device pocket companion",
+    bako_desc: "Inspired by a luminous sapphire orb resting inside a frosted-glass pocket. Built natively into every edition with an interactive space, editable local memories, optional floating overlay, and 6 real-time sprite states that mirror Agent and background engine progress.",
+    sp_idle: "Idle", sp_thinking: "Thinking", sp_working: "Working", sp_happy: "Done", sp_approval: "Approval", sp_sleepy: "Rest",
+    trust_title: "100% offline by default, radically transparent diagnostics",
+    trust_desc: "Flip on Airplane Mode anytime after downloading weights. Optional crash reports and in-app feature wishes are redacted on-device (stripping chats, prompts, keys, and serials), published verbatim at logs.bako.run with developer replies, and synced privately back to your phone.",
+    trust_btn: "Open Public Logs & Wishes ↗", trust_src: "Audit Collector Source",
+    tm_logs: "Redacted Logs", tm_devices: "Real Devices", tm_issues: "Active Issues", tm_fixed: "Fixed / In Progress"
+  }
+};
+
+const SCREENS = {
+  agent: { zh: "/assets/showcase/ui-agent-workbench-zh.png", en: "/assets/showcase/ui-agent-workbench-en.png", tagZh: "Bako-chan · Agent 编排", tagEn: "Bako-chan · Agent Studio", msgZh: "对话中可直接调度 17+ 项本地工具，生图、超分、作曲一次串起来。", msgEn: "Orchestrates 17+ local tools in chat—image, upscale, music, and code in one flow." },
+  companion: { zh: "/assets/showcase/ui-companion-room-zh.png", en: "/assets/showcase/ui-companion-room-en.png", tagZh: "Bako-chan · 陪伴空间", tagEn: "Bako-chan · Companion", msgZh: "轻触互动、本地记忆与语音朗读全部保存在你的手机里，绝不上云。", msgEn: "Touch interactions, local memories, and offline TTS stay strictly on your phone." },
+  mcp: { zh: "/assets/showcase/ui-local-api-mcp-zh.png", en: "/assets/showcase/ui-local-api-mcp-en.png", tagZh: "Bako-chan · MCP 服务端", tagEn: "Bako-chan · Local MCP", msgZh: "打开手机上的 POST /mcp，电脑端 Agent 也能直接借用手机 NPU。", msgEn: "Expose POST /mcp so desktop agents can invoke your phone's local NPU over LAN." },
+  peer: { zh: "/assets/showcase/ui-peer-connect-zh.png", en: "/assets/showcase/ui-peer-connect-en.png", tagZh: "Bako-chan · 零配置互联", tagEn: "Bako-chan · Peer Connect", msgZh: "两台手机 NFC 碰一碰或扫码，轻装手机也能秒享主力机全模态算力。", msgEn: "Tap via NFC or scan QR to share all 8 local modalities across phones over LAN." },
+  music: { zh: "/assets/showcase/ui-music-score-zh.png", en: "/assets/showcase/ui-music-score-en.png", tagZh: "Bako-chan · 音乐与乐谱", tagEn: "Bako-chan · Music & Score", msgZh: "YuE2-3B 同步输出 48 kHz 音频与 ABC 乐谱，不再锁死 60 秒时长上限。", msgEn: "YuE2-3B renders 48 kHz stereo tracks and ABC scores with zero 60s software cap." },
+  decision: { zh: "/assets/showcase/ui-decision-zh.png", en: "/assets/showcase/ui-decision-en.png", tagZh: "Bako-chan · 校准决策", tagEn: "Bako-chan · Decision", msgZh: "Elephant-1 9B 单次前向计算，给出理性清晰的校准概率分布。", msgEn: "Single-pass Elephant-1 9B bidirectional inference outputs calibrated probabilities." }
+};
+
+const SPRITE_NOTES = {
+  idle: { zh: "待机 · 抱着磨砂玻璃小盒安静守候，随时准备开始对话或调度本地工具。", en: "Idle · Quietly cradling her frosted-glass box, ready for offline tasks." },
+  thinking: { zh: "思考 · 局部推理链展开时歪头沉思，蓝宝石核心轻柔律动。", en: "Thinking · Pondering alongside local reasoning chains." },
+  working: { zh: "工作中 · 后台生成图像、音乐或 Wan2.2 视频时专注盯紧进度。", en: "Working · Tracking local image, music, or Wan2.2 video generation." },
+  happy: { zh: "完成 · 作品生成完毕并自动归档至媒体目录，第一时间向你报喜。", en: "Done · Artifact saved straight to Library and ready to refine." },
+  approval: { zh: "审批 · 遇到删文件或高耗时本地任务时，主动举起审批卡请你确认。", en: "Approval · Politely asks confirmation before destructive or heavy local actions." },
+  sleepy: { zh: "小憩 · 任务全部空闲后安静蜷在玻璃盒旁休息，零后台电量打扰。", en: "Rest · Resting quietly beside her glass box with zero background drain." }
+};
+
+const CODE_SNIPPETS = {
+  mcp: {
+    raw: `{\n  "mcpServers": {\n    "bako-phone": {\n      "type": "http",\n      "url": "http://<phone-lan-ip>:11434/mcp",\n      "headers": {\n        "Authorization": "Bearer <pair-token>"\n      }\n    }\n  }\n}`,
+    html: `<span class="cc">// Connect any MCP client to your phone's 8 local modalities</span>\n{\n  <span class="ck">"mcpServers"</span>: {\n    <span class="ck">"bako-phone"</span>: {\n      <span class="ck">"type"</span>: <span class="cs">"http"</span>,\n      <span class="ck">"url"</span>: <span class="cs">"http://&lt;phone-lan-ip&gt;:11434/mcp"</span>,\n      <span class="ck">"headers"</span>: {\n        <span class="ck">"Authorization"</span>: <span class="cs">"Bearer &lt;pair-token&gt;"</span>\n      }\n    }\n  }\n}`
+  },
+  openai: {
+    raw: `curl http://<phone-lan-ip>:11434/v1/chat/completions \\\n  -H "Authorization: Bearer <pair-token>" \\\n  -H "Content-Type: application/json" \\\n  -d '{\n    "model": "nanbeige4.3-3b-hex",\n    "messages": [{"role": "user", "content": "Summarize offline"}],\n    "stream": true\n  }'`,
+    html: `<span class="cc"># OpenAI-compatible streaming on local Hexagon HTP NPU</span>\ncurl http://&lt;phone-lan-ip&gt;:11434/v1/chat/completions \\\n  -H <span class="cs">"Authorization: Bearer &lt;pair-token&gt;"</span> \\\n  -H <span class="cs">"Content-Type: application/json"</span> \\\n  -d <span class="cs">'{\n    "model": "nanbeige4.3-3b-hex",\n    "messages": [{"role": "user", "content": "Summarize offline"}],\n    "stream": true\n  }'</span>`
+  },
+  anthropic: {
+    raw: `curl http://<phone-lan-ip>:11434/v1/messages \\\n  -H "x-api-key: <pair-token>" \\\n  -H "anthropic-version: 2023-06-01" \\\n  -d '{\n    "model": "qwen4-35b-a3b-hex",\n    "max_tokens": 2048,\n    "messages": [{"role": "user", "content": "Audit local diff"}]\n  }'`,
+    html: `<span class="cc"># Anthropic Messages SSE endpoint hosted right on Android</span>\ncurl http://&lt;phone-lan-ip&gt;:11434/v1/messages \\\n  -H <span class="cs">"x-api-key: &lt;pair-token&gt;"</span> \\\n  -H <span class="cs">"anthropic-version: 2023-06-01"</span> \\\n  -d <span class="cs">'{\n    "model": "qwen4-35b-a3b-hex",\n    "max_tokens": 2048,\n    "messages": [{"role": "user", "content": "Audit local diff"}]\n  }'</span>`
+  }
+};
+
+let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+let currentScreen = "agent";
+let currentSprite = "idle";
+let currentCode = "mcp";
+let themeMode = "auto";
+try { themeMode = localStorage.getItem("bako_theme") || "auto"; } catch {}
+
+function applyTheme() {
+  const root = document.documentElement;
+  if (themeMode === "auto") root.removeAttribute("data-theme");
+  else root.setAttribute("data-theme", themeMode);
+  const labels = lang === "zh" ? { auto: "跟随系统", light: "浅色", dark: "深色" } : { auto: "Auto", light: "Light", dark: "Dark" };
+  document.getElementById("theme-toggle").textContent = labels[themeMode];
+}
+
+function applyLang() {
+  const dict = I18N[lang];
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    const k = el.dataset.i18n;
+    if (dict[k]) el.textContent = dict[k];
+  });
+  document.getElementById("lang-toggle").textContent = lang === "zh" ? "EN" : "中文";
+  document.getElementById("code-copy-btn").textContent = lang === "zh" ? "复制代码" : "Copy";
+  updateScreen();
+  updateSprite();
+  applyTheme();
+}
+
+function updateScreen() {
+  const sc = SCREENS[currentScreen] || SCREENS.agent;
+  const img = document.getElementById("stage-screen");
+  img.src = sc[lang] || sc.zh;
+  document.getElementById("hero-bako-tag").textContent = lang === "zh" ? sc.tagZh : sc.tagEn;
+  document.getElementById("hero-bako-msg").textContent = lang === "zh" ? sc.msgZh : sc.msgEn;
+}
+
+function updateSprite() {
+  const note = SPRITE_NOTES[currentSprite] || SPRITE_NOTES.idle;
+  document.getElementById("sprite-caption").textContent = note[lang] || note.zh;
+}
+
+function updateCode() {
+  document.getElementById("code-display").innerHTML = CODE_SNIPPETS[currentCode].html;
+}
+
+document.getElementById("lang-toggle").addEventListener("click", () => {
+  lang = lang === "zh" ? "en" : "zh";
+  applyLang();
+});
+document.getElementById("theme-toggle").addEventListener("click", () => {
+  themeMode = themeMode === "auto" ? "dark" : themeMode === "dark" ? "light" : "auto";
+  try { localStorage.setItem("bako_theme", themeMode); } catch {}
+  applyTheme();
+});
+
+document.addEventListener("click", e => {
+  const st = e.target.closest("[data-screen]");
+  if (st) {
+    currentScreen = st.dataset.screen;
+    document.querySelectorAll("[data-screen]").forEach(b => b.classList.toggle("active", b === st));
+    updateScreen();
+    return;
+  }
+  const sp = e.target.closest("[data-sprite]");
+  if (sp) {
+    currentSprite = sp.dataset.sprite;
+    document.querySelectorAll("[data-sprite]").forEach(b => b.classList.toggle("active", b === sp));
+    updateSprite();
+    return;
+  }
+  const ct = e.target.closest("[data-code]");
+  if (ct) {
+    currentCode = ct.dataset.code;
+    document.querySelectorAll("[data-code]").forEach(b => b.classList.toggle("active", b === ct));
+    updateCode();
+  }
+});
+
+let copyTimer;
+document.getElementById("code-copy-btn").addEventListener("click", () => {
+  const btn = document.getElementById("code-copy-btn");
+  const raw = CODE_SNIPPETS[currentCode].raw;
+  const done = ok => {
+    clearTimeout(copyTimer);
+    btn.textContent = ok ? (lang === "zh" ? "已复制" : "Copied") : (lang === "zh" ? "请手动复制" : "Select & copy");
+    copyTimer = setTimeout(() => { btn.textContent = lang === "zh" ? "复制代码" : "Copy"; }, 1400);
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(raw).then(() => done(true), () => done(false));
+  } else {
+    done(false);
+  }
+});
+
+applyLang();
+updateCode();
+
+fetch("https://logs.bako.run/v1/public").then(r => r.ok ? r.json() : null).then(d => {
+  if (!d || !d.stats) return;
+  const s = d.stats;
+  document.getElementById("live-logs").textContent = s.total_logs ?? "—";
+  document.getElementById("live-devices").textContent = s.unique_devices ?? "—";
+  document.getElementById("live-issues").textContent = s.active_issues ?? "—";
+  document.getElementById("live-fixed").textContent = `${s.fixed_issues ?? 0} / ${s.in_progress_issues ?? 0}`;
+}).catch(() => {});
+</script>
+</body>
+</html>
