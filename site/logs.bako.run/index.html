@@ -157,6 +157,16 @@
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     .topbar { background: var(--nav-bg-solid); }
   }
+  .scroll-progress {
+    position: absolute;
+    inset-inline-start: 0;
+    bottom: -1px;
+    height: 2px;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent), #7fb4ff);
+    pointer-events: none;
+    transition: width 0.08s linear;
+  }
   .topbar-inner {
     max-width: 1100px;
     margin-inline: auto;
@@ -177,10 +187,24 @@
     letter-spacing: -0.02em;
   }
   .brand-link:hover { text-decoration: none; opacity: 0.86; }
+  .brand-logo-wrap {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-sm);
+    display: inline-grid;
+    place-items: center;
+    transition: transform 0.22s ease, box-shadow 0.22s ease;
+  }
+  .brand-link:hover .brand-logo-wrap {
+    transform: translateY(-1px) scale(1.06);
+    box-shadow: 0 4px 16px rgba(46, 100, 220, 0.22);
+  }
   .brand-logo {
-    width: 26px;
-    height: 26px;
-    border-radius: 7px;
+    width: 22px;
+    height: 22px;
   }
   .brand-sep { color: var(--dim); font-weight: 400; }
   .brand-sub { color: var(--muted); font-weight: 500; font-size: 0.88rem; }
@@ -340,23 +364,35 @@
   }
   .guard-stage {
     position: relative;
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
-    gap: 0.6rem;
-    margin-block: 0.55rem 0.45rem;
-    min-block-size: 136px;
+    margin-block: 0.65rem 0.65rem;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    border: 1px solid var(--line);
+    background: #ffffff;
+    aspect-ratio: 4 / 4.2;
   }
   .guard-portrait {
-    height: 148px;
-    width: auto;
-    filter: drop-shadow(0 10px 18px rgba(15, 23, 42, 0.15));
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top center;
+    transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
   }
+  .bako-guard:hover .guard-portrait { transform: scale(1.028); }
   .guard-sprite {
-    width: 62px;
-    height: 62px;
+    position: absolute;
+    inset-inline-end: 8px;
+    bottom: 8px;
+    width: 54px;
+    height: 54px;
+    padding: 3px;
+    border-radius: 14px;
+    background: var(--nav-bg);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--line-strong);
     object-fit: contain;
-    filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.14));
+    box-shadow: var(--shadow-sm);
   }
   .guard-note {
     position: relative;
@@ -887,8 +923,7 @@
     .hero { grid-template-columns: 1fr; }
     .flow-steps { grid-template-columns: 1fr; }
     .bako-guard { flex-direction: row; align-items: center; gap: 1rem; }
-    .guard-stage { margin: 0; min-block-size: auto; }
-    .guard-portrait { height: 108px; }
+    .guard-stage { margin: 0; width: 112px; flex-shrink: 0; aspect-ratio: 3 / 4; }
     .guard-sprite { display: none; }
     .guard-top { display: none; }
   }
@@ -923,7 +958,7 @@
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand-link" href="https://bako.run" rel="noopener">
-      <img class="brand-logo" src="/assets/logo-mark.svg" alt="Bako" width="26" height="26" onerror="this.style.display='none'" />
+      <span class="brand-logo-wrap"><img class="brand-logo" src="/assets/logo-mark.svg" alt="Bako" width="22" height="22" onerror="this.closest('.brand-logo-wrap').style.display='none'" /></span>
       <span>Bako</span>
       <span class="brand-sep">/</span>
       <span class="brand-sub">公开日志与许愿墙</span>
@@ -935,6 +970,7 @@
       <span class="ro-pill"><span class="ro-dot" aria-hidden="true"></span>只读公示</span>
     </nav>
   </div>
+  <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
 </header>
 
 <main class="container">
@@ -971,7 +1007,7 @@
         <span>logs.bako.run</span>
       </div>
       <div class="guard-stage">
-        <img class="guard-portrait" src="/assets/bako-chan/portrait.webp" alt="Bako 酱官方立绘" onerror="this.closest('.bako-guard').classList.add('no-img')" />
+        <img class="guard-portrait" src="/assets/bako-chan/bako-steward.webp" alt="Bako 酱戴银框眼镜手持玻璃诊断清单板" onerror="this.closest('.bako-guard').classList.add('no-img')" />
         <img class="guard-sprite" id="guard-sprite" src="/assets/bako-chan/working.webp" alt="Bako 酱状态精灵" onerror="this.style.display='none'" />
       </div>
       <div class="guard-note" id="guard-note">
@@ -1438,6 +1474,14 @@ document.getElementById("reset-filters").addEventListener("click", () => {
   syncQuickPills();
   if (DATA) renderLogs();
 });
+
+const progEl = document.getElementById("scroll-progress");
+if (progEl) {
+  window.addEventListener("scroll", () => {
+    const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    progEl.style.width = `${Math.min(100, (window.scrollY / max) * 100)}%`;
+  }, { passive: true });
+}
 
 fetch("/v1/public").then(r => {
   if (!r.ok) throw new Error("http_" + r.status);
