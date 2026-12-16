@@ -74,7 +74,7 @@ fun DiagnosticsTrackingSheet(
             val res = withContext(Dispatchers.IO) { DiagnosticsSubmissionStore.syncStatuses(context) }
             syncing = false
             res.onSuccess { changed ->
-                DiagnosticsSubmissionStore.markAllRead(context)
+                withContext(Dispatchers.IO) { DiagnosticsSubmissionStore.markAllRead(context) }
                 if (!silent) {
                     syncNotice = if (changed > 0) "已同步 $changed 条最新处理进展" else "已是最新状态"
                 }

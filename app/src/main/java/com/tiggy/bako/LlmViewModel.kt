@@ -469,7 +469,27 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             _state.update { it.copy(alert = "该文档未提取到可阅读文本（若为扫描版 PDF，请先转为可复制文本）") }
             return
         }
-        val conversation = snapshot.conversation ?: return; val choice = snapshot.chatModels.firstOrNull { it.id == conversation.modelId }
+        val conversation = snapshot.conversation ?: return
+        val externalBrain = snapshot.activeExternalProvider
+        if (externalBrain != null) {
+            val question = if (action == DocumentQuickAction.Ask) snapshot.draft.trim() else ""
+            val prompt = when (action) {
+                DocumentQuickAction.Ask -> "文档《${doc.fileName}》内容如下：\n\n${doc.text.take(48_000)}\n\n用户问题：${question.ifBlank { "请分析这份文档。" }}"
+                DocumentQuickAction.Summarize -> "请为文档《${doc.fileName}》撰写清晰准确的结构化中文摘要：\n\n${doc.text.take(48_000)}"
+                DocumentQuickAction.KeyPoints -> "请提炼文档《${doc.fileName}》的核心要点清单：\n\n${doc.text.take(48_000)}"
+                else -> "请按请求「${displayLabel}」分析文档《${doc.fileName}》：\n\n${doc.text.take(48_000)}"
+            }
+            sendViaAgentHarness(
+                snapshot = snapshot,
+                conversation = conversation,
+                externalProvider = externalBrain,
+                attachedImage = null,
+                overrideText = prompt,
+                clearDocument = action == DocumentQuickAction.Ask
+            )
+            return
+        }
+        val choice = snapshot.chatModels.firstOrNull { it.id == conversation.modelId }
         if (choice?.ready != true && !snapshot.remoteChatReady) {
             _state.update { it.copy(alert = "请先下载或选择已就绪的对话模型") }
             return
@@ -575,10 +595,13 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         val externalBrain = snapshot.activeExternalProvider; val useAgentHarness = snapshot.agentModeEnabled || externalBrain != null
         if (useAgentHarness && (attached == null || externalBrain != null)) {
             if (attached != null && externalBrain != null) {
+                if (attached.text.isBlank()) {
+                    _state.update { it.copy(alert = "该文档未提取到可阅读文本（若为扫描版 PDF，请先转为可复制文本）") }
+                    return
+                }
                 val question = snapshot.draft.trim().ifBlank { "请总结并分析这份文档的核心内容。" }
                 val docPrompt = "文档《${attached.fileName}》内容如下：\n\n${attached.text.take(48_000)}\n\n用户请求：$question"
-                _state.update { it.copy(attachedDocument = null, drafts = it.drafts + (conversation.id to docPrompt)) }
-                sendViaAgentHarness(_state.value, conversation, externalBrain, attachedImage)
+                sendViaAgentHarness(snapshot, conversation, externalBrain, attachedImage, overrideText = docPrompt, clearDocument = true)
             } else {
                 sendViaAgentHarness(snapshot, conversation, externalBrain, attachedImage)
             }
@@ -619,7 +642,14 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         _state.update { it.copy(drafts = it.drafts + (conversation.id to ""), phase = LlmPhase.Loading, workingModelId = conversation.modelId, usage = null, error = null) }
         activeConversationId = conversation.id; activeMessageId = assistant.id; operation = viewModelScope.launch { generate(conversation.id, assistant.id) }
     }
-    private fun sendViaAgentHarness(snapshot: LlmUiState, conversation: LlmConversation, externalProvider: ExternalLlmProfile?, attachedImage: String?) {
+    private fun sendViaAgentHarness(
+        snapshot: LlmUiState,
+        conversation: LlmConversation,
+        externalProvider: ExternalLlmProfile?,
+        attachedImage: String?,
+        overrideText: String? = null,
+        clearDocument: Boolean = false
+    ) {
         val choice = snapshot.chatModels.firstOrNull { it.id == conversation.modelId }
         val apiKey = if (externalProvider != null) {
             EncryptedSecretStore.getSecret(getApplication(), externalProvider.id)
@@ -632,14 +662,22 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             _state.update { it.copy(alert = "请先下载本机对话模型，或在「设置 → Agent」启用外部 HTTPS 大模型") }
             return
         }
-        val text = snapshot.draft.trim().ifBlank { if (attachedImage != null) "请帮我分析或处理这张附带的图片。" else return }
+        val text = (overrideText ?: snapshot.draft).trim().ifBlank { if (attachedImage != null) "请帮我分析或处理这张附带的图片。" else return }
         cancelRequested = false; val user = LlmMessage(UUID.randomUUID().toString(), "user", text, imagePath = attachedImage)
         val assistant = LlmMessage(UUID.randomUUID().toString(), "assistant", "", status = LlmMessageStatus.Streaming)
         updateConversation(conversation.id) { current ->
             current.copy(title = if (current.messages.isEmpty()) conversationTitle(text) else current.title, messages = current.messages + user + assistant, updatedAt = System.currentTimeMillis())
         }
         _state.update {
-            it.copy(drafts = it.drafts + (conversation.id to ""), attachedImagePath = null, phase = LlmPhase.Generating, workingModelId = externalProvider?.id ?: conversation.modelId, usage = null, error = null)
+            it.copy(
+                drafts = it.drafts + (conversation.id to ""),
+                attachedImagePath = null,
+                attachedDocument = if (clearDocument) null else it.attachedDocument,
+                phase = LlmPhase.Generating,
+                workingModelId = externalProvider?.id ?: conversation.modelId,
+                usage = null,
+                error = null
+            )
         }
         activeConversationId = conversation.id; activeMessageId = assistant.id; operation = viewModelScope.launch { runAgentHarnessTurn(conversation.id, assistant.id, externalProvider, apiKey, attachedImage) }
     }
@@ -656,9 +694,11 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             val combined = listOf(msg.content.trim(), artifactNote).filter { it.isNotBlank() }.joinToString("\n")
             if (combined.isBlank()) null else (msg.role to combined)
         }
-        val recentImageArtifact = priorMessages.asReversed().firstNotNullOfOrNull { msg ->
-            msg.artifacts.lastOrNull { it.kind == AgentArtifactKind.Image && File(it.filePath).isFile }?.filePath
-                ?: msg.imagePath?.takeIf { File(it).isFile }
+        val recentImageArtifact = withContext(Dispatchers.IO) {
+            priorMessages.asReversed().firstNotNullOfOrNull { msg ->
+                msg.artifacts.lastOrNull { it.kind == AgentArtifactKind.Image && File(it.filePath).isFile }?.filePath
+                    ?: msg.imagePath?.takeIf { File(it).isFile }
+            }
         }
         val systemPrompt = conv.effectiveSystemPrompt(snapshot.systemPrompt) + PetRepository.effectiveSystemPromptSuffix()
         val activeCaps = snapshot.selectedModelChoice?.capabilities ?: ModelCapabilityProfile.BINARY_THINKING

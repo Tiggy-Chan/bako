@@ -339,7 +339,12 @@ private sealed interface MusicBlock {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(tr(R.string.music_target_duration), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium)
                 OmniTabs(items = musicDurationChoices, selected = settings.targetDurationSec, label = { localized.getString(R.string.common_seconds_value, it) }, onSelect = viewModel::setMusicTargetDuration)
-                var customDurText by remember(settings.targetDurationSec) { mutableStateOf(settings.targetDurationSec.toString()) }
+                var customDurText by remember { mutableStateOf(settings.targetDurationSec.toString()) }
+                LaunchedEffect(settings.targetDurationSec) {
+                    if (customDurText.toIntOrNull() != settings.targetDurationSec) {
+                        customDurText = settings.targetDurationSec.toString()
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OmniTextField(
                         value = customDurText,

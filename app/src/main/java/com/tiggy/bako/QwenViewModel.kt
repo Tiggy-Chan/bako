@@ -891,17 +891,24 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
     fun deleteImageJob(id: String) {
         val job = _state.value.jobs.firstOrNull { it.id == id } ?: return
         if (job.state == "queued" || job.state == "running") return
-        val output = job.outputPath?.let(::File); val outputsDir = File(getApplication<Application>().getExternalFilesDir(null) ?: getApplication<Application>().filesDir, "outputs")
+        val output = job.outputPath?.let(::File)
+        val app = getApplication<Application>()
+        val allowedRoots = listOf(
+            File(app.getExternalFilesDir(null) ?: app.filesDir, "outputs"),
+            File(app.filesDir, "omni_images")
+        ).mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
         if (output != null) {
             val failure = runCatching {
-                val inOutputs = output.canonicalFile.parentFile == outputsDir.canonicalFile
-                if (inOutputs && output.exists() && !output.delete() && output.exists()) error("无法删除 ${output.name}")
+                val canonicalParent = output.canonicalFile.parentFile
+                val inAllowed = canonicalParent != null && allowedRoots.any { root -> canonicalParent == root || canonicalParent.path.startsWith(root.path + File.separator) }
+                if (inAllowed && output.exists() && !output.delete() && output.exists()) error("无法删除 ${output.name}")
             }.exceptionOrNull()
             if (failure != null) {
                 _state.update { it.copy(alert = "删除图像失败：${failure.message ?: "无法删除文件"}") }
                 return
             }
         }
+        MediaLibrarySync.deleteJob(app, id)
         _state.update { state -> state.copy(jobs = state.jobs.filter { it.id != id }) }
     }
     fun deleteMusicTrack(track: MusicTrack) {
@@ -1142,17 +1149,14 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
         viewModelScope.launch(Dispatchers.IO) { refreshLibraryFromDiskSync() }
     }
     private fun refreshLibraryFromDiskSync() {
-        val persistedJobs = runCatching {
-            val array = JSONArray(preferences.getString("jobs", "[]"))
-            (0 until array.length()).mapNotNull { index -> runCatching { GenerationJob.fromJson(array.getJSONObject(index)) }.getOrNull() }
-        }.getOrDefault(emptyList())
+        val persistedJobs = MediaLibrarySync.readJobs(getApplication())
         val tracks = runCatching { musicEngine.preloadInitialTracks() }.getOrNull()
         val videos = runCatching { videoEngine.preloadInitialVideos() }.getOrNull()
         _state.update { cur ->
             val knownPaths = cur.jobs.mapNotNull { it.outputPath }.toSet()
             val knownIds = cur.jobs.map { it.id }.toSet()
             val added = persistedJobs.filter { it.id !in knownIds && (it.outputPath == null || it.outputPath !in knownPaths) }
-            val mergedJobs = if (added.isNotEmpty()) (cur.jobs + added).takeLast(60) else cur.jobs
+            val mergedJobs = if (added.isNotEmpty()) (cur.jobs + added).takeLast(MediaLibrarySync.MAX_JOBS) else cur.jobs
             cur.copy(
                 jobs = mergedJobs,
                 musicPlaylist = tracks ?: cur.musicPlaylist,
@@ -1163,8 +1167,7 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
         }
     }
     private fun persistJobs(jobs: List<GenerationJob>, commit: Boolean = false) {
-        val editor = preferences.edit().putString("jobs", JSONArray(jobs.takeLast(100).map { it.toJson() }).toString())
-        if (commit) editor.commit() else editor.apply()
+        MediaLibrarySync.writeJobs(getApplication(), jobs, commit = commit)
     }
     private fun updateJob(id: String, transform: (GenerationJob) -> GenerationJob) = _state.update { state -> state.copy(jobs = state.jobs.map { if (it.id == id) transform(it) else it }) }
     private suspend fun copyUriToCache(uri: Uri, name: String): File = withContext(Dispatchers.IO) {

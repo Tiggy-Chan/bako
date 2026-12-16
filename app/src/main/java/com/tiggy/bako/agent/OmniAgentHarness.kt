@@ -242,7 +242,7 @@ object OmniAgentTools {
                 }
                 "transcribe_audio" -> {
                     val audioPath = args.optString("audio_path").trim(); require(audioPath.isNotEmpty()) { "Missing audio_path" }
-                    val file = resolveReadableLocalFile(audioPath, workspaceDir, restrictPathsToWorkspace, contextImagePath) ?: throw IllegalArgumentException("Audio file not found: $audioPath")
+                    val file = resolveReadableLocalFile(audioPath, workspaceDir, restrictPathsToWorkspace, fallbackContextPath = null) ?: throw IllegalArgumentException("Audio file not found: $audioPath")
                     val lang = args.optString("language", "auto"); val rec = backend.transcribeAudio(file, language = lang, onProgress = onProgress)
                     AgentToolOutcome(observationText = "ASR (${rec.modelName}, ${String.format(Locale.US, "%.1fs", rec.elapsedSec)}):\n${rec.text.take(4000)}")
                 }
@@ -259,7 +259,13 @@ object OmniAgentTools {
                 }
                 "generate_video" -> {
                     val prompt = args.optString("prompt").trim(); require(prompt.isNotEmpty()) { "Missing video prompt" }; val frames = args.optInt("num_frames", 17)
-                    val img = contextImagePath?.let(::File)?.takeIf { it.isFile }; val out = backend.generateVideo(prompt = prompt, inputImageFile = img, numFrames = frames, onProgress = onProgress)
+                    val explicitImgPath = args.optString("image_path").trim()
+                    val img = if (explicitImgPath.isNotEmpty()) {
+                        resolveReadableLocalFile(explicitImgPath, workspaceDir, restrictPathsToWorkspace, contextImagePath)
+                    } else {
+                        contextImagePath?.let(::File)?.takeIf { it.isFile }
+                    }
+                    val out = backend.generateVideo(prompt = prompt, inputImageFile = img, numFrames = frames, onProgress = onProgress)
                     AgentToolOutcome(observationText = "Generated local video (${out.summary}) at ${out.file.absolutePath} using ${out.modelId}.",
                         artifact = AgentArtifact(AgentArtifactKind.Video, out.file.absolutePath, out.mimeType, prompt.take(28), out.summary))
                 }
@@ -353,11 +359,10 @@ object OmniAgentTools {
             if (wsFile != null && wsFile.isFile) return wsFile
         }
         val ctxFile = fallbackContextPath?.takeIf { it.isNotBlank() }?.let(::File)
-        if (ctxFile != null) {
-            if (ctxFile.isFile && (ctxFile.name == trimmed || trimmed == "latest")) return ctxFile
-            val sibling = ctxFile.parentFile?.let { File(it, File(trimmed).name) }
+        if (ctxFile != null && !trimmed.contains('/')) {
+            if (ctxFile.isFile && (ctxFile.name == trimmed || trimmed.equals("latest", ignoreCase = true))) return ctxFile
+            val sibling = ctxFile.parentFile?.let { File(it, trimmed) }
             if (sibling != null && sibling.isFile) return sibling
-            if (ctxFile.isFile) return ctxFile
         }
         return null
     }
@@ -603,8 +608,14 @@ class OmniAgentHarness(
                         } else { AgentToolOutcome("Skill '$skName' not found. Available: ${skillMap.keys.joinToString()}", isError = true) }
                     }
                     mcpMap.containsKey(tc.name) -> ExternalMcpClient.callTool(mcpMap.getValue(tc.name), tc.arguments)
-                    else -> OmniAgentTools.execute(backend = backend, call = tc, contextImagePath = latestImagePath,
-                        onProgress = { stage -> syncToolTrace(traces[traceIdx].copy(resultSummary = stage.take(120)), tlIdx) }, workspaceDir = workspaceDir, appController = appController)
+                    else -> OmniAgentTools.execute(
+                        backend = backend,
+                        call = tc,
+                        contextImagePath = if (tc.name == "generate_video") attachedImagePath?.takeIf { it.isNotBlank() } else latestImagePath,
+                        onProgress = { stage -> syncToolTrace(traces[traceIdx].copy(resultSummary = stage.take(120)), tlIdx) },
+                        workspaceDir = workspaceDir,
+                        appController = appController
+                    )
                 }
                 val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
                 if (outcome.isError) stepHadToolError = true

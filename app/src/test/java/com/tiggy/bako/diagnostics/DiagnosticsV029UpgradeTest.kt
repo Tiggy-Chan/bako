@@ -93,6 +93,43 @@ class DiagnosticsV029UpgradeTest {
         threeMin.validate()
         val sixMin = com.tiggy.bako.data.MusicSettings(style = "orchestral", targetDurationSec = 360)
         sixMin.validate()
+        val cmd = com.tiggy.bako.engine.buildYue2Command(
+            com.tiggy.bako.engine.Yue2Options(
+                modelDir = java.io.File("/tmp/yue2"),
+                output = java.io.File("/tmp/out.wav"),
+                outputDir = java.io.File("/tmp"),
+                style = "orchestral",
+                bpm = 110,
+                lyrics = "",
+                cot = com.tiggy.bako.data.CoTMode.Off,
+                seed = 1L,
+                durationSec = 360,
+                odeSteps = 8,
+                guidanceScale = null
+            )
+        )
+        assertTrue(cmd.contains("semantic_max_tokens=9000"))
+        var overflowThrew = false
+        try {
+            com.tiggy.bako.engine.buildYue2Command(
+                com.tiggy.bako.engine.Yue2Options(
+                    modelDir = java.io.File("/tmp/yue2"),
+                    output = java.io.File("/tmp/out.wav"),
+                    outputDir = java.io.File("/tmp"),
+                    style = "orchestral",
+                    bpm = 110,
+                    lyrics = "",
+                    cot = com.tiggy.bako.data.CoTMode.Off,
+                    seed = 1L,
+                    durationSec = 100_000_000,
+                    odeSteps = 8,
+                    guidanceScale = null
+                )
+            )
+        } catch (_: IllegalArgumentException) {
+            overflowThrew = true
+        }
+        assertTrue(overflowThrew)
         var threw = false
         try {
             com.tiggy.bako.data.MusicSettings(style = "pop", targetDurationSec = 2).validate()

@@ -27,7 +27,11 @@ internal fun buildYue2Command(options: Yue2Options): List<String> {
     require(options.seed >= 0) { "seed 不能为负数" }; require(options.bpm in 50..220) { "BPM 必须为 50–220" }; require(options.threads in 2..8); require(options.output.extension.equals("wav", ignoreCase = true))
     options.guidanceScale?.let { require(it.isFinite() && it in 0f..20f) { "引导强度必须在 0 到 20 之间" } }
     // The target length bounds the semantic stream; the model may stop earlier at its own end token.
-    val maxTokens = options.durationSec * YUE2_FRAMES_PER_SECOND; val minTokens = (maxTokens * 3 / 4).coerceAtMost(maxTokens); val backend = if (options.useVulkan) "vulkan" else "cpu"
+    val maxTokensLong = options.durationSec.toLong() * YUE2_FRAMES_PER_SECOND
+    require(maxTokensLong in 1L..Int.MAX_VALUE.toLong()) { "时长超出引擎整型范围" }
+    val maxTokens = maxTokensLong.toInt()
+    val minTokens = ((maxTokensLong * 3L) / 4L).coerceAtMost(maxTokensLong).toInt()
+    val backend = if (options.useVulkan) "vulkan" else "cpu"
     return buildList {
         add("audiocpp-jni"); addAll(listOf("--task", "gen", "--family", "yue2", "--backend", backend)); addAll(listOf("--model", options.modelDir.absolutePath))
         addAll(listOf("--threads", options.threads.toString())); addAll(listOf("--session-option", "yue2.model_gguf=${options.modelFileName}"))
