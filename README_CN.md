@@ -13,7 +13,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.7-3A6FE0?style=flat-square" alt="Releases" /></a>
+  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.9-3A6FE0?style=flat-square" alt="Releases" /></a>
+  <a href="https://bako.run"><img src="https://img.shields.io/badge/官网-bako.run-111318?style=flat-square" alt="Bako 官网" /></a>
+  <a href="https://logs.bako.run"><img src="https://img.shields.io/badge/公开日志与许愿墙-logs.bako.run-2E7D32?style=flat-square" alt="公开日志与许愿墙" /></a>
   <img src="https://img.shields.io/badge/Android-9%2B%20(arm64--v8a)-1F2328?style=flat-square" alt="Android 9+ arm64-v8a" />
   <img src="https://img.shields.io/badge/推理方式-100%25%20手机本地-2E7D32?style=flat-square" alt="100% 手机本地" />
   <img src="https://img.shields.io/badge/界面语言-14%20种-5B6678?style=flat-square" alt="14 种语言" />
@@ -21,7 +23,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="README_CN.md"><strong>简体中文</strong></a> · <a href="https://github.com/Tiggy-Chan/bako/releases">下载安装包</a>
+  <a href="README.md">English</a> · <a href="README_CN.md"><strong>简体中文</strong></a> · <a href="https://bako.run">官方网站</a> · <a href="https://logs.bako.run">公开日志与许愿墙</a> · <a href="https://github.com/Tiggy-Chan/bako/releases">下载安装包</a>
 </p>
 
 <p align="center">
@@ -60,8 +62,12 @@
   </tr>
 </table>
 
-<details>
-<summary><strong>Bako 酱原初生成提示词（点击展开，可直接用于本地生图测试与二创）</strong></summary>
+### Bako 酱原初生成提示词
+
+以下为官方伙伴 **Bako 酱** 诞生时的完整原初提示词（已内置于生图空态页与新对话「帮我画一张图」快捷入口，欢迎直接用于本机生图测试与二创）：
+
+<details open>
+<summary><strong>Prompt 1：Bako 酱全身立绘 &amp; Prompt 2：Q 版 6 态动作精灵表（3×2）</strong></summary>
 
 #### Prompt 1：Bako 酱全身立绘
 ```text
@@ -93,7 +99,15 @@ Consistent character proportions and colors (#F5F7FC, #E2EAF8, #366ADE) across a
 
 ---
 
-## v0.2.6 相比 v0.2.5 的核心跃升
+## v0.2.9 及近期核心进展
+
+- **全模态高通 Hexagon HTP NPU 加速**：将 Hexagon HTP0 NPU 加速从对话（**Nanbeige4.3-3B** 融合版与 100% HTP 原生 **Qwen4-35B-A3B**）全面扩展至 **文档 OCR**（`PaddleOCR-VL 1.5`，实机 9.0s / 77.8 tok/s）、**视频生成**（`Wan2.2-5B` DiT 跑 HTP0，零显示 GPU 卡顿）、**生图**（`Qwen-Image 2.1 Turbo GGUF` + 磁盘流式）与 **Embedding / 决策 GGUF**，并彻底修复 Mali / 玄戒 O3 OpenCL 兼容。
+- **Agent-First 统一工作台、HTML/SVG 沙盒预览与目录同步**：默认直入 Agent 编排，支持离线 HTML/SVG 原生渲染、气泡内音视频直播、对话产物自动同步至「工作目录」并支持跨轮次超分/精修，以及统一本地与云端 API 模型选择器。
+- **实时热驻留流式语音 & 解除人为软件上限**：`audio.cpp` 升级热驻留缓存与 `AudioTrack` 实时 PCM 播报；确立「不设人为软件上限」准则（解除音乐 60 秒截断），将能力边界交由底层模型、引擎与硬件决定。
+- **完全公开透明的日志公示与许愿墙（[`logs.bako.run`](https://logs.bako.run)）**：可选脱敏报错日志在手机端剥离聊天记录、密钥、序列号与内网地址后原样实时公示，开发者逐条分级答复，用户可在 App「设置 → 我的反馈与许愿进度」凭本机独立回执精准同步仅属于自己的状态，并可在 App 内提交功能许愿。
+- **全新中英双语官网上线（[`bako.run`](https://bako.run)）**：完整呈现八大模态、真机演示、Bako 酱互动舞台与公开透明实时状态。
+
+### 核心平台架构（v0.2.6+）
 
 <table>
   <tr>
@@ -175,10 +189,10 @@ Consistent character proportions and colors (#F5F7FC, #E2EAF8, #366ADE) across a
 
 | 模态 | 内置与社区模型生态 | 本机推理引擎与加速 | 核心能力 |
 | :--- | :--- | :--- | :--- |
-| **对话与语音通话** | 内置 **Qwen4-35B-A3B**（1M 上下文 + 识图 + MTP）、`Inkling-2-Mini`（MoE · 识图）、`Qwen3.5 0.8B / 2B / 4B`（MNN）、**LFM3-Audio 2B**（原生 S2S）+ 任意单文件 **GGUF**（`Qwen3.5`、`Qwen3-VL`、`MiniCPM5`、`Gemma 4`、`Qwen3`、`Llama 3`、`DeepSeek-R1`）及 **`mmproj`**、社区 MNN 包与 GGUF 嵌入模型 | `libMNN.so` + `llama.cpp`（`mtmd` 识图 + **Arm KleidiAI** + 4× Hexagon NPU / Vulkan / OpenCL）+ `libyue2_jni.so`（`audio.cpp`）+ `Silero VAD v6.2` / `Smart-Turn v3.2` | 流式输出、`<think>` 折叠、**Agent-First 代码与多模态工作台**（沙盒文件工具 + 离线 HTML/SVG 预览 + MCP 客户端）、**离线语音通话**、**本地知识库 RAG**、Markdown / PDF / 分享卡导出 |
+| **对话与语音通话** | 内置 **Nanbeige4.3-3B**（Hexagon NPU 默认）、**Qwen4-35B-A3B**（1M 上下文 + 识图 + HTP）、`Inkling-2-Mini`（MoE · 识图）、**LFM3-Audio 2B**（原生 S2S）+ 任意单文件 **GGUF**（`Qwen3.5`、`Qwen3-VL`、`MiniCPM5`、`Gemma 4`、`Qwen3`、`Llama 3`、`DeepSeek-R1`）及 **`mmproj`**、社区 MNN 包与 GGUF 嵌入模型 | `libMNN.so` + `llama.cpp`（`mtmd` 识图 + **Arm KleidiAI** + 4× Hexagon NPU / Vulkan / OpenCL）+ `libyue2_jni.so`（`audio.cpp`）+ `Silero VAD v6.2` / `Smart-Turn v3.2` | 流式输出、`<think>` 折叠、**Agent-First 代码与多模态工作台**（沙盒文件工具 + 离线 HTML/SVG 预览 + MCP 客户端 + 统一云端/本地切换）、**离线语音通话**、**本地知识库 RAG**、Markdown / PDF / 分享卡导出 |
 | **决策** | 内置 [`baselabs/elephant-1`](https://huggingface.co/baselabs/elephant-1) 9B（`Q4_K_M`）+ 社区 **OneJev 1.6（0.8B / 4B / 9B）** 与 **Elephant-1** 单文件 GGUF（`qev-labels-v2`） | `llama.cpp` + Arm KleidiAI（块双向全注意力、ARMv8.2 dotprod+fp16、可调 CPU 线程） | 单次前向输出 **选择（Choice）**、**判断（Yes/No）**、**评分（Score）** 的校准概率分布与置信度，支持 Markdown / PDF 导出 |
 | **图像与精修** | **Qwen-Image 2.1**、**MOSS-Image SFT**、**Real-ESRGAN 4×**（17 MB）、**BiRefNet-lite**（109 MB · MIT），以及社区 **FLUX.3/2-Klein**、**ERNIE-Image-Turbo**、**Z-Image-Turbo**、**SD 1.5 / SDXL** | MNN + 统一 16KB 页对齐 `libsd_jni.so`（`stable-diffusion.cpp` OpenCL + `--mmap` + 磁盘流式 + ESRGAN 超分）+ 16KB 页对齐 `onnxruntime-android` | 文生图、图生图与参考图编辑、**4× 超分放大**、**离线发丝级智能抠图（透明 PNG）**、**局部涂抹重绘（Inpaint Mask）**、**线稿控制（ControlNet Canny）**、多区域布局 |
-| **音乐** | 内置 **YuE2-3B** + 可下载 **ACE-Step 1.5 Turbo/Base**、**HeartMuLa 3B**、**Stable Audio 3 Small/Medium** GGUF | 统一 16KB 页对齐 `libyue2_jni.so`（[audio.cpp](https://github.com/0xShug0/audio.cpp)，`armv8.2-a+dotprod` CPU + **Vulkan GPU**，独立 `:engine` 进程运行） | 48 kHz 立体声 WAV 合成，支持人声/纯音乐/音效，旋律思考链同步输出可读 **ABC 乐谱** 并支持一键导出 **`.abc` 与标准 MIDI（`.mid`）** 进 DAW 二次编曲，支持原生 `MediaCodec` 导出 `.m4a` |
+| **音乐** | 内置 **YuE2-3B** + 可下载 **ACE-Step 1.5 Turbo/Base**、**HeartMuLa 3B**、**Stable Audio 3 Small/Medium** GGUF | 统一 16KB 页对齐 `libyue2_jni.so`（[audio.cpp](https://github.com/0xShug0/audio.cpp)，`armv8.2-a+dotprod` CPU + **Vulkan GPU**，独立 `:engine` 进程运行） | 48 kHz 立体声 WAV 合成，支持人声/纯音乐/音效，**不设人为软件时长上限**，旋律思考链同步输出可读 **ABC 乐谱** 并支持一键导出 **`.abc` 与标准 MIDI（`.mid`）** 进 DAW 二次编曲，支持原生 `MediaCodec` 导出 `.m4a` |
 | **视频** | 内置 **Wan2.2-TI2V-5B-Turbo** + 社区 **MiniMax-H3（pi-H3 2/4 步音画同步）**、**Wan2.2-5B**、**Wan2.1-1.3B** GGUF DiT 权重 | 统一 16KB 页对齐 `libsd_jni.so`（`SD_WEBM=ON`、`pi-Flow` 调度器、**全架构 `--mmap` + 磁盘流式加载** 与 12GB/16GB 内存预算自适应、`diffusion=GPUOpenCL, te=CPU, vae=CPU`，独立 `:engine` 进程） | 文生视频与首帧/参考图生视频（`FL2VA` / `Ref2VA`）、原生 24 fps 音画同步 WebM、原生 `MediaCodec` 转 `.mp4`（H.264/AAC）分享、VAE 分块解码 |
 | **语音（TTS）** | 内置 **Ming-3.0-tts 0.5B**（MIT，44.1 kHz，Q8_0 1.62 GB）+ 可下载 **MOSS-TTS-Nano 100M**（184 MB）、**Breeze TTS 2**、**VoxCPM2**、**Qwen3-TTS 12Hz** 与 **Phonon 31M（英文 81 MB）** 单文件 GGUF | 统一 16KB 页对齐 `libyue2_jni.so`（[audio.cpp](https://github.com/0xShug0/audio.cpp)，`armv8.2-a+dotprod` CPU + **Vulkan GPU**，独立 `:engine` 进程，零 `espeak-ng`/Python 依赖） | 全端离线语音合成、**零样本声音克隆**（自动通过 `MediaCodec` 解码 WAV/MP3/M4A 参考音）、**自然语言捏声音（Voice Design）**、14 种副语言标签、情绪/语速/粤语/川渝话控制、**对话页一键本地朗读**，支持 `.wav` / `.m4a` 导出分享 |
 | **转写（ASR）** | 内置 **SenseVoice-Small**（Apache-2.0 · 242 MB · 23 语种）+ 可下载 **Qwen3-ASR 0.6B/1.7B**、**MOSS-Transcribe-Diarize**（说话人分离+时间戳）、**Parakeet-TDT 0.6B v3**、**Nemotron 3.5 ASR** 与 **Fun-ASR-Nano** GGUF | 统一 16KB 页对齐 `libyue2_jni.so`（`audio.cpp`，CPU NEON + Vulkan GPU，独立 `:engine` 进程）+ 原生 `AudioRecord` 与 `MediaCodec` 音视频解码 | 离线实时录音转文字、音视频导入生成 **SRT 字幕**、说话人分离分段、**一键交由本地对话模型整理会议纪要**、支持 `.txt` / `.srt` / `.md` 导出 |

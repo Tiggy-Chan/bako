@@ -117,7 +117,7 @@ object OmniAgentTools {
         "image_path" to prop("string", "Optional local image path; omit to scan the attached chat image"))), ParsedToolSpec(name = "compose_music",
         description = "Compose an offline music track locally on the device using YuE2 / ACE-Step / HeartMuLa (takes minutes).", inputSchemaJson = schema(
         "style" to prop("string", "Musical style, mood, instruments, and vocal description"), "lyrics" to prop("string", "Optional song lyrics with [Verse] / [Chorus] tags"),
-        "duration_sec" to prop("integer", "Target duration in seconds (15-60, default 30)"), required = listOf("style"))), ParsedToolSpec(name = "generate_video",
+        "duration_sec" to prop("integer", "Target duration in seconds (any duration >= 10, e.g. 30, 120, 180, 240; default 30. No artificial software upper cap — real max depends on the local music model and RAM; longer tracks take proportionally longer)"), required = listOf("style"))), ParsedToolSpec(name = "generate_video",
         description = "Generate a short video locally on the device using Wan2.2 / MiniMax-H3 (takes several minutes).", inputSchemaJson = schema(
         "prompt" to prop("string", "Visual motion prompt for the video"), "num_frames" to prop("integer", "Frame count (9, 17, or 25; default 17)"), required = listOf("prompt"))),
         ParsedToolSpec(name = "search_knowledge_base", description = "Search the user's local SQLite RAG Knowledge Bases for grounded document excerpts.", inputSchemaJson = schema(
@@ -221,14 +221,14 @@ object OmniAgentTools {
                 }
                 "upscale_image" -> {
                     val path = args.optString("image_path").ifBlank { contextImagePath.orEmpty() }
-                    val file = resolveReadableLocalFile(path, workspaceDir, restrictPathsToWorkspace)
+                    val file = resolveReadableLocalFile(path, workspaceDir, restrictPathsToWorkspace, contextImagePath)
                         ?: throw IllegalArgumentException("请先附加一张图片或先生成图片再进行 4× 超分")
                     val out = backend.upscaleImage(file, onProgress = onProgress)
                     AgentToolOutcome(observationText = "Upscaled image 4x locally (${out.summary}) at ${out.file.absolutePath}.", artifact = AgentArtifact(AgentArtifactKind.Image, out.file.absolutePath, out.mimeType, "4× 超分结果", out.summary))
                 }
                 "remove_background" -> {
                     val path = args.optString("image_path").ifBlank { contextImagePath.orEmpty() }
-                    val file = resolveReadableLocalFile(path, workspaceDir, restrictPathsToWorkspace)
+                    val file = resolveReadableLocalFile(path, workspaceDir, restrictPathsToWorkspace, contextImagePath)
                         ?: throw IllegalArgumentException("请先附加一张图片或先生成图片再进行智能抠图")
                     val out = backend.cutoutImage(file, onProgress = onProgress)
                     AgentToolOutcome(observationText = "Removed background locally into transparent PNG (${out.summary}) at ${out.file.absolutePath}.",
@@ -242,12 +242,12 @@ object OmniAgentTools {
                 }
                 "transcribe_audio" -> {
                     val audioPath = args.optString("audio_path").trim(); require(audioPath.isNotEmpty()) { "Missing audio_path" }
-                    val file = resolveReadableLocalFile(audioPath, workspaceDir, restrictPathsToWorkspace) ?: throw IllegalArgumentException("Audio file not found: $audioPath")
+                    val file = resolveReadableLocalFile(audioPath, workspaceDir, restrictPathsToWorkspace, fallbackContextPath = null) ?: throw IllegalArgumentException("Audio file not found: $audioPath")
                     val lang = args.optString("language", "auto"); val rec = backend.transcribeAudio(file, language = lang, onProgress = onProgress)
                     AgentToolOutcome(observationText = "ASR (${rec.modelName}, ${String.format(Locale.US, "%.1fs", rec.elapsedSec)}):\n${rec.text.take(4000)}")
                 }
                 "scan_document_ocr" -> {
-                    val path = args.optString("image_path").ifBlank { contextImagePath.orEmpty() }; val file = resolveReadableLocalFile(path, workspaceDir, restrictPathsToWorkspace) ?: throw IllegalArgumentException("请先在聊天输入框附带需要扫描的文档/表格图片")
+                    val path = args.optString("image_path").ifBlank { contextImagePath.orEmpty() }; val file = resolveReadableLocalFile(path, workspaceDir, restrictPathsToWorkspace, contextImagePath) ?: throw IllegalArgumentException("请先在聊天输入框附带需要扫描的文档/表格图片")
                     val mode = OcrTaskMode.fromWire(args.optString("mode", OcrTaskMode.DocumentMarkdown.wire)); val rec = backend.recognizeDocument(file, mode = mode, onProgress = onProgress)
                     AgentToolOutcome(observationText = "OCR (${rec.modelName}, ${String.format(Locale.US, "%.1fs", rec.elapsedSec)}):\n${rec.content.take(4000)}")
                 }
@@ -259,7 +259,13 @@ object OmniAgentTools {
                 }
                 "generate_video" -> {
                     val prompt = args.optString("prompt").trim(); require(prompt.isNotEmpty()) { "Missing video prompt" }; val frames = args.optInt("num_frames", 17)
-                    val img = contextImagePath?.let(::File)?.takeIf { it.isFile }; val out = backend.generateVideo(prompt = prompt, inputImageFile = img, numFrames = frames, onProgress = onProgress)
+                    val explicitImgPath = args.optString("image_path").trim()
+                    val img = if (explicitImgPath.isNotEmpty()) {
+                        resolveReadableLocalFile(explicitImgPath, workspaceDir, restrictPathsToWorkspace, contextImagePath)
+                    } else {
+                        contextImagePath?.let(::File)?.takeIf { it.isFile }
+                    }
+                    val out = backend.generateVideo(prompt = prompt, inputImageFile = img, numFrames = frames, onProgress = onProgress)
                     AgentToolOutcome(observationText = "Generated local video (${out.summary}) at ${out.file.absolutePath} using ${out.modelId}.",
                         artifact = AgentArtifact(AgentArtifactKind.Video, out.file.absolutePath, out.mimeType, prompt.take(28), out.summary))
                 }
@@ -338,7 +344,7 @@ object OmniAgentTools {
         }
     }
     private fun requireWorkspaceDir(workspaceDir: File?): File = workspaceDir ?: throw IllegalStateException("Workspace tools are not enabled for this session.")
-    private fun resolveReadableLocalFile(rawPath: String, workspaceDir: File?, restrictToWorkspace: Boolean = false): File? {
+    private fun resolveReadableLocalFile(rawPath: String, workspaceDir: File?, restrictToWorkspace: Boolean = false, fallbackContextPath: String? = null): File? {
         val trimmed = rawPath.trim()
         if (trimmed.isEmpty()) return null
         if (restrictToWorkspace) {
@@ -346,11 +352,19 @@ object OmniAgentTools {
             val wsFile = runCatching { WorkspaceFileOps.resolveSafe(root, trimmed, allowRoot = false) }.getOrNull() ?: return null
             return wsFile.takeIf { it.isFile }
         }
+        val direct = File(trimmed)
+        if (direct.isFile) return direct
         if (workspaceDir != null && !trimmed.startsWith("/")) {
             val wsFile = runCatching { WorkspaceFileOps.resolveSafe(workspaceDir, trimmed, allowRoot = false) }.getOrNull()
             if (wsFile != null && wsFile.isFile) return wsFile
         }
-        return File(trimmed).takeIf { it.isFile }
+        val ctxFile = fallbackContextPath?.takeIf { it.isNotBlank() }?.let(::File)
+        if (ctxFile != null && !trimmed.contains('/')) {
+            if (ctxFile.isFile && (ctxFile.name == trimmed || trimmed.equals("latest", ignoreCase = true))) return ctxFile
+            val sibling = ctxFile.parentFile?.let { File(it, trimmed) }
+            if (sibling != null && sibling.isFile) return sibling
+        }
+        return null
     }
     private fun prop(type: String, description: String): JSONObject = JSONObject().put("type", type).put("description", description)
     private fun schema(vararg props: Pair<String, JSONObject>, required: List<String> = emptyList()): JSONObject {
@@ -388,7 +402,7 @@ class OmniAgentHarness(
     constructor(backend: LocalApiBackend, externalTurnInvoker: suspend (profile: ExternalLlmProfile, apiKey: String, systemPrompt: String, history: List<AgentBrainTurnMessage>, tools: List<ParsedToolSpec>,
         maxTokens: Int, temperature: Float) -> AgentBrainTurnResult) : this(backend = backend,
         streamingExternalInvoker = { profile, apiKey, sys, hist, tools, maxTok, temp, _, _, _ -> externalTurnInvoker(profile, apiKey, sys, hist, tools, maxTok, temp) })
-    suspend fun run(brain: AgentBrain, systemPrompt: String, conversationTurns: List<Pair<String, String>>, attachedImagePath: String? = null, maxSteps: Int = MAX_STEPS, workspaceDir: File? = null,
+    suspend fun run(brain: AgentBrain, systemPrompt: String, conversationTurns: List<Pair<String, String>>, attachedImagePath: String? = null, recentImageArtifactPath: String? = null, maxSteps: Int = MAX_STEPS, workspaceDir: File? = null,
         skills: List<AgentSkillSummary> = emptyList(), externalMcpTools: List<ExternalMcpBoundTool> = emptyList(), appController: AgentAppController? = null, sessionKey: String = "",
         onTracesUpdated: (List<AgentToolTrace>) -> Unit = {}, onArtifactsUpdated: (List<AgentArtifact>) -> Unit = {}, onStreamText: (String) -> Unit = {}, onStreamReasoning: (String) -> Unit = {},
         onTimelineUpdated: (List<AgentTimelineEntry>) -> Unit = {}, onStatusMessage: (String?) -> Unit = {}, onApprovalRequired: (suspend (AgentApprovalRequest) -> Boolean)? = null
@@ -402,8 +416,20 @@ class OmniAgentHarness(
         val allowedNames = allTools.map { it.name }.toSet()
         val lastUserText = conversationTurns.lastOrNull { it.first == "user" }?.second.orEmpty()
         val harnessSystem = buildString {
+            when (brain) {
+                is AgentBrain.ExternalHttps -> {
+                    append("Active Brain Identity: You are the cloud LLM '${brain.profile.modelName}' (provider: '${brain.profile.name}'), orchestrating local tools on the user's Bako phone. ")
+                    append("Any models returned by list_local_capabilities (such as Nanbeige, Qwen, Gemma, YuE2, Wan2.2) are ONLY local worker engines installed on the device — they are NOT your own model identity. If asked which model you are, answer truthfully as '${brain.profile.modelName}'.\n\n")
+                }
+                is AgentBrain.LocalModel -> {
+                    append("Active Brain Identity: You are running locally on-device via Bako (local model_id: '${brain.modelId}').\n\n")
+                }
+            }
             append(systemPrompt.trim().ifBlank { "You are Bako Agent. Answer in the user's language." })
             append("\n\nYou operate inside Bako's Agent-First on-device harness: decide autonomously whether to answer directly or invoke tools (local multimodal engines: image/upscale/cutout, speech/clone, ASR, OCR, music, video, SQLite RAG, Elephant-1 decision).")
+            if (brain is AgentBrain.LocalModel) {
+                append("\nDrawing trigger rule: Whenever the user provides a visual scene/character description, drawing prompt, or asks to draw/paint/generate an image, immediately call generate_image with a clean visual prompt instead of long reasoning or text-only replies.")
+            }
             append("\nOutput discipline: Be direct and concise. Never output raw <tool_call>/<function>/<parameter> tags outside actual tool calls. Never repeat internal file paths (/data/...) or add filler tips/outros. When a tool has already produced an image/audio/video card, keep your final reply under 20 characters (or simply confirm completion).")
             if (appController != null) {
                 append("\nApp self-control tools are enabled: you can inspect/update Bako settings (inspect_app_settings, update_app_settings), inspect/queue verified model downloads (list_downloadable_models, download_model), and prepare privacy-safe redacted diagnostics (prepare_diagnostics_report) when troubleshooting errors.")
@@ -413,19 +439,20 @@ class OmniAgentHarness(
             }
             if (skills.isNotEmpty()) { append(AgentSkillLoader.buildPromptIndex(skills)) }
             if (externalMcpTools.isNotEmpty()) { append("\nExternal MCP tools connected: ").append(externalMcpTools.joinToString(", ") { it.qualifiedName }).append('.') }
-            if (!attachedImagePath.isNullOrBlank()) { append("\nNote: The user has attached a local image on this turn; image/OCR tools can operate on it directly without needing a file path.") }
+            val effectiveContextImg = attachedImagePath?.takeIf { it.isNotBlank() } ?: recentImageArtifactPath?.takeIf { it.isNotBlank() }
+            if (!effectiveContextImg.isNullOrBlank()) { append("\nNote: An active local image is available in this conversation context (${File(effectiveContextImg).name} at $effectiveContextImg); image tools (upscale_image, remove_background, scan_document_ocr, generate_video) can operate on it directly without needing a file path.") }
         }
         val filteredTurns = conversationTurns.filter { it.first == "user" || it.first == "assistant" }; val lastUserIdx = filteredTurns.indexOfLast { it.first == "user" }
         val history = filteredTurns.mapIndexed { idx, pair -> AgentBrainTurnMessage(role = pair.first, text = pair.second, imagePath = if (idx == lastUserIdx) attachedImagePath else null) }.toMutableList()
         val traces = mutableListOf<AgentToolTrace>(); val artifacts = mutableListOf<AgentArtifact>(); val timeline = mutableListOf<AgentTimelineEntry>()
-        var latestImagePath = attachedImagePath; var totalIn = 0; var totalOut = 0
+        var latestImagePath = attachedImagePath?.takeIf { it.isNotBlank() } ?: recentImageArtifactPath?.takeIf { it.isNotBlank() }; var totalIn = 0; var totalOut = 0
         var finalText = ""; val allReasoning = StringBuilder(); var evictedLocalLlmLastStep = false
         for (step in 0 until maxSteps.coerceIn(1, MAX_STEPS)) {
             val stepTools = AgentToolRouter.selectToolsForTurn(
                 allTools = allTools,
                 isLocalBrain = brain is AgentBrain.LocalModel,
                 userText = lastUserText,
-                hasAttachedImage = !attachedImagePath.isNullOrBlank(),
+                hasAttachedImage = !latestImagePath.isNullOrBlank(),
                 stepIndex = step,
                 externalMcpNames = mcpMap.keys
             )
@@ -581,8 +608,14 @@ class OmniAgentHarness(
                         } else { AgentToolOutcome("Skill '$skName' not found. Available: ${skillMap.keys.joinToString()}", isError = true) }
                     }
                     mcpMap.containsKey(tc.name) -> ExternalMcpClient.callTool(mcpMap.getValue(tc.name), tc.arguments)
-                    else -> OmniAgentTools.execute(backend = backend, call = tc, contextImagePath = latestImagePath,
-                        onProgress = { stage -> syncToolTrace(traces[traceIdx].copy(resultSummary = stage.take(120)), tlIdx) }, workspaceDir = workspaceDir, appController = appController)
+                    else -> OmniAgentTools.execute(
+                        backend = backend,
+                        call = tc,
+                        contextImagePath = if (tc.name == "generate_video") attachedImagePath?.takeIf { it.isNotBlank() } else latestImagePath,
+                        onProgress = { stage -> syncToolTrace(traces[traceIdx].copy(resultSummary = stage.take(120)), tlIdx) },
+                        workspaceDir = workspaceDir,
+                        appController = appController
+                    )
                 }
                 val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
                 if (outcome.isError) stepHadToolError = true

@@ -98,6 +98,7 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
                 it.copy(musicPlaylist = initialTracks, activeMusicTrack = it.activeMusicTrack ?: initialTracks.firstOrNull(), videoGallery = initialVideos, activeVideo = it.activeVideo ?: initialVideos.firstOrNull())
             }
         }
+        viewModelScope.launch(Dispatchers.IO) { MediaLibrarySync.events.collect { refreshLibraryFromDiskSync() } }
         viewModelScope.launch(Dispatchers.IO) { state.map { it.jobs }.distinctUntilChanged().debounce(250).collect { jobs -> persistJobs(jobs) } }
         viewModelScope.launch { musicEngine.isPlaying.collect { playing -> _state.update { it.copy(isMusicPlaying = playing) } } }
         viewModelScope.launch { musicEngine.currentPositionMs.collect { pos -> _state.update { it.copy(musicPositionMs = pos) } } }
@@ -413,6 +414,7 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
                 }
                 appendLog(TaskDomain.Video, if (cancelled) "视频生成已取消" else "视频生成异常: ${error.message}", job.id)
                 finishTask(TaskDomain.Video, job.id, alert = message) { it.copy(status = if (cancelled) "视频生成已取消" else "视频生成失败", error = message) }
+                if (!cancelled && !message.isNullOrBlank()) { viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), message, "video") } } }
             }
         }
     }
@@ -441,7 +443,7 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
     fun setMusicBpm(bpm: Int) = updateMusicSettings { it.copy(bpm = bpm.coerceIn(50, 220)) }
     fun setMusicCotMode(mode: CoTMode) = updateMusicSettings { it.copy(cotMode = mode) }
     fun setMusicSeed(seed: Long) = updateMusicSettings { it.copy(seed = seed.coerceAtLeast(0L)) }
-    fun setMusicTargetDuration(sec: Int) = updateMusicSettings { it.copy(targetDurationSec = sec.coerceIn(10, 240)) }
+    fun setMusicTargetDuration(sec: Int) = updateMusicSettings { it.copy(targetDurationSec = sec.coerceAtLeast(10)) }
     fun setMusicOdeSteps(steps: Int) = updateMusicSettings { it.copy(odeSteps = steps.coerceIn(4, 32)) }
     fun setMusicUseVulkan(value: Boolean) = updateMusicSettings { it.copy(useVulkan = value) }
     fun setMusicThreads(value: Int) = updateMusicSettings { it.copy(threads = value.coerceIn(2, 8)) }
@@ -548,6 +550,7 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
                 }
                 appendLog(TaskDomain.Music, if (cancelled) "音乐生成已取消" else "音乐生成异常：${error.message}", job.id)
                 finishTask(TaskDomain.Music, job.id, alert = message) { it.copy(status = if (cancelled) "音乐生成已取消" else "音乐生成失败", error = message) }
+                if (!cancelled && !message.isNullOrBlank()) { viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), message, "music") } } }
             }
         }
     }
@@ -888,17 +891,24 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
     fun deleteImageJob(id: String) {
         val job = _state.value.jobs.firstOrNull { it.id == id } ?: return
         if (job.state == "queued" || job.state == "running") return
-        val output = job.outputPath?.let(::File); val outputsDir = File(getApplication<Application>().getExternalFilesDir(null) ?: getApplication<Application>().filesDir, "outputs")
+        val output = job.outputPath?.let(::File)
+        val app = getApplication<Application>()
+        val allowedRoots = listOf(
+            File(app.getExternalFilesDir(null) ?: app.filesDir, "outputs"),
+            File(app.filesDir, "omni_images")
+        ).mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
         if (output != null) {
             val failure = runCatching {
-                val inOutputs = output.canonicalFile.parentFile == outputsDir.canonicalFile
-                if (inOutputs && output.exists() && !output.delete() && output.exists()) error("无法删除 ${output.name}")
+                val canonicalParent = output.canonicalFile.parentFile
+                val inAllowed = canonicalParent != null && allowedRoots.any { root -> canonicalParent == root || canonicalParent.path.startsWith(root.path + File.separator) }
+                if (inAllowed && output.exists() && !output.delete() && output.exists()) error("无法删除 ${output.name}")
             }.exceptionOrNull()
             if (failure != null) {
                 _state.update { it.copy(alert = "删除图像失败：${failure.message ?: "无法删除文件"}") }
                 return
             }
         }
+        MediaLibrarySync.deleteJob(app, id)
         _state.update { state -> state.copy(jobs = state.jobs.filter { it.id != id }) }
     }
     fun deleteMusicTrack(track: MusicTrack) {
@@ -995,6 +1005,7 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
         } catch (error: Throwable) {
             val errorMsg = error.message ?: error.toString(); appendLog(TaskDomain.Image, "图像生成失败：$errorMsg", job.id); updateJob(job.id) { it.copy(state = "failed", error = errorMsg) }
             finishTask(TaskDomain.Image, job.id, alert = errorMsg) { it.copy(status = "图像生成失败", error = errorMsg) }
+            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errorMsg, "image") } }
         } finally {
             partialOutput.delete()
             input?.delete()
@@ -1035,6 +1046,7 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
         } catch (error: Throwable) {
             val errorMsg = error.message ?: error.toString(); updateJob(job.id) { it.copy(state = "failed", error = errorMsg) }
             finishTask(TaskDomain.Image, job.id, alert = errorMsg) { it.copy(status = "图像生成失败", error = errorMsg) }
+            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errorMsg, "image") } }
         } finally {
             cancelledJobIds -= job.id
         }
@@ -1066,6 +1078,7 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
         } catch (error: Throwable) {
             val message = error.message ?: error.toString(); appendLog(TaskDomain.Image, "MOSS 生成失败：$message", job.id); updateJob(job.id) { it.copy(state = "failed", error = message) }
             finishTask(TaskDomain.Image, job.id, alert = message) { it.copy(status = "MOSS 生成失败", error = message) }
+            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), message, "image") } }
         } finally {
             cancelledJobIds -= job.id
         }
@@ -1102,6 +1115,7 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
         } catch (error: Throwable) {
             val message = error.message ?: error.toString(); appendLog(TaskDomain.Image, "图像生成失败：$message", job.id); updateJob(job.id) { it.copy(state = "failed", error = message) }
             finishTask(TaskDomain.Image, job.id, alert = message) { it.copy(status = "图像生成失败", error = message) }
+            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), message, "image") } }
         } finally {
             cancelledJobIds -= job.id
         }
@@ -1131,9 +1145,29 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
             }
         }
     }
+    fun refreshLibraryFromDisk() {
+        viewModelScope.launch(Dispatchers.IO) { refreshLibraryFromDiskSync() }
+    }
+    private fun refreshLibraryFromDiskSync() {
+        val persistedJobs = MediaLibrarySync.readJobs(getApplication())
+        val tracks = runCatching { musicEngine.preloadInitialTracks() }.getOrNull()
+        val videos = runCatching { videoEngine.preloadInitialVideos() }.getOrNull()
+        _state.update { cur ->
+            val knownPaths = cur.jobs.mapNotNull { it.outputPath }.toSet()
+            val knownIds = cur.jobs.map { it.id }.toSet()
+            val added = persistedJobs.filter { it.id !in knownIds && (it.outputPath == null || it.outputPath !in knownPaths) }
+            val mergedJobs = if (added.isNotEmpty()) (cur.jobs + added).takeLast(MediaLibrarySync.MAX_JOBS) else cur.jobs
+            cur.copy(
+                jobs = mergedJobs,
+                musicPlaylist = tracks ?: cur.musicPlaylist,
+                activeMusicTrack = cur.activeMusicTrack ?: tracks?.firstOrNull(),
+                videoGallery = videos ?: cur.videoGallery,
+                activeVideo = cur.activeVideo ?: videos?.firstOrNull()
+            )
+        }
+    }
     private fun persistJobs(jobs: List<GenerationJob>, commit: Boolean = false) {
-        val editor = preferences.edit().putString("jobs", JSONArray(jobs.takeLast(100).map { it.toJson() }).toString())
-        if (commit) editor.commit() else editor.apply()
+        MediaLibrarySync.writeJobs(getApplication(), jobs, commit = commit)
     }
     private fun updateJob(id: String, transform: (GenerationJob) -> GenerationJob) = _state.update { state -> state.copy(jobs = state.jobs.map { if (it.id == id) transform(it) else it }) }
     private suspend fun copyUriToCache(uri: Uri, name: String): File = withContext(Dispatchers.IO) {

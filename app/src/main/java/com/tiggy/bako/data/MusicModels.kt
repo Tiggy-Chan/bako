@@ -37,7 +37,7 @@ data class MusicSettings(
 ) {
     fun validate() {
         require(style.isNotBlank()) { "请输入音乐风格描述 (Style)" }; require(bpm in 50..220) { "BPM 范围应在 50 至 220 之间" }; require(odeSteps in 4..32) { "ODE 步数必须在 4 至 32 之间" }
-        require(targetDurationSec in 10..240) { "时长必须在 10 至 240 秒之间" }; require(threads in 2..8) { "线程数必须在 2 至 8 之间" }
+        require(targetDurationSec >= 10) { "时长至少为 10 秒" }; require(threads in 2..8) { "线程数必须在 2 至 8 之间" }
     }
     fun toJson(): JSONObject = JSONObject().apply {
         put("title", title); put("style", style); put("lyrics", lyrics); put("bpm", bpm); put("cotMode", cotMode.name); put("seed", seed); put("targetDurationSec", targetDurationSec)
@@ -46,7 +46,7 @@ data class MusicSettings(
     companion object {
         fun fromJson(o: JSONObject): MusicSettings = MusicSettings(title = o.optString("title", ""), style = o.optString("style", ""), lyrics = o.optString("lyrics", ""),
             bpm = o.optInt("bpm", 112).coerceIn(50, 220), cotMode = runCatching { CoTMode.valueOf(o.optString("cotMode")) }.getOrDefault(CoTMode.Melody), seed = o.optLong("seed", 42L),
-            targetDurationSec = o.optInt("targetDurationSec", 30).coerceIn(10, 240), odeSteps = o.optInt("odeSteps", 8).coerceIn(4, 32),
+            targetDurationSec = o.optInt("targetDurationSec", 30).coerceAtLeast(10), odeSteps = o.optInt("odeSteps", 8).coerceIn(4, 32),
             guidanceScale = o.optDouble("guidanceScale", 1.0).toFloat(), useVulkan = o.optBoolean("useVulkan", false), threads = o.optInt("threads", 6).coerceIn(2, 8), modelId = o.optString("modelId", ""))
     }
 }

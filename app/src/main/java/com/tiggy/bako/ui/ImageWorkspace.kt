@@ -239,7 +239,7 @@ private fun backendReady(state: QwenUiState, backend: ImageGenerationBackend): B
     }
 }
 
-private const val BAKO_CHAN_PORTRAIT_PROMPT =
+internal const val BAKO_CHAN_PORTRAIT_PROMPT =
     "Full-body anime character design sheet of \"Bako-chan\", a personified mascot girl for an offline on-device AI studio named Bako (meaning \"box\" in Japanese). Clean modern Japanese anime cel-shading with crisp fine dark-blue lineart on a pure solid white background (#FFFFFF), matching the clean editorial style of contemporary AI-girl character illustrations.\n\n" +
     "Visual motifs derived directly from a frosted-glass pocket holding a luminous sapphire orb:\n" +
     "- Hair & Face: Soft silver-white to pale ice-blue shoulder-length bob hair with subtle translucent highlights, gentle intelligent expression, clear sapphire-blue eyes (#366ADE) with crisp white catchlights, wearing two tiny translucent frosted-glass cube hairpins on her left temple.\n" +

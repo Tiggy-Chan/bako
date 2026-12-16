@@ -92,9 +92,16 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
             maxOutInputError = outRangeErr
         } else { maxOutInputError = null; llmViewModel.setMaxNewTokens(parsed); focusManager.clearFocus() }
     }
-    val scope = rememberCoroutineScope(); var exportingDiagnostics by remember { mutableStateOf(false) }; var showFeedbackDialog by remember { mutableStateOf(false) }; var showOemSteps by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope(); var exportingDiagnostics by remember { mutableStateOf(false) }; var showFeedbackDialog by remember { mutableStateOf(false) }; var showTrackingSheet by remember { mutableStateOf<Boolean?>(null) }; var showOemSteps by remember { mutableStateOf(false) }
     val diagnosticsConsent by com.tiggy.bako.diagnostics.DiagnosticsConsentStore.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { com.tiggy.bako.diagnostics.DiagnosticsConsentStore.ensureLoaded(context) }
+    val trackedSubmissions by com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.items.collectAsStateWithLifecycle()
+    val unreadFeedbackUpdates = remember(trackedSubmissions) { com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.unreadCount(trackedSubmissions) }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            com.tiggy.bako.diagnostics.DiagnosticsConsentStore.ensureLoaded(context)
+            com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.ensureLoaded(context)
+        }
+    }
     var ignoringBatteryOpt by remember { mutableStateOf(OemBackgroundGuide.isIgnoringBatteryOptimizations(context)) }; val oemFamily = remember { OemBackgroundGuide.detectCurrentOem() }
     val oemGuidance = remember(oemFamily) { OemBackgroundGuide.guidanceFor(oemFamily) }
     @Composable fun tabLabel(tab: SettingsTab): String = when (tab) {
@@ -214,7 +221,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                 SectionLabel("排障与诊断", Modifier.padding(top = 18.dp))
                                 SettingRow(
                                     title = "允许自动上传脱敏错误日志",
-                                    detail = "仅在崩溃或报错时上传至 logs.bako.run，绝不含聊天内容、密钥与序列号；关闭即纯本机离线",
+                                    detail = "仅在崩溃或报错时上传至 logs.bako.run（公开透明公示处理进展），绝不含聊天内容、密钥与序列号；关闭即纯本机离线",
                                     onClick = { com.tiggy.bako.diagnostics.DiagnosticsConsentStore.setAutoUploadEnabled(context, !diagnosticsConsent.autoUploadEnabled) },
                                     trailing = {
                                         Switch(
@@ -267,6 +274,22 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                     detail = "审阅自动脱敏后的设备环境、异常退出记录与日志摘要，确认后一键上传至 logs.bako.run 或提交 GitHub",
                                     onClick = { showFeedbackDialog = true },
                                     trailing = { TextButton(onClick = { showFeedbackDialog = true }) { Text("上传") } }
+                                )
+                                SettingRow(
+                                    title = if (unreadFeedbackUpdates > 0) "我的反馈与许愿进度（$unreadFeedbackUpdates 条更新）" else "我的反馈与许愿进度",
+                                    detail = "凭本机独立回执精准同步仅属于自己的 Bug 排查状态、开发者答复与许愿进展；全部日志透明公示见 logs.bako.run",
+                                    onClick = { showTrackingSheet = false },
+                                    trailing = {
+                                        TextButton(onClick = { showTrackingSheet = false }) {
+                                            Text(if (trackedSubmissions.isNotEmpty()) "查看 (${trackedSubmissions.size})" else "查看")
+                                        }
+                                    }
+                                )
+                                SettingRow(
+                                    title = "许愿墙（功能需求反馈）",
+                                    detail = "在真机 App 内提交新功能想法或改进建议，经筛选评估后精准回传审核结果与进度",
+                                    onClick = { showTrackingSheet = true },
+                                    trailing = { TextButton(onClick = { showTrackingSheet = true }) { Text("去许愿") } }
                                 )
                                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }
@@ -499,6 +522,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
     if (showPetPicker) { PetPickerSheet(onDismiss = { showPetPicker = false }, onOpenSettings = { showPetSettings = true }) }
     if (showPetSettings) { PetSettingsSheet(speechViewModel = speechViewModel, onDismiss = { showPetSettings = false }, onOpenPicker = { showPetPicker = true }) }
     if (showFeedbackDialog) { DiagnosticsFeedbackDialog(errorSummary = "", category = "settings", onDismiss = { showFeedbackDialog = false }) }
+    showTrackingSheet?.let { openWish -> DiagnosticsTrackingSheet(initialTabWish = openWish, onDismiss = { showTrackingSheet = null }) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

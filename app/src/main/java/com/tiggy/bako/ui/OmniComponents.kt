@@ -80,7 +80,7 @@ val ContentMaxWidth: Dp = 760.dp
 @Composable fun WorkspaceTopBar(title: String, subtitle: String? = null, onMenu: (() -> Unit)? = null, onTitleClick: (() -> Unit)? = null, titleDropdownCue: Boolean = false, onSubtitleClick: (() -> Unit)? = null,
     subtitleDropdownCue: Boolean = false, menuAnchor: SpotlightAnchor? = null, headerAnchor: SpotlightAnchor? = null, actionsAnchor: SpotlightAnchor? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Column(Modifier.fillMaxWidth().background(OmniColors.Background).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onMenu != null) {
                 val menuMod = if (menuAnchor != null) Modifier.size(48.dp).spotlightAnchor(menuAnchor) else Modifier.size(48.dp)
                 IconButton(onClick = onMenu, modifier = menuMod) { Icon(Icons.Outlined.Menu, tr(R.string.cd_open_sidebar), tint = OmniColors.Muted) }
@@ -88,7 +88,7 @@ val ContentMaxWidth: Dp = 760.dp
             val wholeHeaderClickable = onTitleClick != null && onSubtitleClick == null; val headerMod = Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
                 .then(if (wholeHeaderClickable) Modifier.clickable(onClick = onTitleClick!!) else Modifier)
                 .then(if (headerAnchor != null) Modifier.spotlightAnchor(headerAnchor) else Modifier).padding(horizontal = 4.dp, vertical = 4.dp)
-            Column(headerMod) {
+            Column(headerMod, verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Row(modifier = if (!wholeHeaderClickable && onTitleClick != null) { Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onTitleClick) } else { Modifier },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(title, color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,

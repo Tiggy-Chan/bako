@@ -69,7 +69,7 @@ import java.util.Locale
     val conversation = state.conversation; val selectedModel = state.selectedModelChoice
     val localModelName = selectedModel?.name ?: if (conversation?.modelId.isNullOrBlank()) tr(R.string.chat_models_sheet_title) else tr(R.string.chat_no_model); val activeExternal = state.activeExternalProvider
     val modelName = when {
-        activeExternal != null -> tr(R.string.agent_cloud_header_fmt, activeExternal.name)
+        activeExternal != null -> "云端 · ${activeExternal.name} (${activeExternal.modelName})"
         state.agentModeEnabled -> tr(R.string.agent_local_header_fmt, localModelName); else -> localModelName
     }
     val activeCaps = if (activeExternal != null) ModelCapabilityProfile.MULTI_TIER_THINKING else (selectedModel?.capabilities ?: ModelCapabilityProfile.BINARY_THINKING)
@@ -137,7 +137,16 @@ import java.util.Locale
             confirmButton = { TextButton(onClick = viewModel::clearAlert) { Text(tr(R.string.common_got_it)) } }, containerColor = OmniColors.Raised)
     }
     if (picking) {
-        ModelPicker(state = state, selectedId = conversation?.modelId, onSelect = { id -> viewModel.selectModel(id); picking = false }, onManage = { picking = false; onModels() }, onDismiss = { picking = false })
+        ModelPicker(
+            state = state,
+            selectedId = conversation?.modelId,
+            activeExternalId = state.activeExternalProvider?.id,
+            onSelectLocal = { id -> viewModel.selectExternalProvider(null); viewModel.selectModel(id); picking = false },
+            onSelectExternal = { id -> viewModel.selectExternalProvider(id); picking = false },
+            onManage = { picking = false; onModels() },
+            onConfigureExternal = { picking = false; onOpenSettings() },
+            onDismiss = { picking = false }
+        )
     }
     if (pickingKb) {
         KnowledgeBasePickerSheet(bases = kbState.bases, selectedId = state.selectedKnowledgeBaseId, onSelect = { base -> viewModel.selectKnowledgeBase(base?.id, base?.name); pickingKb = false },
@@ -266,7 +275,7 @@ import java.util.Locale
                         Text(if (audioImportBusy) "正在识别音频内容…" else "正在转写语音…", color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
                     }
                     if (state.documentLoading) { Text(tr(R.string.chat_doc_reading), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall) }
-                    if (attachedImg != null) { AttachedImageBar(imagePath = attachedImg, visionReady = selectedModel?.supportsVision == true, busy = state.busy, onClear = viewModel::clearAttachedImage) }
+                    if (attachedImg != null) { AttachedImageBar(imagePath = attachedImg, visionReady = activeExternal != null || selectedModel?.supportsVision == true, busy = state.busy, onClear = viewModel::clearAttachedImage) }
                     if (attachedDoc != null) {
                         AttachedDocumentBar(doc = attachedDoc, busy = state.busy, onSummarize = { viewModel.runDocumentAction(DocumentQuickAction.Summarize, summarizeActionLabel) },
                             onKeyPoints = { viewModel.runDocumentAction(DocumentQuickAction.KeyPoints, keyPointsActionLabel) }, onClear = viewModel::clearAttachedDocument)
@@ -464,7 +473,7 @@ import java.util.Locale
                             Spacer(Modifier.height(6.dp))
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ComposerChip(label = "帮我画一张图", onClick = { onQuickPrompt("帮我本地画一张清晨山间湖泊的风景画") })
+                                    ComposerChip(label = "帮我画一张图", onClick = { onQuickPrompt("帮我画：$BAKO_CHAN_PORTRAIT_PROMPT") })
                                     ComposerChip(label = "优化本机设置", onClick = { onQuickPrompt("检查我当前的设备硬件与设置，帮我优化本地推理配置") })
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1030,28 +1039,65 @@ import java.util.Locale
     }
 }
 
-@Composable private fun ModelPicker(state: LlmUiState, selectedId: String?, onSelect: (String) -> Unit, onManage: () -> Unit, onDismiss: () -> Unit) {
+@Composable private fun ModelPicker(
+    state: LlmUiState,
+    selectedId: String?,
+    activeExternalId: String?,
+    onSelectLocal: (String) -> Unit,
+    onSelectExternal: (String) -> Unit,
+    onManage: () -> Unit,
+    onConfigureExternal: () -> Unit,
+    onDismiss: () -> Unit
+) {
     val orderedChoices = remember(state.chatModels) {
         state.chatModels.sortedByDescending { it.ready }
     }
+    val enabledExternal = remember(state.externalProviders) { state.externalProviders.filter { it.enabled } }
     OmniSheet(tr(R.string.chat_choose_model), onDismiss) {
-        Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+        Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
+            if (enabledExternal.isNotEmpty()) {
+                SectionLabel("云端 API 大模型（本地工具执行）")
+                enabledExternal.forEach { provider ->
+                    val sel = provider.id == activeExternalId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectExternal(provider.id) }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(provider.name, color = if (sel) OmniColors.Accent else OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("云端 · ${provider.protocol.displayName} · ${provider.modelName}", color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        RadioButton(
+                            selected = sel,
+                            onClick = null,
+                            colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent, unselectedColor = OmniColors.Dim)
+                        )
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                }
+                SectionLabel("本地离线模型")
+            }
             orderedChoices.forEach { choice ->
+                val isLocalActive = activeExternalId == null && choice.id == selectedId
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .alpha(if (choice.ready) 1f else 0.55f)
-                        .then(if (choice.ready) Modifier.clickable { onSelect(choice.id) } else Modifier)
+                        .then(if (choice.ready) Modifier.clickable { onSelectLocal(choice.id) } else Modifier)
                         .padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(choice.name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(choice.name, color = if (isLocalActive) OmniColors.Accent else OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(choice.localizedDetail(), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     RadioButton(
-                        selected = choice.id == selectedId,
+                        selected = isLocalActive,
                         onClick = null,
                         enabled = choice.ready,
                         colors = RadioButtonDefaults.colors(selectedColor = OmniColors.Accent, unselectedColor = OmniColors.Dim, disabledSelectedColor = OmniColors.Dim, disabledUnselectedColor = OmniColors.Dim)
@@ -1061,6 +1107,8 @@ import java.util.Locale
             }
             SettingRow(title = tr(R.string.chat_manage_models), detail = tr(R.string.chat_manage_models_sub), onClick = onManage,
                 trailing = { Icon(Icons.Outlined.Memory, null, tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) })
+            SettingRow(title = tr(R.string.agent_manage_providers), detail = "配置或切换云端 HTTPS API（DeepSeek / Claude / OpenAI / Gemini）", onClick = onConfigureExternal,
+                trailing = { Icon(Icons.Outlined.Hub, null, tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) })
         }
     }
 }

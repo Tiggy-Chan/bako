@@ -46,7 +46,7 @@ import kotlin.random.Random
 
 private val lyricSectionTags = listOf("[Intro]", "[Verse]", "[Pre-Chorus]", "[Chorus]", "[Bridge]", "[Outro]", "[Instrumental]")
 
-private val musicDurationChoices = listOf(15, 30, 60, 90)
+private val musicDurationChoices = listOf(30, 60, 120, 180, 240)
 
 /** Text-only starting points; they fill the composer and lyrics but ship no audio. */
 private data class MusicTemplate(@StringRes val nameRes: Int, val style: String, val bpm: Int, val lyrics: String)
@@ -336,9 +336,27 @@ private sealed interface MusicBlock {
                 Text(tr(R.string.music_cot_label), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium)
                 OmniTabs(items = CoTMode.entries, selected = settings.cotMode, label = { cotLabels[it] ?: it.name }, onSelect = viewModel::setMusicCotMode)
             }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(tr(R.string.music_target_duration), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium)
                 OmniTabs(items = musicDurationChoices, selected = settings.targetDurationSec, label = { localized.getString(R.string.common_seconds_value, it) }, onSelect = viewModel::setMusicTargetDuration)
+                var customDurText by remember { mutableStateOf(settings.targetDurationSec.toString()) }
+                LaunchedEffect(settings.targetDurationSec) {
+                    if (customDurText.toIntOrNull() != settings.targetDurationSec) {
+                        customDurText = settings.targetDurationSec.toString()
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OmniTextField(
+                        value = customDurText,
+                        onValueChange = { raw ->
+                            val digits = raw.filter(Char::isDigit).take(4)
+                            customDurText = digits
+                            digits.toIntOrNull()?.takeIf { it >= 10 }?.let(viewModel::setMusicTargetDuration)
+                        },
+                        label = "自定义时长（秒，无软件硬上限，受模型与内存约束）",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
             MusicSliderRow(tr(R.string.music_ode_steps), "${settings.odeSteps}", settings.odeSteps, 4..32) { viewModel.setMusicOdeSteps(it) }
             Row(verticalAlignment = Alignment.CenterVertically) {

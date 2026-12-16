@@ -180,7 +180,9 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
             } catch (e: CancellationException) {
                 _state.update { it.copy(activeJob = null) }
             } catch (t: Throwable) {
-                _state.update { it.copy(activeJob = null, error = t.message ?: "转写失败") }
+                val errMsg = t.message ?: "转写失败"
+                _state.update { it.copy(activeJob = null, error = errMsg) }
+                viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "asr") } }
             } finally {
                 InferenceKeepAliveManager.end()
             }

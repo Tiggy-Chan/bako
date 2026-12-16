@@ -43,6 +43,7 @@ private data class MenuAction(val label: String, val danger: Boolean = false, va
 /** The work directory: finished images, tracks, videos, and speech clips. */
 @Composable fun LibraryScreen(state: QwenUiState, viewModel: QwenViewModel, speechViewModel: SpeechViewModel, onMenu: (() -> Unit)?, onPreview: (String) -> Unit, onOpenWorkspace: (AppDomain) -> Unit) {
     val context = LocalContext.current; val scope = rememberCoroutineScope(); val speechState by speechViewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.refreshLibraryFromDisk(); speechViewModel.refreshClipsFromDisk() }
     var tab by rememberSaveable { mutableStateOf(LibraryTab.Images) }; var deleteImage by remember { mutableStateOf<GenerationJob?>(null) }
     var deleteTrack by remember { mutableStateOf<MusicTrack?>(null) }; var deleteVideo by remember { mutableStateOf<VideoItem?>(null) }; var deleteClip by remember { mutableStateOf<SpeechClip?>(null) }
     val images = remember(state.jobs) {

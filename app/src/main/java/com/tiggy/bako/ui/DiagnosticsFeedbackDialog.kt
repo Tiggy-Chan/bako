@@ -47,7 +47,7 @@ fun DiagnosticsConsentDialog(
                 )
                 Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "隐私承诺：\n• 仅含机型、SoC、内存、后端状态、异常退出码与脱敏日志\n• 绝不包含聊天记录、提示词、API Key、个人路径与设备序列号\n• 选择「不同意」将完全本机离线运行，此弹窗仅出现一次，随时可在「设置 → 排障与诊断」调整或手动导出上传",
+                        "隐私与透明承诺：\n• 仅含机型、SoC、内存、后端状态、异常堆栈与脱敏运行轨迹\n• 绝不包含聊天记录、提示词、API Key、个人路径与设备序列号\n• 所有脱敏日志与修复答复均在 logs.bako.run 公开透明展示，你也可在本机「设置 → 我的反馈与许愿进度」精准跟踪仅属于自己上传记录的处理结果\n• 选择「不同意」将完全本机离线运行，随时可在设置中调整",
                         color = OmniColors.Muted,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(10.dp)
@@ -172,11 +172,11 @@ fun DiagnosticsFeedbackDialog(
                         uploading = true; uploadResult = null
                         scope.launch {
                             val res = withContext(Dispatchers.IO) {
-                                DiagnosticsExporter.submitToRelayEndpoint(endpointUrl, p, userNote = userNote, trigger = "manual")
+                                DiagnosticsExporter.submitToRelayEndpoint(endpointUrl, p, userNote = userNote, trigger = "manual", context = context)
                             }
                             uploading = false
                             res.onSuccess {
-                                uploadResult = true to "已安全上传脱敏日志（指纹 ${p.fingerprint}），感谢反馈！"
+                                uploadResult = true to "已安全上传脱敏日志（指纹 ${p.fingerprint}），可在「设置 → 我的反馈与许愿进度」或 logs.bako.run 跟踪处理进展，感谢反馈！"
                                 Toast.makeText(context, "脱敏诊断日志已上传", Toast.LENGTH_SHORT).show()
                             }.onFailure { err ->
                                 uploadResult = false to "${err.message ?: "上传失败"}（可改用「导出 .zip」或「去 GitHub」）"

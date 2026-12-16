@@ -96,7 +96,9 @@ class KnowledgeBaseViewModel(application: Application, private val coordinator: 
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
-                _state.update { it.copy(error = t.message ?: t.toString()) }
+                val errMsg = t.message ?: t.toString()
+                _state.update { it.copy(error = errMsg) }
+                viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "kb") } }
             } finally {
                 _state.update { it.copy(indexing = null) }; indexJob = null
             }
@@ -121,7 +123,9 @@ class KnowledgeBaseViewModel(application: Application, private val coordinator: 
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
-                _state.update { it.copy(error = t.message ?: t.toString()) }
+                val errMsg = t.message ?: t.toString()
+                _state.update { it.copy(error = errMsg) }
+                viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "kb") } }
             } finally {
                 _state.update { it.copy(indexing = null) }; indexJob = null
             }
