@@ -19,6 +19,7 @@ import glob
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import tarfile
@@ -39,8 +40,8 @@ def sync_from_server(remote_host, remote_dir, raw_mirror_dir):
     os.makedirs(raw_mirror_dir, exist_ok=True)
     # Single compressed SSH tar stream (-n avoids stdin wait): fast, zero remote rsync dependency, strictly additive locally.
     data = subprocess.check_output(
-        ["ssh", "-n", "-o", "BatchMode=yes", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ConnectTimeout=10", remote_host, f"tar -C {remote_dir} -czf - ."],
-        timeout=60,
+        ["ssh", "-n", "-o", "BatchMode=yes", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ConnectTimeout=10", remote_host, f"tar -C {shlex.quote(remote_dir)} -czf - ."],
+        timeout=90,
     )
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
         for member in tar.getmembers():
@@ -102,6 +103,8 @@ def organize_archives(archive_dir, baidu_dir=None, exclude_models=()):
         open_dir = os.path.join(vdir, "open")
         dev_dir = os.path.join(vdir, "self-dev-filtered")
         for d in (resolved_dir, open_dir, dev_dir):
+            if os.path.isdir(d):
+                shutil.rmtree(d)
             os.makedirs(d, exist_ok=True)
 
         fp_stats = defaultdict(lambda: {"count": 0, "devices": set(), "title": "", "category": "", "files": []})
@@ -153,8 +156,10 @@ def organize_archives(archive_dir, baidu_dir=None, exclude_models=()):
                 "reply": tr.get("reply", ""),
             }
             manifest["fingerprints"][fp] = entry
+            def _md_cell(s):
+                return str(s or "").replace("|", "\\|").replace("\r", " ").replace("\n", " ")
             md_lines.append(
-                f"| `{fp}` | {entry['severity']} | {entry['status']} | {entry['count']} | {len(entry['devices'])} | {entry['title']} | {entry['reply']} |"
+                f"| `{fp}` | {_md_cell(entry['severity'])} | {_md_cell(entry['status'])} | {entry['count']} | {len(entry['devices'])} | {_md_cell(entry['title'])} | {_md_cell(entry['reply'])} |"
             )
 
         with open(os.path.join(vdir, "manifest.json"), "w", encoding="utf-8") as fh:

@@ -97,8 +97,10 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
     val trackedSubmissions by com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.items.collectAsStateWithLifecycle()
     val unreadFeedbackUpdates = remember(trackedSubmissions) { com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.unreadCount(trackedSubmissions) }
     LaunchedEffect(Unit) {
-        com.tiggy.bako.diagnostics.DiagnosticsConsentStore.ensureLoaded(context)
-        com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.ensureLoaded(context)
+        withContext(Dispatchers.IO) {
+            com.tiggy.bako.diagnostics.DiagnosticsConsentStore.ensureLoaded(context)
+            com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.ensureLoaded(context)
+        }
     }
     var ignoringBatteryOpt by remember { mutableStateOf(OemBackgroundGuide.isIgnoringBatteryOptimizations(context)) }; val oemFamily = remember { OemBackgroundGuide.detectCurrentOem() }
     val oemGuidance = remember(oemFamily) { OemBackgroundGuide.guidanceFor(oemFamily) }

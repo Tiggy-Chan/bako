@@ -46,9 +46,16 @@ object DiagnosticsPow {
 
     data class Proof(val timestampSec: Long, val nonce: Long, val digestHex: String)
 
+    /** Canonical 16-hex-char digest of UTF-8 subject so Kotlin & Python never disagree on emoji/unicode slicing. */
+    fun canonicalSubjectTag(subject: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest(subject.trim().toByteArray(StandardCharsets.UTF_8))
+        return bytes.take(8).joinToString("") { "%02x".format(it) }
+    }
+
     fun solve(scope: String, subject: String, timestampSec: Long = System.currentTimeMillis() / 1000L): Proof {
         val md = MessageDigest.getInstance("SHA-256")
-        val prefix = "bako-pow-v1:$scope:$timestampSec:${subject.take(64)}:"
+        val tag = canonicalSubjectTag(subject)
+        val prefix = "bako-pow-v2:$scope:$timestampSec:$tag:"
         for (nonce in 0L until MAX_ITERATIONS) {
             md.reset()
             val bytes = md.digest((prefix + nonce).toByteArray(StandardCharsets.UTF_8))
@@ -60,7 +67,8 @@ object DiagnosticsPow {
     }
 
     fun verify(scope: String, subject: String, timestampSec: Long, nonce: Long, bits: Int = DIFFICULTY_BITS): Boolean {
-        val prefix = "bako-pow-v1:$scope:$timestampSec:${subject.take(64)}:$nonce"
+        val tag = canonicalSubjectTag(subject)
+        val prefix = "bako-pow-v2:$scope:$timestampSec:$tag:$nonce"
         val bytes = MessageDigest.getInstance("SHA-256").digest(prefix.toByteArray(StandardCharsets.UTF_8))
         return hasLeadingZeroBits(bytes, bits)
     }
@@ -98,18 +106,23 @@ object DiagnosticsSubmissionStore {
     private val _items = MutableStateFlow<List<TrackedSubmission>>(emptyList())
     val items: StateFlow<List<TrackedSubmission>> = _items.asStateFlow()
     @Volatile private var loaded = false
+    private val storeLock = Any()
 
     fun ensureLoaded(context: Context): List<TrackedSubmission> {
+        if (loaded) return _items.value
         val appCtx = context.applicationContext
-        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (!prefs.contains(KEY_FIRST_LAUNCH_MS)) {
-            prefs.edit().putLong(KEY_FIRST_LAUNCH_MS, System.currentTimeMillis()).apply()
+        synchronized(storeLock) {
+            if (loaded) return _items.value
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (!prefs.contains(KEY_FIRST_LAUNCH_MS)) {
+                prefs.edit().putLong(KEY_FIRST_LAUNCH_MS, System.currentTimeMillis()).apply()
+            }
+            val raw = prefs.getString(KEY_ITEMS_JSON, null).orEmpty()
+            val parsed = parseItems(raw)
+            _items.value = parsed
+            loaded = true
+            return parsed
         }
-        val raw = prefs.getString(KEY_ITEMS_JSON, null).orEmpty()
-        val parsed = parseItems(raw)
-        _items.value = parsed
-        loaded = true
-        return parsed
     }
 
     fun current(context: Context): List<TrackedSubmission> = if (loaded) _items.value else ensureLoaded(context)
@@ -119,15 +132,19 @@ object DiagnosticsSubmissionStore {
     /** Records a new receipt returned by `logs.bako.run` after this device uploads a log or wish. */
     fun recordSubmission(context: Context, submission: TrackedSubmission) {
         if (submission.id.isBlank() || submission.receiptToken.isBlank()) return
-        val existing = current(context).filterNot { it.kind == submission.kind && it.id == submission.id }
-        val next = (listOf(submission) + existing).take(MAX_STORED_ITEMS)
-        saveItems(context, next)
+        synchronized(storeLock) {
+            val existing = ensureLoaded(context).filterNot { it.kind == submission.kind && it.id == submission.id }
+            val next = (listOf(submission) + existing).take(MAX_STORED_ITEMS)
+            saveItemsLocked(context, next)
+        }
     }
 
     fun markAllRead(context: Context) {
-        val cur = current(context)
-        if (cur.none { it.hasUnreadUpdate }) return
-        saveItems(context, cur.map { it.copy(hasUnreadUpdate = false) })
+        synchronized(storeLock) {
+            val cur = ensureLoaded(context)
+            if (cur.none { it.hasUnreadUpdate }) return
+            saveItemsLocked(context, cur.map { it.copy(hasUnreadUpdate = false) })
+        }
     }
 
     /**
@@ -191,25 +208,28 @@ object DiagnosticsSubmissionStore {
         }
 
         var changedCount = 0
-        val merged = cur.map { item ->
-            val u = updateMap["${item.kind}:${item.id}"] ?: return@map item
-            val nextSev = u.optString("severity", item.severity).ifBlank { item.severity }
-            val nextStatus = u.optString("status", item.status).ifBlank { item.status }
-            val nextReply = u.optString("reply", item.reply)
-            val nextFixedVer = u.optString("fixed_version", item.fixedVersion)
-            val nextUpdated = u.optString("updated_at", item.updatedAtIso)
-            val changed = nextSev != item.severity || nextStatus != item.status || nextReply != item.reply || nextFixedVer != item.fixedVersion
-            if (changed) changedCount++
-            item.copy(
-                severity = nextSev,
-                status = nextStatus,
-                reply = nextReply,
-                fixedVersion = nextFixedVer,
-                updatedAtIso = nextUpdated,
-                hasUnreadUpdate = item.hasUnreadUpdate || changed
-            )
+        synchronized(storeLock) {
+            val latest = ensureLoaded(appCtx)
+            val merged = latest.map { item ->
+                val u = updateMap["${item.kind}:${item.id}"] ?: return@map item
+                val nextSev = u.optString("severity", item.severity).ifBlank { item.severity }
+                val nextStatus = u.optString("status", item.status).ifBlank { item.status }
+                val nextReply = u.optString("reply", item.reply)
+                val nextFixedVer = u.optString("fixed_version", item.fixedVersion)
+                val nextUpdated = u.optString("updated_at", item.updatedAtIso)
+                val changed = nextSev != item.severity || nextStatus != item.status || nextReply != item.reply || nextFixedVer != item.fixedVersion
+                if (changed) changedCount++
+                item.copy(
+                    severity = nextSev,
+                    status = nextStatus,
+                    reply = nextReply,
+                    fixedVersion = nextFixedVer,
+                    updatedAtIso = nextUpdated,
+                    hasUnreadUpdate = item.hasUnreadUpdate || changed
+                )
+            }
+            saveItemsLocked(appCtx, merged)
         }
-        saveItems(appCtx, merged)
         changedCount
     }
 
@@ -270,8 +290,14 @@ object DiagnosticsSubmissionStore {
                 (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText().take(2048) }.orEmpty()
             }.getOrDefault("")
             check(code in 200..299) {
-                val errMsg = runCatching { JSONObject(body).optString("message").ifBlank { JSONObject(body).optString("error") } }.getOrDefault("")
-                if (errMsg.isNotBlank()) "提交失败：$errMsg" else "提交失败（HTTP $code）"
+                val errObj = runCatching { JSONObject(body) }.getOrNull()
+                val errCode = errObj?.optString("error").orEmpty()
+                val errMsg = errObj?.optString("message").orEmpty().ifBlank { errCode }
+                when {
+                    code == 403 && errCode == "invalid_pow" -> "安全校验未通过，请确认手机系统时间准确后重试"
+                    errMsg.isNotBlank() -> "提交失败：$errMsg"
+                    else -> "提交失败（HTTP $code）"
+                }
             }
             body
         } finally {
@@ -301,7 +327,7 @@ object DiagnosticsSubmissionStore {
         tracked
     }
 
-    private fun saveItems(context: Context, list: List<TrackedSubmission>) {
+    private fun saveItemsLocked(context: Context, list: List<TrackedSubmission>) {
         val arr = JSONArray().apply {
             list.forEach { item ->
                 put(JSONObject().apply {

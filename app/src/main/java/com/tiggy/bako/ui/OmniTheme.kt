@@ -54,6 +54,6 @@ object OmniColors {
         surfaceContainerLow = palette.surface, surfaceContainer = palette.surface, surfaceContainerHigh = palette.raised, surfaceContainerHighest = palette.raised,
         outline = palette.line, outlineVariant = palette.line, error = palette.danger, scrim = palette.scrim)
     val baseDensity = LocalDensity.current
-    val clampedDensity = Density(density = baseDensity.density, fontScale = baseDensity.fontScale.coerceIn(0.85f, 1.35f))
+    val clampedDensity = remember(baseDensity) { Density(density = baseDensity.density, fontScale = baseDensity.fontScale.coerceIn(0.85f, 1.35f)) }
     CompositionLocalProvider(LocalOmniPalette provides palette, LocalDensity provides clampedDensity) { MaterialTheme(colorScheme = scheme, content = content) }
 }

@@ -138,8 +138,8 @@ fun AppDomain.icon(): ImageVector = when (this) {
             Box(Modifier.fillMaxWidth().heightIn(min = 40.dp)) {
                 if (selecting) {
                     val allVisibleSelected = visibleIds.isNotEmpty() && visibleIds.all { it in selectedIds }
-                    Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.AccentSoft, modifier = Modifier.fillMaxSize()) {
-                        Row(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.AccentSoft, modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { selecting = false; selectedIds = emptySet() }, modifier = Modifier.size(32.dp)) {
                                 Icon(Icons.Outlined.Close, tr(R.string.common_close), tint = OmniColors.Ink, modifier = Modifier.size(18.dp))
                             }
@@ -150,7 +150,7 @@ fun AppDomain.icon(): ImageVector = when (this) {
                             }
                         }
                     }
-                } else { SidebarSearchField(query = searchQuery, onQueryChange = { searchQuery = it }, placeholder = tr(R.string.sidebar_search_chats), modifier = Modifier.fillMaxSize()) }
+                } else { SidebarSearchField(query = searchQuery, onQueryChange = { searchQuery = it }, placeholder = tr(R.string.sidebar_search_chats), modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)) }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -236,18 +236,18 @@ fun AppDomain.icon(): ImageVector = when (this) {
         // Bottom Context Bar: Batch Action Bar while selecting, or Compact 5-item Utility Dock
         if (selecting) {
             val selectedConversations = llmState.conversations.filter { it.id in selectedIds }; val shouldPin = selectedConversations.isEmpty() || selectedConversations.any { !it.pinned }
-            Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(onClick = { llmViewModel.setConversationsPinned(selectedIds, shouldPin); selecting = false; selectedIds = emptySet() }, enabled = selectedIds.isNotEmpty(), shape = RoundedCornerShape(10.dp),
-                    color = OmniColors.Raised, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    color = OmniColors.Raised, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.weight(1f).heightIn(min = 46.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                         Icon(Icons.Outlined.PushPin, null, tint = if (selectedIds.isNotEmpty()) OmniColors.Ink else OmniColors.Dim, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
                         Text(if (shouldPin) tr(R.string.sidebar_pin) else tr(R.string.sidebar_unpin), color = if (selectedIds.isNotEmpty()) OmniColors.Ink else OmniColors.Dim,
                             style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                 }
                 Surface(onClick = { confirmBatchDelete = true }, enabled = selectedIds.isNotEmpty(), shape = RoundedCornerShape(10.dp), color = OmniColors.Raised, border = BorderStroke(0.5.dp, OmniColors.Line),
-                    modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                         Icon(Icons.Outlined.DeleteOutline, null, tint = if (selectedIds.isNotEmpty()) OmniColors.Danger else OmniColors.Dim, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(5.dp))
                         Text(if (selectedIds.isNotEmpty()) "${tr(R.string.common_delete)} (${selectedIds.size})" else tr(R.string.common_delete),
                             color = if (selectedIds.isNotEmpty()) OmniColors.Danger else OmniColors.Dim, style = MaterialTheme.typography.labelMedium, maxLines = 1)
@@ -306,7 +306,7 @@ fun AppDomain.icon(): ImageVector = when (this) {
 @Composable private fun SidebarSearchField(query: String, onQueryChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
     val palette = LocalOmniPalette.current
     Surface(shape = RoundedCornerShape(10.dp), color = if (palette.dark) OmniColors.Field else OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = modifier) {
-        Row(Modifier.fillMaxSize().padding(start = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Search, null, tint = OmniColors.Dim, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(7.dp))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (query.isEmpty()) { Text(placeholder, color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -359,8 +359,8 @@ fun AppDomain.icon(): ImageVector = when (this) {
                                         darkTheme -> BorderStroke(0.5.dp, OmniColors.Line); else -> BorderStroke(0.5.dp, OmniColors.Line.copy(alpha = 0.7f))
                                     }
                                     Surface(onClick = { onSelectDomain(item) }, shape = RoundedCornerShape(10.dp), color = tileColor, border = tileBorder, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
-                                        Box(Modifier.fillMaxSize()) {
-                                            Column(Modifier.fillMaxSize().padding(horizontal = 3.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                        Box(Modifier.fillMaxWidth()) {
+                                            Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                                 Icon(item.icon(), contentDescription = null, tint = if (selected) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(19.dp)); Spacer(Modifier.height(3.dp))
                                                 Text(item.localizedTitle(), color = if (selected) OmniColors.Accent else OmniColors.Ink, style = MaterialTheme.typography.labelSmall,
                                                     fontSize = 11.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -422,7 +422,7 @@ fun AppDomain.icon(): ImageVector = when (this) {
 
 @Composable private fun BottomDockItem(label: String, icon: ImageVector, selected: Boolean, badgeDot: Boolean = false, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(onClick = onClick, shape = RoundedCornerShape(10.dp), color = if (selected) OmniColors.Selected else Color.Transparent, modifier = modifier.heightIn(min = 54.dp)) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 2.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Box {
                 Icon(icon, contentDescription = label, tint = if (selected) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(19.dp))
                 if (badgeDot) { Box(Modifier.align(Alignment.TopEnd).size(6.dp).clip(CircleShape).background(OmniColors.Danger)) }

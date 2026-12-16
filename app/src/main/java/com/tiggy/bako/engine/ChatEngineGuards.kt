@@ -11,7 +11,7 @@ object ChatEngineGuards {
      */
     fun clampMaxNewTokens(requestedMaxNewTokens: Int, effectiveContextTokens: Int): Int {
         val positive = requestedMaxNewTokens.coerceAtLeast(1)
-        if (effectiveContextTokens <= 0) return positive
+        if (effectiveContextTokens <= 1) return positive
         val ceiling = if (effectiveContextTokens > 512) effectiveContextTokens - 256 else (effectiveContextTokens - 1).coerceAtLeast(1)
         return positive.coerceAtMost(ceiling)
     }
@@ -60,7 +60,11 @@ object ChatEngineGuards {
         } else if (turns.last().first != "user") {
             turns += "user" to "请继续"
         }
+        val cappedTurns = if (turns.size > 999) {
+            val tail = turns.takeLast(999)
+            if (tail.first().first == "assistant") tail.drop(1) else tail
+        } else turns
         val sys = systemParts.joinToString("\n\n").ifBlank { "You are a helpful local assistant running on Bako." }
-        return listOf("system" to sys) + turns
+        return listOf("system" to sys) + cappedTurns
     }
 }

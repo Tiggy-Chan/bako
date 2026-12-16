@@ -8,7 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Refresh
@@ -84,9 +86,13 @@ fun DiagnosticsTrackingSheet(
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { DiagnosticsSubmissionStore.ensureLoaded(context) }
-        DiagnosticsSubmissionStore.markAllRead(context)
         if (DiagnosticsSubmissionStore.current(context).isNotEmpty()) {
             triggerSync(silent = true)
+        }
+    }
+    LaunchedEffect(tab) {
+        if (tab == FeedbackHubTab.MySubmissions) {
+            withContext(Dispatchers.IO) { DiagnosticsSubmissionStore.markAllRead(context) }
         }
     }
 
@@ -122,7 +128,8 @@ fun DiagnosticsTrackingSheet(
                 IconButton(
                     onClick = {
                         runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://logs.bako.run")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            val origin = DiagnosticsSubmissionStore.relayBaseOrigin(com.tiggy.bako.diagnostics.DiagnosticsConsentStore.endpointUrl(context))
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(origin)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         }.onFailure { Toast.makeText(context, "无法打开浏览器", Toast.LENGTH_SHORT).show() }
                     },
                     modifier = Modifier.size(38.dp)
@@ -199,6 +206,10 @@ fun DiagnosticsTrackingSheet(
                 }
 
                 FeedbackHubTab.WishWall -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = OmniColors.Field,
@@ -270,7 +281,8 @@ fun DiagnosticsTrackingSheet(
                                     res.onSuccess {
                                         wishTitle = ""
                                         wishDetail = ""
-                                        wishResult = true to "许愿已收到，已加入「我的反馈进度」持续跟踪！"
+                                        wishResult = null
+                                        syncNotice = "许愿已收到！已加入「我的反馈进度」持续跟踪审核与排期。"
                                         tab = FeedbackHubTab.MySubmissions
                                     }.onFailure { err ->
                                         wishResult = false to (err.message ?: "提交失败，请稍后重试")
@@ -284,6 +296,7 @@ fun DiagnosticsTrackingSheet(
                             }
                             Text(if (submittingWish) "校验并提交中…" else "提交许愿")
                         }
+                    }
                     }
                 }
             }

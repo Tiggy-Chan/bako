@@ -38,9 +38,10 @@ import javax.net.ssl.HttpsURLConnection
  */
 object DiagnosticsRedactor {
     private val PEM_PRIVATE_KEY_REGEX = Regex("-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----")
-    private val BEARER_HEADER_REGEX = Regex("(?i)(Authorization\\s*[:=]\\s*Bearer\\s+)([^\\s\"'`,;]+)")
+    private val BEARER_HEADER_REGEX = Regex("(?i)(Authorization\\s*[:=]\\s*(?:Bearer|Basic)\\s+)([^\\s\"'`,;]+)")
     private val X_API_KEY_HEADER_REGEX = Regex("(?i)(x-api-key\\s*[:=]\\s*)([^\\s\"'`,;]+)")
-    private val JSON_SECRET_REGEX = Regex("(?i)(\"(?:apiKey|api_key|token|access_token|refresh_token|password|passwd|secret|client_secret|private_key)\"\\s*:\\s*\")([^\"]*)(\")")
+    private val JSON_SECRET_REGEX = Regex("(?i)(\"(?:apiKey|api_key|token|access_token|refresh_token|receipt_token|password|passwd|secret|client_secret|private_key)\"\\s*:\\s*\")([^\"]*)(\")")
+    private val QUERY_SECRET_REGEX = Regex("(?i)([?&](?:api_key|apikey|token|access_token|key|secret)=)([^&\\s\"'<>`]+)")
     // Provider and local API token shapes (order matters: sk-ant- before generic sk-).
     private val ANTHROPIC_KEY_REGEX = Regex("(?<![A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{12,}")
     private val OPENAI_KEY_REGEX = Regex("(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{12,}")
@@ -54,8 +55,9 @@ object DiagnosticsRedactor {
     private val LINUX_HOME_REGEX = Regex("/home/[^/\\s\"'<>`]+/")
     private val WIN_HOME_REGEX = Regex("(?i)([A-Z]:\\\\Users\\\\)([^\\\\\\s\"'<>`]+)(\\\\)")
     private val ANDROID_WORKSPACE_FILE_REGEX = Regex("/(?:sdcard|storage/emulated/\\d+)/Download/Bako/workspaces/[^/\\s\"'<>`]+/")
+    private val ANDROID_DOWNLOAD_DOC_REGEX = Regex("/(?:sdcard|storage/emulated/\\d+)/Download/(?!Bako/(?:models|outputs)/)[^\\s\"'<>`]+")
     private val IPV4_REGEX = Regex("(?<![\\d.])(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})(?![\\d.])")
-    private val SOCKET_HOST_REGEX = Regex("(?i)(Unable to resolve host \"|failed to connect to )([A-Za-z0-9](?:[A-Za-z0-9-]*\\.)+[A-Za-z]{2,})([\"/\\s:])")
+    private val SOCKET_HOST_REGEX = Regex("(?i)(Unable to resolve host \"|failed to connect to |UnknownHostException:\\s*|Hostname\\s+)([A-Za-z0-9](?:[A-Za-z0-9-]*\\.)+[A-Za-z]{2,})([\"/\\s:]|$)")
     private val PUBLIC_HOST_ALLOWLIST = setOf(
         "bako.run", "logs.bako.run", "huggingface.co", "hf-mirror.com", "github.com", "api.github.com",
         "api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "openrouter.ai",
@@ -73,13 +75,16 @@ object DiagnosticsRedactor {
         if (input.isEmpty()) return input
         var out = input; out = PEM_PRIVATE_KEY_REGEX.replace(out, "[REDACTED_PRIVATE_KEY]"); out = BEARER_HEADER_REGEX.replace(out) { m -> "${m.groupValues[1]}[REDACTED_TOKEN]" }
         out = X_API_KEY_HEADER_REGEX.replace(out) { m -> "${m.groupValues[1]}[REDACTED_API_KEY]" }
-        out = JSON_SECRET_REGEX.replace(out) { m -> "${m.groupValues[1]}[REDACTED]${m.groupValues[3]}" }; out = ANTHROPIC_KEY_REGEX.replace(out, "[REDACTED_ANTHROPIC_KEY]")
+        out = JSON_SECRET_REGEX.replace(out) { m -> "${m.groupValues[1]}[REDACTED]${m.groupValues[3]}" }
+        out = QUERY_SECRET_REGEX.replace(out) { m -> "${m.groupValues[1]}[REDACTED]" }
+        out = ANTHROPIC_KEY_REGEX.replace(out, "[REDACTED_ANTHROPIC_KEY]")
         out = OPENAI_KEY_REGEX.replace(out, "[REDACTED_API_KEY]"); out = HF_TOKEN_REGEX.replace(out, "[REDACTED_HF_TOKEN]")
         out = GITHUB_TOKEN_REGEX.replace(out, "[REDACTED_GH_TOKEN]"); out = GOOGLE_API_KEY_REGEX.replace(out, "[REDACTED_GOOGLE_KEY]")
         out = GROQ_KEY_REGEX.replace(out, "[REDACTED_API_KEY]"); out = LOCAL_API_TOKEN_REGEX.replace(out, "[REDACTED_LOCAL_TOKEN]")
         out = EMAIL_REGEX.replace(out, "[REDACTED_EMAIL]"); out = MAC_HOME_REGEX.replace(out, "/Users/[REDACTED]/"); out = LINUX_HOME_REGEX.replace(out, "/home/[REDACTED]/")
         out = WIN_HOME_REGEX.replace(out) { m -> "${m.groupValues[1]}[REDACTED]${m.groupValues[3]}" }
         out = ANDROID_WORKSPACE_FILE_REGEX.replace(out, "/sdcard/Download/Bako/workspaces/[REDACTED]/")
+        out = ANDROID_DOWNLOAD_DOC_REGEX.replace(out, "/sdcard/Download/[REDACTED_FILE]")
         out = SOCKET_HOST_REGEX.replace(out) { m ->
             val host = m.groupValues[2]
             if (isPublicAllowedHost(host)) m.value else "${m.groupValues[1]}[REDACTED_HOST]${m.groupValues[3]}"
@@ -154,7 +159,7 @@ object DiagnosticsExporter {
     const val ENTRY_APP_LOGCAT = "app_logcat.txt"
     const val MAX_LOGCAT_BYTES = 128 * 1024
     const val MAX_FEEDBACK_URL_BODY_CHARS = 2800
-    const val MAX_UPLOAD_BYTES = 256 * 1024
+    const val MAX_UPLOAD_BYTES = 128 * 1024
     const val GITHUB_NEW_ISSUE_URL = "https://github.com/Tiggy-Chan/bako/issues/new"
     private const val LOGCAT_MAX_LINES = 600
     private const val MAX_LOG_TAIL_BYTES = 4096
@@ -229,7 +234,7 @@ object DiagnosticsExporter {
             append("- **OS**: Android ${data.androidRelease} (API ${data.androidSdkInt}) · OEM `${data.oemFamily}`\n")
             append("- **RAM**: ${data.totalRamMb} MB total / ${data.availRamMb} MB avail\n")
             append("- **Backend**: `${data.activeComputeBackend}` · Vulkan=${data.ggufCapabilities.hasVulkan} · OpenCL=${data.ggufCapabilities.hasOpenCl} · Hexagon=${data.ggufCapabilities.hasHexagonRuntime}\n")
-            append("- **Ready Models**: ${data.readyModels.size} (${data.readyModels.take(8).joinToString(", ") { it.id }})\n")
+            append("- **Ready Models**: ${data.readyModels.size} (${data.readyModels.take(8).joinToString(", ") { DiagnosticsRedactor.redact(it.id) }})\n")
             if (data.recentExitReasons.isNotEmpty()) {
                 append("\n### Recent Process Exits (ApplicationExitInfo)\n")
                 data.recentExitReasons.take(3).forEach { ex ->
@@ -348,7 +353,7 @@ object DiagnosticsExporter {
         val cleanNote = DiagnosticsRedactor.redact(userNote.trim()).take(800)
         if (cleanNote.isNotBlank()) payloadObj.put("note", cleanNote)
         val payload = payloadObj.toString().toByteArray(StandardCharsets.UTF_8)
-        require(payload.size <= MAX_UPLOAD_BYTES) { "诊断载荷超过 256 KB 上限" }
+        require(payload.size <= MAX_UPLOAD_BYTES) { "诊断载荷超过 128 KB 上限" }
         val pow = DiagnosticsPow.solve("diag", preview.fingerprint.ifBlank { "unknown" })
         val conn = (URL(trimmed).openConnection() as HttpsURLConnection).apply {
             requestMethod = "POST"
@@ -410,12 +415,20 @@ object DiagnosticsExporter {
         val consent = DiagnosticsConsentStore.ensureLoaded(appCtx)
         if (!consent.autoUploadEnabled) return false
         val exits = collectRecentExitReasons(appCtx)
-        val latest = exits.firstOrNull { it.timestampMs > consent.lastReportedExitTimestampMs } ?: return false
+        val latest = exits.firstOrNull { it.timestampMs > consent.lastReportedExitTimestampMs }
+        val pendingJavaCrash = DiagnosticsBreadcrumbs.peekLastJavaCrash(appCtx)
+        if (latest == null && pendingJavaCrash.isBlank()) return false
         val data = collectBundleData(appCtx)
-        val preview = formatFeedbackPreview(data, errorSummary = "Previous process exit: ${latest.reasonName} (status=${latest.status}) ${latest.description}".trim(), category = "crash_exit")
+        val summary = if (latest != null) {
+            "Previous process exit: ${latest.reasonName} (status=${latest.status}) ${latest.description}".trim()
+        } else {
+            val firstLine = pendingJavaCrash.lineSequence().firstOrNull { it.contains("Exception") || it.contains("Error") }?.take(140).orEmpty()
+            "Uncaught Java crash: ${firstLine.ifBlank { "unexpected exception" }}"
+        }
+        val preview = formatFeedbackPreview(data, errorSummary = summary, category = "crash_exit")
         val res = submitToRelayEndpoint(consent.endpointUrl, preview, trigger = "auto_exit", context = appCtx)
         if (res.isSuccess) {
-            DiagnosticsConsentStore.markExitReported(appCtx, latest.timestampMs)
+            if (latest != null) DiagnosticsConsentStore.markExitReported(appCtx, latest.timestampMs)
             DiagnosticsBreadcrumbs.clearLastJavaCrash(appCtx)
             return true
         }
@@ -571,15 +584,13 @@ object DiagnosticsExporter {
                         ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED"
                         ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "EXCESSIVE_RESOURCE"
                         ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "INIT_FAILURE"
-                        ApplicationExitInfo.REASON_FREEZER -> "FREEZER"
                         else -> "REASON_${info.reason}"
                     }
-                    val traceExcerpt = if (info.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
-                        info.reason == ApplicationExitInfo.REASON_CRASH ||
-                        info.reason == ApplicationExitInfo.REASON_ANR
-                    ) {
-                        readExitTraceExcerpt(info)
-                    } else ""
+                    val traceExcerpt = when (info.reason) {
+                        ApplicationExitInfo.REASON_ANR,
+                        ApplicationExitInfo.REASON_CRASH_NATIVE -> readExitTraceExcerpt(info, isNativeBinaryTombstone = info.reason == ApplicationExitInfo.REASON_CRASH_NATIVE)
+                        else -> ""
+                    }
                     DiagnosticsExitReasonEntry(
                         timestampIso = formatIsoUtc(info.timestamp),
                         reasonName = reasonName,
@@ -593,42 +604,105 @@ object DiagnosticsExporter {
                 }
         }.getOrDefault(emptyList())
     }
-    /** Extracts a compact, redacted crash/tombstone/ANR trace excerpt from [ApplicationExitInfo]. */
-    private fun readExitTraceExcerpt(info: ApplicationExitInfo): String {
+    /**
+     * Extracts a compact, redacted trace excerpt from [ApplicationExitInfo].
+     * Note: On Android 11+, `REASON_ANR` streams are plain UTF-8 text while `REASON_CRASH_NATIVE`
+     * streams are binary Protobuf (`Tombstone`). For binary streams we strictly extract printable
+     * diagnostic symbols/strings (never raw binary bytes).
+     */
+    private fun readExitTraceExcerpt(info: ApplicationExitInfo, isNativeBinaryTombstone: Boolean): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return ""
         return runCatching {
             info.traceInputStream?.use { stream ->
-                val raw = stream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
-                    val sb = StringBuilder()
-                    var line = reader.readLine()
-                    var kept = 0
-                    while (line != null && sb.length < MAX_TRACE_EXCERPT_BYTES * 2 && kept < 80) {
-                        val trimmed = line.trim()
-                        val relevant = trimmed.startsWith("signal ") ||
-                            trimmed.startsWith("Abort message:") ||
-                            trimmed.startsWith("Cause:") ||
-                            trimmed.startsWith("#") ||
-                            trimmed.startsWith("backtrace:") ||
-                            trimmed.startsWith("at ") ||
-                            trimmed.startsWith("Caused by:") ||
-                            trimmed.startsWith("\"main\"") ||
-                            trimmed.contains("Exception") ||
-                            trimmed.contains("Error") ||
-                            trimmed.contains("libomni_") ||
-                            trimmed.contains("libggml") ||
-                            trimmed.contains("libMNN") ||
-                            trimmed.contains("com.tiggy.bako")
-                        if (relevant || kept < 12) {
-                            sb.append(line).append('\n')
-                            kept++
-                        }
-                        line = reader.readLine()
-                    }
-                    sb.toString()
+                val rawBytes = readBoundedBytes(stream, maxBytes = 64 * 1024)
+                if (rawBytes.isEmpty()) return@use ""
+                val extracted = if (isNativeBinaryTombstone && looksLikeBinaryBytes(rawBytes)) {
+                    extractPrintableTombstoneStrings(rawBytes)
+                } else {
+                    extractRelevantTraceLines(String(rawBytes, StandardCharsets.UTF_8))
                 }
-                DiagnosticsRedactor.truncateUtf8Tail(DiagnosticsRedactor.redact(raw), maxBytes = MAX_TRACE_EXCERPT_BYTES).trim()
+                DiagnosticsRedactor.truncateUtf8Tail(DiagnosticsRedactor.redact(extracted), maxBytes = MAX_TRACE_EXCERPT_BYTES).trim()
             }.orEmpty()
         }.getOrDefault("")
+    }
+    private fun readBoundedBytes(stream: InputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(4096)
+        var remaining = maxBytes
+        while (remaining > 0) {
+            val n = stream.read(buf, 0, minOf(buf.size, remaining))
+            if (n <= 0) break
+            out.write(buf, 0, n)
+            remaining -= n
+        }
+        return out.toByteArray()
+    }
+    internal fun looksLikeBinaryBytes(bytes: ByteArray): Boolean {
+        val sampleLen = minOf(bytes.size, 512)
+        if (sampleLen == 0) return false
+        var nonPrintable = 0
+        for (i in 0 until sampleLen) {
+            val b = bytes[i].toInt() and 0xFF
+            if (b == 0) return true
+            if (b < 0x09 || (b in 0x0E..0x1F) || b == 0x7F) nonPrintable++
+        }
+        return nonPrintable * 10 > sampleLen
+    }
+    internal fun extractPrintableTombstoneStrings(bytes: ByteArray): String {
+        val keepKeywords = listOf(
+            "SIG", "abort", "fatal", "fault", "libomni_", "libggml", "libMNN", "libyue2", "libsd_",
+            "vulkan", "adreno", "mali", "opencl", "fastrpc", "hexagon", "llama", "com.tiggy.bako",
+            "libc.so", "libc++", "std::", "ggml_", "mnn"
+        )
+        val strings = LinkedHashSet<String>()
+        val cur = StringBuilder()
+        fun flush() {
+            if (cur.length in 5..160) {
+                val s = cur.toString().trim()
+                if (s.length >= 5 && keepKeywords.any { kw -> s.contains(kw, ignoreCase = true) }) {
+                    strings.add(s)
+                }
+            }
+            cur.setLength(0)
+        }
+        for (byte in bytes) {
+            val ch = byte.toInt() and 0xFF
+            if (ch in 0x20..0x7E) {
+                if (cur.length < 180) cur.append(ch.toChar())
+            } else {
+                flush()
+                if (strings.size >= 40) break
+            }
+        }
+        flush()
+        return if (strings.isEmpty()) "" else "[Tombstone symbols]\n" + strings.joinToString("\n")
+    }
+    private fun extractRelevantTraceLines(text: String): String {
+        val sb = StringBuilder()
+        var kept = 0
+        for (line in text.lineSequence()) {
+            if (sb.length >= MAX_TRACE_EXCERPT_BYTES * 2 || kept >= 80) break
+            val trimmed = line.trim()
+            val relevant = trimmed.startsWith("signal ") ||
+                trimmed.startsWith("Abort message:") ||
+                trimmed.startsWith("Cause:") ||
+                trimmed.startsWith("#") ||
+                trimmed.startsWith("backtrace:") ||
+                trimmed.startsWith("at ") ||
+                trimmed.startsWith("Caused by:") ||
+                trimmed.startsWith("\"main\"") ||
+                trimmed.contains("Exception") ||
+                trimmed.contains("Error") ||
+                trimmed.contains("libomni_") ||
+                trimmed.contains("libggml") ||
+                trimmed.contains("libMNN") ||
+                trimmed.contains("com.tiggy.bako")
+            if (relevant || kept < 12) {
+                sb.append(line).append('\n')
+                kept++
+            }
+        }
+        return sb.toString()
     }
     private fun readPackageVersion(context: Context): Pair<String, Long> = runCatching {
         val pm = context.packageManager

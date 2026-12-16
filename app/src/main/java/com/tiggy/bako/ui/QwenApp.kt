@@ -57,8 +57,10 @@ import java.io.File
     val spotlight = remember { SpotlightController() }; val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         if (com.tiggy.bako.BuildConfig.ENABLE_SELF_UPDATER) { AppUpdateManager.autoCheckOnce(context) }
-        val consent = com.tiggy.bako.diagnostics.DiagnosticsConsentStore.ensureLoaded(context)
-        val tracked = com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.ensureLoaded(context)
+        val (consent, tracked) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.tiggy.bako.diagnostics.DiagnosticsConsentStore.ensureLoaded(context) to
+                com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.ensureLoaded(context)
+        }
         if (consent.autoUploadEnabled) {
             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportPendingCrashIfConsented(context) }

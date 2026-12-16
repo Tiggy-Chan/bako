@@ -35,13 +35,22 @@ MAX_DIAG_BODY = 131_072          # 128 KiB
 MAX_WISH_BODY = 16_384           # 16 KiB
 MAX_STATUS_BODY = 32_768         # 32 KiB
 MAX_ADMIN_BODY = 65_536          # 64 KiB
-MAX_LOG_DISK_BYTES = 150 * 1024 * 1024   # 150 MiB hard cap for diagnostics
+MAX_LOG_DISK_BYTES = 150 * 1024 * 1024   # 150 MiB hard cap for production diagnostics
+MAX_DEBUG_DISK_BYTES = 20 * 1024 * 1024  # 20 MiB separate cap for debug quarantine
 MAX_WISH_DISK_BYTES = 20 * 1024 * 1024   # 20 MiB hard cap for wishes
+MAX_RECEIPTS_ENTRIES = 50_000
+MAX_CONCURRENT_REQUESTS = 32
+SOCKET_TIMEOUT_SEC = 10.0
 
 POW_DIFFICULTY_BITS = 16
 POW_MAX_DRIFT_SEC = 600
 MIN_POW_VERSION_CODE = 11        # v0.2.8 (code 10) legacy clients accepted with stricter rate limits
 MAX_SAMPLES_PER_FP_PUBLIC = 3
+PUBLIC_CACHE_TTL_SEC = 30.0
+
+ALLOWED_LOG_SEVERITIES = {"p0", "p1", "p2", "p3", "env", "pending"}
+ALLOWED_LOG_STATUSES = {"received", "triaging", "fixing", "fixed", "env_or_usage", "wontfix"}
+ALLOWED_WISH_STATUSES = {"pending_review", "evaluating", "planned", "shipped", "declined"}
 
 # Public display expiration windows (metadata receipts remain 180 days so returning apps still get replies)
 OPEN_ISSUE_PUBLIC_DAYS = 60
@@ -54,7 +63,10 @@ RECEIPT_RETENTION_DAYS = 180
 SAFE_TOKEN = re.compile(r"[^A-Za-z0-9_.-]+")
 SALT = secrets.token_hex(16)
 STATE_LOCK = threading.RLock()
-RATE_MAP = {}  # key -> list[ts]
+REQ_SEMAPHORE = threading.BoundedSemaphore(MAX_CONCURRENT_REQUESTS)
+RATE_MAP = {}       # key -> list[ts]
+USED_POW = {}       # proof_key -> ts
+PUBLIC_CACHE = {"version": 0, "cached_version": -1, "ts": 0.0, "payload": None}
 
 # Defense-in-depth server-side redaction patterns
 PUBLIC_HOSTS = {
@@ -64,9 +76,10 @@ PUBLIC_HOSTS = {
 }
 REDACT_RULES = [
     (re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"), "[REDACTED_PRIVATE_KEY]"),
-    (re.compile(r"(Authorization\s*[:=]\s*Bearer\s+)([^\s\"'`,;]+)", re.I), r"\1[REDACTED_TOKEN]"),
+    (re.compile(r"(Authorization\s*[:=]\s*(?:Bearer|Basic)\s+)([^\s\"'`,;]+)", re.I), r"\1[REDACTED_TOKEN]"),
     (re.compile(r"(x-api-key\s*[:=]\s*)([^\s\"'`,;]+)", re.I), r"\1[REDACTED_API_KEY]"),
-    (re.compile(r'(?i)("(?:apiKey|api_key|token|access_token|refresh_token|password|passwd|secret|client_secret|private_key)"\s*:\s*")([^"]*)(")'), r"\1[REDACTED]\3"),
+    (re.compile(r'(?i)("(?:apiKey|api_key|token|access_token|refresh_token|receipt_token|password|passwd|secret|client_secret|private_key)"\s*:\s*")([^"]*)(")'), r"\1[REDACTED]\3"),
+    (re.compile(r"(?i)([?&](?:api_key|apikey|token|access_token|key|secret)=)([^&\s\"'<>`]+)"), r"\1[REDACTED]"),
     (re.compile(r"(?<![A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{12,}"), "[REDACTED_ANTHROPIC_KEY]"),
     (re.compile(r"(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{12,}"), "[REDACTED_API_KEY]"),
     (re.compile(r"(?<![A-Za-z0-9_])hf_[A-Za-z0-9]{12,}"), "[REDACTED_HF_TOKEN]"),
@@ -75,12 +88,14 @@ REDACT_RULES = [
     (re.compile(r"(?<![A-Za-z0-9_-])gsk_[A-Za-z0-9_-]{16,}"), "[REDACTED_API_KEY]"),
     (re.compile(r"(?<![A-Za-z0-9_-])(?:omni|bako)-[a-fA-F0-9]{16,}"), "[REDACTED_LOCAL_TOKEN]"),
     (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[REDACTED_EMAIL]"),
-    (re.compile(r"/(?:Users|home)/[^/\s\"'<>`]+/"), "/[REDACTED]/"),
+    (re.compile(r"/Users/[^/\s\"'<>`]+/"), "/Users/[REDACTED]/"),
+    (re.compile(r"/home/[^/\s\"'<>`]+/"), "/home/[REDACTED]/"),
     (re.compile(r"(?i)([A-Z]:\\Users\\)([^\\\s\"'<>`]+)(\\)"), r"\1[REDACTED]\3"),
     (re.compile(r"/(?:sdcard|storage/emulated/\d+)/Download/Bako/workspaces/[^/\s\"'<>`]+/"), "/sdcard/Download/Bako/workspaces/[REDACTED]/"),
+    (re.compile(r"/(?:sdcard|storage/emulated/\d+)/Download/(?!Bako/(?:models|outputs)/)[^\s\"'<>`]+"), "/sdcard/Download/[REDACTED_FILE]"),
 ]
 IPV4_RX = re.compile(r"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])")
-SOCKET_HOST_RX = re.compile(r'(?i)(Unable to resolve host "|failed to connect to )([A-Za-z0-9](?:[A-Za-z0-9-]*\.)+[A-Za-z]{2,})(["/\s:])')
+SOCKET_HOST_RX = re.compile(r'(?i)(Unable to resolve host "|failed to connect to |UnknownHostException:\s*|Hostname\s+)([A-Za-z0-9](?:[A-Za-z0-9-]*\.)+[A-Za-z]{2,})(["/\s:]|$)')
 
 META_DIR = os.path.join(DATA_DIR, "_meta")
 TRIAGE_PATH = os.path.join(META_DIR, "triage.json")
@@ -151,16 +166,55 @@ def has_leading_zero_bits(digest_bytes, bits):
     return rem <= 0
 
 
-def verify_pow(scope, subject, ts_raw, nonce_raw):
+def parse_int(val, default=0):
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        return int(val)
+    except (ValueError, TypeError):
+        return default
+
+
+def canonical_subject_tag(subject):
+    return hashlib.sha256(str(subject).strip().encode("utf-8")).hexdigest()[:16]
+
+
+def verify_and_consume_pow(scope, subject, ts_raw, nonce_raw):
     try:
         ts = int(ts_raw)
         nonce = int(nonce_raw)
     except Exception:
         return False
-    if abs(int(time.time()) - ts) > POW_MAX_DRIFT_SEC:
+    now = int(time.time())
+    if abs(now - ts) > POW_MAX_DRIFT_SEC:
         return False
-    msg = f"bako-pow-v1:{scope}:{ts}:{str(subject)[:64]}:{nonce}".encode("utf-8")
-    return has_leading_zero_bits(hashlib.sha256(msg).digest(), POW_DIFFICULTY_BITS)
+    tag = canonical_subject_tag(subject)
+    msg_v2 = f"bako-pow-v2:{scope}:{ts}:{tag}:{nonce}".encode("utf-8")
+    msg_v1 = f"bako-pow-v1:{scope}:{ts}:{str(subject)[:64]}:{nonce}".encode("utf-8")
+    valid = has_leading_zero_bits(hashlib.sha256(msg_v2).digest(), POW_DIFFICULTY_BITS) or has_leading_zero_bits(
+        hashlib.sha256(msg_v1).digest(), POW_DIFFICULTY_BITS
+    )
+    if not valid:
+        return False
+    proof_key = f"{scope}:{ts}:{tag}:{nonce}"
+    with STATE_LOCK:
+        cutoff = now - POW_MAX_DRIFT_SEC * 2
+        if len(USED_POW) > 4096:
+            expired = [k for k, v in USED_POW.items() if v < cutoff]
+            for k in expired:
+                USED_POW.pop(k, None)
+            if len(USED_POW) > 8192:
+                for k in sorted(USED_POW, key=USED_POW.get)[:2048]:
+                    USED_POW.pop(k, None)
+        if proof_key in USED_POW:
+            return False
+        USED_POW[proof_key] = now
+    return True
+
+
+def invalidate_public_cache():
+    with STATE_LOCK:
+        PUBLIC_CACHE["version"] += 1
 
 
 def load_json(path, default):
@@ -173,9 +227,11 @@ def load_json(path, default):
 
 def save_json(path, obj):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(obj, fh, ensure_ascii=False, indent=2)
+        fh.flush()
+        os.fsync(fh.fileno())
     os.replace(tmp, path)
 
 
@@ -196,8 +252,9 @@ def hash_token(tok):
 
 
 def check_rate_limit(handler, bucket, max_req, window_sec):
-    fwd = handler.headers.get("X-Forwarded-For", "")
-    ip = (fwd.split(",")[0].strip() if fwd else handler.client_address[0]) or "unknown"
+    # Trust only Nginx-injected X-Real-IP (never client-spoofable leftmost X-Forwarded-For)
+    real_ip = (handler.headers.get("X-Real-IP") or "").strip()
+    ip = real_ip or handler.client_address[0] or "unknown"
     hour = int(time.time() // 3600)
     key = f"{bucket}:{hashlib.sha256(f'{SALT}:{hour}:{ip}'.encode()).hexdigest()[:16]}"
     now = time.time()
@@ -209,7 +266,13 @@ def check_rate_limit(handler, bucket, max_req, window_sec):
         arr.append(now)
         RATE_MAP[key] = arr
         if len(RATE_MAP) > 4096:
-            RATE_MAP.clear()
+            # Evict stale entries rather than wiping active rate limits
+            stale = [k for k, v in RATE_MAP.items() if not v or (now - max(v)) > 3600]
+            for k in stale:
+                RATE_MAP.pop(k, None)
+            if len(RATE_MAP) > 6144:
+                for k in sorted(RATE_MAP, key=lambda x: max(RATE_MAP[x]) if RATE_MAP[x] else 0)[:1024]:
+                    RATE_MAP.pop(k, None)
         return True
 
 
@@ -233,6 +296,9 @@ def prune_receipts(receipts):
         dt = parse_iso(v.get("created_at"))
         if dt is None or dt >= cutoff:
             keep[k] = v
+    if len(keep) > MAX_RECEIPTS_ENTRIES:
+        ordered = sorted(keep.items(), key=lambda kv: kv[1].get("created_at", ""))
+        keep = dict(ordered[-MAX_RECEIPTS_ENTRIES:])
     return keep
 
 
@@ -268,6 +334,49 @@ def is_wish_visible_on_public_page(wish):
     if status == "shipped":
         return age_days < WISH_SHIPPED_PUBLIC_DAYS
     return age_days < WISH_ACTIVE_PUBLIC_DAYS
+
+
+def get_cached_public_payload():
+    now = time.time()
+    with STATE_LOCK:
+        if (
+            PUBLIC_CACHE["payload"] is not None
+            and PUBLIC_CACHE["cached_version"] == PUBLIC_CACHE["version"]
+            and (now - PUBLIC_CACHE["ts"]) < PUBLIC_CACHE_TTL_SEC
+        ):
+            return PUBLIC_CACHE["payload"]
+        ver = PUBLIC_CACHE["version"]
+    built = build_public_payload()
+    with STATE_LOCK:
+        if PUBLIC_CACHE["version"] == ver:
+            PUBLIC_CACHE["payload"] = built
+            PUBLIC_CACHE["cached_version"] = ver
+            PUBLIC_CACHE["ts"] = time.time()
+    return built
+
+
+def redact_exit_reasons(raw_list):
+    if not isinstance(raw_list, list):
+        return []
+    out = []
+    for ex in raw_list[:3]:
+        if not isinstance(ex, dict):
+            continue
+        item = {
+            "timestamp": str(ex.get("timestamp", ""))[:40],
+            "reason": str(ex.get("reason", ""))[:32],
+            "status": parse_int(ex.get("status"), 0),
+            "pss_mb": parse_int(ex.get("pss_mb"), 0),
+            "rss_mb": parse_int(ex.get("rss_mb"), 0),
+        }
+        desc = redact_text(str(ex.get("description", "")))[:200]
+        if desc:
+            item["description"] = desc
+        trace = redact_text(str(ex.get("trace_excerpt", "")))[:3200]
+        if trace:
+            item["trace_excerpt"] = trace
+        out.append(item)
+    return out
 
 
 def build_public_payload():
@@ -337,10 +446,10 @@ def build_public_payload():
             "vulkan_available": d.get("vulkan_available", False),
             "opencl_available": d.get("opencl_available", False),
             "hexagon_available": d.get("hexagon_available", False),
-            "ready_model_ids": [redact_text(str(m)) for m in (d.get("ready_model_ids") or [])[:12]],
+            "ready_model_ids": [redact_text(str(m)) for m in (d.get("ready_model_ids") if isinstance(d.get("ready_model_ids"), list) else [])[:12]],
             "error": redact_text(str(d.get("error", ""))),
             "note": redact_text(str(d.get("note", ""))),
-            "exit_reasons": d.get("exit_reasons") or [],
+            "exit_reasons": redact_exit_reasons(d.get("exit_reasons")),
             "breadcrumbs": redact_text(str(d.get("breadcrumbs", ""))),
             "last_java_crash": redact_text(str(d.get("last_java_crash", ""))),
             "log_tail": redact_text(str(d.get("log_tail", ""))),
@@ -429,7 +538,7 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:;" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none';" />
 <title>Bako 脱敏日志公示与许愿墙 · logs.bako.run</title>
 <style>
   :root {
@@ -668,6 +777,24 @@ fetch("/v1/public").then(r => r.json()).then(d => {
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
+    timeout = SOCKET_TIMEOUT_SEC
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(SOCKET_TIMEOUT_SEC)
+
+    def handle(self):
+        if not REQ_SEMAPHORE.acquire(blocking=False):
+            try:
+                self.connection.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            except Exception:
+                pass
+            return
+        try:
+            super().handle()
+        finally:
+            REQ_SEMAPHORE.release()
+
     def log_message(self, fmt, *args):
         # Strictly zero raw-IP stdout/stderr access logging.
         pass
@@ -677,6 +804,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body_bytes)))
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(body_bytes)
@@ -730,7 +858,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not check_rate_limit(self, "public", 60, 60):
                 self._send_json(429, {"ok": False, "error": "rate_limited"})
                 return
-            self._send_json(200, build_public_payload())
+            self._send_json(200, get_cached_public_payload())
             return
         if path == "/v1/admin/pending":
             if not self._require_admin():
@@ -764,11 +892,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         obj = self._read_json(MAX_DIAG_BODY)
         if obj is None:
             return
-        if int(obj.get("schema_version") or 0) != 1:
+        if parse_int(obj.get("schema_version"), 0) != 1:
             self._send_json(400, {"ok": False, "error": "unsupported_schema"})
             return
-        sdk = int(obj.get("android_sdk") or 0)
-        ver_code = int(obj.get("app_version_code") or 0)
+        sdk = parse_int(obj.get("android_sdk"), 0)
+        ver_code = parse_int(obj.get("app_version_code"), 0)
         if sdk < 28 or sdk > 50 or ver_code <= 0:
             self._send_json(400, {"ok": False, "error": "invalid_device_metadata"})
             return
@@ -782,7 +910,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pow_nonce = self.headers.get("X-Bako-Pow-Nonce", "")
         has_pow = bool(pow_ts and pow_nonce)
         if ver_code >= MIN_POW_VERSION_CODE or has_pow:
-            if not verify_pow("diag", fp, pow_ts, pow_nonce):
+            if not verify_and_consume_pow("diag", fp, pow_ts, pow_nonce):
                 self._send_json(403, {"ok": False, "error": "invalid_pow"})
                 return
             if not check_rate_limit(self, "diag", 8, 600):
@@ -794,15 +922,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send_json(429, {"ok": False, "error": "rate_limited"})
                 return
 
-        # Hard disk quota circuit breaker
-        if dir_size_bytes(DATA_DIR, skip_dirs=("_meta",)) >= MAX_LOG_DISK_BYTES:
-            self._send_json(507, {"ok": False, "error": "storage_quota_reached"})
-            return
-
         now = utc_now()
         cat = SAFE_TOKEN.sub("", str(obj.get("category", "runtime")))[:24] or "runtime"
         report_id = f"{now.strftime('%Y%m%d_%H%M%S')}_{cat}_{fp}_{uuid.uuid4().hex[:6]}"
         build_type = "debug" if str(obj.get("build_type", "release")).lower() == "debug" else "release"
+        raw_models = obj.get("ready_model_ids")
+        safe_models = [redact_text(str(m))[:120] for m in raw_models[:16]] if isinstance(raw_models, list) else []
 
         sanitized = {
             "schema_version": 1,
@@ -818,14 +943,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "device_model": str(obj.get("device_model", ""))[:64],
             "soc_model": str(obj.get("soc_model", ""))[:64],
             "primary_abi": str(obj.get("primary_abi", ""))[:24],
-            "total_ram_mb": int(obj.get("total_ram_mb") or 0),
-            "avail_ram_mb": int(obj.get("avail_ram_mb") or 0),
+            "total_ram_mb": parse_int(obj.get("total_ram_mb"), 0),
+            "avail_ram_mb": parse_int(obj.get("avail_ram_mb"), 0),
             "oem_family": str(obj.get("oem_family", ""))[:32],
             "active_backend": str(obj.get("active_backend", ""))[:32],
             "vulkan_available": bool(obj.get("vulkan_available", False)),
             "opencl_available": bool(obj.get("opencl_available", False)),
             "hexagon_available": bool(obj.get("hexagon_available", False)),
-            "ready_model_ids": [redact_text(str(m))[:120] for m in (obj.get("ready_model_ids") or [])[:16]],
+            "ready_model_ids": safe_models,
             "category": cat,
             "title": redact_text(str(obj.get("title", "Diagnostics Report")))[:140],
             "error": redact_text(str(obj.get("error", "")))[:500],
@@ -834,26 +959,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "log_tail": redact_text(str(obj.get("log_tail", "")))[:6000],
             "breadcrumbs": redact_text(str(obj.get("breadcrumbs", "")))[:3000],
             "last_java_crash": redact_text(str(obj.get("last_java_crash", "")))[:3000],
-            "exit_reasons": [
-                {
-                    "timestamp": str(ex.get("timestamp", ""))[:40],
-                    "reason": str(ex.get("reason", ""))[:32],
-                    "status": int(ex.get("status") or 0),
-                    "pss_mb": int(ex.get("pss_mb") or 0),
-                    "rss_mb": int(ex.get("rss_mb") or 0),
-                    "description": redact_text(str(ex.get("description", "")))[:200],
-                    "trace_excerpt": redact_text(str(ex.get("trace_excerpt", "")))[:3200],
-                }
-                for ex in (obj.get("exit_reasons") or [])[:3]
-                if isinstance(ex, dict)
-            ],
+            "exit_reasons": redact_exit_reasons(obj.get("exit_reasons")),
             "_received_at_utc": now.isoformat(),
             "_report_id": report_id,
         }
 
         receipt_token = secrets.token_hex(16)
         with STATE_LOCK:
-            target_root = DEBUG_DIR if build_type == "debug" else os.path.join(DATA_DIR, now.strftime("%Y-%m-%d"))
+            if build_type == "debug":
+                if dir_size_bytes(DEBUG_DIR) >= MAX_DEBUG_DISK_BYTES:
+                    self._send_json(507, {"ok": False, "error": "debug_quota_reached"})
+                    return
+                target_root = DEBUG_DIR
+            else:
+                if dir_size_bytes(DATA_DIR, skip_dirs=("_meta", "_debug_quarantine")) >= MAX_LOG_DISK_BYTES:
+                    self._send_json(507, {"ok": False, "error": "storage_quota_reached"})
+                    return
+                target_root = os.path.join(DATA_DIR, now.strftime("%Y-%m-%d"))
             os.makedirs(target_root, exist_ok=True)
             dest = os.path.join(target_root, f"{report_id}.json")
             save_json(dest, sanitized)
@@ -870,6 +992,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
             triage_db = load_json(TRIAGE_PATH, {"fingerprints": {}})
             tr = triage_db.get("fingerprints", {}).get(fp, {})
+            if build_type != "debug":
+                PUBLIC_CACHE["version"] += 1
 
         self._send_json(200, {
             "ok": True,
@@ -887,16 +1011,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         obj = self._read_json(MAX_WISH_BODY)
         if obj is None:
             return
-        if int(obj.get("schema_version") or 0) != 1:
+        if parse_int(obj.get("schema_version"), 0) != 1:
             self._send_json(400, {"ok": False, "error": "unsupported_schema"})
             return
-        sdk = int(obj.get("android_sdk") or 0)
-        ver_code = int(obj.get("app_version_code") or 0)
-        if sdk < 28 or ver_code <= 0:
+        sdk = parse_int(obj.get("android_sdk"), 0)
+        ver_code = parse_int(obj.get("app_version_code"), 0)
+        if sdk < 28 or sdk > 50 or ver_code <= 0:
             self._send_json(400, {"ok": False, "error": "invalid_client"})
             return
 
-        title = redact_text(str(obj.get("title", "")).strip())[:80]
+        raw_title = str(obj.get("title", "")).strip()[:80]
+        title = redact_text(raw_title)[:80]
         detail = redact_text(str(obj.get("detail", "")).strip())[:600]
         if len(title) < 4 or len(title) + len(detail) < 8:
             self._send_json(400, {"ok": False, "error": "too_short", "message": "请填写至少 8 个字的有效描述"})
@@ -904,16 +1029,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         pow_ts = self.headers.get("X-Bako-Pow-Ts", "")
         pow_nonce = self.headers.get("X-Bako-Pow-Nonce", "")
-        if not verify_pow("wish", title, pow_ts, pow_nonce):
-            self._send_json(403, {"ok": False, "error": "invalid_pow", "message": "校验未通过，请更新至最新版 Bako 后重试"})
+        if not verify_and_consume_pow("wish", title, pow_ts, pow_nonce):
+            self._send_json(403, {"ok": False, "error": "invalid_pow", "message": "安全校验未通过，请确认手机系统时间准确后重试"})
             return
 
         if not check_rate_limit(self, "wish", 2, 3600):
             self._send_json(429, {"ok": False, "error": "rate_limited", "message": "提交过于频繁，请 1 小时后再试"})
-            return
-
-        if os.path.isfile(WISHES_PATH) and os.path.getsize(WISHES_PATH) >= MAX_WISH_DISK_BYTES:
-            self._send_json(507, {"ok": False, "error": "wish_quota_reached", "message": "许愿池暂满，请稍后再试"})
             return
 
         now = utc_now()
@@ -923,6 +1044,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         receipt_token = secrets.token_hex(16)
 
         with STATE_LOCK:
+            if os.path.isfile(WISHES_PATH) and os.path.getsize(WISHES_PATH) >= MAX_WISH_DISK_BYTES:
+                self._send_json(507, {"ok": False, "error": "wish_quota_reached", "message": "许愿池暂满，请稍后再试"})
+                return
             wishes_db = load_json(WISHES_PATH, {"items": []})
             items = wishes_db.get("items", [])
             if any(w.get("content_hash") == content_hash for w in items[-200:]):
@@ -1042,9 +1166,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 triage_db = load_json(TRIAGE_PATH, {"fingerprints": {}})
                 fps = triage_db.setdefault("fingerprints", {})
                 cur = fps.get(fp, {})
-                status = str(obj.get("status", cur.get("status", "triaging")))
+                severity = str(obj.get("severity", cur.get("severity", "pending"))).lower()
+                status = str(obj.get("status", cur.get("status", "triaging"))).lower()
+                if severity not in ALLOWED_LOG_SEVERITIES or status not in ALLOWED_LOG_STATUSES:
+                    self._send_json(400, {"ok": False, "error": "invalid_severity_or_status"})
+                    return
                 cur.update({
-                    "severity": str(obj.get("severity", cur.get("severity", "pending"))),
+                    "severity": severity,
                     "status": status,
                     "reply": str(obj.get("reply", cur.get("reply", "")))[:1200],
                     "fixed_version": str(obj.get("fixed_version", cur.get("fixed_version", "")))[:32],
@@ -1052,10 +1180,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "hidden": bool(obj.get("hidden", cur.get("hidden", False))),
                     "updated_at": now_iso,
                 })
-                if status in ("fixed", "env_or_usage", "wontfix") and not cur.get("resolved_at"):
-                    cur["resolved_at"] = now_iso
+                if status in ("fixed", "env_or_usage", "wontfix"):
+                    if not cur.get("resolved_at"):
+                        cur["resolved_at"] = now_iso
+                else:
+                    cur.pop("resolved_at", None)
                 fps[fp] = cur
                 save_json(TRIAGE_PATH, triage_db)
+                PUBLIC_CACHE["version"] += 1
                 self._send_json(200, {"ok": True, "fingerprint": fp, "entry": cur})
             elif kind == "wish":
                 wish_id = str(obj.get("id", ""))
@@ -1064,12 +1196,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not target:
                     self._send_json(404, {"ok": False, "error": "wish_not_found"})
                     return
-                target["status"] = str(obj.get("status", target.get("status", "evaluating")))
+                w_status = str(obj.get("status", target.get("status", "evaluating"))).lower()
+                if w_status not in ALLOWED_WISH_STATUSES:
+                    self._send_json(400, {"ok": False, "error": "invalid_wish_status"})
+                    return
+                target["status"] = w_status
                 target["published"] = bool(obj.get("published", target.get("published", False)))
                 target["reply"] = str(obj.get("reply", target.get("reply", "")))[:1200]
                 target["fixed_version"] = str(obj.get("fixed_version", target.get("fixed_version", "")))[:32]
                 target["updated_at"] = now_iso
                 save_json(WISHES_PATH, wishes_db)
+                PUBLIC_CACHE["version"] += 1
                 self._send_json(200, {"ok": True, "wish": target})
             else:
                 self._send_json(400, {"ok": False, "error": "invalid_kind"})
