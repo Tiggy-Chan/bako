@@ -8,6 +8,7 @@
 <meta name="theme-color" content="#07090e" media="(prefers-color-scheme: dark)" />
 <meta name="description" content="Bako — Agent-First 全模态端侧本地 AI 工作台。一个自主 Agent 离线统一编排对话、代码、决策、图像与精修、音乐、视频、语音、转写与 OCR 八大原生模态，支持高通 Hexagon NPU、MCP 服务端与官方伙伴 Bako 酱。" />
 <link rel="icon" type="image/svg+xml" href="/assets/logo-mark.svg" />
+<link rel="preload" as="image" href="/assets/bako-chan/bako-hero.webp" imagesrcset="/assets/bako-chan/bako-hero-800w.webp 800w, /assets/bako-chan/bako-hero.webp 1600w" imagesizes="(max-width: 640px) 100vw, 1140px" fetchpriority="high" type="image/webp" />
 <title>Bako — Agent-First 全模态端侧本地 AI 工作台</title>
 <style>
   @property --ring-angle {
@@ -622,6 +623,10 @@
     padding-inline: calc(1.25rem + env(safe-area-inset-left, 0px)) calc(1.25rem + env(safe-area-inset-right, 0px));
   }
   section { padding-block: 4.8rem; }
+  .cv-section {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 740px;
+  }
   .section-head { max-width: 58rem; margin-bottom: 2.35rem; }
   .kicker {
     display: inline-flex;
@@ -1414,18 +1419,22 @@
     background: #0c0e13;
     aspect-ratio: 9 / 19.3;
   }
-  .phone-viewport img {
+  .phone-viewport img,
+  .phone-viewport video {
     width: 100%;
     height: 100%;
     object-fit: cover;
     object-position: top center;
+    display: block;
     transition: opacity 0.26s var(--ease-out), transform 0.36s var(--ease-out), filter 0.26s ease;
   }
-  .phone-viewport img.swapping {
+  .phone-viewport img.swapping,
+  .phone-viewport video.swapping {
     opacity: 0.18;
     transform: scale(0.975);
     filter: blur(4px);
   }
+  .phone-viewport .media-hidden { display: none; }
   .live-pill {
     position: absolute;
     inset-inline-start: 11px;
@@ -1660,13 +1669,16 @@
     aspect-ratio: 16 / 10;
     margin-top: auto;
   }
-  .tile-media > img {
+  .tile-media > img,
+  .tile-media > video {
     width: 100%;
     height: 100%;
     object-fit: cover;
+    display: block;
     transition: transform 0.65s var(--ease-out);
   }
-  .tile:hover .tile-media:not(.loupe-wrap) > img { transform: scale(1.03); }
+  .tile:hover .tile-media:not(.loupe-wrap) > img,
+  .tile:hover .tile-media:not(.loupe-wrap) > video { transform: scale(1.03); }
 
   .loupe-wrap { cursor: crosshair; }
   .loupe-lens {
@@ -2642,7 +2654,7 @@
       <div class="hero-canvas hero-anim-5" id="hero-canvas">
         <div class="hero-glare" id="hero-glare" aria-hidden="true"></div>
         <div class="hero-art-frame">
-          <img src="/assets/bako-chan/bako-hero.webp" alt="Bako 酱打开悬浮八模态图标的磨砂玻璃盒" fetchpriority="high" />
+          <img src="/assets/bako-chan/bako-hero.webp" srcset="/assets/bako-chan/bako-hero-800w.webp 800w, /assets/bako-chan/bako-hero.webp 1600w" sizes="(max-width: 640px) 100vw, 1140px" width="1600" height="900" alt="Bako 酱打开悬浮八模态图标的磨砂玻璃盒" fetchpriority="high" decoding="async" />
           <div class="hero-caustic" aria-hidden="true"></div>
           <div class="hero-depth-chip" aria-hidden="true">
             <span class="hero-depth-dot"></span>
@@ -2910,7 +2922,7 @@
   </section>
 
   <!-- REAL-DEVICE LIVE CINEMA -->
-  <section id="live-demo" data-dock-sprite="thinking" data-dock-zh="这些都是零售手机 100% 离线实拍的真实界面和动图哦。" data-dock-en="Every clip and screen here was recorded live offline on a retail Android phone.">
+  <section id="live-demo" class="cv-section" data-dock-sprite="thinking" data-dock-zh="这些都是零售手机 100% 离线实拍的真实界面和动图哦。" data-dock-en="Every clip and screen here was recorded live offline on a retail Android phone.">
     <div class="wrap">
       <div class="section-head reveal">
         <div class="kicker"><span class="kicker-dot"></span>REAL ON-DEVICE PROOF</div>
@@ -2925,7 +2937,8 @@
             <div class="phone-bezel-glint" id="phone-glint" aria-hidden="true"></div>
             <div class="phone-camera" aria-hidden="true"></div>
             <div class="phone-viewport">
-              <img id="cinema-screen" src="/assets/showcase/demo-v026-tour-zh.gif" alt="Bako 手机端真实运行录屏" loading="lazy" />
+              <video id="cinema-video" loop muted playsinline preload="none" loading="lazy" width="280" height="616" aria-label="Bako 手机端真实运行录屏"></video>
+              <img id="cinema-screen" class="media-hidden" alt="Bako 手机端真实运行界面" width="452" height="908" loading="lazy" decoding="async" />
               <div class="live-pill"><span class="live-dot" aria-hidden="true"></span><span id="cinema-badge">实机录屏</span></div>
             </div>
           </div>
@@ -2934,7 +2947,7 @@
         <div class="cinema-side">
           <div class="cinema-top-bar">
             <div class="cinema-bako-bar">
-              <img class="cinema-sprite" id="cinema-sprite" src="/assets/bako-chan/happy.webp" alt="Bako 酱动态提示" loading="lazy" />
+              <img class="cinema-sprite" id="cinema-sprite" src="/assets/bako-chan/sm/happy.webp" alt="Bako 酱动态提示" width="54" height="54" loading="lazy" decoding="async" />
               <div>
                 <div class="cinema-bako-tag" id="cinema-tag">Bako-chan · 全貌动态实录</div>
                 <div class="cinema-bako-msg" id="cinema-msg">一镜看遍 Bako 陪伴空间、本机 MCP 服务端与零配置手机算力互联。</div>
@@ -2945,12 +2958,12 @@
 
           <div class="demo-list" role="tablist" data-aria-i18n="aria_demo_tabs" aria-label="实机演示场景">
             <button type="button" class="demo-item active" role="tab" aria-selected="true" data-demo="tour">
-              <div class="demo-head"><span class="demo-name" data-i18n="d_tour_t">实机动态导览</span><span class="demo-kind">GIF</span></div>
+              <div class="demo-head"><span class="demo-name" data-i18n="d_tour_t">实机动态导览</span><span class="demo-kind">MP4</span></div>
               <div class="demo-sub" data-i18n="d_tour_s">Bako 空间、本机 API 与互联实录</div>
               <span class="demo-progress" aria-hidden="true"></span>
             </button>
             <button type="button" class="demo-item" role="tab" aria-selected="false" data-demo="chat">
-              <div class="demo-head"><span class="demo-name" data-i18n="d_chat_t">端侧流式思考</span><span class="demo-kind">GIF</span></div>
+              <div class="demo-head"><span class="demo-name" data-i18n="d_chat_t">端侧流式思考</span><span class="demo-kind">MP4</span></div>
               <div class="demo-sub" data-i18n="d_chat_s">离线 GGUF 实时输出与思维链折叠</div>
               <span class="demo-progress" aria-hidden="true"></span>
             </button>
@@ -2970,7 +2983,7 @@
               <span class="demo-progress" aria-hidden="true"></span>
             </button>
             <button type="button" class="demo-item" role="tab" aria-selected="false" data-demo="hub">
-              <div class="demo-head"><span class="demo-name" data-i18n="d_hub_t">模型中心与榜单</span><span class="demo-kind">GIF</span></div>
+              <div class="demo-head"><span class="demo-name" data-i18n="d_hub_t">模型中心与榜单</span><span class="demo-kind">MP4</span></div>
               <div class="demo-sub" data-i18n="d_hub_s">Artificial Analysis 实时榜单与镜像拉取</div>
               <span class="demo-progress" aria-hidden="true"></span>
             </button>
@@ -2981,7 +2994,7 @@
   </section>
 
   <!-- 8 MODALITIES BENTO GRID -->
-  <section id="modalities" data-dock-sprite="working" data-dock-zh="音乐不锁 60 秒，生图自动同步到目录，能力边界交给模型与芯片。" data-dock-en="No 60s music cutoff, auto Library sync—boundaries belong to silicon, not software caps.">
+  <section id="modalities" class="cv-section" data-dock-sprite="working" data-dock-zh="音乐不锁 60 秒，生图自动同步到目录，能力边界交给模型与芯片。" data-dock-en="No 60s music cutoff, auto Library sync—boundaries belong to silicon, not software caps.">
     <div class="wrap">
       <div class="section-head reveal">
         <div class="kicker"><span class="kicker-dot"></span>AGENT-FIRST × EIGHT MODALITIES</div>
@@ -3030,7 +3043,7 @@
             <p data-i18n="m2_desc">原生支持 Qwen-Image 2.1、FLUX、SDXL、Real-ESRGAN 4× 超分与 BiRefNet 发丝抠图；对话生成的图像自动同步至工作目录，支持跨轮次继续超分精修。</p>
           </div>
           <div class="tile-media loupe-wrap" id="image-loupe">
-            <img src="/assets/showcase/output-qwen-image.jpg" alt="Bako 手机端本地 Qwen-Image 2.1 实机直出画作" loading="lazy" />
+            <img src="/assets/showcase/output-qwen-image.webp" width="512" height="512" alt="Bako 手机端本地 Qwen-Image 2.1 实机直出画作" loading="lazy" decoding="async" />
             <div class="loupe-lens" id="loupe-lens" aria-hidden="true"></div>
             <div class="loupe-ring" aria-hidden="true"></div>
             <span class="media-badge loupe-hint-badge" data-i18n="loupe_hint">悬停 2× 细节透视 · Real-ESRGAN 4×</span>
@@ -3072,7 +3085,7 @@
               </div>
             </div>
             <div class="music-art-wrap">
-              <img class="parallax-img" src="/assets/bako-chan/bako-music.webp" alt="Bako 酱佩戴极简白耳机轻触冰蓝五线谱旋律飘带" loading="lazy" />
+              <img class="parallax-img" src="/assets/bako-chan/bako-music.webp" srcset="/assets/bako-chan/bako-music-720w.webp 720w, /assets/bako-chan/bako-music.webp 1320w" sizes="(max-width: 640px) 92vw, (max-width: 1040px) 88vw, 540px" width="1320" height="990" alt="Bako 酱佩戴极简白耳机轻触冰蓝五线谱旋律飘带" loading="lazy" decoding="async" />
               <div class="music-float-notes" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>
                 <svg viewBox="0 0 24 24"><path d="M9 18a3 3 0 1 1-2-2.83V5l11-2v10.17A3 3 0 1 1 16 16V7.4L9 8.67V18z"/></svg>
@@ -3093,8 +3106,8 @@
             <p data-i18n="m3_desc">全架构 --mmap 与磁盘流式加载自适应 12/16 GB 内存，支持文生视频、首帧/参考图生视频与原生 MediaCodec 导出 MP4。</p>
           </div>
           <div class="tile-media">
-            <img src="/assets/showcase/demo-video-wan22.gif" alt="手机端 Wan2.2-TI2V-5B 实时生成日落海浪视频" loading="lazy" />
-            <span class="media-badge">ON-DEVICE GIF · 480×832 · 16 FPS</span>
+            <video id="wan-video" loop muted playsinline preload="none" loading="lazy" width="320" height="554" data-poster="/assets/showcase/demo-video-wan22-poster.webp" data-src="/assets/showcase/demo-video-wan22.mp4" aria-label="手机端 Wan2.2-TI2V-5B 实时生成日落海浪视频"></video>
+            <span class="media-badge">ON-DEVICE MP4 · 480×832 · 16 FPS</span>
           </div>
         </article>
 
@@ -3175,7 +3188,7 @@
   </section>
 
   <!-- ARCHITECTURE, HEXAGON NPU & LOCAL MCP -->
-  <section id="architecture" data-dock-sprite="working" data-dock-zh="开启本机 POST /mcp 后，电脑上的 AI 工具也能直接调用手机 NPU。" data-dock-en="Enable local POST /mcp so desktop agents can tap directly into your phone's NPU.">
+  <section id="architecture" class="cv-section" data-dock-sprite="working" data-dock-zh="开启本机 POST /mcp 后，电脑上的 AI 工具也能直接调用手机 NPU。" data-dock-en="Enable local POST /mcp so desktop agents can tap directly into your phone's NPU.">
     <div class="wrap">
       <div class="section-head reveal">
         <div class="kicker"><span class="kicker-dot"></span>ARCHITECTURE &amp; OPEN PROTOCOL</div>
@@ -3282,14 +3295,14 @@
   </section>
 
   <!-- MEET BAKO-CHAN -->
-  <section id="bako-chan" data-dock-sprite="happy" data-dock-zh="点一点我的立绘或者下面的小精灵，看看我在不同状态下的样子吧！" data-dock-en="Tap my portrait or any sprite below to see how I react across local workflows!">
+  <section id="bako-chan" class="cv-section" data-dock-sprite="happy" data-dock-zh="点一点我的立绘或者下面的小精灵，看看我在不同状态下的样子吧！" data-dock-en="Tap my portrait or any sprite below to see how I react across local workflows!">
     <div class="wrap">
       <div class="bako-card glow-card reveal">
         <div class="bako-portrait-box" id="bako-pet-zone" data-mood="idle" role="button" tabindex="0" data-aria-i18n="aria_bako_pet" aria-label="轻触 Bako 酱互动">
           <span class="bako-mood-pill" id="bako-mood-pill">IDLE · 待机</span>
           <div class="bako-orbit" aria-hidden="true"></div>
           <div class="bako-orbit-2" aria-hidden="true"></div>
-          <img src="/assets/bako-chan/portrait.webp" alt="Bako 酱官方全身立绘" width="260" height="344" loading="lazy" />
+          <img src="/assets/bako-chan/sm/portrait.webp" srcset="/assets/bako-chan/sm/portrait.webp 240w, /assets/bako-chan/portrait.webp 388w" sizes="(max-width: 640px) 220px, 260px" alt="Bako 酱官方全身立绘" width="240" height="712" loading="lazy" decoding="async" />
           <div class="bako-tap-hint">
             <img src="/assets/logo-mark.svg" alt="" width="15" height="15" />
             <span data-i18n="bako_tap">轻触立绘和 Bako 酱打招呼</span>
@@ -3304,27 +3317,27 @@
 
           <div class="sprite-grid" role="tablist" data-aria-i18n="aria_sprite_tabs" aria-label="Bako 酱 6 态精灵">
             <button type="button" class="sprite-btn active" role="tab" aria-selected="true" data-sprite="idle">
-              <img src="/assets/bako-chan/idle.webp" alt="Bako 酱待机" width="58" height="58" loading="lazy" />
+              <img src="/assets/bako-chan/sm/idle.webp" alt="Bako 酱待机" width="58" height="58" loading="lazy" decoding="async" />
               <span data-i18n="sp_idle">待机</span>
             </button>
             <button type="button" class="sprite-btn" role="tab" aria-selected="false" data-sprite="thinking">
-              <img src="/assets/bako-chan/thinking.webp" alt="Bako 酱思考" width="58" height="58" loading="lazy" />
+              <img src="/assets/bako-chan/sm/thinking.webp" alt="Bako 酱思考" width="58" height="58" loading="lazy" decoding="async" />
               <span data-i18n="sp_thinking">思考</span>
             </button>
             <button type="button" class="sprite-btn" role="tab" aria-selected="false" data-sprite="working">
-              <img src="/assets/bako-chan/working.webp" alt="Bako 酱工作中" width="58" height="58" loading="lazy" />
+              <img src="/assets/bako-chan/sm/working.webp" alt="Bako 酱工作中" width="58" height="58" loading="lazy" decoding="async" />
               <span data-i18n="sp_working">工作中</span>
             </button>
             <button type="button" class="sprite-btn" role="tab" aria-selected="false" data-sprite="happy">
-              <img src="/assets/bako-chan/happy.webp" alt="Bako 酱开心" width="58" height="58" loading="lazy" />
+              <img src="/assets/bako-chan/sm/happy.webp" alt="Bako 酱开心" width="58" height="58" loading="lazy" decoding="async" />
               <span data-i18n="sp_happy">完成</span>
             </button>
             <button type="button" class="sprite-btn" role="tab" aria-selected="false" data-sprite="approval">
-              <img src="/assets/bako-chan/approval.webp" alt="Bako 酱等待审批" width="58" height="58" loading="lazy" />
+              <img src="/assets/bako-chan/sm/approval.webp" alt="Bako 酱等待审批" width="58" height="58" loading="lazy" decoding="async" />
               <span data-i18n="sp_approval">审批</span>
             </button>
             <button type="button" class="sprite-btn" role="tab" aria-selected="false" data-sprite="sleepy">
-              <img src="/assets/bako-chan/sleepy.webp" alt="Bako 酱小憩" width="58" height="58" loading="lazy" />
+              <img src="/assets/bako-chan/sm/sleepy.webp" alt="Bako 酱小憩" width="58" height="58" loading="lazy" decoding="async" />
               <span data-i18n="sp_sleepy">小憩</span>
             </button>
           </div>
@@ -3335,11 +3348,11 @@
   </section>
 
   <!-- OFFLINE PRIVACY & RADICAL TRANSPARENCY -->
-  <section id="transparency" data-dock-sprite="approval" data-dock-zh="你的对话和密钥绝不离开手机，诊断反馈也全部在 logs.bako.run 公开透明。" data-dock-en="Your chats and keys never leave your device; optional diagnostics stay transparent at logs.bako.run.">
+  <section id="transparency" class="cv-section" data-dock-sprite="approval" data-dock-zh="你的对话和密钥绝不离开手机，诊断反馈也全部在 logs.bako.run 公开透明。" data-dock-en="Your chats and keys never leave your device; optional diagnostics stay transparent at logs.bako.run.">
     <div class="wrap">
       <div class="trust-card glow-card reveal">
         <div class="privacy-art">
-          <img class="parallax-img" src="/assets/bako-chan/bako-privacy.webp" alt="Bako 酱在玻璃穹顶中守护端侧离线隐私" loading="lazy" />
+          <img class="parallax-img" src="/assets/bako-chan/bako-privacy.webp" srcset="/assets/bako-chan/bako-privacy-720w.webp 720w, /assets/bako-chan/bako-privacy.webp 1320w" sizes="(max-width: 640px) 92vw, (max-width: 1040px) 88vw, 500px" width="1320" height="990" alt="Bako 酱在玻璃穹顶中守护端侧离线隐私" loading="lazy" decoding="async" />
           <div class="privacy-dome-ring" aria-hidden="true"></div>
         </div>
         <div>
@@ -3380,7 +3393,7 @@
 <aside class="bako-dock" id="bako-dock" data-aria-i18n="aria_dock" aria-label="Bako 酱页面陪伴挂件">
   <div class="dock-bubble" id="dock-bubble">你好呀，我是 Bako 酱！所有模型都在你的手机本地离线运行。</div>
   <button type="button" class="dock-avatar" id="dock-btn" aria-expanded="true" title="点击收起或展开气泡" data-aria-i18n="aria_dock_btn" aria-label="切换 Bako 酱提示气泡">
-    <img id="dock-img" src="/assets/bako-chan/idle.webp" alt="Bako 酱" width="48" height="48" />
+    <img id="dock-img" src="/assets/bako-chan/sm/idle.webp" alt="Bako 酱" width="48" height="48" decoding="async" />
   </button>
 </aside>
 
@@ -3619,12 +3632,12 @@
   };
 
   const DEMOS = {
-    tour: { zh: "/assets/showcase/demo-v026-tour-zh.gif", en: "/assets/showcase/demo-v026-tour-en.gif", badgeZh: "实机录屏", badgeEn: "ON-DEVICE CAPTURE", sprite: "happy", tagZh: "Bako-chan · 全貌动态实录", tagEn: "Bako-chan · On-Device Tour", msgZh: "一镜看遍 Bako 陪伴空间、本机 MCP 服务端与零配置手机算力互联。", msgEn: "One continuous take across Bako Space, local MCP server, and peer compute sharing." },
-    chat: { zh: "/assets/showcase/demo-chat-zh.gif", en: "/assets/showcase/demo-chat-en.gif", badgeZh: "离线流式", badgeEn: "OFFLINE STREAMING", sprite: "thinking", tagZh: "Bako-chan · 端侧流式对话", tagEn: "Bako-chan · Local Chat", msgZh: "断网也能流畅展开深度思考与流式输出，支持外部云端模型随时无缝切换。", msgEn: "Smooth offline streaming and reasoning trace, with 1-tap Cloud/Local switching." },
-    agent: { zh: "/assets/showcase/ui-agent-workbench-zh.png", en: "/assets/showcase/ui-agent-workbench-en.png", badgeZh: "AGENT 工作台", badgeEn: "AGENT WORKBENCH", sprite: "working", tagZh: "Bako-chan · Agent 编排", tagEn: "Bako-chan · Agent Studio", msgZh: "对话中可直接调度 17+ 项本地工具，生图产物自动同步目录，跨轮即可继续超分。", msgEn: "Orchestrates 17+ local tools; chat outputs sync to Library for follow-up upscaling." },
-    mcp: { zh: "/assets/showcase/ui-local-api-mcp-zh.png", en: "/assets/showcase/ui-local-api-mcp-en.png", badgeZh: "POST /MCP", badgeEn: "POST /MCP", sprite: "working", tagZh: "Bako-chan · 本机 MCP", tagEn: "Bako-chan · Local MCP", msgZh: "内置标准 Streamable HTTP MCP 服务端与扫码配对，电脑端一键接入手机算力。", msgEn: "Built-in Streamable HTTP MCP server with QR pairing and revocable peer tokens." },
-    peer: { zh: "/assets/showcase/ui-peer-connect-zh.png", en: "/assets/showcase/ui-peer-connect-en.png", badgeZh: "NFC / mDNS", badgeEn: "NFC / mDNS", sprite: "approval", tagZh: "Bako-chan · 零配置互联", tagEn: "Bako-chan · Peer Connect", msgZh: "两台手机 NFC 碰一碰或局域网自动发现，轻装手机零模型也能用全模态。", msgEn: "NFC tap-to-pair or mDNS LAN discovery lets a zero-model phone invoke all 8 modalities." },
-    hub: { zh: "/assets/showcase/demo-hub-zh.gif", en: "/assets/showcase/demo-hub-en.gif", badgeZh: "模型与榜单", badgeEn: "MODEL HUB", sprite: "idle", tagZh: "Bako-chan · 模型与榜单", tagEn: "Bako-chan · Model Hub", msgZh: "直连 Artificial Analysis 9 大赛道实时榜单，按本机内存评估流畅度并一键镜像下载。", msgEn: "Live Artificial Analysis rankings with RAM suitability checks and resumable downloads." }
+    tour: { kind: "video", zh: "/assets/showcase/demo-v026-tour-zh.mp4", en: "/assets/showcase/demo-v026-tour-en.mp4", posterZh: "/assets/showcase/demo-v026-tour-zh-poster.webp", posterEn: "/assets/showcase/demo-v026-tour-en-poster.webp", fallbackZh: "/assets/showcase/demo-v026-tour-zh.gif", fallbackEn: "/assets/showcase/demo-v026-tour-en.gif", badgeZh: "实机录屏", badgeEn: "ON-DEVICE CAPTURE", sprite: "happy", tagZh: "Bako-chan · 全貌动态实录", tagEn: "Bako-chan · On-Device Tour", msgZh: "一镜看遍 Bako 陪伴空间、本机 MCP 服务端与零配置手机算力互联。", msgEn: "One continuous take across Bako Space, local MCP server, and peer compute sharing." },
+    chat: { kind: "video", zh: "/assets/showcase/demo-chat-zh.mp4", en: "/assets/showcase/demo-chat-en.mp4", posterZh: "/assets/showcase/demo-chat-zh-poster.webp", posterEn: "/assets/showcase/demo-chat-en-poster.webp", fallbackZh: "/assets/showcase/demo-chat-zh.gif", fallbackEn: "/assets/showcase/demo-chat-en.gif", badgeZh: "离线流式", badgeEn: "OFFLINE STREAMING", sprite: "thinking", tagZh: "Bako-chan · 端侧流式对话", tagEn: "Bako-chan · Local Chat", msgZh: "断网也能流畅展开深度思考与流式输出，支持外部云端模型随时无缝切换。", msgEn: "Smooth offline streaming and reasoning trace, with 1-tap Cloud/Local switching." },
+    agent: { kind: "image", zh: "/assets/showcase/ui-agent-workbench-zh.webp", en: "/assets/showcase/ui-agent-workbench-en.webp", badgeZh: "AGENT 工作台", badgeEn: "AGENT WORKBENCH", sprite: "working", tagZh: "Bako-chan · Agent 编排", tagEn: "Bako-chan · Agent Studio", msgZh: "对话中可直接调度 17+ 项本地工具，生图产物自动同步目录，跨轮即可继续超分。", msgEn: "Orchestrates 17+ local tools; chat outputs sync to Library for follow-up upscaling." },
+    mcp: { kind: "image", zh: "/assets/showcase/ui-local-api-mcp-zh.webp", en: "/assets/showcase/ui-local-api-mcp-en.webp", badgeZh: "POST /MCP", badgeEn: "POST /MCP", sprite: "working", tagZh: "Bako-chan · 本机 MCP", tagEn: "Bako-chan · Local MCP", msgZh: "内置标准 Streamable HTTP MCP 服务端与扫码配对，电脑端一键接入手机算力。", msgEn: "Built-in Streamable HTTP MCP server with QR pairing and revocable peer tokens." },
+    peer: { kind: "image", zh: "/assets/showcase/ui-peer-connect-zh.webp", en: "/assets/showcase/ui-peer-connect-en.webp", badgeZh: "NFC / mDNS", badgeEn: "NFC / mDNS", sprite: "approval", tagZh: "Bako-chan · 零配置互联", tagEn: "Bako-chan · Peer Connect", msgZh: "两台手机 NFC 碰一碰或局域网自动发现，轻装手机零模型也能用全模态。", msgEn: "NFC tap-to-pair or mDNS LAN discovery lets a zero-model phone invoke all 8 modalities." },
+    hub: { kind: "video", zh: "/assets/showcase/demo-hub-zh.mp4", en: "/assets/showcase/demo-hub-en.mp4", posterZh: "/assets/showcase/demo-hub-zh-poster.webp", posterEn: "/assets/showcase/demo-hub-en-poster.webp", fallbackZh: "/assets/showcase/demo-hub-zh.gif", fallbackEn: "/assets/showcase/demo-hub-en.gif", badgeZh: "模型与榜单", badgeEn: "MODEL HUB", sprite: "idle", tagZh: "Bako-chan · 模型与榜单", tagEn: "Bako-chan · Model Hub", msgZh: "直连 Artificial Analysis 9 大赛道实时榜单，按本机内存评估流畅度并一键镜像下载。", msgEn: "Live Artificial Analysis rankings with RAM suitability checks and resumable downloads." }
   };
   const DEMO_KEYS = Object.keys(DEMOS);
 
@@ -3789,8 +3802,8 @@
     const text = lang === "zh" ? sec.dataset.dockZh : sec.dataset.dockEn;
     const img = document.getElementById("dock-img");
     const bub = document.getElementById("dock-bubble");
-    if (img && !img.src.endsWith(`/assets/bako-chan/${sprite}.webp`)) {
-      img.src = `/assets/bako-chan/${sprite}.webp`;
+    if (img && !img.src.endsWith(`/assets/bako-chan/sm/${sprite}.webp`)) {
+      img.src = `/assets/bako-chan/sm/${sprite}.webp`;
       if (isMotionActive()) {
         img.classList.remove("pop");
         void img.offsetWidth;
@@ -3966,19 +3979,107 @@
     }
   });
 
-  /* 2. Real-Device Cinema + Visibility-Gated Progress Loop */
+  /* 2. Real-Device Cinema (Bandwidth-Safe Lazy Video/WebP Hydration + Progress Loop) */
   let cinemaElapsed = 0;
   let cinemaLastTs = 0;
   let cinemaRaf = 0;
   let cinemaVisible = false;
+  let cinemaMediaHydrated = false;
+  let wanVisible = false;
+  let wanHydrated = false;
   let activeProgressEl = null;
   let demoSwapTimer = null;
   const CINEMA_DURATION = 6800;
+  const cinemaVid = document.getElementById("cinema-video");
+  const cinemaImg = document.getElementById("cinema-screen");
+  const wanVid = document.getElementById("wan-video");
 
-  function updateDemo(animate) {
+  function syncInlineVideos() {
+    const canPlay = isMotionActive() && !document.hidden;
+    if (cinemaVid && cinemaVid.isConnected && !cinemaVid.classList.contains("media-hidden")) {
+      const dm = DEMOS[currentDemo];
+      if (canPlay && cinemaVisible && dm && dm.kind === "video") {
+        const src = dm[lang] || dm.zh;
+        if (!cinemaVid.src || !cinemaVid.src.endsWith(src)) {
+          cinemaVid.src = src;
+          cinemaVid.preload = "auto";
+          cinemaVid.load();
+        }
+        cinemaVid.play().catch(() => {});
+      } else if (cinemaVid.src) {
+        cinemaVid.pause();
+      }
+    }
+    if (wanVid && wanVid.isConnected && wanHydrated) {
+      if (canPlay && wanVisible) {
+        if (!wanVid.src && wanVid.dataset.src) {
+          wanVid.src = wanVid.dataset.src;
+          wanVid.preload = "auto";
+          wanVid.load();
+        }
+        if (wanVid.src) wanVid.play().catch(() => {});
+      } else if (wanVid.src) {
+        wanVid.pause();
+      }
+    }
+  }
+
+  function hydrateWanVideo() {
+    if (wanHydrated || !wanVid || !wanVid.isConnected) return;
+    wanHydrated = true;
+    if (wanVid.dataset.poster) wanVid.poster = wanVid.dataset.poster;
+    wanVid.onerror = () => {
+      if (!wanVid.isConnected) return;
+      const fb = document.createElement("img");
+      fb.src = isMotionActive() ? "/assets/showcase/demo-video-wan22.gif" : (wanVid.dataset.poster || "/assets/showcase/demo-video-wan22-poster.webp");
+      fb.alt = wanVid.getAttribute("aria-label") || "";
+      fb.loading = "lazy";
+      wanVid.replaceWith(fb);
+    };
+    if (isMotionActive() && wanVid.dataset.src) {
+      wanVid.src = wanVid.dataset.src;
+      wanVid.preload = "auto";
+      wanVid.load();
+    }
+    syncInlineVideos();
+  }
+
+  function applyDemoMedia(dm) {
+    const src = dm[lang] || dm.zh;
+    if (dm.kind === "video" && cinemaVid) {
+      cinemaImg.classList.add("media-hidden");
+      cinemaVid.classList.remove("media-hidden");
+      const poster = lang === "zh" ? dm.posterZh : dm.posterEn;
+      if (poster) cinemaVid.poster = poster;
+      cinemaVid.onerror = () => {
+        if (DEMOS[currentDemo] !== dm) return;
+        const fb = isMotionActive() ? (lang === "zh" ? dm.fallbackZh : dm.fallbackEn) : poster;
+        if (!fb) return;
+        cinemaVid.classList.add("media-hidden");
+        cinemaImg.classList.remove("media-hidden");
+        cinemaImg.src = fb;
+      };
+      if (isMotionActive() && (!cinemaVid.src || !cinemaVid.src.endsWith(src))) {
+        cinemaVid.src = src;
+        cinemaVid.preload = "auto";
+        cinemaVid.load();
+      }
+      syncInlineVideos();
+    } else {
+      if (cinemaVid) {
+        cinemaVid.onerror = null;
+        cinemaVid.pause();
+        cinemaVid.classList.add("media-hidden");
+      }
+      cinemaImg.classList.remove("media-hidden");
+      if (!cinemaImg.src || !cinemaImg.src.endsWith(src)) cinemaImg.src = src;
+    }
+  }
+
+  function updateDemo(animate, forceHydrate = false) {
     clearTimeout(demoSwapTimer);
+    if (forceHydrate) cinemaMediaHydrated = true;
     const dm = DEMOS[currentDemo] || DEMOS.tour;
-    const img = document.getElementById("cinema-screen");
     const sp = document.getElementById("cinema-sprite");
     activeProgressEl = null;
     document.querySelectorAll("[data-demo]").forEach(b => {
@@ -3991,21 +4092,25 @@
         if (on) activeProgressEl = bar;
       }
     });
-    const targetSrc = dm[lang] || dm.zh;
-    if (animate && isMotionActive()) {
-      img.classList.add("swapping");
-      demoSwapTimer = setTimeout(() => {
-        img.src = targetSrc;
-        img.classList.remove("swapping");
-      }, 130);
-    } else {
-      img.classList.remove("swapping");
-      img.src = targetSrc;
+    if (cinemaMediaHydrated) {
+      if (animate && isMotionActive()) {
+        cinemaImg.classList.add("swapping");
+        if (cinemaVid) cinemaVid.classList.add("swapping");
+        demoSwapTimer = setTimeout(() => {
+          applyDemoMedia(dm);
+          cinemaImg.classList.remove("swapping");
+          if (cinemaVid) cinemaVid.classList.remove("swapping");
+        }, 120);
+      } else {
+        cinemaImg.classList.remove("swapping");
+        if (cinemaVid) cinemaVid.classList.remove("swapping");
+        applyDemoMedia(dm);
+      }
     }
     document.getElementById("cinema-badge").textContent = lang === "zh" ? dm.badgeZh : dm.badgeEn;
     document.getElementById("cinema-tag").textContent = lang === "zh" ? dm.tagZh : dm.tagEn;
     document.getElementById("cinema-msg").textContent = lang === "zh" ? dm.msgZh : dm.msgEn;
-    sp.src = `/assets/bako-chan/${dm.sprite}.webp`;
+    sp.src = `/assets/bako-chan/sm/${dm.sprite}.webp`;
     if (isMotionActive()) {
       sp.classList.remove("pop");
       void sp.offsetWidth;
@@ -4277,7 +4382,7 @@
       cinemaAuto = false;
       updateControlsText();
       syncCinemaLoop();
-      updateDemo(true);
+      updateDemo(true, true);
       return;
     }
     const sp = e.target.closest("[data-sprite]");
@@ -4460,7 +4565,7 @@
       loupe.addEventListener("pointerenter", () => {
         if (!isMotionActive()) return;
         if (!loupeLoaded) {
-          loupeLens.style.backgroundImage = 'url("/assets/showcase/output-qwen-image.jpg")';
+          loupeLens.style.backgroundImage = 'url("/assets/showcase/output-qwen-image.webp")';
           loupeLoaded = true;
         }
         loupe.classList.add("loupe-on");
@@ -4663,6 +4768,7 @@
     syncFieldLoop();
     syncWaveLoop();
     syncCinemaLoop();
+    syncInlineVideos();
   }
 
   if (fCtx) {
@@ -4756,11 +4862,21 @@
     }, { rootMargin: "-38% 0px -52% 0px", threshold: 0 });
     document.querySelectorAll("section[data-dock-sprite]").forEach(s => secObs.observe(s));
 
-    /* Viewport gates for rAF loops */
+    /* Viewport gates for rAF loops & lazy video playback */
     const visObs = new IntersectionObserver(entries => {
       entries.forEach(en => {
         if (en.target.id === "music-wave-canvas") { waveVisible = en.isIntersecting; syncWaveLoop(); }
-        else if (en.target.id === "live-demo") { cinemaVisible = en.isIntersecting; syncCinemaLoop(); }
+        else if (en.target.id === "live-demo") {
+          cinemaVisible = en.isIntersecting;
+          if (cinemaVisible && !cinemaMediaHydrated) updateDemo(false, true);
+          syncCinemaLoop();
+          syncInlineVideos();
+        }
+        else if (en.target.id === "tile-video") {
+          wanVisible = en.isIntersecting;
+          if (wanVisible && !wanHydrated) hydrateWanVideo();
+          syncInlineVideos();
+        }
         else if (en.target.id === "orchestrator") { orchVisible = en.isIntersecting; }
         else if (en.target.id === "site-footer") {
           footerVisible = en.isIntersecting;
@@ -4768,9 +4884,23 @@
         }
       });
     }, { threshold: 0.05 });
-    ["music-wave-canvas", "live-demo", "orchestrator", "site-footer"].forEach(id => {
+    ["music-wave-canvas", "live-demo", "tile-video", "orchestrator", "site-footer"].forEach(id => {
       const el = document.getElementById(id);
       if (el) visObs.observe(el);
+    });
+
+    /* Pre-hydrate below-the-fold videos smoothly 360px before reaching viewport */
+    const mediaWarmObs = new IntersectionObserver(entries => {
+      entries.forEach(en => {
+        if (!en.isIntersecting) return;
+        if (en.target.id === "live-demo" && !cinemaMediaHydrated) updateDemo(false, true);
+        if (en.target.id === "tile-video" && !wanHydrated) hydrateWanVideo();
+        mediaWarmObs.unobserve(en.target);
+      });
+    }, { rootMargin: "360px 0px", threshold: 0 });
+    ["live-demo", "tile-video"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) mediaWarmObs.observe(el);
     });
 
     const trustEl = document.getElementById("trust-metrics");
@@ -4784,6 +4914,9 @@
     document.querySelectorAll(".reveal").forEach(el => el.classList.add("in"));
     waveVisible = true;
     cinemaVisible = true;
+    wanVisible = true;
+    cinemaMediaHydrated = true;
+    hydrateWanVideo();
   }
 
   /* Init */
