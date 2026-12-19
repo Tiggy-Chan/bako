@@ -447,7 +447,7 @@ private fun decodeReference(context: Context, uri: Uri, maxDimension: Int): Bitm
     NumberField("CFG", local.cfg.toString()) { text -> text.toDoubleOrNull()?.let { cfg -> update { it.copy(local = it.local.copy(cfg = cfg)) } } }
     NumberField("Shift", moss.shift.toString()) { text -> text.toDoubleOrNull()?.let { shift -> update { it.copy(shift = shift) } } }
     OmniTextField(value = moss.negativePrompt, onValueChange = { value -> update { it.copy(negativePrompt = value) } }, label = tr(R.string.image_negative_prompt), minLines = 2, modifier = Modifier.fillMaxWidth())
-    SwitchRow(tr(R.string.image_opencl_gpu), local.useOpenCl) { enabled -> update { it.copy(local = it.local.copy(useOpenCl = enabled)) } }
+    SwitchRow(tr(R.string.image_opencl_gpu), local.useOpenCl) { enabled -> viewModel.setAllDiffusionOpenCl(enabled) }
     SwitchRow(tr(R.string.image_vae_tiling), local.vaeTiling) { enabled -> update { it.copy(local = it.local.copy(vaeTiling = enabled)) } }
 }
 
@@ -468,7 +468,7 @@ private fun decodeReference(context: Context, uri: Uri, maxDimension: Int): Bitm
         NumberField(tr(R.string.image_img2img_strength), String.format(java.util.Locale.US, "%.2f", sd.strength)) { text -> text.toDoubleOrNull()?.let { s -> update { it.copy(strength = s.coerceIn(0.05, 1.0)) } } }
     }
     OmniTextField(value = sd.negativePrompt, onValueChange = { value -> update { it.copy(negativePrompt = value) } }, label = tr(R.string.image_negative_prompt), minLines = 2, modifier = Modifier.fillMaxWidth())
-    SwitchRow(tr(R.string.image_opencl_gpu), sd.useOpenCl) { enabled -> update { it.copy(useOpenCl = enabled) } }
+    SwitchRow(tr(R.string.image_opencl_gpu), sd.useOpenCl) { enabled -> viewModel.setAllDiffusionOpenCl(enabled) }
     SwitchRow(tr(R.string.image_vae_tiling), sd.vaeTiling) { enabled -> update { it.copy(vaeTiling = enabled) } }
 }
 

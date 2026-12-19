@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.*
@@ -134,11 +133,9 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
     var deleteChat by remember { mutableStateOf<LlmModelStatus?>(null) }; var deleteHubModel by remember { mutableStateOf<InstalledHubModel?>(null) }
     var deleteBuiltIn by remember { mutableStateOf<BuiltInDeleteTarget?>(null) }; var showMirrorSheet by remember { mutableStateOf(false) }
     var showStorageSheet by remember { mutableStateOf(false) }; var showLocalImportSheet by remember { mutableStateOf(false) }
-    var bindMmprojTargetModel by remember { mutableStateOf<InstalledHubModel?>(null) }; var sourceOpen by rememberSaveable { mutableStateOf(false) }; var elephantManualOpen by rememberSaveable { mutableStateOf(false) }
+    var bindMmprojTargetModel by remember { mutableStateOf<InstalledHubModel?>(null) }
     // Keep refSource valid when switching modalities.
     val validSources = remember(benchmarkModality) { availableReferenceSources(benchmarkModality) }; val activeRefSource = if (refSource in validSources) refSource else validSources.first()
-    val qwenFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) viewModel.importModels(uri) }
-    val mossFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) viewModel.importMossModels(uri) }
     val localFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) { showLocalImportSheet = true; hubViewModel.inspectLocalFile(uri) } }
     val localFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) { showLocalImportSheet = true; hubViewModel.inspectLocalFolder(uri) } }
     val pairedMmprojPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) hubViewModel.attachPairedMmprojToPreview(uri) }
@@ -355,19 +352,6 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                                 )
                                             }
                                             decisionState.error?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp)) }
-                                            if (!model.ready) {
-                                                TextButton(onClick = { elephantManualOpen = !elephantManualOpen }) {
-                                                    Text(if (elephantManualOpen) tr(R.string.models_usb_hide) else tr(R.string.models_usb_import_hint), color = OmniColors.Dim,
-                                                        style = MaterialTheme.typography.labelMedium)
-                                                }
-                                                if (elephantManualOpen) {
-                                                    SelectionContainer(Modifier.padding(bottom = 8.dp)) {
-                                                        Text("scripts/prepare_elephant_model.sh\nscripts/push_llm_models.sh elephant-1", color = OmniColors.Ink,
-                                                            style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
-                                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)) .background(OmniColors.Field).padding(12.dp))
-                                                    }
-                                                }
-                                            }
                                         }
                                     )
                                 }
@@ -377,7 +361,6 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             item(key = "image-label") { SectionLabel(tr(R.string.models_sec_image_builtin), Modifier.padding(top = 16.dp)) }
                             item(key = "qwen") {
                                 val dlId = "builtin-image:qwen"; val queued = downloads.isPendingOrActive(dlId)
-                                val effectiveRepo = state.repo.ifBlank { ModelRepository.DEFAULT_SOURCE_REPO }
                                 ModelRow(
                                     name = "Qwen-Image 2.1",
                                     status = qwenStatus?.localizedStatus() ?: tr(R.string.common_not_downloaded),
@@ -391,32 +374,6 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                     },
                                     below = {
                                         if (showModelTask && qwenTaskActive) TaskLine(modelTask, modifier = Modifier.padding(bottom = 4.dp))
-                                        if (qwenStatus?.ready == true) { ModelButton(tr(R.string.models_check_engine), viewModel::checkRuntime, enabled = !modelBusy) }
-                                        SettingRow(
-                                            title = tr(R.string.models_source_repo),
-                                            detail = effectiveRepo,
-                                            onClick = { sourceOpen = !sourceOpen },
-                                            trailing = {
-                                                Icon(if (sourceOpen) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                                                    if (sourceOpen) tr(R.string.models_collapse_source) else tr(R.string.models_expand_source), tint = OmniColors.Dim)
-                                            }
-                                        )
-                                        if (sourceOpen) {
-                                            Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                OmniTextField(value = state.repo, onValueChange = viewModel::setRepo, label = tr(R.string.models_repo_label),
-                                                    placeholder = ModelRepository.DEFAULT_SOURCE_REPO, modifier = Modifier.fillMaxWidth())
-                                                OmniTextField(value = state.revision, onValueChange = viewModel::setRevision, label = tr(R.string.models_revision_label), modifier = Modifier.fillMaxWidth())
-                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    if (queued) {
-                                                        ModelButton(tr(R.string.models_cancel_download), { hubViewModel.cancelQueuedDownload(dlId) }, modifier = Modifier.weight(1f))
-                                                    } else {
-                                                        ModelButton(tr(R.string.common_download), { requestNotificationPermissionIfNeeded(); viewModel.downloadModels() },
-                                                            enabled = effectiveRepo.isNotBlank() && !modelBusy, modifier = Modifier.weight(1f))
-                                                    }
-                                                    ModelButton(tr(R.string.models_import_short), { qwenFolderPicker.launch(null) }, enabled = !modelBusy, modifier = Modifier.weight(1f))
-                                                }
-                                            }
-                                        }
                                     }
                                 )
                             }

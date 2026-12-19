@@ -103,7 +103,7 @@ import java.util.UUID
             }
         }
         if (llmState.externalMcpServers.isEmpty()) {
-            Text("支持连接标准 Streamable HTTP MCP 服务（远程须 https://，局域网/回环支持 http://），自动合并到 Agent 工具链。", color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
+            Text("支持 Streamable HTTP MCP（远程需 https://）。", color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
         } else {
             llmState.externalMcpServers.forEach { srv ->
                 Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {

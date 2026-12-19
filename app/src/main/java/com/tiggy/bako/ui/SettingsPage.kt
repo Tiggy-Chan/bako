@@ -92,7 +92,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
             maxOutInputError = outRangeErr
         } else { maxOutInputError = null; llmViewModel.setMaxNewTokens(parsed); focusManager.clearFocus() }
     }
-    val scope = rememberCoroutineScope(); var exportingDiagnostics by remember { mutableStateOf(false) }; var showFeedbackDialog by remember { mutableStateOf(false) }; var showTrackingSheet by remember { mutableStateOf<Boolean?>(null) }; var showOemSteps by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope(); var exportingDiagnostics by remember { mutableStateOf(false) }; var showFeedbackDialog by remember { mutableStateOf(false) }; var showTrackingSheet by remember { mutableStateOf(false) }; var showOemSteps by remember { mutableStateOf(false) }
     val diagnosticsConsent by com.tiggy.bako.diagnostics.DiagnosticsConsentStore.state.collectAsStateWithLifecycle()
     val trackedSubmissions by com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.items.collectAsStateWithLifecycle()
     val unreadFeedbackUpdates = remember(trackedSubmissions) { com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.unreadCount(trackedSubmissions) }
@@ -218,10 +218,10 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }
                             item(key = "diagnostics-export") {
-                                SectionLabel("排障与诊断", Modifier.padding(top = 18.dp))
+                                SectionLabel("排障与反馈", Modifier.padding(top = 18.dp))
                                 SettingRow(
-                                    title = "允许自动上传脱敏错误日志",
-                                    detail = "仅在崩溃或报错时上传至 logs.bako.run（公开透明公示处理进展），绝不含聊天内容、密钥与序列号；关闭即纯本机离线",
+                                    title = "自动上传脱敏错误日志",
+                                    detail = "崩溃/报错时上报至 logs.bako.run",
                                     onClick = { com.tiggy.bako.diagnostics.DiagnosticsConsentStore.setAutoUploadEnabled(context, !diagnosticsConsent.autoUploadEnabled) },
                                     trailing = {
                                         Switch(
@@ -232,64 +232,42 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                 )
                                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                                 SettingRow(
-                                    title = "导出脱敏诊断包 (.zip)",
-                                    detail = "打包 SoC/内存、引擎就绪态与近期日志，自动剥离 API Key、Token、对话内容与序列号",
-                                    onClick = {
-                                        if (!exportingDiagnostics) {
-                                            exportingDiagnostics = true
-                                            scope.launch {
-                                                runCatching {
-                                                    val zip = withContext(Dispatchers.IO) { DiagnosticsExporter.export(context) }
-                                                    context.startActivity(Intent.createChooser(DiagnosticsExporter.buildShareIntent(context, zip), zip.name))
-                                                }.onFailure { err ->
-                                                    Toast.makeText(context, err.message ?: "诊断包导出失败", Toast.LENGTH_SHORT).show()
-                                                }
-                                                exportingDiagnostics = false
-                                            }
-                                        }
-                                    },
-                                    trailing = {
-                                        if (exportingDiagnostics) {
-                                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = OmniColors.Accent)
-                                        } else {
-                                            TextButton(onClick = {
-                                                exportingDiagnostics = true
-                                                scope.launch {
-                                                    runCatching {
-                                                        val zip = withContext(Dispatchers.IO) { DiagnosticsExporter.export(context) }
-                                                        context.startActivity(Intent.createChooser(DiagnosticsExporter.buildShareIntent(context, zip), zip.name))
-                                                    }.onFailure { err ->
-                                                        Toast.makeText(context, err.message ?: "诊断包导出失败", Toast.LENGTH_SHORT).show()
-                                                    }
-                                                    exportingDiagnostics = false
-                                                }
-                                            }) {
-                                                Text("导出")
-                                            }
-                                        }
-                                    }
-                                )
-                                SettingRow(
-                                    title = "预览并主动上传脱敏日志",
-                                    detail = "审阅自动脱敏后的设备环境、异常退出记录与日志摘要，确认后一键上传至 logs.bako.run 或提交 GitHub",
+                                    title = "诊断日志",
+                                    detail = "预览、上传或导出 .zip",
                                     onClick = { showFeedbackDialog = true },
-                                    trailing = { TextButton(onClick = { showFeedbackDialog = true }) { Text("上传") } }
-                                )
-                                SettingRow(
-                                    title = if (unreadFeedbackUpdates > 0) "我的反馈与许愿进度（$unreadFeedbackUpdates 条更新）" else "我的反馈与许愿进度",
-                                    detail = "凭本机独立回执精准同步仅属于自己的 Bug 排查状态、开发者答复与许愿进展；全部日志透明公示见 logs.bako.run",
-                                    onClick = { showTrackingSheet = false },
                                     trailing = {
-                                        TextButton(onClick = { showTrackingSheet = false }) {
-                                            Text(if (trackedSubmissions.isNotEmpty()) "查看 (${trackedSubmissions.size})" else "查看")
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (exportingDiagnostics) {
+                                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = OmniColors.Accent)
+                                                Spacer(Modifier.width(6.dp))
+                                            } else {
+                                                TextButton(onClick = {
+                                                    exportingDiagnostics = true
+                                                    scope.launch {
+                                                        runCatching {
+                                                            val zip = withContext(Dispatchers.IO) { DiagnosticsExporter.export(context) }
+                                                            context.startActivity(Intent.createChooser(DiagnosticsExporter.buildShareIntent(context, zip), zip.name))
+                                                        }.onFailure { err ->
+                                                            Toast.makeText(context, err.message ?: "导出失败", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                        exportingDiagnostics = false
+                                                    }
+                                                }) { Text("导出") }
+                                            }
+                                            TextButton(onClick = { showFeedbackDialog = true }) { Text("上传") }
                                         }
                                     }
                                 )
+                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                                 SettingRow(
-                                    title = "许愿墙（功能需求反馈）",
-                                    detail = "在真机 App 内提交新功能想法或改进建议，经筛选评估后精准回传审核结果与进度",
+                                    title = if (unreadFeedbackUpdates > 0) "反馈与许愿（$unreadFeedbackUpdates 条更新）" else "反馈与许愿",
+                                    detail = "查看处理进度或提交建议",
                                     onClick = { showTrackingSheet = true },
-                                    trailing = { TextButton(onClick = { showTrackingSheet = true }) { Text("去许愿") } }
+                                    trailing = {
+                                        TextButton(onClick = { showTrackingSheet = true }) {
+                                            Text(if (trackedSubmissions.isNotEmpty()) "打开 (${trackedSubmissions.size})" else "打开")
+                                        }
+                                    }
                                 )
                                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }
@@ -335,7 +313,16 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                         }
                                         add(tr(R.string.settings_context_mnn_note))
                                     }.joinToString(" · ")
-                                    Text(trainHint, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall); Spacer(Modifier.height(2.dp))
+                                    Text(trainHint, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
+                                    val deviceTotalRamGb = remember(context) { runCatching { com.tiggy.bako.data.DeviceHardwareProbe.read(context).totalRamGb }.getOrDefault(12.0) }
+                                    if (llmState.contextTokens >= 65_536 && deviceTotalRamGb < 18.0) {
+                                        Text(
+                                            "提示：当前上下文窗口 ${formatTokenCount(llmState.contextTokens)}（KV 缓存占用可能达数 GB），在本机约 ${deviceTotalRamGb.roundToInt()} GB 内存下易触发系统低内存回收。建议开启 Q4_0/Q8_0 KV 量化，或按需下调至 8K–32K。",
+                                            color = OmniColors.Warning,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                    Spacer(Modifier.height(2.dp))
                                     Text(tr(R.string.settings_max_output), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge)
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(MaxNewTokenPresets) { tokens ->
@@ -439,7 +426,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                         }
                                     }
                                     SettingRow(title = tr(R.string.settings_sd_opencl), detail = tr(R.string.settings_sd_opencl_detail),
-                                        onClick = { viewModel.updateCustomSdSettings { it.copy(useOpenCl = !it.useOpenCl) } }, trailing = { Switch(checked = state.customSdSettings.useOpenCl, onCheckedChange = null) })
+                                        onClick = { viewModel.setAllDiffusionOpenCl(!state.customSdSettings.useOpenCl) }, trailing = { Switch(checked = state.customSdSettings.useOpenCl, onCheckedChange = null) })
                                     SettingRow(title = tr(R.string.settings_sd_vae_tiling), detail = tr(R.string.settings_sd_vae_tiling_detail),
                                         onClick = { viewModel.updateCustomSdSettings { it.copy(vaeTiling = !it.vaeTiling) } }, trailing = { Switch(checked = state.customSdSettings.vaeTiling, onCheckedChange = null) })
                                 }
@@ -467,7 +454,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                     SettingRow(title = tr(R.string.settings_video_threads), detail = tr(R.string.settings_video_threads_detail, v.threads))
                                     Slider(value = v.threads.toFloat(), onValueChange = { viewModel.setVideoThreads(it.roundToInt()) }, valueRange = 2f..8f, steps = 5)
                                     SettingRow(title = tr(R.string.settings_video_opencl), detail = tr(R.string.settings_video_opencl_detail),
-                                        onClick = { viewModel.setVideoUseOpenCl(!v.useOpenCl) }, trailing = { Switch(checked = v.useOpenCl, onCheckedChange = null) })
+                                        onClick = { viewModel.setAllDiffusionOpenCl(!v.useOpenCl) }, trailing = { Switch(checked = v.useOpenCl, onCheckedChange = null) })
                                     SettingRow(title = tr(R.string.settings_video_vae_tiling), detail = tr(R.string.settings_video_vae_tiling_detail),
                                         onClick = { viewModel.setVideoVaeTiling(!v.vaeTiling) }, trailing = { Switch(checked = v.vaeTiling, onCheckedChange = null) })
                                     SettingRow(title = tr(R.string.settings_video_disk_stream), detail = tr(R.string.settings_video_disk_stream_detail),
@@ -522,7 +509,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
     if (showPetPicker) { PetPickerSheet(onDismiss = { showPetPicker = false }, onOpenSettings = { showPetSettings = true }) }
     if (showPetSettings) { PetSettingsSheet(speechViewModel = speechViewModel, onDismiss = { showPetSettings = false }, onOpenPicker = { showPetPicker = true }) }
     if (showFeedbackDialog) { DiagnosticsFeedbackDialog(errorSummary = "", category = "settings", onDismiss = { showFeedbackDialog = false }) }
-    showTrackingSheet?.let { openWish -> DiagnosticsTrackingSheet(initialTabWish = openWish, onDismiss = { showTrackingSheet = null }) }
+    if (showTrackingSheet) { DiagnosticsTrackingSheet(initialTabWish = false, onDismiss = { showTrackingSheet = false }) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

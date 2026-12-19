@@ -384,8 +384,9 @@ private val MiniMaxH3ResOptions = listOf(VideoResOption(480, 288, R.string.res_h
                 IconButton(onClick = { viewModel.setVideoSeed(Random.nextLong(100_000, 100_000_000)) }, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Refresh, tr(R.string.common_seed), tint = OmniColors.Muted) }
             }
             OmniTextField(value = settings.negativePrompt, onValueChange = viewModel::setVideoNegativePrompt, label = tr(R.string.image_negative_prompt), minLines = 2, modifier = Modifier.fillMaxWidth())
-            SettingRow(title = tr(R.string.settings_video_opencl), detail = tr(R.string.settings_video_opencl_detail), onClick = { viewModel.setVideoUseOpenCl(!settings.useOpenCl) },
-                trailing = { Switch(checked = settings.useOpenCl, onCheckedChange = null) })
+            SettingRow(title = tr(R.string.settings_video_opencl), detail = tr(R.string.settings_video_opencl_detail), onClick = {
+                viewModel.setAllDiffusionOpenCl(!settings.useOpenCl)
+            }, trailing = { Switch(checked = settings.useOpenCl, onCheckedChange = null) })
             if (!isMiniMaxH3) {
                 SettingRow(title = tr(R.string.image_vae_tiling), onClick = { viewModel.setVideoVaeTiling(!settings.vaeTiling) }, trailing = { Switch(checked = settings.vaeTiling, onCheckedChange = null) })
             }
