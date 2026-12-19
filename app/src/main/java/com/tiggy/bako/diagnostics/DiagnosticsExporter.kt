@@ -167,8 +167,58 @@ object DiagnosticsExporter {
     private const val MIN_SIGNALED_KILL_RSS_KB = 1_536_000L // 1.5 GiB: ignore low-RSS swipe/background kills
     private const val DIAGNOSTICS_CACHE_DIR = "diagnostics"
     private const val MAX_RETAINED_ZIPS = 5
+    private const val MANUAL_UPLOAD_DEDUP_PREFS = "omni_diagnostics_upload_dedup"
+    private const val KEY_UPLOADED_SIGS = "uploaded_sigs"
+    private const val MAX_UPLOADED_SIGS = 100
     private const val AUTO_REPORT_DEDUP_WINDOW_MS = 5L * 60L * 1000L
     private val recentAutoReportedFingerprints = ConcurrentHashMap<String, Long>()
+
+    private val manualDedupLock = Any()
+
+    /** Stable content signature for deduplicating identical manual diagnostic uploads. */
+    internal fun computeUploadDedupKey(preview: DiagnosticsFeedbackPreview, userNote: String = ""): String {
+        val normNote = userNote.trim().replace(Regex("\\s+"), " ")
+        val exitHead = runCatching {
+            val arr = JSONObject(preview.structuredPayloadJson).optJSONArray("exit_reasons")
+            if (arr != null && arr.length() > 0) {
+                val first = arr.optJSONObject(0)
+                "${first?.optString("reason")}:${first?.optString("timestamp")}:${first?.optInt("status")}"
+            } else ""
+        }.getOrDefault("")
+        val raw = "${preview.fingerprint}|${preview.redactedError.trim()}|$exitHead|$normNote"
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(StandardCharsets.UTF_8))
+        return digest.take(12).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun readUploadedSignaturesLocked(context: Context): MutableList<String> {
+        val prefs = context.applicationContext.getSharedPreferences(MANUAL_UPLOAD_DEDUP_PREFS, Context.MODE_PRIVATE)
+        val json = prefs.getString(KEY_UPLOADED_SIGS, null).orEmpty()
+        if (json.isBlank()) return mutableListOf()
+        return runCatching {
+            val arr = JSONArray(json)
+            MutableList(arr.length()) { idx -> arr.optString(idx) }.filter { it.isNotBlank() }.toMutableList()
+        }.getOrDefault(mutableListOf())
+    }
+
+    fun hasUploadedIdentical(context: Context, preview: DiagnosticsFeedbackPreview, userNote: String = ""): Boolean {
+        val key = computeUploadDedupKey(preview, userNote)
+        synchronized(manualDedupLock) {
+            return key in readUploadedSignaturesLocked(context)
+        }
+    }
+
+    internal fun recordUploadedSignature(context: Context, preview: DiagnosticsFeedbackPreview, userNote: String = "") {
+        val key = computeUploadDedupKey(preview, userNote)
+        synchronized(manualDedupLock) {
+            val list = readUploadedSignaturesLocked(context)
+            list.remove(key)
+            list.add(key)
+            val trimmed = if (list.size > MAX_UPLOADED_SIGS) list.takeLast(MAX_UPLOADED_SIGS) else list
+            val arr = JSONArray().apply { trimmed.forEach { put(it) } }
+            context.applicationContext.getSharedPreferences(MANUAL_UPLOAD_DEDUP_PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_UPLOADED_SIGS, arr.toString()).apply()
+        }
+    }
     private val HIGH_SIGNAL_LOG_TAGS = listOf(
         "BakoDiag", "OmniLlama", "OmniLlm", "OmniDecision", "OmniOcr", "OmniAudio", "OmniSd", "OmniMnn",
         "AndroidRuntime", "DEBUG", "libc", "FATAL", "vulkan", "OpenCL", "Adreno", "Mali", "adsprpc",
@@ -308,12 +358,32 @@ object DiagnosticsExporter {
     fun computeFingerprint(appVersion: String, category: String, errorSummary: String, primaryExitReason: String = ""): String {
         val normalizedHead = errorSummary.lineSequence().firstOrNull().orEmpty()
             .replace(Regex("0x[0-9a-fA-F]+"), "0xADDR")
+            .replace(Regex("request_id\\s*[:=]\\s*[0-9a-fA-F-]+", RegexOption.IGNORE_CASE), "request_id:ID")
+            .replace(Regex("api key:\\s*\\*{2,}[A-Za-z0-9_-]+", RegexOption.IGNORE_CASE), "api key:****MASKED")
+            .replace(Regex("（当前可用内存\\s*\\d+(?:\\.\\d+)?\\s*/\\s*\\d+(?:\\.\\d+)?\\s*GB）"), "（当前可用内存 MEM）")
             .replace(Regex("\\b\\d{3,}\\b"), "N")
             .trim()
             .take(120)
         val raw = "$appVersion|$category|$primaryExitReason|$normalizedHead"
         val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(StandardCharsets.UTF_8))
         return digest.take(8).joinToString("") { "%02x".format(it) }
+    }
+    /** Filters out user-configuration, upstream rate-limit, and document validation messages from auto-reporting. */
+    internal fun shouldSkipAutoRuntimeReport(category: String, errorSummary: String): Boolean {
+        val cleanCategory = category.trim().lowercase(Locale.ROOT)
+        val trimmed = errorSummary.trim()
+        if (trimmed.isEmpty()) return true
+        val lower = trimmed.lowercase(Locale.ROOT)
+        if (lower.contains("http 401") || lower.contains("authentication fails") || lower.contains("http 429")) return true
+        if (cleanCategory == "kb" && (
+                trimmed.contains("图片文件不支持作为文档解析") ||
+                    trimmed.contains("文档大小超过") ||
+                    lower.contains("file exceeds")
+                )
+        ) return true
+        // Skip transient single-flight contention warnings from auto-reporting (not crashes).
+        if (trimmed.contains("本机另一项推理任务正在运行")) return true
+        return false
     }
     /** Builds a length-bounded pre-filled GitHub Issue URL (avoids HTTP 414 URI Too Long). */
     fun buildGitHubIssueUrl(preview: DiagnosticsFeedbackPreview, userNote: String = ""): String {
@@ -354,6 +424,11 @@ object DiagnosticsExporter {
         if (cleanNote.isNotBlank()) payloadObj.put("note", cleanNote)
         val payload = payloadObj.toString().toByteArray(StandardCharsets.UTF_8)
         require(payload.size <= MAX_UPLOAD_BYTES) { "诊断载荷超过 128 KB 上限" }
+        if (context != null && trigger == "manual") {
+            if (hasUploadedIdentical(context, preview, userNote)) {
+                return@runCatching "already_uploaded:${preview.fingerprint}"
+            }
+        }
         val pow = DiagnosticsPow.solve("diag", preview.fingerprint.ifBlank { "unknown" })
         val conn = (URL(trimmed).openConnection() as HttpsURLConnection).apply {
             requestMethod = "POST"
@@ -374,6 +449,9 @@ object DiagnosticsExporter {
                 (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText().take(1024) }.orEmpty()
             }.getOrDefault("")
             check(code in 200..299) { "上报失败（HTTP $code）${if (resp.isNotBlank()) "：$resp" else ""}" }
+            if (context != null) {
+                recordUploadedSignature(context, preview, userNote)
+            }
             if (context != null && resp.isNotBlank()) {
                 runCatching {
                     val obj = JSONObject(resp)
@@ -443,7 +521,7 @@ object DiagnosticsExporter {
         if (com.tiggy.bako.BuildConfig.DEBUG) return false
         val appCtx = context.applicationContext
         val consent = DiagnosticsConsentStore.current(appCtx)
-        if (!consent.autoUploadEnabled || errorSummary.isBlank()) return false
+        if (!consent.autoUploadEnabled || shouldSkipAutoRuntimeReport(category, errorSummary)) return false
         val data = collectBundleData(appCtx)
         val preview = formatFeedbackPreview(data, errorSummary = errorSummary, category = category)
         val now = System.currentTimeMillis()

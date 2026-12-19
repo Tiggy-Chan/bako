@@ -152,7 +152,7 @@ fun DiagnosticsTrackingSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                "仅显示本机上传的脱敏日志与许愿进度（凭本机独立凭据核验，绝不与其他设备串号）。完整透明公示见 logs.bako.run。",
+                                "仅显示本机提交记录，完整公示见 logs.bako.run。",
                                 color = OmniColors.Muted,
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.weight(1f)
@@ -185,9 +185,9 @@ fun DiagnosticsTrackingSheet(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text("本机暂无已追踪的反馈或许愿", color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text("暂无提交记录", color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                 Text(
-                                    "当你上传脱敏日志或在「提交许愿」留言后，本机将自动保存专属回执并同步处理状态与开发者答复。",
+                                    "上传日志或提交许愿后，可在此跟踪进度与回复。",
                                     color = OmniColors.Dim,
                                     style = MaterialTheme.typography.bodySmall
                                 )
@@ -217,7 +217,7 @@ fun DiagnosticsTrackingSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            "欢迎告诉我们你希望 Bako 新增的能力或改进点。内容会自动脱敏并经筛选过滤后评估排期，24 小时内最多提交 2 条，审核与回应将精准同步到本机。",
+                            "内容会自动脱敏，24 小时内最多提交 2 条。",
                             color = OmniColors.Muted,
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.padding(10.dp)
@@ -251,7 +251,7 @@ fun DiagnosticsTrackingSheet(
                     OmniTextField(
                         value = wishTitle,
                         onValueChange = { wishTitle = it.take(80); wishResult = null },
-                        label = "一句话描述你的想法（4–80 字）",
+                        label = "标题（4–80 字）",
                         minLines = 1,
                         maxLines = 1,
                         modifier = Modifier.fillMaxWidth()
@@ -259,7 +259,7 @@ fun DiagnosticsTrackingSheet(
                     OmniTextField(
                         value = wishDetail,
                         onValueChange = { wishDetail = it.take(600); wishResult = null },
-                        label = "补充使用场景或期望效果（可选，最多 600 字）",
+                        label = "详情（可选）",
                         minLines = 3,
                         maxLines = 5,
                         modifier = Modifier.fillMaxWidth()

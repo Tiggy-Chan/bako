@@ -11,7 +11,7 @@ class DiagnosticsV029UpgradeTest {
         assertEquals(3840, ChatEngineGuards.clampMaxNewTokens(4096, 4096))
         assertEquals(65280, ChatEngineGuards.clampMaxNewTokens(65536, 65536))
         assertEquals(2048, ChatEngineGuards.clampMaxNewTokens(2048, 8192))
-        assertEquals(255, ChatEngineGuards.clampMaxNewTokens(512, 256))
+        assertEquals(1, ChatEngineGuards.clampMaxNewTokens(512, 256))
         assertEquals(1, ChatEngineGuards.clampMaxNewTokens(0, 4096))
     }
 
@@ -171,5 +171,111 @@ class DiagnosticsV029UpgradeTest {
         assertEquals("p0", items[0].severity)
         assertEquals("fixed", items[0].status)
         assertEquals(1, DiagnosticsSubmissionStore.unreadCount(items))
+    }
+
+    @Test
+    fun fingerprintNormalizesDynamicRequestIdsAndMemoryMetrics() {
+        val fpA = DiagnosticsExporter.computeFingerprint(
+            "0.2.9",
+            "chat",
+            """外部 API 请求失败 (HTTP 401): {"error":{"message":"Authentication Fails, Your api key: ****abcd is invalid (request_id: 11111111-2222-3333-4444-555555555555)","type":"authentication_error"}}"""
+        )
+        val fpB = DiagnosticsExporter.computeFingerprint(
+            "0.2.9",
+            "chat",
+            """外部 API 请求失败 (HTTP 401): {"error":{"message":"Authentication Fails, Your api key: ****wxyz is invalid (request_id: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee)","type":"authentication_error"}}"""
+        )
+        assertEquals(fpA, fpB)
+
+        val vidA = DiagnosticsExporter.computeFingerprint("0.2.9", "video", "推理失败（退出码 1）（当前可用内存 5.5 / 15.9 GB）")
+        val vidB = DiagnosticsExporter.computeFingerprint("0.2.9", "video", "推理失败（退出码 1）（当前可用内存 7.7 / 15.9 GB）")
+        assertEquals(vidA, vidB)
+    }
+
+    @Test
+    fun autoRuntimeReportSkipsUserMisuseAndUpstreamAuthErrors() {
+        assertTrue(DiagnosticsExporter.shouldSkipAutoRuntimeReport("chat", "外部 API 请求失败 (HTTP 401): invalid api key"))
+        assertTrue(DiagnosticsExporter.shouldSkipAutoRuntimeReport("chat", "外部 API 请求失败 (HTTP 429): rate limit"))
+        assertTrue(DiagnosticsExporter.shouldSkipAutoRuntimeReport("kb", "图片文件不支持作为文档解析，请点击图片按钮上传图片"))
+        assertTrue(DiagnosticsExporter.shouldSkipAutoRuntimeReport("kb", "文档大小超过 24 MB 上限，请拆分或压缩后再上传"))
+        assertTrue(DiagnosticsExporter.shouldSkipAutoRuntimeReport("KB", "File exceeds 24 MB limit"))
+        assertTrue(DiagnosticsExporter.shouldSkipAutoRuntimeReport("settings", "   "))
+        assertFalse(DiagnosticsExporter.shouldSkipAutoRuntimeReport("image", "OpenCL GPU 驱动执行异常"))
+        assertFalse(DiagnosticsExporter.shouldSkipAutoRuntimeReport("music", "audiocpp_cli failed: vk::Queue::submit: ErrorDeviceLost"))
+    }
+
+    @Test
+    fun friendlyLoadErrorIdentifiesWrongModalityAndMissingMetadata() {
+        val asrErr = ChatEngineGuards.formatFriendlyGgufLoadError("llama_model_load: error loading model: unknown model architecture: 'qwen3_asr'")
+        assertTrue(asrErr.contains("语音识别（ASR）"))
+        val parakeetErr = ChatEngineGuards.formatFriendlyGgufLoadError("llama_model_load: error loading model: unknown model architecture: 'parakeet'")
+        assertTrue(parakeetErr.contains("语音识别（ASR）"))
+        val imgErr = ChatEngineGuards.formatFriendlyGgufLoadError("llama_model_load: error loading model: unknown model architecture: 'moss_image'")
+        assertTrue(imgErr.contains("非对话模态"))
+        val unrelatedErr = ChatEngineGuards.formatFriendlyGgufLoadError("llama_model_load: error loading model: unknown model architecture: 'sdwan_llm'")
+        assertTrue(unrelatedErr.contains("暂不支持该模型架构"))
+        val metaErr = ChatEngineGuards.formatFriendlyGgufLoadError("error loading model hyperparameters: key not found in model: qwen4exp.context_length")
+        assertTrue(metaErr.contains("缺少必需元数据字段"))
+    }
+
+    @Test
+    fun sdAccelFallbackGuardTriggersOnDriverErrorsAndAvoidsFalsePositives() {
+        val guard = com.tiggy.bako.engine.SdAccelFallbackGuard
+        guard.resetForTest()
+        assertFalse(guard.hasFailed(guard.BACKEND_SD_OPENCL))
+        assertTrue(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = true, exitCode = 1, outputValid = false))
+        assertFalse(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = true, workerCrashed = true, exitCode = 1, outputValid = false))
+        assertFalse(guard.shouldFallbackToCpu(usedAccelerator = false, isCancelled = false, workerCrashed = true, exitCode = 1, outputValid = false))
+        assertFalse(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 1, outputValid = false,
+            outputTail = "[E] VAE tensor 'first_stage_model.quant_conv.weight' not in model metadata"))
+        assertFalse(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 137, outputValid = false,
+            outputTail = "opencl"))
+        assertTrue(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 1, outputValid = false,
+            outputTail = "ggml-opencl error -54"))
+        assertTrue(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 1, outputValid = false,
+            outputTail = "ggml-hex: HTP0 synchronize failed : dsp-error VTCM-TOO-SMALL"))
+        assertTrue(guard.isVulkanDeviceLostError("audiocpp_cli failed: vk::Queue::submit: ErrorDeviceLost"))
+        assertFalse(guard.isVulkanDeviceLostError("ggml_vulkan: Found 1 Vulkan devices"))
+        assertFalse(guard.isVulkanDeviceLostError("invalid prompt"))
+        guard.recordFailure(guard.BACKEND_SD_OPENCL)
+        assertTrue(guard.hasFailed(guard.BACKEND_SD_OPENCL))
+        guard.resetForTest()
+    }
+
+    @Test
+    fun clampMaxNewTokensReservesDynamicPromptHeadroom() {
+        val toolPrompt = listOf("system" to "You are Bako. " + "tool_schema ".repeat(120), "user" to "你好")
+        val est = ChatEngineGuards.estimatePromptTokens(toolPrompt)
+        assertTrue(est > 300)
+        // Even if user sets maxNewTokens == contextTokens (e.g. 64K/64K or 8K/8K), leave prompt headroom!
+        assertEquals(65_536 - (est + 128), ChatEngineGuards.clampMaxNewTokens(65_536, 65_536, est + 128))
+        assertEquals(8_192 - (est + 128), ChatEngineGuards.clampMaxNewTokens(8_192, 8_192, est + 128))
+        assertEquals(1_024 - (est + 128), ChatEngineGuards.clampMaxNewTokens(4_096, 1_024, est + 128))
+    }
+
+    @Test
+    fun manualUploadDedupKeyStableAndDistinguishesNotesAndExits() {
+        val p1 = DiagnosticsFeedbackPreview(
+            title = "t", category = "chat", redactedError = "err", markdownSummary = "md",
+            fingerprint = "abcd1234",
+            structuredPayloadJson = """{"exit_reasons":[{"reason":"CRASH_NATIVE","timestamp":"2026-12-19T00:00:00Z","status":11}]}"""
+        )
+        val pSame = p1.copy(markdownSummary = "different timestamps in md")
+        val pOtherExit = p1.copy(structuredPayloadJson = """{"exit_reasons":[{"reason":"CRASH_NATIVE","timestamp":"2026-12-19T01:00:00Z","status":11}]}""")
+        assertEquals(DiagnosticsExporter.computeUploadDedupKey(p1, "  hello   world "), DiagnosticsExporter.computeUploadDedupKey(pSame, "hello world"))
+        assertNotEquals(DiagnosticsExporter.computeUploadDedupKey(p1, ""), DiagnosticsExporter.computeUploadDedupKey(p1, "new note"))
+        assertNotEquals(DiagnosticsExporter.computeUploadDedupKey(p1, ""), DiagnosticsExporter.computeUploadDedupKey(pOtherExit, ""))
+    }
+
+    @Test
+    fun memoryGuardrailsClassifiesWanTaeMismatchAndConvrot() {
+        val wanMsg = com.tiggy.bako.engine.MemoryGuardrails.diagnoseNativeFailure(
+            1, "[E] VAE tensor 'first_stage_model.quant_conv.weight' not in model metadata"
+        )
+        assertTrue(wanMsg.contains("TAE/VAE"))
+        val convrotMsg = com.tiggy.bako.engine.MemoryGuardrails.diagnoseNativeFailure(
+            1, "INT8 tensorwise/convrot is not supported by this ggml build"
+        )
+        assertTrue(convrotMsg.contains("int8_convrot"))
     }
 }
