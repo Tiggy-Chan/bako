@@ -81,9 +81,9 @@ upload_file "$SRC/minimax_h3_audio_vae_fp32.safetensors" \
     "$COMP_DIR/minimax_h3_audio_vae_fp32.safetensors" \
     "8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48"
 
-upload_file "$SRC/minimax_h3_video_vae_int8_convrot.safetensors" \
-    "$COMP_DIR/minimax_h3_video_vae_int8_convrot.safetensors" \
-    "52a2c8c73583c86e4f41cdcce3a6ad0ea562987bc0bf3d60a0cef5f5c8e60c0e"
+upload_file "$SRC/minimax_h3_video_vae_fp16.safetensors" \
+    "$COMP_DIR/minimax_h3_video_vae_fp16.safetensors" \
+    "7c1f131492e7eddacaac9069a61b81bdd39de5cc96561e677c5eab1cdce5e522"
 
 upload_file "$SRC/qwen3vl-32B-MiniMax-H3-Q2_K.gguf" \
     "$COMP_DIR/qwen3vl-32B-MiniMax-H3-Q2_K.gguf" \
@@ -110,7 +110,7 @@ models = [m for m in data.get("models", []) if m.get("id") != model_id]
 files = [
     {"path": dit_file, "size": dit_size},
     {"path": "qwen3vl-32B-MiniMax-H3-Q2_K.gguf", "size": 8487968160, "sha256": "5bbc11d0b3ef197c98df2ce8f05de8fbb8eb5917cd91c33d0b59f93759b34914", "sharedKey": "qwen3vl-32B-MiniMax-H3-Q2_K.gguf"},
-    {"path": "vae/minimax_h3_video_vae_int8_convrot.safetensors", "size": 2811065184, "sha256": "52a2c8c73583c86e4f41cdcce3a6ad0ea562987bc0bf3d60a0cef5f5c8e60c0e", "sharedKey": "minimax_h3_video_vae_int8_convrot.safetensors"},
+    {"path": "vae/minimax_h3_video_vae_fp16.safetensors", "size": 5207808496, "sha256": "7c1f131492e7eddacaac9069a61b81bdd39de5cc96561e677c5eab1cdce5e522", "sharedKey": "minimax_h3_video_vae_fp16.safetensors"},
     {"path": "vae/minimax_h3_audio_vae_fp32.safetensors", "size": 605254808, "sha256": "8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48", "sharedKey": "minimax_h3_audio_vae_fp32.safetensors"},
     {"path": "pi_h3_2step_adapter/diffusion_pytorch_model.safetensors", "size": 503383808, "sha256": "2602688b12e2763fdbc1ad7e0c626b83942fbda511050f266a49dbcdc1db5f02", "sharedKey": "pi_h3_2step_adapter.safetensors"},
     {"path": "pi_h3_4step_adapter/diffusion_pytorch_model.safetensors", "size": 503383808, "sha256": "2dcdbb193f08755e0efb5f3b07585a988e30eb1c38c25283d30635ccf3d6e07f", "sharedKey": "pi_h3_4step_adapter.safetensors"},
@@ -129,7 +129,7 @@ models.append({
         "arch": "minimax_h3",
         "h3Mode": "fl2va",
         "llmCompanion": "qwen3vl-32B-MiniMax-H3-Q2_K.gguf",
-        "vaeCompanion": "minimax_h3_video_vae_int8_convrot.safetensors",
+        "vaeCompanion": "minimax_h3_video_vae_fp16.safetensors",
         "audioVaeCompanion": "minimax_h3_audio_vae_fp32.safetensors",
         "piH3Adapter2Step": "pi_h3_2step_adapter.safetensors",
         "piH3Adapter4Step": "pi_h3_4step_adapter.safetensors",

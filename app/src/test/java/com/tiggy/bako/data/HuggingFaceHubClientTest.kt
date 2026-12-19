@@ -251,7 +251,7 @@ class HuggingFaceHubClientTest {
         assertEquals(12, pruned.recommendedRamGb)
         assertEquals(HubCompanionNote.MiniMaxH3PiShared, pruned.companionNoteKey)
         assertTrue(pruned.files.any { it.sharedCompanionKey == "qwen3vl-32B-MiniMax-H3-Q2_K.gguf" })
-        assertTrue(pruned.files.any { it.sharedCompanionKey == "minimax_h3_video_vae_int8_convrot.safetensors" })
+        assertTrue(pruned.files.any { it.sharedCompanionKey == "minimax_h3_video_vae_fp16.safetensors" })
         assertTrue(pruned.files.any { it.sharedCompanionKey == "minimax_h3_audio_vae_fp32.safetensors" })
         assertTrue(pruned.files.any { it.sharedCompanionKey == "pi_h3_2step_adapter.safetensors" })
         assertTrue(pruned.files.any { it.sharedCompanionKey == "pi_h3_4step_adapter.safetensors" })

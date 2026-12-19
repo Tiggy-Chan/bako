@@ -92,7 +92,7 @@ class SdCliProgressParserTest {
         val log = """
             [I] loading diffusion model from '/models/minimax_h3_fl2va_pruned-Q2_K.gguf' --- diffusion_engine.cpp:676
             [I] loading llm from '/models/qwen3vl-32B-MiniMax-H3-Q2_K.gguf' --- diffusion_engine.cpp:733
-            [I] loading vae from '/models/minimax_h3_video_vae_int8_convrot.safetensors' --- diffusion_engine.cpp:747
+            [I] loading vae from '/models/minimax_h3_video_vae_fp16.safetensors' --- diffusion_engine.cpp:747
             [I] loading audio VAE from '/models/minimax_h3_audio_vae_fp32.safetensors' --- diffusion_engine.cpp:771
             [W] vision weights appear reshaped/incompatible for quantization (attn.proj ne0=256 vs hidden=1152, fc1 bias=4304 vs intermediate=19368), vision disabled --- llm.hpp:477
             [I] apply_loras completed, taking 0.02s --- diffusion_engine.cpp:1820

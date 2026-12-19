@@ -120,7 +120,7 @@ class SdCliCommandTest {
             SdCliVideoOptions(
                 diffusionModel = File("/models/minimax_h3_fl2va_pruned-Q2_K.gguf"),
                 textEncoder = File("/models/qwen3vl-32B-MiniMax-H3-Q2_K.gguf"),
-                vae = File("/models/minimax_h3_video_vae_int8_convrot.safetensors"),
+                vae = File("/models/minimax_h3_video_vae_fp16.safetensors"),
                 output = File("/outputs/h3.part.webm"),
                 prompt = "a tabby cat surfing an ocean wave",
                 width = 480,
@@ -141,7 +141,7 @@ class SdCliCommandTest {
         )
 
         assertEquals("/models/qwen3vl-32B-MiniMax-H3-Q2_K.gguf", command.valueAfter("--llm"))
-        assertEquals("/models/minimax_h3_video_vae_int8_convrot.safetensors", command.valueAfter("--vae"))
+        assertEquals("/models/minimax_h3_video_vae_fp16.safetensors", command.valueAfter("--vae"))
         assertEquals("/models/minimax_h3_audio_vae_fp32.safetensors", command.valueAfter("--audio-vae"))
         assertEquals("/models/pi_h3_2step_adapter.safetensors", command.valueAfter("--lora"))
         assertEquals("at_runtime", command.valueAfter("--lora-apply-mode"))
@@ -169,7 +169,7 @@ class SdCliCommandTest {
             SdCliVideoOptions(
                 diffusionModel = File("/models/minimax_h3_ref2va_pruned-Q2_K.gguf"),
                 textEncoder = File("/models/qwen3vl-32B-MiniMax-H3-Q2_K.gguf"),
-                vae = File("/models/minimax_h3_video_vae_int8_convrot.safetensors"),
+                vae = File("/models/minimax_h3_video_vae_fp16.safetensors"),
                 output = File("/outputs/h3.part.webm"),
                 prompt = "person speaking",
                 width = 480,

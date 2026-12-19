@@ -81,7 +81,7 @@ object HubCompanionArtifacts {
     val TAE_WAN2_2 = shared("taew2_2.safetensors", 22_848_048L, "5243c5c9d77ecf2d74800d672bac3678c0d72462899f1b3b10aa1bbc11eae461", "lightx2v/Autoencoders")
     val TAE_WAN2_1 = shared("taew2_1.safetensors", 22_642_902L, "79482981ab4db9c2ec909f7aae555831e67efe3e7216752411641b90b9600cdb", "lightx2v/Autoencoders")
     val MINIMAX_H3_TE_Q2_K = shared("qwen3vl-32B-MiniMax-H3-Q2_K.gguf", 8_487_968_160L, "5bbc11d0b3ef197c98df2ce8f05de8fbb8eb5917cd91c33d0b59f93759b34914", "realrebelai/MiniMax-H3_GGUFs")
-    val MINIMAX_H3_VIDEO_VAE = shared("vae/minimax_h3_video_vae_int8_convrot.safetensors", 2_811_065_184L, "52a2c8c73583c86e4f41cdcce3a6ad0ea562987bc0bf3d60a0cef5f5c8e60c0e", "Comfy-Org/MiniMax-H3")
+    val MINIMAX_H3_VIDEO_VAE = shared("vae/minimax_h3_video_vae_fp16.safetensors", 5_207_808_496L, "7c1f131492e7eddacaac9069a61b81bdd39de5cc96561e677c5eab1cdce5e522", "Comfy-Org/MiniMax-H3")
     val MINIMAX_H3_AUDIO_VAE = shared("vae/minimax_h3_audio_vae_fp32.safetensors", 605_254_808L, "8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48", "Comfy-Org/MiniMax-H3")
     val PI_H3_2STEP_ADAPTER = shared("pi_h3_2step_adapter/diffusion_pytorch_model.safetensors", 503_383_808L, "2602688b12e2763fdbc1ad7e0c626b83942fbda511050f266a49dbcdc1db5f02", "Lakonik/pi-H3", "pi_h3_2step_adapter.safetensors")
     val PI_H3_4STEP_ADAPTER = shared("pi_h3_4step_adapter/diffusion_pytorch_model.safetensors", 503_383_808L, "2dcdbb193f08755e0efb5f3b07585a988e30eb1c38c25283d30635ccf3d6e07f", "Lakonik/pi-H3", "pi_h3_4step_adapter.safetensors")
