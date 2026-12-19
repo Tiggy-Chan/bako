@@ -56,6 +56,13 @@ object ModelDownloadManager {
         return true
     }
     fun cancelActive() { synchronized(lock) { currentJob?.cancel() } }
+    fun cancelAll() {
+        synchronized(lock) {
+            pending.clear()
+            publishQueueLocked()
+            currentJob?.cancel()
+        }
+    }
     fun cancelQueued(id: String) {
         synchronized(lock) {
             if (currentTask?.id == id) {
@@ -129,9 +136,11 @@ internal fun resolveDownloadFgsCommand(action: String?, hasActiveTask: Boolean):
 class ModelDownloadService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var collector: Job? = null
+    @Volatile private var timedOut = false
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onCreate() { super.onCreate(); ensureChannel() }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        timedOut = false
         val activeBefore = ModelDownloadManager.state.value.active; val decision = resolveDownloadFgsCommand(intent?.action, activeBefore != null)
         // Always satisfy startForegroundService() contract before cancelling or self-stopping.
         if (decision.mustPromoteForegroundFirst) { promoteToForeground(activeBefore) }
@@ -143,6 +152,7 @@ class ModelDownloadService : Service() {
             var lastNotifyMs = 0L
             collector = serviceScope.launch {
                 ModelDownloadManager.state.collect { state ->
+                    if (timedOut) return@collect
                     val current = state.active
                     if (current == null) {
                         stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
@@ -163,7 +173,14 @@ class ModelDownloadService : Service() {
             startForeground(NOTIFICATION_ID, initial, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else { startForeground(NOTIFICATION_ID, initial) }
     }
-    override fun onTimeout(startId: Int, fgsType: Int) { ModelDownloadManager.cancelActive(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(startId) }
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        timedOut = true
+        collector?.cancel()
+        collector = null
+        ModelDownloadManager.cancelAll()
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopSelf()
+    }
     override fun onDestroy() {
         collector?.cancel()
         collector = null; super.onDestroy()

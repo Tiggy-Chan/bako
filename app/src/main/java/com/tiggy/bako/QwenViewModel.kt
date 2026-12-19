@@ -289,6 +289,12 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
     fun setVideoShift(shift: Float) = updateVideoSettings { it.copy(shift = shift.coerceIn(1.0f, 20.0f)) }
     fun setVideoResolution(width: Int, height: Int) { if (width > 0 && height > 0 && width % 32 == 0 && height % 32 == 0) { updateVideoSettings { it.copy(width = width, height = height) } } }
     fun setVideoUseOpenCl(value: Boolean) = updateVideoSettings { it.copy(useOpenCl = value) }
+    /** Keeps all diffusion OpenCL switches (MOSS, CustomSD, Video) in sync so disabling GPU once affects every image/video path. */
+    fun setAllDiffusionOpenCl(value: Boolean) {
+        updateMossSettings { it.copy(local = it.local.copy(useOpenCl = value)) }
+        updateCustomSdSettings { it.copy(useOpenCl = value) }
+        setVideoUseOpenCl(value)
+    }
     fun setVideoVaeTiling(value: Boolean) = updateVideoSettings { it.copy(vaeTiling = value) }
     fun setVideoDiskStreaming(value: Boolean) = updateVideoSettings { it.copy(diskStreaming = value) }
     fun setVideoThreads(value: Int) = updateVideoSettings { it.copy(threads = value.coerceIn(2, 8)) }

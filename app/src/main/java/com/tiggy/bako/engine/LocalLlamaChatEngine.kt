@@ -48,7 +48,7 @@ class LocalLlamaChatEngine : AutoCloseable {
     private fun replaceHandle(next: Long) = lifecycle.write {
         val previous = handle; handle = next; loadedKey = null
         if (next == 0L) { effectiveContextTokens = 0; modelTrainContextTokens = 0; activeBackendLabel = ""; hasVisionLoaded = false }
-        if (previous != next) nativeDestroy(previous)
+        if (previous != 0L && previous != next) nativeDestroy(previous)
     }
     suspend fun generate(conversationId: String, messages: List<Pair<String, String>>, maxNewTokens: Int, thinking: Boolean, sampling: ChatSamplingParams = ChatSamplingParams(), imagePaths: List<String> = emptyList(),
         reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking), thinkingBudgetTokens: Int = 0, callback: LlmStreamCallback): NativeLlmResult = execution.withLock {
@@ -56,7 +56,11 @@ class LocalLlamaChatEngine : AutoCloseable {
             lifecycle.readLock().lock()
             try {
                 val current = handle; check(current != 0L) { "GGUF 模型尚未加载" }
-                val safeMaxNewTokens = ChatEngineGuards.clampMaxNewTokens(maxNewTokens, effectiveContextTokens)
+                val safeMaxNewTokens = ChatEngineGuards.clampMaxNewTokens(
+                    maxNewTokens,
+                    effectiveContextTokens,
+                    reservedPromptTokens = maxOf(256, ChatEngineGuards.estimatePromptTokens(messages) + 128)
+                )
                 nativeGenerate(current, conversationId, messages.map { it.first }.toTypedArray(), messages.map { it.second }.toTypedArray(), imagePaths.toTypedArray(), safeMaxNewTokens,
                     reasoningEffort.nativeCode, thinkingBudgetTokens, sampling.temperature, sampling.topP, sampling.topK, sampling.repeatPenalty, callback)
             } finally {

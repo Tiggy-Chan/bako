@@ -83,7 +83,88 @@ std::string CheckMnnConfigFiles(const std::string& configPath) {
         if (!hasMtok && !hasTxt) { return "MNN 模型缺少词表文件（tokenizer.mtok / tokenizer.txt）"; }
     }
     const std::string embVal = ExtractJsonStringField(body, "embedding_file");
-    if (!embVal.empty()) { if (auto err = checkRef("embedding_file", nullptr, true); !err.empty()) return err; }
+    if (!embVal.empty()) {
+        const bool isDirectPleRef = embVal.rfind("ple_embeddings_", 0) == 0;
+        const bool hasAnyPleFile =
+            (fs::is_regular_file(baseDir / "ple_embeddings_int4.bin", ec) && !ec) ||
+            (fs::is_regular_file(baseDir / "ple_embeddings_int8.bin", ec) && !ec) ||
+            (fs::is_regular_file(baseDir / "ple_embeddings_bf16.bin", ec) && !ec) ||
+            (fs::is_regular_file(baseDir / "ple_embeddings_fp16.bin", ec) && !ec);
+        if (isDirectPleRef) {
+            return "该 MNN 包（如 Gemma-4）使用了 PLE 词表格式（ple_embeddings_*.bin），当前内置 MNN 运行时暂未兼容该新格式，请在模型页改用 GGUF 版本（unsloth/gemma-4-*-GGUF）";
+        }
+        if (auto err = checkRef("embedding_file", nullptr, true); !err.empty()) {
+            // Upstream MNN Gemma-4 packages declare "embeddings_*.bin" in config.json while shipping "ple_embeddings_*.bin".
+            if (embVal.rfind("embeddings_", 0) == 0 && hasAnyPleFile) {
+                return "该 MNN 包（如 Gemma-4）使用了 PLE 词表格式（ple_embeddings_*.bin），当前内置 MNN 运行时暂未兼容该新格式，请在模型页改用 GGUF 版本（unsloth/gemma-4-*-GGUF）";
+            }
+            return err;
+        }
+    }
+    // Guard against newer MNN .mtok normalizer tags (e.g. type 9 emitted by upstream MNN 3.x+,
+    // including nested inside SequenceNormalizer type 4) that trigger OOB/SIGSEGV inside
+    // Tokenizer::createTokenizer() on bundled libMNN.so.
+    const std::string tokPathStr = [&]() -> std::string {
+        fs::path p = tokVal.empty() ? (baseDir / "tokenizer.mtok") : (fs::path(tokVal).is_relative() ? (baseDir / tokVal) : fs::path(tokVal));
+        return p.string();
+    }();
+    if (fs::is_regular_file(tokPathStr, ec) && !ec && fs::path(tokPathStr).extension() == ".mtok") {
+        std::ifstream mtok(tokPathStr, std::ios::binary);
+        if (mtok.is_open()) {
+            std::string headerLine, countLine, idsLine;
+            if (std::getline(mtok, headerLine) && std::getline(mtok, countLine) && std::getline(mtok, idsLine)) {
+                std::istringstream hs(headerLine);
+                int magic = 0, tokType = 0;
+                // MAGIC_NUMBER = 430, PIPELINE = 4 in MNN tokenizer.hpp
+                if (hs >> magic >> tokType && magic == 430 && tokType == 4) {
+                    auto readU8 = [&](uint8_t& out) { const int c = mtok.get(); if (c == EOF) return false; out = static_cast<uint8_t>(c); return true; };
+                    auto readU16 = [&](uint16_t& out) { uint8_t b[2]; if (!mtok.read(reinterpret_cast<char*>(b), 2)) return false; out = static_cast<uint16_t>(b[0] | (b[1] << 8)); return true; };
+                    auto readU32 = [&](uint32_t& out) { uint8_t b[4]; if (!mtok.read(reinterpret_cast<char*>(b), 4)) return false; out = static_cast<uint32_t>(b[0]) | (static_cast<uint32_t>(b[1]) << 8) | (static_cast<uint32_t>(b[2]) << 16) | (static_cast<uint32_t>(b[3]) << 24); return true; };
+                    auto skipStr = [&]() { uint16_t len = 0; if (!readU16(len)) return false; return static_cast<bool>(mtok.ignore(len)); };
+                    auto skipNormTable = [&]() {
+                        uint32_t cnt = 0;
+                        if (!readU32(cnt) || cnt > 200000u) return false;
+                        for (uint32_t i = 0; i < cnt; ++i) {
+                            uint32_t cp = 0;
+                            if (!readU32(cp) || !skipStr()) return false;
+                        }
+                        return true;
+                    };
+                    int unsupportedType = -1;
+                    std::function<bool(int)> checkNorm = [&](int depth) -> bool {
+                        if (depth > 8) return false;
+                        uint8_t t = 0;
+                        if (!readU8(t)) return false;
+                        if (t > 8) { unsupportedType = static_cast<int>(t); return false; }
+                        switch (t) {
+                            case 0: case 1: return true;
+                            case 2: return skipStr();
+                            case 3: return skipStr() && skipStr();
+                            case 4: {
+                                uint32_t cnt = 0;
+                                if (!readU32(cnt) || cnt > 64u) return false;
+                                for (uint32_t i = 0; i < cnt; ++i) { if (!checkNorm(depth + 1)) return false; }
+                                return true;
+                            }
+                            case 5: { uint8_t dummy = 0; return readU8(dummy) && readU8(dummy) && readU8(dummy) && readU8(dummy); }
+                            case 6: return skipNormTable();
+                            case 7: {
+                                uint8_t cl = 0, ch = 0, st = 0, lo = 0;
+                                if (!readU8(cl) || !readU8(ch) || !readU8(st) || !readU8(lo)) return false;
+                                return st == 0 || skipNormTable();
+                            }
+                            case 8: { uint8_t dummy = 0; return readU8(dummy) && readU8(dummy); }
+                            default: return false;
+                        }
+                    };
+                    (void)checkNorm(0);
+                    if (unsupportedType >= 0) {
+                        return "该 MNN 模型的 tokenizer.mtok 使用了新版词表格式（normalizer type " + std::to_string(unsupportedType) + "），当前内置 MNN 引擎暂不支持，请在模型页改用对应 GGUF 版本";
+                    }
+                }
+            }
+        }
+    }
     return {};
 }
 int SequenceLength(const std::string& text, size_t offset) {
@@ -332,13 +413,17 @@ LlmResult LocalLlmSession::Generate(const LlmRequest& request,
         if (history.size() > 3 && history[1].first == "user" && history[2].first == "assistant") count = 2;
         history.erase(history.begin() + 1, history.begin() + 1 + count); result.droppedMessages += static_cast<int>(count); result.promptTokens = PromptTokenCount(history);
     }
-    if (result.promptTokens + request.maxNewTokens > contextTokens_) { result.error = "当前输入超过上下文预算，请缩短输入或新建会话"; return result; }
+    // Automatically clamp output budget below remaining context headroom so short messages
+    // with system prompts never fail solely because maxNewTokens is close to contextTokens.
+    const int maxAvail = contextTokens_ - result.promptTokens;
+    if (maxAvail < 1) { result.error = "当前输入超过上下文预算，请缩短输入或新建会话"; return result; }
+    const int effectiveMaxNewTokens = std::min(request.maxNewTokens, maxAvail);
     OutputProcessor output(onToken);
     std::ostream stream(&output);
     RestoreStepState();
     llm_->response(history, &stream, kEndMarker, 0);
     int generated = 0;
-    while (!cancelled_.load() && !output.ended() && generated < request.maxNewTokens) {
+    while (!cancelled_.load() && !output.ended() && generated < effectiveMaxNewTokens) {
         const auto* context = llm_->getContext();
         if (context->status == MNN::Transformer::LlmStatus::INTERNAL_ERROR || context->status == MNN::Transformer::LlmStatus::TIMEOUT ||
             context->status == MNN::Transformer::LlmStatus::NOT_LOADED) {

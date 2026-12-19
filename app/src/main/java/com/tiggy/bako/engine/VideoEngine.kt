@@ -29,13 +29,19 @@ class VideoEngine(private val context: Context, private val hubModels: Installed
                 if (!hubModels.entryFile(hubModel).isFile) add(hubModel.entryFile.substringAfterLast('/'))
                 if (hubModel.metadata["arch"] == "minimax_h3") {
                     if (hubModels.resolveCompanionByMeta(hubModel, "llmCompanion") == null) add(H3_TE)
-                    if (hubModels.resolveCompanionByMeta(hubModel, "vaeCompanion") == null) add(H3_VAE)
+                    val h3Vae = hubModels.resolveCompanionByMeta(hubModel, "vaeCompanion")
+                    if (h3Vae == null || h3Vae.length() < 100_000_000L) add(H3_VAE)
                     if (hubModel.metadata["audioVaeCompanion"] != null && hubModels.resolveCompanionByMeta(hubModel, "audioVaeCompanion") == null) add(H3_AUDIO_VAE)
                     if (hubModel.metadata["piH3Adapter2Step"] != null && hubModels.resolveCompanionByMeta(hubModel, "piH3Adapter2Step") == null) add(H3_PI_2STEP)
                     if (hubModel.metadata["piH3Adapter4Step"] != null && hubModels.resolveCompanionByMeta(hubModel, "piH3Adapter4Step") == null) add(H3_PI_4STEP)
                 } else {
-                    if (hubModels.resolveCompanionByMeta(hubModel, "t5Companion") == null) add(T5)
-                    if (hubModels.resolveCompanionByMeta(hubModel, "taeCompanion") == null) add(VAE)
+                    val t5File = hubModels.resolveCompanionByMeta(hubModel, "t5Companion")
+                    if (t5File == null || t5File.length() != EXPECTED_SIZES.getValue(T5)) add(T5)
+                    val taeFile = hubModels.resolveCompanionByMeta(hubModel, "taeCompanion")
+                    val isWan21 = taeFile?.name == "taew2_1.safetensors" || hubModel.metadata["taeCompanion"] == "taew2_1.safetensors"
+                    val expectedTaeSize = if (isWan21) HubCompanionArtifacts.TAE_WAN2_1.size else EXPECTED_SIZES.getValue(VAE)
+                    val expectedTaeLabel = if (isWan21) "TAE-Wan2.1" else VAE
+                    if (taeFile == null || taeFile.length() != expectedTaeSize) add(expectedTaeLabel)
                 }
                 if (!sdReady) add(NativeEngineBridge.SD_LIBRARY_FILE)
             }
@@ -91,6 +97,11 @@ class VideoEngine(private val context: Context, private val hubModels: Installed
     override fun close() = cancelGeneration()
     private suspend fun executeOnDevice(job: VideoJob, onUpdate: (EngineUpdate) -> Unit): VideoItem {
         val settings = job.settings; val weights = resolveVideoWeights(settings.modelId); val isMiniMaxH3 = weights.arch == VideoModelArch.MINIMAX_H3
+        if (!isMiniMaxH3) {
+            require(weights.vae.isFile && weights.vae.length() > 1_000_000L) {
+                "视频 TAE 解码器文件缺失或损坏（${weights.vae.name}），请在「模型」页重新校验或下载"
+            }
+        }
         settings.validateOnDevice(isMiniMaxH3); val hwRamGb = runCatching { DeviceHardwareProbe.read(context).totalRamGb }.getOrDefault(12.0)
         // Enable disk streaming for ALL video architectures (MiniMax-H3 and Wan2.2/Wan2.1) whenever
         // requested, and force-enable for MiniMax-H3 on <20 GB phones so 12 GB / 16 GB devices avoid LMKD kills.
@@ -114,7 +125,10 @@ class VideoEngine(private val context: Context, private val hubModels: Installed
             } else { piH3Adapter = null; scheduler = null; extraSampleArgs = null }
             LocalLlamaChatEngine.configureHexagonSkels(context, "burst")
             val canUseHexagonNpu = settings.useOpenCl &&
+                !SdAccelFallbackGuard.hasFailed(SdAccelFallbackGuard.BACKEND_SD_HEXAGON) &&
                 runCatching { LocalLlamaChatEngine.probeBackends().hasHexagonRuntime }.getOrDefault(false)
+            val effectiveUseOpenCl = settings.useOpenCl && !canUseHexagonNpu &&
+                !SdAccelFallbackGuard.hasFailed(SdAccelFallbackGuard.BACKEND_SD_OPENCL)
             // Keep Hexagon HTP0 working set <= 2.2 GiB via disk streaming so single-session 3.19 GiB VMEM never overflows.
             val effectiveDiskStreaming = useDiskStreaming || (canUseHexagonNpu && weights.dit.length() > 2_400_000_000L)
             val maxVramGb = when {
@@ -127,13 +141,13 @@ class VideoEngine(private val context: Context, private val hubModels: Installed
             val options = SdCliVideoOptions(diffusionModel = weights.dit, textEncoder = weights.textEncoder, vae = weights.vae, output = partialFile, prompt = settings.prompt,
                 width = settings.width, height = settings.height, frames = settings.numFrames, fps = effectiveFps, steps = settings.steps, seed = settings.seed, shift = settings.shift,
                 initImage = initImageFile, threads = settings.threads, negativePrompt = settings.negativePrompt, cfgScale = settings.cfgScale,
-                useOpenCl = settings.useOpenCl && !canUseHexagonNpu, useHexagonNpu = canUseHexagonNpu,
+                useOpenCl = effectiveUseOpenCl, useHexagonNpu = canUseHexagonNpu,
                 vaeTiling = effectiveVaeTiling, arch = weights.arch, audioVae = weights.audioVae, piH3Adapter = piH3Adapter, useRefImageFlag = weights.isRef2Va,
                 diskStreaming = effectiveDiskStreaming, maxVramGb = maxVramGb, scheduler = scheduler, extraSampleArgs = extraSampleArgs)
             val accelLabel = buildList {
                 add(when {
                     canUseHexagonNpu -> "Hexagon HTP0 NPU / CPU VAE"
-                    settings.useOpenCl -> "OpenCL DiT / CPU VAE"
+                    effectiveUseOpenCl -> "OpenCL DiT / CPU VAE"
                     else -> "CPU"
                 })
                 if (useDiskStreaming) add("Disk Stream")
@@ -157,17 +171,39 @@ class VideoEngine(private val context: Context, private val hubModels: Installed
                 synchronized(tailLock) { parser.finish().forEach { event -> dispatchEvent(event, onUpdate) } }
                 return code to tail
             }
-            var (exitCode, outputTail) = runOnce(options)
+            val usedAccel = canUseHexagonNpu || effectiveUseOpenCl
+            var workerCrashed = false
+            var crashError: InferenceWorkerClient.WorkerCrashedException? = null
+            var exitCode = 1
+            var outputTail = ""
+            try {
+                val res = runOnce(options)
+                exitCode = res.first; outputTail = res.second
+            } catch (crashed: InferenceWorkerClient.WorkerCrashedException) {
+                workerCrashed = true; crashError = crashed
+            }
             currentCoroutineContext().ensureActive()
             if (cancelRequested) throw CancellationException("已取消视频生成")
-            if ((exitCode != 0 || partialFile.length() < 1024L) && (canUseHexagonNpu || settings.useOpenCl) && !cancelRequested) {
+            val shouldFallback = SdAccelFallbackGuard.shouldFallbackToCpu(
+                usedAccelerator = usedAccel,
+                isCancelled = cancelRequested,
+                workerCrashed = workerCrashed,
+                exitCode = exitCode,
+                outputValid = partialFile.length() >= 1024L,
+                outputTail = outputTail
+            )
+            if (shouldFallback) {
+                SdAccelFallbackGuard.recordFailure(if (canUseHexagonNpu) SdAccelFallbackGuard.BACKEND_SD_HEXAGON else SdAccelFallbackGuard.BACKEND_SD_OPENCL)
                 partialFile.delete()
-                val fallbackStage = if (canUseHexagonNpu) "Hexagon NPU 不可用，自动回退 CPU 重试…" else "OpenCL 启动失败，自动回退 CPU 重试…"
+                val fallbackStage = if (canUseHexagonNpu) "Hexagon NPU 异常或不可用，自动回退 CPU 稳定模式重试…" else "OpenCL GPU 异常，自动回退 CPU 稳定模式重试…"
                 onUpdate(EngineUpdate(0.02f, fallbackStage, "切换 CPU 后端重试"))
-                val retry = runOnce(options.copy(useOpenCl = false, useHexagonNpu = false))
-                exitCode = retry.first; outputTail = retry.second
+                val cpuBudget = if (useDiskStreaming) computeDiskStreamBudgetGb(hwRamGb) else null
+                val retry = runOnce(options.copy(useOpenCl = false, useHexagonNpu = false, diskStreaming = useDiskStreaming, maxVramGb = cpuBudget))
+                exitCode = retry.first; outputTail = retry.second; workerCrashed = false; crashError = null
                 currentCoroutineContext().ensureActive()
                 if (cancelRequested) throw CancellationException("已取消视频生成")
+            } else if (workerCrashed && crashError != null) {
+                throw crashError
             }
             if (exitCode != 0 || partialFile.length() < 1024L) {
                 val detail = outputTail.replace(ANSI, "").trim()

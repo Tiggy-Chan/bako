@@ -22,6 +22,8 @@ internal fun buildSdCliVideoCommand(options: SdCliVideoOptions): List<String> {
     fun fmt(v: Float): String = String.format(Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
     return buildList {
         add("sd-jni"); add("-M"); add("vid_gen"); add("--diffusion-model"); add(options.diffusionModel.absolutePath)
+        // Verify WAN TAE file size before passing --taesd in VideoEngine.runtimeStatus();
+        // keep buildSdCliVideoCommand pure for unit tests using synthetic File paths.
         when (options.arch) {
             VideoModelArch.WAN -> { add("--t5xxl"); add(options.textEncoder.absolutePath); add("--taesd"); add(options.vae.absolutePath) }
             VideoModelArch.MINIMAX_H3 -> {

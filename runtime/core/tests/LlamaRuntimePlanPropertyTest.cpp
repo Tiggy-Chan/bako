@@ -151,6 +151,13 @@ static void ProveHexagonIovaInvariants() {
         assert(p.valid && p.neededSessions == 1 && p.nGpuLayers == -1 && p.nBatch == 512 && p.nUbatch == 512);
         assert(ShouldOffloadKqvToHexagon(4096, true, 704ULL * kMiB, 1, 2158ULL * kMiB, 350ULL * kMiB));
         assert(ShouldOffloadKqvToHexagon(8192, true, 748ULL * kMiB, 1, 2158ULL * kMiB, 350ULL * kMiB));
+        // CE-20: Q4_0 KV cache (mode 2) must NEVER offload KV onto Hexagon HTP0 (prevents SET_ROWS SIGABRT).
+        assert(!ShouldOffloadKqvToHexagon(4096, true, 704ULL * kMiB, 1, 1024ULL * kMiB, 180ULL * kMiB, 2, false));
+        assert(!ShouldOffloadKqvToHexagon(8192, true, 748ULL * kMiB, 1, 2158ULL * kMiB, 350ULL * kMiB, 2, false));
+        assert(!ShouldOffloadKqvToHexagon(65536, true, 100ULL * kMiB, 4, 2000ULL * kMiB, 180ULL * kMiB, 2, false));
+        // Pre-v75 Hexagon (v66-v73: SM8250..SM8635/SM7635) skips the 8 Gen 3 fast-path so weights+KV+compute fit strictly inside 3000 MiB.
+        assert(!ShouldOffloadKqvToHexagon(8192, true, 748ULL * kMiB, 1, 2158ULL * kMiB, 350ULL * kMiB, 1, true));
+        assert(ShouldOffloadKqvToHexagon(4096, true, 500ULL * kMiB, 1, 1800ULL * kMiB, 350ULL * kMiB, 1, true));
     }
     assert(ShouldOffloadKqvToHexagon(4096, true));
     assert(ShouldOffloadKqvToHexagon(65536, true));

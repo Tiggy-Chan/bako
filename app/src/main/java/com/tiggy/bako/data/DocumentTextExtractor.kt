@@ -44,7 +44,7 @@ object DocumentTextExtractor {
                 if (sizeIdx >= 0 && !c.isNull(sizeIdx)) declaredSize = c.getLong(sizeIdx)
             }
         }
-        if (declaredSize > MAX_FILE_BYTES) { throw IllegalArgumentException("File exceeds ${MAX_FILE_BYTES / (1024 * 1024)} MB limit") }
+        if (declaredSize > MAX_FILE_BYTES) { throw IllegalArgumentException("文档大小超过 ${MAX_FILE_BYTES / (1024 * 1024)} MB 上限，请拆分或压缩后再上传") }
         val mime = resolver.getType(uri); val bytes = resolver.openInputStream(uri)?.use { input -> readBounded(input, MAX_FILE_BYTES) } ?: throw IllegalStateException("Cannot open selected document")
         return extractFromBytes(fileName, mime, bytes)
     }
@@ -90,7 +90,7 @@ object DocumentTextExtractor {
             val n = input.read(buf)
             if (n <= 0) break
             total += n
-            if (total > maxBytes) { throw IllegalArgumentException("File exceeds ${maxBytes / (1024 * 1024)} MB limit") }
+            if (total > maxBytes) { throw IllegalArgumentException("文档大小超过 ${maxBytes / (1024 * 1024)} MB 上限，请拆分或压缩后再上传") }
             out.write(buf, 0, n)
         }
         return out.toByteArray()

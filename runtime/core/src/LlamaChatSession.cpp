@@ -16,6 +16,7 @@
 
 #if defined(__ANDROID__)
 #include <dlfcn.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
 #elif defined(__APPLE__)
 #include <sys/sysctl.h>
@@ -87,6 +88,19 @@ void LlamaCoreLog(ggml_log_level level, const char* text, void*) {
             }
         }
     }
+}
+bool IsPreV75HexagonSoc() {
+#if defined(__ANDROID__)
+    char soc[PROP_VALUE_MAX] = {};
+    if (__system_property_get("ro.soc.model", soc) > 0) {
+        return ContainsCaseInsensitive(soc, "SM8250") || ContainsCaseInsensitive(soc, "SM8350") ||
+               ContainsCaseInsensitive(soc, "SM8450") || ContainsCaseInsensitive(soc, "SM8475") ||
+               ContainsCaseInsensitive(soc, "SM8550") || ContainsCaseInsensitive(soc, "SM8635") ||
+               ContainsCaseInsensitive(soc, "SM7675") || ContainsCaseInsensitive(soc, "SM7635") ||
+               ContainsCaseInsensitive(soc, "SM7550") || ContainsCaseInsensitive(soc, "SM7475");
+    }
+#endif
+    return false;
 }
 std::string DeviceDisplayLabel(ggml_backend_dev_t dev, const char* fallback) {
     if (dev == nullptr) return fallback;
@@ -876,7 +890,8 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             cp.flash_attn_type = (isQwen4 || hexPlan.valid) ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
             if (kvMode == 1) { cp.type_k = GGML_TYPE_Q8_0; cp.type_v = GGML_TYPE_Q8_0; } else if (kvMode == 2) { cp.type_k = GGML_TYPE_Q4_0; cp.type_v = GGML_TYPE_Q4_0; }
             const uint64_t kvBytes = isMtp ? 0ULL : EstimateKvCacheBytes(kvLayers, nHeadKv, dimK, dimV, ctxLen, kvMode);
-            cp.offload_kqv = offloadActive && ShouldOffloadKqvToHexagon(ctxLen, hexPlan.valid, kvBytes, hexPlan.neededSessions, hexWeights, hexCompute); cp.op_offload = offloadActive;
+            static const bool kPreV75Hexagon = IsPreV75HexagonSoc();
+            cp.offload_kqv = offloadActive && ShouldOffloadKqvToHexagon(ctxLen, hexPlan.valid, kvBytes, hexPlan.neededSessions, hexWeights, hexCompute, kvMode, kPreV75Hexagon); cp.op_offload = offloadActive;
             cp.abort_callback = [](void* d) { return static_cast<std::atomic<bool>*>(d)->load(); };
             cp.abort_callback_data = &impl_->cancelled;
             return llama_init_from_model(impl_->model, cp);
@@ -1083,7 +1098,11 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             promptTokens = impl_->Tokenize(prompt);
         }
         if (promptTokens.empty()) { result.error = "对话输入分词失败"; return result; }
-        if (static_cast<int>(promptTokens.size()) + request.maxNewTokens > impl_->contextTokens) { result.error = "当前输入超过上下文预算，请缩短输入或新建会话"; return result; }
+        // Automatically clamp output budget below remaining context headroom so short first-turn
+        // messages (e.g. "你好") with Agent tool schemas never fail just because maxNewTokens is
+        // close to n_ctx (e.g. 64K/64K, 8K/8K, or 4K/1K).
+        const int maxAvail = impl_->contextTokens - static_cast<int>(promptTokens.size());
+        if (maxAvail < 1) { result.error = "当前输入超过上下文预算，请缩短输入或新建会话"; return result; }
         result.promptTokens = static_cast<int>(promptTokens.size());
         auto commonPrefix = [&]() {
             size_t n = 0;
@@ -1173,7 +1192,8 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
     const bool isInkling = impl_->IsInklingModel();
     bool inStandardThink = promptOpenedThink && !isInkling;
     int thinkTokens = 0;
-    const int effectiveThinkBudget = ComputeEffectiveThinkingBudget(request.maxNewTokens, request.thinkingBudgetTokens, ClampReasoningEffort(request.reasoningEffort));
+    const int effectiveMaxOut = std::min(request.maxNewTokens, std::max(1, impl_->contextTokens - static_cast<int>(currentPos)));
+    const int effectiveThinkBudget = ComputeEffectiveThinkingBudget(effectiveMaxOut, request.thinkingBudgetTokens, ClampReasoningEffort(request.reasoningEffort));
     int generated = 0;
     const int64_t decodeStart = NowUs();
     std::string decodeError;
@@ -1204,7 +1224,7 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             return false;
         }
         ++generated;
-        return generated < request.maxNewTokens && currentPos < impl_->contextTokens;
+        return generated < effectiveMaxOut && currentPos < impl_->contextTokens;
     };
     auto tryForceCloseThink = [&]() -> bool {
         if (!inStandardThink || effectiveThinkBudget <= 0 || thinkTokens < effectiveThinkBudget || impl_->cancelled.load()) { return false; }
@@ -1228,7 +1248,7 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
     };
     const bool useMtpSpec = !isVisionTurn && impl_->mtpContext && impl_->mtpKvSynced && impl_->mtpEmbdDim > 0 && llama_n_rs_seq(impl_->context) >= 2;
     try {
-        if (useMtpSpec && !impl_->cancelled.load() && generated < request.maxNewTokens && currentPos < impl_->contextTokens) {
+        if (useMtpSpec && !impl_->cancelled.load() && generated < effectiveMaxOut && currentPos < impl_->contextTokens) {
             constexpr int kMaxDrafts = 4;
             constexpr float kDraftMinProb = 0.55f;
             const int32_t nVocab = llama_vocab_n_tokens(impl_->vocab);
@@ -1242,9 +1262,9 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             std::vector<llama_token> drafts, verifyTokens;
             std::vector<float> draftH(embdDim, 0.0f), verifyH, syncH;
             PromptNgramIndex ngramIndex;
-            while (keepGoing && !impl_->cancelled.load() && generated < request.maxNewTokens && currentPos + 1 < impl_->contextTokens) {
+            while (keepGoing && !impl_->cancelled.load() && generated < effectiveMaxOut && currentPos + 1 < impl_->contextTokens) {
                 drafts.clear();
-                const int maxStep = ComputeMtpMaxStepDrafts(kMaxDrafts, request.maxNewTokens, generated, impl_->contextTokens.load(), currentPos, nRsSeq);
+                const int maxStep = ComputeMtpMaxStepDrafts(kMaxDrafts, effectiveMaxOut, generated, impl_->contextTokens.load(), currentPos, nRsSeq);
                 if (mtpExt.ext && maxStep >= 1 && impl_->mtpKvSynced) {
                     for (int d = 0; d < maxStep; ++d) {
                         if (impl_->cancelled.load()) break;

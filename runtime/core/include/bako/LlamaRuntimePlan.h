@@ -37,12 +37,17 @@ constexpr uint64_t EstimateKvCacheBytes(int32_t kvLayers, int32_t nHeadKv, int32
     if (kvQuantMode == 1) return (elems * 34ULL + 31ULL) / 32ULL;
     return elems * 2ULL;
 }
-// Formal Hexagon KV offload policy (INV-1b / CE-18):
-// Keeps KV on HTP NPU only when ctxLen <= 65536 AND per-session weights + compute + max(KV, overhead) <= 3000 MiB.
-// Prevents dense FP16 models (e.g. Qwen3-0.6B @ 40K = 4480 MiB KV on 1x HTP0) from overflowing HTP v75 IOVA.
+// Formal Hexagon KV offload policy (INV-1b / CE-18 / CE-20):
+// Keeps KV on HTP NPU only when ctxLen <= 65536, kvQuantMode != Q4_0 (mode 2 triggers HTP0
+// SET_ROWS aborts on quantized KV views; htp_kparams_solve_set_rows only supports F32/F16/Q8_0),
+// and per-session weights + compute + max(KV, overhead) stay within 3000 MiB.
+// Pre-v75 Hexagon SoCs (v66-v73: SM8250/8350/8450/8475/8550/8635/7675/7635) skip the
+// Snapdragon 8 Gen 3 (v75) fast-path so compute + KV headroom stays bounded and avoids fastrpc_mmap failures.
 constexpr bool ShouldOffloadKqvToHexagon(int32_t ctxLen, bool usingHexagon, uint64_t kvCacheBytes = 0ULL,
-        size_t sessions = 1, uint64_t weightsBytes = 0ULL, uint64_t computeBytes = 0ULL) {
+        size_t sessions = 1, uint64_t weightsBytes = 0ULL, uint64_t computeBytes = 0ULL,
+        int kvQuantMode = 0, bool isPreV75Hexagon = false) {
     if (!usingHexagon) return true;
+    if (kvQuantMode == 2) return false;
     if (ctxLen > 65536) return false;
     if (kvCacheBytes == 0ULL) return true;
     const uint64_t s = static_cast<uint64_t>(sessions > 0 ? sessions : 1);
@@ -51,7 +56,7 @@ constexpr bool ShouldOffloadKqvToHexagon(int32_t ctxLen, bool usingHexagon, uint
     // Empirically verified on Snapdragon 8 Gen 3 (HTP v75, 3192 MiB hardware window with dynamic mapping):
     // Compact single-session models (<= 2250 MiB HTP weights, e.g. Nanbeige4.3-3B-HEX-IQ4_NL at 2157 MiB)
     // run 4K F16 KV (704 MiB -> 935 tok/s prefill!) and 8K Q8_0 KV (748 MiB) 100% on HTP0 without OOM.
-    if (s == 1 && ctxLen <= 8192 && wPerSess <= 2250ULL * kMiB && kvPerSess <= 760ULL * kMiB) return true;
+    if (!isPreV75Hexagon && s == 1 && ctxLen <= 8192 && wPerSess <= 2250ULL * kMiB && kvPerSess <= 760ULL * kMiB) return true;
     const uint64_t kvOrOverhead = kvPerSess > kHexagonOverheadBytes ? kvPerSess : kHexagonOverheadBytes;
     if (wPerSess > kHexagonSessionVmemSafeBytes || computeBytes > kHexagonSessionVmemSafeBytes || kvOrOverhead > kHexagonSessionVmemSafeBytes) return false;
     const uint64_t used = wPerSess + computeBytes;

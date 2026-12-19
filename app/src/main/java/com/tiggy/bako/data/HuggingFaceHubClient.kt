@@ -307,7 +307,7 @@ object HuggingFaceHubClient {
         val byPath = files.associateBy { it.path }; val coreRequired = listOf("config.json", "llm_config.json", "llm.mnn", "llm.mnn.weight")
         if (!coreRequired.all { it in byPath }) return emptyList()
         val tokenizer = byPath["tokenizer.mtok"] ?: byPath["tokenizer.txt"] ?: return emptyList()
-        val optional = listOf("visual.mnn", "visual.mnn.weight", "audio.mnn", "audio.mnn.weight", "embeddings_bf16.bin", "embeddings_fp16.bin", "embeddings_int4.bin", "embeddings_int8.bin")
+        val optional = listOf("visual.mnn", "visual.mnn.weight", "audio.mnn", "audio.mnn.weight", "embeddings_bf16.bin", "embeddings_fp16.bin", "embeddings_int4.bin", "embeddings_int8.bin", "ple_embeddings_int4.bin", "ple_embeddings_int8.bin", "ple_embeddings_bf16.bin", "ple_embeddings_fp16.bin")
         val bundle = coreRequired.mapNotNull { byPath[it] } + tokenizer + optional.mapNotNull { byPath[it] }
         return listOf(HfRepoOption(id = sanitizeModelId("mnn", repo, "bundle"), label = "${repo.substringAfter('/')} (MNN 完整包)", repo = repo, revision = revision,
             type = HubModelType.MnnChat, format = HfFileFormat.MnnBundle, entryFile = "config.json", files = bundle, totalBytes = bundle.sumOf { it.size }, quantTag = "MNN"))

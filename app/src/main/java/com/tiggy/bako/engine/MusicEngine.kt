@@ -138,19 +138,55 @@ class MusicEngine(private val context: Context, private val hubModels: Installed
         val outputFile = File(musicDir, "$trackId.wav"); val partialFile = File(musicDir, "$trackId.part.wav"); val workDir = File(context.cacheDir, "music-$trackId"); val worker = InferenceWorkerClient(context)
         try {
             if (!workDir.mkdirs()) throw IOException("无法创建音乐临时目录")
-            val command = buildAudioCppMusicCommand(AudioCppMusicOptions(family = resolved.family, modelPath = resolved.modelPath, output = partialFile, outputDir = workDir,
+            val effectiveUseVulkan = settings.useVulkan && !SdAccelFallbackGuard.hasFailed(SdAccelFallbackGuard.BACKEND_MUSIC_VULKAN)
+            val baseOptions = AudioCppMusicOptions(family = resolved.family, modelPath = resolved.modelPath, output = partialFile, outputDir = workDir,
                 style = settings.style, bpm = settings.bpm, lyrics = settings.lyrics, cot = settings.cotMode, seed = settings.seed, durationSec = settings.targetDurationSec,
-                odeSteps = settings.odeSteps, guidanceScale = settings.guidanceScale.takeIf { it != DEFAULT_GUIDANCE }, threads = settings.threads, useVulkan = settings.useVulkan,
-                yueModelFile = resolved.yueModelFile, yueVaeFile = resolved.yueVaeFile, aceStepDitVariant = resolved.aceStepDitVariant))
-            val accelLabel = if (settings.useVulkan) "Vulkan GPU" else "CPU"
+                odeSteps = settings.odeSteps, guidanceScale = settings.guidanceScale.takeIf { it != DEFAULT_GUIDANCE }, threads = settings.threads, useVulkan = effectiveUseVulkan,
+                yueModelFile = resolved.yueModelFile, yueVaeFile = resolved.yueVaeFile, aceStepDitVariant = resolved.aceStepDitVariant)
+            val accelLabel = if (effectiveUseVulkan) "Vulkan GPU" else "CPU"
             onUpdate(EngineUpdate(0f, "正在加载 ${resolved.label}", "${resolved.label} · $accelLabel · seed=${settings.seed} · ${settings.targetDurationSec} 秒 · ${settings.odeSteps} 步")); activeWorker = worker
             if (cancelRequested) throw CancellationException("已取消音乐生成")
-            val parser = Yue2ProgressParser(); val tailLock = Any(); var outputTail = ""
-            val exitCode = worker.run(jobId = trackId, engine = InferenceWorkerProtocol.ENGINE_YUE2, args = command, workDir = workDir.absolutePath) { chunk ->
-                synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); parser.feed(chunk).forEach { dispatchYue2Event(it, settings.cotMode, onUpdate) } }
+            suspend fun runOnce(cmdOptions: AudioCppMusicOptions): Pair<Int, String> {
+                val parser = Yue2ProgressParser(); val tailLock = Any(); var tail = ""
+                val code = worker.run(jobId = trackId, engine = InferenceWorkerProtocol.ENGINE_YUE2, args = buildAudioCppMusicCommand(cmdOptions), workDir = workDir.absolutePath) { chunk ->
+                    synchronized(tailLock) { tail = (tail + chunk).takeLast(4_000); parser.feed(chunk).forEach { dispatchYue2Event(it, settings.cotMode, onUpdate) } }
+                }
+                synchronized(tailLock) { parser.finish().forEach { dispatchYue2Event(it, settings.cotMode, onUpdate) } }
+                return code to tail
             }
-            synchronized(tailLock) { parser.finish().forEach { dispatchYue2Event(it, settings.cotMode, onUpdate) } }; currentCoroutineContext().ensureActive()
+            var workerCrashed = false
+            var crashError: InferenceWorkerClient.WorkerCrashedException? = null
+            var exitCode = 1
+            var outputTail = ""
+            try {
+                val res = runOnce(baseOptions)
+                exitCode = res.first; outputTail = res.second
+            } catch (crashed: InferenceWorkerClient.WorkerCrashedException) {
+                workerCrashed = true; crashError = crashed
+            }
+            currentCoroutineContext().ensureActive()
             if (cancelRequested) throw CancellationException("已取消音乐生成")
+            val shouldFallbackCpu = SdAccelFallbackGuard.shouldFallbackToCpu(
+                usedAccelerator = effectiveUseVulkan,
+                isCancelled = cancelRequested,
+                workerCrashed = workerCrashed,
+                exitCode = exitCode,
+                outputValid = partialFile.length() >= 1024L,
+                outputTail = outputTail
+            )
+            if (shouldFallbackCpu) {
+                if (SdAccelFallbackGuard.isVulkanDeviceLostError(outputTail)) {
+                    SdAccelFallbackGuard.recordFailure(SdAccelFallbackGuard.BACKEND_MUSIC_VULKAN)
+                }
+                partialFile.delete(); workDir.listFiles()?.forEach { it.deleteRecursively() }
+                onUpdate(EngineUpdate(0.02f, "Vulkan GPU 异常，自动回退 CPU 稳定模式重试…", "切换 CPU 后端重试"))
+                val retry = runOnce(baseOptions.copy(useVulkan = false))
+                exitCode = retry.first; outputTail = retry.second; workerCrashed = false; crashError = null
+                currentCoroutineContext().ensureActive()
+                if (cancelRequested) throw CancellationException("已取消音乐生成")
+            } else if (workerCrashed && crashError != null) {
+                throw crashError
+            }
             if (exitCode != 0 || partialFile.length() < 1024L) {
                 val detail = outputTail.lines().filterNot { it.startsWith("[TRACE") || it.startsWith("[TIMING") }
                     .joinToString("\n").trim().takeLast(600)

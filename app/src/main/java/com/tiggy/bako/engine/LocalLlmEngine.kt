@@ -146,7 +146,11 @@ class LocalLlmEngine(private val cacheDirectory: File) : AutoCloseable {
             try {
                 val current = handle; check(current != 0L) { "模型尚未加载" }
                 val cleanMessages = ChatEngineGuards.normalizeAlternatingMessages(messages)
-                val safeMaxNewTokens = ChatEngineGuards.clampMaxNewTokens(maxNewTokens, effectiveContextTokens)
+                val safeMaxNewTokens = ChatEngineGuards.clampMaxNewTokens(
+                    maxNewTokens,
+                    effectiveContextTokens,
+                    reservedPromptTokens = maxOf(256, ChatEngineGuards.estimatePromptTokens(cleanMessages) + 128)
+                )
                 nativeGenerate(current, conversationId, cleanMessages.map { it.first }.toTypedArray(), cleanMessages.map { it.second }.toTypedArray(), safeMaxNewTokens, thinking,
                     sampling.temperature, sampling.topP, sampling.repeatPenalty, callback)
             } finally {
