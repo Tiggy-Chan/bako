@@ -170,11 +170,29 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
         onMenu = onMenu,
         actionsAnchor = SpotlightAnchor.ModelsMirrorAction,
         actions = {
-            TextButton(onClick = { hubViewModel.refreshResumableParts(); showDownloadListSheet = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Icon(Icons.Outlined.Download, null, tint = if (downloads.pendingCount > 0) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                val listLabel = if (downloads.pendingCount > 0) "${tr(R.string.models_download_list_short)} (${downloads.pendingCount})" else tr(R.string.models_download_list_short)
-                Text(listLabel, color = if (downloads.pendingCount > 0) OmniColors.Accent else OmniColors.Muted, maxLines = 1)
+            IconButton(onClick = { hubViewModel.refreshResumableParts(); showDownloadListSheet = true }, modifier = Modifier.size(48.dp)) {
+                val downloadCd = if (downloads.pendingCount > 0) {
+                    "${tr(R.string.models_download_list_short)} (${downloads.pendingCount})"
+                } else {
+                    tr(R.string.models_download_list_short)
+                }
+                BadgedBox(
+                    badge = {
+                        if (downloads.pendingCount > 0) {
+                            Badge(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent) {
+                                val badgeText = if (downloads.pendingCount > 99) "99+" else downloads.pendingCount.toString()
+                                Text(badgeText, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                ) {
+                    Icon(
+                        Icons.Outlined.Download,
+                        contentDescription = downloadCd,
+                        tint = if (downloads.pendingCount > 0) OmniColors.Accent else OmniColors.Muted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             TextButton(onClick = { showMirrorSheet = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                 Icon(Icons.Outlined.Language, null, tint = OmniColors.Accent, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr(R.string.models_switch_source), color = OmniColors.Accent)

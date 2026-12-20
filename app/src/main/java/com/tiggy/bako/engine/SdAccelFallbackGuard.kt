@@ -14,6 +14,7 @@ object SdAccelFallbackGuard {
     const val BACKEND_SD_HEXAGON = "sd_hexagon"
     const val BACKEND_SD_OPENCL = "sd_opencl"
     const val BACKEND_MUSIC_VULKAN = "music_vulkan"
+    const val BACKEND_TTS_VULKAN = "tts_vulkan"
 
     private val failedBackends: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
 

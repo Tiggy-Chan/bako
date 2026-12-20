@@ -633,8 +633,9 @@ object DiagnosticsExporter {
                 DiagnosticsModelEntry(id = m.id, modality = m.modality, engine = m.engine, supportsVision = m.supportsVision, contextLength = m.contextLength)
             }
         }.getOrDefault(emptyList())
-        val ggufCaps = runCatching { LocalLlamaChatEngine.probeBackends() }
-            .getOrDefault(GgufBackendCapabilities())
+        val ggufCaps = if (com.tiggy.bako.engine.ArmCpuCapabilities.current().supportsArmv82DotprodFp16) {
+            runCatching { LocalLlamaChatEngine.probeBackends() }.getOrDefault(GgufBackendCapabilities())
+        } else GgufBackendCapabilities()
         val llmPrefs = context.getSharedPreferences("llm-settings", Context.MODE_PRIVATE)
         val activeBackend = GgufComputeBackend.fromPref(raw = llmPrefs.getString("ggufBackend", null), legacyGpuFlag = llmPrefs.getBoolean("ggufUseVulkanGpu", false)).prefKey
         val apiStatus = LocalApiServerController.status.value; val apiConfig = runCatching { LocalApiPreferences.load(context) }.getOrNull()

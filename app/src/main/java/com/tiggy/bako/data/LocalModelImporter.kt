@@ -25,14 +25,25 @@ object LocalModelImporter {
     private const val COPY_BUFFER_BYTES = 256 * 1024
     private const val RESERVE_BYTES = 512L * 1024 * 1024
     private val ALLOWED_SINGLE_EXTENSIONS = setOf("gguf", "safetensors", "ckpt")
+    private val SPLIT_SAFETENSORS_REGEX = Regex("""-\d{5}-of-\d{5}\.(safetensors|ckpt)$""", RegexOption.IGNORE_CASE)
+    private val LORA_FILE_REGEX = Regex("""(?:^|[_\-.])loras?(?:[_\-.]|$)""", RegexOption.IGNORE_CASE)
     suspend fun inspectSingleFile(context: Context, uri: Uri, repo: InstalledHubModelsRepository = InstalledHubModelsRepository.get(context)): LocalImportPreview = withContext(Dispatchers.IO) {
         val (rawName, size) = queryDocumentMeta(context, uri); val fileName = sanitizeFileName(rawName); val ext = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
         require(ext in ALLOWED_SINGLE_EXTENSIONS) { "仅支持导入 .gguf、.safetensors 或 .ckpt 模型文件（当前：$fileName）" }
+        val lowerName = fileName.lowercase(Locale.ROOT)
+        require(!SPLIT_SAFETENSORS_REGEX.containsMatchIn(fileName)) { "该文件是 Diffusers 多分片 safetensors 的单个分片，暂不支持单文件加载，请选择完整的单文件 GGUF 或 FP16/BF16 safetensors 模型。" }
+        if (ext == "safetensors" || ext == "ckpt") {
+            require(!lowerName.contains("convrot")) { "当前图像引擎暂不支持 int8_convrot 量化权重，请改用 GGUF 或标准 FP16/BF16 safetensors 版本。" }
+        }
         val header = if (ext == "gguf") {
             context.contentResolver.openInputStream(uri)?.use { stream -> GgufHeaderParser.parse(stream) }
         } else null
         if (ext == "gguf" && header == null) { throw IOException("文件不是有效的 GGUF v2/v3 模型：$fileName") }
-        val classified = GgufHeaderParser.classifyFile(fileName, header); val cached = classified.expectedCompanionKeys.filter { key -> runCatching { repo.companionFile(key).isFile }.getOrDefault(false) }
+        val classified = GgufHeaderParser.classifyFile(fileName, header)
+        require(!(classified.companionSharedKey == null && !lowerName.contains("pi_h3") && !lowerName.contains("pi-h3") && LORA_FILE_REGEX.containsMatchIn(lowerName))) {
+            "检测到该文件为 LoRA 适配器权重，无法直接作为独立底模导入。"
+        }
+        val cached = classified.expectedCompanionKeys.filter { key -> runCatching { repo.companionFile(key).isFile }.getOrDefault(false) }
         val missing = classified.expectedCompanionKeys.filterNot { it in cached }
         val kind = when {
             classified.isMmproj -> LocalImportKind.MmprojProjector

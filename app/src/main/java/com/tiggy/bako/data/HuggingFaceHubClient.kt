@@ -313,20 +313,28 @@ object HuggingFaceHubClient {
             type = HubModelType.MnnChat, format = HfFileFormat.MnnBundle, entryFile = "config.json", files = bundle, totalBytes = bundle.sumOf { it.size }, quantTag = "MNN"))
     }
     private fun extractSdImageOptions(repo: String, revision: String, files: List<HfDownloadFile>): List<HfRepoOption> {
-        val repoLower = repo.lowercase(Locale.ROOT); val isZImage = repoLower.contains("z-image") || repoLower.contains("z_image")
+        val repoLower = repo.lowercase(Locale.ROOT)
+        // Dedicated LoRA repos cannot be downloaded or loaded as standalone base image checkpoints.
+        if (LORA_TOKEN_REGEX.containsMatchIn(repoLower) && !repoLower.contains("no-lora") && !repoLower.contains("merged")) return emptyList()
+        val isZImage = repoLower.contains("z-image") || repoLower.contains("z_image")
         val isFlux2Klein4B = repoLower.contains("flux.2-klein-4b") || repoLower.contains("flux-2-klein-4b") || repoLower.contains("flux2-klein-4b") || repoLower.contains("flux.2-klein-base-4b")
         val isFlux2Klein9B = repoLower.contains("flux.2-klein-9b") || repoLower.contains("flux-2-klein-9b") || repoLower.contains("flux2-klein-9b") || repoLower.contains("flux.2-klein-base-9b")
         val isFlux3Klein = repoLower.contains("flux-3-image-klein") || repoLower.contains("flux3-image-klein") || repoLower.contains("flux.3-image-klein")
         val isErnieImage = repoLower.contains("ernie-image") || repoLower.contains("ernie_image")
         val isQwenImage21 = repoLower.contains("qwen-image-2.1") || repoLower.contains("qwen_image_2.1") || repoLower.contains("qwen-image-21")
+        val isMossImageRepo = repoLower.contains("moss-image") || repoLower.contains("moss_image")
         val candidates = files.filter { file ->
             val lower = file.path.lowercase(Locale.ROOT); val name = lower.substringAfterLast('/'); val validExt = lower.endsWith(".safetensors") || lower.endsWith(".gguf") || lower.endsWith(".ckpt")
             if (!validExt) return@filter false
             val isComponentSubdir = lower.startsWith("unet/") || lower.startsWith("vae/") || lower.startsWith("text_encoder") || lower.startsWith("safety_checker/") ||
-                lower.startsWith("transformer/") || lower.startsWith("tokenizer/")
-            val looksAuxiliary = name.contains("vae") || name.contains("lora") || name.contains("clip") ||
+                lower.startsWith("transformer/") || lower.startsWith("tokenizer/") ||
+                lower.contains("/unet/") || lower.contains("/vae/") || lower.contains("/text_encoder") || lower.contains("/safety_checker/") ||
+                lower.contains("/transformer/") || lower.contains("/tokenizer/") || lower.contains("/lora/") || lower.contains("/loras/") || lower.contains("/clip/")
+            val looksAuxiliary = name.contains("vae") || LORA_TOKEN_REGEX.containsMatchIn(name) || name.contains("clip") ||
                 name.contains("t5") || name.contains("mmproj") || name.contains("controlnet") || name.contains("embedding") || name.contains("imatrix")
-            !isComponentSubdir && !looksAuxiliary && file.size >= 400_000_000L
+            val isSplitSafetensors = SPLIT_SAFETENSORS_REGEX.containsMatchIn(name)
+            val isUnsupportedConvrot = name.contains("convrot")
+            !isComponentSubdir && !looksAuxiliary && !isSplitSafetensors && !isUnsupportedConvrot && file.size >= 400_000_000L
         }
         return candidates.map { file ->
             val fileName = file.path.substringAfterLast('/'); val isSplit = SPLIT_GGUF_REGEX.containsMatchIn(fileName)
@@ -390,6 +398,12 @@ object HuggingFaceHubClient {
                 }
                 else -> Triple(listOf(file), null, mapOf("arch" to "sd_single"))
             }
+            val isMossImage = isMossImageRepo || fileLower.contains("moss-image") || fileLower.contains("moss_image")
+            val warningText = when {
+                isSplit -> "分片 GGUF 文件暂不支持单文件加载"
+                isMossImage -> "MOSS-Image 需配套文本编码器与分词器，请在「模型 → 本地模型」的内置 MOSS-Image 卡片中下载"
+                else -> null
+            }
             HfRepoOption(
                 id = sanitizeModelId("sd", repo, file.path),
                 label = fileName,
@@ -401,7 +415,7 @@ object HuggingFaceHubClient {
                 files = bundleFiles,
                 totalBytes = bundleFiles.sumOf { it.size },
                 quantTag = extractQuantTag(fileName) ?: if (fileName.contains("fp16", ignoreCase = true)) "FP16" else null,
-                splitWarning = if (isSplit) "分片 GGUF 文件暂不支持单文件加载" else null,
+                splitWarning = warningText,
                 companionSummary = companionNote,
                 metadata = meta,
                 splitWarningKey = if (isSplit) HubSplitWarning.SplitGguf else null,
@@ -784,5 +798,7 @@ object HuggingFaceHubClient {
     private val MODEL_ID_CLEAN_REGEX = Regex("[^a-z0-9_.-]+")
     private val QUANT_REGEX = Regex("""(?i)\b((?:UD-)?(?:IQ[1-4]_[A-Z0-9]+|Q[2-8]_[01K](?:_(?:XL|[SML]))?)|F16|BF16|FP16|FP32)\b""")
     private val SPLIT_GGUF_REGEX = Regex("""-\d{5}-of-\d{5}\.gguf$""", RegexOption.IGNORE_CASE)
+    private val SPLIT_SAFETENSORS_REGEX = Regex("""-\d{5}-of-\d{5}\.(safetensors|ckpt)$""", RegexOption.IGNORE_CASE)
+    private val LORA_TOKEN_REGEX = Regex("""(?:^|[/_\-.])loras?(?:[/_\-.]|$)""", RegexOption.IGNORE_CASE)
     private val SPLIT_GGUF_CAPTURE_REGEX = Regex("""^(.+)-(\d{5})-of-(\d{5})\.gguf$""", RegexOption.IGNORE_CASE)
 }

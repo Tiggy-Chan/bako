@@ -219,7 +219,6 @@ JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunYu
 JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunTtsStream(
     JNIEnv* env, jclass, jobjectArray argsArray, jstring workDir, jstring outWavPath, jobject callback) {
     if (argsArray == nullptr) return 2;
-    gTtsCancelled.store(false);
     EnsureWritableWorkEnv(JStringToStd(env, workDir));
     const std::string wavPath = JStringToStd(env, outWavPath);
 
@@ -278,6 +277,7 @@ JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunTt
     const int argc = static_cast<int>(storage.size());
 
     std::lock_guard<std::mutex> lock(gTtsMutex);
+    gTtsCancelled.store(false);
     try {
         using namespace minitts::cli;
         if (!gTtsRegistry.has_value()) {

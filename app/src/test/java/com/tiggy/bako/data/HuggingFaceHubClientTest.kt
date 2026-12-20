@@ -126,6 +126,40 @@ class HuggingFaceHubClientTest {
     }
 
     @Test
+    fun filtersInvalidSdLoraNestedSubdirsShardsAndConvrotAndFlagsMoss() {
+        val loraRepoJson = """
+            [
+              {"type":"file","path":"cute-3d-kawaii.safetensors","size":612000000}
+            ]
+        """.trimIndent()
+        assertTrue(HuggingFaceHubClient.parseRepoTree("strangerzonehf/Flux-Cute-3D-Kawaii-LoRA", "main", loraRepoJson, HubSearchCategory.SdImage).isEmpty())
+        assertEquals(1, HuggingFaceHubClient.parseRepoTree("example/sdxl-base-no-lora", "main", loraRepoJson, HubSearchCategory.SdImage).size)
+
+        val mixedRepoJson = """
+            [
+              {"type":"file","path":"split_files/text_encoders/qwen_3_4b_fp4_mixed.safetensors","size":2500000000},
+              {"type":"file","path":"model-00004-of-00004.safetensors","size":4100000000},
+              {"type":"file","path":"snofs_moss_sft_int8_convrot.safetensors","size":3400000000},
+              {"type":"file","path":"models/lorapaint/base.safetensors","size":2200000000},
+              {"type":"file","path":"flora-style-fp16.safetensors","size":2200000000}
+            ]
+        """.trimIndent()
+        val mixedOpts = HuggingFaceHubClient.parseRepoTree("example/custom-sd-mix", "main", mixedRepoJson, HubSearchCategory.SdImage)
+        assertEquals(2, mixedOpts.size)
+        assertTrue(mixedOpts.any { it.entryFile == "flora-style-fp16.safetensors" })
+        assertTrue(mixedOpts.any { it.entryFile == "models/lorapaint/base.safetensors" })
+
+        val mossJson = """
+            [
+              {"type":"file","path":"MOSS-Image-SFT-Q4_K_M.gguf","size":3400000000}
+            ]
+        """.trimIndent()
+        val mossOpts = HuggingFaceHubClient.parseRepoTree("unsloth/MOSS-Image-SFT-GGUF", "main", mossJson, HubSearchCategory.SdImage)
+        assertEquals(1, mossOpts.size)
+        assertTrue(mossOpts.single().splitWarning?.contains("MOSS-Image") == true)
+    }
+
+    @Test
     fun parsesSearchApiResultsAndGatedFlag() {
         val json = """
             [

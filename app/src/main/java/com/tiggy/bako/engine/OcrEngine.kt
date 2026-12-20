@@ -113,6 +113,7 @@ class OcrEngine(private val context: Context) {
     suspend fun recognize(imageFile: File, title: String, mode: OcrTaskMode, modelFile: File, mmprojFile: File, modelId: String, modelName: String, flavor: OcrModelFlavor, threads: Int = 6,
         preferredBackend: GgufComputeBackend = GgufComputeBackend.Auto, onStreamText: (String) -> Unit, onUpdate: (EngineUpdate) -> Unit): OcrRecord = runMutex.withLock {
         withContext(Dispatchers.IO) {
+            ArmCpuCapabilities.requireArmv82DotprodFp16("文档扫描 OCR")
             check(modelFile.isFile && modelFile.length() > 1_000_000L) { "OCR 模型主权重缺失：${modelFile.name}" }
             check(mmprojFile.isFile && mmprojFile.length() > 1_000_000L) { "OCR 视觉投影权重缺失：${mmprojFile.name}" }; check(imageFile.isFile && imageFile.length() > 100L) { "待识别图片不存在" }
             val totalBytes = modelFile.length() + mmprojFile.length()

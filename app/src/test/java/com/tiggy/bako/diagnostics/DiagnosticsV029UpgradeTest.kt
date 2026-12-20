@@ -237,6 +237,11 @@ class DiagnosticsV029UpgradeTest {
         assertTrue(guard.isVulkanDeviceLostError("audiocpp_cli failed: vk::Queue::submit: ErrorDeviceLost"))
         assertFalse(guard.isVulkanDeviceLostError("ggml_vulkan: Found 1 Vulkan devices"))
         assertFalse(guard.isVulkanDeviceLostError("invalid prompt"))
+        assertFalse(guard.hasFailed(guard.BACKEND_TTS_VULKAN))
+        guard.recordFailure(guard.BACKEND_TTS_VULKAN)
+        assertTrue(guard.hasFailed(guard.BACKEND_TTS_VULKAN))
+        assertTrue(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 1, outputValid = false,
+            outputTail = "audiocpp_cli failed: vk::Queue::submit: ErrorDeviceLost"))
         guard.recordFailure(guard.BACKEND_SD_OPENCL)
         assertTrue(guard.hasFailed(guard.BACKEND_SD_OPENCL))
         guard.resetForTest()

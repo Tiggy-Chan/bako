@@ -64,7 +64,7 @@ class LocalSdImageEngine(private val context: Context, private val hubModels: In
                 "缺少共享解码器组件（$expected），请在「模型 → 本地模型」补齐配套组件后再试（当前模型：${model.name}）"
             }
         }
-        check(NativeEngineBridge.isSdEngineAvailable(context)) { "本机图像推理库（libsd_jni.so）未安装" }; check(activeWorker == null) { "已有图像任务正在执行" }
+        check(NativeEngineBridge.isSdEngineAvailable(context)) { "本机图像推理库（libsd_jni.so）未安装" }; ArmCpuCapabilities.requireArmv82DotprodFp16("图像推理"); check(activeWorker == null) { "已有图像任务正在执行" }
         if (!outputDirectory.isDirectory && !outputDirectory.mkdirs()) throw IOException("无法创建输出目录")
         val hwRamGb = runCatching { com.tiggy.bako.data.DeviceHardwareProbe.read(context).totalRamGb }.getOrDefault(12.0)
         val useDiskStreaming = model.totalBytes >= 4_500_000_000L && hwRamGb < 18.0; val maxVramGb = if (useDiskStreaming) computeDiskStreamBudgetGb(hwRamGb) else null

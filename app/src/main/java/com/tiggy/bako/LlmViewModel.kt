@@ -115,9 +115,14 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
+            refreshAgentWorkbench()
+            if (!ArmCpuCapabilities.current().supportsArmv82DotprodFp16) {
+                _state.update { current -> current.copy(ggufCapabilities = GgufBackendCapabilities(), ggufBackend = GgufComputeBackend.Cpu) }
+                return@launch
+            }
             LocalLlamaChatEngine.configureCacheDir(File(application.cacheDir, "llama-opencl-cache")); LocalLlamaChatEngine.configureKvCacheDir(File(application.cacheDir, "llama-kv-cache"))
             val hexPowerMode = when (_state.value.thermalProfile) { ThermalPowerProfile.Eco -> "power_saver"; ThermalPowerProfile.Balanced -> "sustained_high_performance"; ThermalPowerProfile.Performance -> "burst" }
-            LocalLlamaChatEngine.configureHexagonSkels(application, hexPowerMode); refreshAgentWorkbench(); val caps = LocalLlamaChatEngine.probeBackends()
+            LocalLlamaChatEngine.configureHexagonSkels(application, hexPowerMode); val caps = LocalLlamaChatEngine.probeBackends()
             val shouldApplyAutoThreads = !prefs.contains("threads"); val tunedThreads = caps.recommendedThreads.coerceIn(2, 10)
             _state.update { current ->
                 val effectiveBackend = if (caps.isSelectable(current.ggufBackend)) { current.ggufBackend } else { GgufComputeBackend.Auto }
@@ -906,6 +911,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     }
                     when {
                         ggufTarget != null -> {
+                            ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF 对话")
                             val (entry, modelKey, mmprojFile) = ggufTarget; mnnEngine.unload(); activeBackend = ChatEngineBackend.LlamaGguf
                             if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
                             val turnImagePaths = listOfNotNull(conversation.messages.lastOrNull { it.role == "user" }?.imagePath?.takeIf { File(it).isFile })
@@ -1087,6 +1093,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     else -> null
                 }
                 if (docGguf != null) {
+                    ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF 对话")
                     val (entry, modelKey) = docGguf; mnnEngine.unload(); activeBackend = ChatEngineBackend.LlamaGguf
                     if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
                     var activeBackendPref = LocalLlamaChatEngine.resolveEffectiveBackend(snapshot.ggufBackend)

@@ -151,6 +151,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         val result = coordinator.withInferenceWaiting("local-api:chat:${target.id}") {
             runCatching { embedEngine.unload() }; runCatching { decisionEngine.unload() }; runCatching { ocrEngine.unload() }
             if (target.isGguf) {
+                ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF 对话")
                 mnnChat.unload(); LocalLlamaChatEngine.configureCacheDir(File(appContext.cacheDir, "llama-cl"))
                 LocalLlamaChatEngine.configureKvCacheDir(File(appContext.cacheDir, "llama-kv")); LocalLlamaChatEngine.configureHexagonSkels(appContext, "burst")
                 var activeBackend = LocalLlamaChatEngine.resolveEffectiveBackend(backend)

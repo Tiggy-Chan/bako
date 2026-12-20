@@ -42,7 +42,9 @@ class AndroidAgentAppController(
         val hub = HubPreferences.get(appContext).current()
         val storage = ModelStorageConfig.get(appContext).current()
         val hw = runCatching { DeviceHardwareProbe.read(appContext) }.getOrNull()
-        val caps = runCatching { LocalLlamaChatEngine.probeBackends() }.getOrNull()
+        val caps = if (com.tiggy.bako.engine.ArmCpuCapabilities.current().supportsArmv82DotprodFp16) {
+            runCatching { LocalLlamaChatEngine.probeBackends() }.getOrNull()
+        } else null
         val theme = qwenPrefs.getString("themeMode", ThemeMode.System.name) ?: ThemeMode.System.name
         val ggufBackend = GgufComputeBackend.fromPref(llmPrefs.getString("ggufBackend", null), llmPrefs.getBoolean("ggufUseVulkanGpu", false)).prefKey
         val kvPrec = llmPrefs.getString("ggufKvPrecision", KvCachePrecision.Q8_0.name) ?: KvCachePrecision.Q8_0.name
