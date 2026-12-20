@@ -164,6 +164,9 @@ struct HexagonPlanInput {
     int32_t expertCount = 0;
     bool hasOpenCl = false;
     bool allowOpenClOverflow = false;
+    // Non-repeating tail output tensors (e.g. output.weight, output_norm.weight, output_hc_*),
+    // which llama-model.cpp places on the LAST HTP session whenever nGpuLayers >= 1.
+    uint64_t outputWeightBytes = 0;
 };
 struct HexagonOffloadPlan {
     bool valid = false;
@@ -178,6 +181,26 @@ struct HexagonOffloadPlan {
     float htpSplitWeight = 2.4f;
     float openClSplitWeight = 0.0f;
 };
+// Conservative upper bound on the heaviest HTP session when offloading all `blockCount` layers + output.
+constexpr uint64_t CeilDivU64(uint64_t num, uint64_t den) {
+    return (den == 0ULL) ? 0ULL : (num / den + ((num % den) != 0ULL ? 1ULL : 0ULL));
+}
+constexpr uint64_t EstimateWorstFullOffloadSessionBytes(uint64_t hexBytes, uint64_t outputWeightBytes, int32_t blockCount, size_t sessions) {
+    const uint64_t s = static_cast<uint64_t>(sessions > 0 ? sessions : 1);
+    const uint64_t outBytes = outputWeightBytes < hexBytes ? outputWeightBytes : hexBytes;
+    const uint64_t repBytes = hexBytes - outBytes;
+    if (s == 1ULL || outBytes == 0ULL) return CeilDivU64(hexBytes, s);
+    if (blockCount <= 0) return CeilDivU64(repBytes, s) + outBytes;
+    const uint64_t totalSlots = static_cast<uint64_t>(blockCount) + 1ULL;
+    const uint64_t maxSlots = CeilDivU64(totalSlots, s);
+    const uint64_t maxNonLastRepSlots = maxSlots;
+    const uint64_t lastRepSlots = maxSlots > 0ULL ? (maxSlots - 1ULL) : 0ULL;
+    const uint64_t bc = static_cast<uint64_t>(blockCount);
+    const uint64_t nonLastBytes = (repBytes / bc) * maxNonLastRepSlots + CeilDivU64((repBytes % bc) * maxNonLastRepSlots, bc);
+    const uint64_t lastRepBytes = (repBytes / bc) * lastRepSlots + CeilDivU64((repBytes % bc) * lastRepSlots, bc);
+    const uint64_t lastBytes = lastRepBytes + outBytes;
+    return nonLastBytes > lastBytes ? nonLastBytes : lastBytes;
+}
 // Formally enforces per-session IOVA invariant:
 //   weightsPerSession + computeScratch(nUbatch) + kHexagonOverheadBytes <= kHexagonSessionVmemSafeBytes
 inline HexagonOffloadPlan PlanHexagonOffload(const HexagonPlanInput& in) {
@@ -185,14 +208,23 @@ inline HexagonOffloadPlan PlanHexagonOffload(const HexagonPlanInput& in) {
     const size_t avail = std::min(in.availSessions, kMaxHexagonSessions);
     if (avail == 0) { plan.nGpuLayers = 0; return plan; }
     const uint64_t hexBytes = (in.hexagonSupportedBytes > 0) ? in.hexagonSupportedBytes : in.activeTrunkBytes;
+    const uint64_t outBytes = std::min(in.outputWeightBytes, hexBytes);
+    const uint64_t repBytes = hexBytes - outBytes;
     const bool isLargeModel = in.activeTrunkBytes > 3ULL * kGiB;
     const uint64_t maxW128PerSess = kHexagonSessionVmemSafeBytes - kHexagonComputeUbatch128Bytes - kHexagonOverheadBytes; // 1720 MiB
-    // Choose minimum sessions that keep ubatch=128 if possible, else scale to avail sessions & ubatch=64.
+    // Choose minimum sessions that keep ubatch=128 if possible (including tail output.weight load),
+    // else scale to avail sessions & ubatch=64.
     size_t sessions = 1;
     if (isLargeModel) {
-        if (hexBytes <= static_cast<uint64_t>(avail) * maxW128PerSess) {
-            sessions = static_cast<size_t>((hexBytes + maxW128PerSess - 1) / std::max<uint64_t>(maxW128PerSess, 1ULL)); sessions = std::clamp<size_t>(sessions, 1, avail);
-            plan.nBatch = 256; plan.nUbatch = 128;
+        size_t fit128 = 0;
+        for (size_t s = 1; s <= avail; ++s) {
+            if (EstimateWorstFullOffloadSessionBytes(hexBytes, outBytes, in.blockCount, s) <= maxW128PerSess) {
+                fit128 = s;
+                break;
+            }
+        }
+        if (fit128 > 0) {
+            sessions = fit128; plan.nBatch = 256; plan.nUbatch = 128;
         } else { sessions = avail; plan.nBatch = 128; plan.nUbatch = 64; }
         plan.mtpBatch = 64; plan.mtpUbatch = 32;
     } else {
@@ -209,16 +241,52 @@ inline HexagonOffloadPlan PlanHexagonOffload(const HexagonPlanInput& in) {
         : (plan.nUbatch >= 128 ? kHexagonComputeUbatch128Bytes : kHexagonComputeUbatch64Bytes);
     const uint64_t maxWeightPerSess = kHexagonSessionVmemSafeBytes - computeBytes - kHexagonOverheadBytes;
     const uint64_t totalSafeWeightBytes = static_cast<uint64_t>(sessions) * maxWeightPerSess;
+    const uint64_t worstFullBytes = EstimateWorstFullOffloadSessionBytes(hexBytes, outBytes, in.blockCount, sessions);
     plan.valid = true; plan.neededSessions = sessions; plan.noHost = true;
-    if (hexBytes > totalSafeWeightBytes) {
+    const bool exceedsSafe = (outBytes > 0ULL)
+        ? (worstFullBytes > maxWeightPerSess)
+        : (hexBytes > totalSafeWeightBytes);
+    if (exceedsSafe) {
         if (in.allowOpenClOverflow && in.hasOpenCl && in.expertCount == 0) {
             plan.spillDenseToOpenCl = true; plan.nGpuLayers = -1; plan.htpSplitWeight = static_cast<float>(maxWeightPerSess) / static_cast<float>(kGiB);
-            plan.openClSplitWeight = std::max(1.0f, static_cast<float>(hexBytes - totalSafeWeightBytes) / static_cast<float>(kGiB)); return plan;
+            const uint64_t overflowBytes = (hexBytes > totalSafeWeightBytes) ? (hexBytes - totalSafeWeightBytes) : kGiB;
+            plan.openClSplitWeight = std::max(1.0f, static_cast<float>(overflowBytes) / static_cast<float>(kGiB)); return plan;
         }
         if (in.blockCount > 0) {
-            // 128-bit safe division via double ratio bounded to [0, 1].
-            const double ratio = static_cast<double>(totalSafeWeightBytes) / static_cast<double>(hexBytes);
-            const int32_t fitted = static_cast<int32_t>(std::floor(static_cast<double>(in.blockCount) * ratio));
+            if (outBytes > maxWeightPerSess) {
+                // output.weight alone exceeds one session's safe IOVA window; refuse unsafe HTP offload (INV-1).
+                plan.valid = false; plan.neededSessions = 0; plan.nGpuLayers = 0; return plan;
+            }
+            int32_t fitted = 0;
+            if (outBytes > 0ULL) {
+                if (repBytes == 0ULL) {
+                    // Unreachable when outBytes <= maxWeightPerSess, kept as defensive guard.
+                    plan.valid = false; plan.neededSessions = 0; plan.nGpuLayers = 0; return plan;
+                }
+                // llama-model.cpp assigns n_gpu_layers = k to the last (k - 1) repeating layers + output.weight on the tail session.
+                // Reserve outputWeightBytes on the tail session before computing how many repeating layers fit safely.
+                if (totalSafeWeightBytes <= outBytes) {
+                    plan.valid = false; plan.neededSessions = 0; plan.nGpuLayers = 0; return plan;
+                }
+                const uint64_t maxRepTotal = totalSafeWeightBytes - outBytes;
+                const double repRatio = std::clamp(static_cast<double>(maxRepTotal) / static_cast<double>(repBytes), 0.0, 1.0);
+                int32_t fittedRep = static_cast<int32_t>(std::floor(static_cast<double>(in.blockCount) * repRatio));
+                fittedRep = std::min<int32_t>(fittedRep, in.blockCount);
+                while (fittedRep >= 1) {
+                    const uint64_t repOffloaded = static_cast<uint64_t>(std::ceil(static_cast<double>(repBytes) * static_cast<double>(fittedRep) / static_cast<double>(in.blockCount)));
+                    const uint64_t worst = EstimateWorstFullOffloadSessionBytes(repOffloaded + outBytes, outBytes, fittedRep, sessions);
+                    if (worst <= maxWeightPerSess) break;
+                    --fittedRep;
+                }
+                if (fittedRep < 1) {
+                    plan.valid = false; plan.neededSessions = 0; plan.nGpuLayers = 0; return plan;
+                }
+                fitted = std::min<int32_t>(fittedRep + 1, in.blockCount);
+            } else {
+                // 128-bit safe division via double ratio clamped strictly to [0, 1].
+                const double ratio = std::clamp(static_cast<double>(totalSafeWeightBytes) / static_cast<double>(hexBytes), 0.0, 1.0);
+                fitted = static_cast<int32_t>(std::floor(static_cast<double>(in.blockCount) * ratio));
+            }
             if (fitted < 1) {
                 // Even 1 layer exceeds HTP safe IOVA ceiling; refuse unsafe HTP offload (INV-1).
                 plan.valid = false; plan.neededSessions = 0; plan.nGpuLayers = 0; return plan;
@@ -468,6 +536,92 @@ constexpr const char* InklingEffortString(ReasoningEffortLevel effort) {
         case ReasoningEffortLevel::XHigh:  return "0.99";
     }
     return "0.0";
+}
+// Matches Muse Glimmer 1.5 official GGUF tokenizer.chat_template reasoning_effort_map:
+// {'low': 8, 'medium': 32, 'high': 256, 'xhigh': 512}
+constexpr const char* MuseGlimmerEffortString(ReasoningEffortLevel effort) {
+    switch (effort) {
+        case ReasoningEffortLevel::Off:    return "8";
+        case ReasoningEffortLevel::Low:    return "8";
+        case ReasoningEffortLevel::Medium: return "32";
+        case ReasoningEffortLevel::High:   return "256";
+        case ReasoningEffortLevel::XHigh:  return "512";
+    }
+    return "512";
+}
+inline bool IsMuseGlimmerTemplate(const std::string& t) {
+    return t.find("to=self<|message|>") != std::string::npos && t.find("<|eot|>") != std::string::npos;
+}
+inline std::string EscapeMuseGlimmerText(const std::string& value) {
+    std::string out;
+    out.reserve(value.size());
+    for (size_t i = 0; i < value.size(); ) {
+        if (value.compare(i, 2, "<|") == 0) { out += "< |"; i += 2; }
+        else if (value.compare(i, 7, "<image>") == 0) { out += "< image>"; i += 7; }
+        else if (value.compare(i, 7, "<video>") == 0) { out += "< video>"; i += 7; }
+        else { out.push_back(value[i++]); }
+    }
+    return out;
+}
+inline std::string ReplaceMuseReasoningEffortTerm(std::string s) {
+    const std::pair<const char*, const char*> pairs[] = {
+        {"Reasoning effort", "Reasoning strength"},
+        {"Reasoning Effort", "Reasoning Strength"},
+        {"reasoning effort", "reasoning strength"},
+        {"REASONING EFFORT", "REASONING STRENGTH"},
+    };
+    for (const auto& [from, to] : pairs) {
+        const size_t fromLen = std::strlen(from);
+        const size_t toLen = std::strlen(to);
+        for (size_t p = 0; (p = s.find(from, p)) != std::string::npos; p += toLen) {
+            s.replace(p, fromLen, to);
+        }
+    }
+    return s;
+}
+inline std::pair<std::string, bool> FormatMuseGlimmerPrompt(
+    const std::vector<std::pair<std::string, std::string>>& messages,
+    ReasoningEffortLevel effort) {
+    const bool enableThinking = (effort != ReasoningEffortLevel::Off);
+    size_t startIdx = 0;
+    std::string instructions;
+    if (!messages.empty() && (messages[0].first == "system" || messages[0].first == "developer")) {
+        instructions = ReplaceMuseReasoningEffortTerm(EscapeMuseGlimmerText(messages[0].second));
+        startIdx = 1;
+    }
+    std::string lowerInstr = instructions;
+    for (char& c : lowerInstr) { if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a'); }
+    std::ostringstream out;
+    out << "<|begin_of_text|><|start|>system<|message|>"
+        << "You are an open source large language model trained by Meta Superintelligence Labs\n\n"
+        << "Knowledge cutoff: 2026-02-28.";
+    if (!instructions.empty()) out << "\n\n" << instructions;
+    if (lowerInstr.find("reasoning strength:") == std::string::npos) {
+        out << "\n\nReasoning strength: " << MuseGlimmerEffortString(effort) << ".";
+    }
+    out << "\n\nUse the appropriate recipient for each message:\n\n"
+        << "- \"self\": private reasoning and tool planning.\n"
+        << "- \"commentary\": user-visible intermediate updates while the assistant will continue working, including messages sent to the user before or between tool calls.\n"
+        << "- \"user\": messages that end the assistant turn, such as a completed response or clarification question that waits for the user's reply; do not use for pre-tool updates or partial responses.\n\n"
+        << "# Valid recipients: \"self\", \"commentary\", \"user\".<|eot|>";
+    for (size_t i = startIdx; i < messages.size(); ++i) {
+        const auto& [role, content] = messages[i];
+        const std::string esc = EscapeMuseGlimmerText(content);
+        if (role == "system" || role == "developer") {
+            out << "<|start|>" << role << "<|message|>" << esc << "<|eot|>";
+        } else if (role == "user") {
+            out << "<|start|>user<|message|>" << esc << "<|eot|>";
+        } else if (role == "assistant") {
+            out << "<|start|>assistant to=user<|message|>" << StripLeadingThinkBlock(esc) << "<|eot|>";
+        } else if (role == "tool") {
+            out << "<|start|>tool tool<|message|><tool_output name=\"tool\">\n" << esc << "\n</tool_output><|eot|>";
+        } else {
+            out << "<|start|>" << role << "<|message|>" << esc << "<|eot|>";
+        }
+    }
+    if (enableThinking) out << "<|start|>assistant";
+    else out << "<|start|>assistant to=user<|message|>";
+    return {out.str(), false};
 }
 inline std::pair<std::string, bool> FormatQwen4Prompt(
     const std::vector<std::pair<std::string, std::string>>& messages,

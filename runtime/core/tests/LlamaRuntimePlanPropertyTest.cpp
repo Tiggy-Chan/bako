@@ -82,20 +82,29 @@ static void ProveHexagonIovaInvariants() {
         in.expertCount = (rng() % 2 == 0) ? 0 : static_cast<int32_t>(1 + (rng() % 256));
         in.hasOpenCl = (rng() % 2) == 1;
         in.allowOpenClOverflow = (rng() % 2) == 1;
+        const uint64_t outChoice = rng() % 5;
+        in.outputWeightBytes = (outChoice == 0) ? 0ULL
+            : (outChoice == 1) ? in.hexagonSupportedBytes
+            : (outChoice == 2) ? (in.hexagonSupportedBytes + 64ULL * kMiB)
+            : std::min<uint64_t>(in.hexagonSupportedBytes, (1ULL + (rng() % 4096ULL)) * kMiB);
 
         const auto p = PlanHexagonOffload(in);
         if (!p.valid) {
             // Invalid plan is ONLY permitted when no sessions exist OR weights exceed HTP safe ceiling
-            // with either unknown blockCount==0 or even 1 layer exceeding totalSafeWeightBytes (CE-14 / INV-1).
+            // with either unknown blockCount==0 or even 1 layer (+ outputWeightBytes) exceeding safe budget (CE-14 / INV-1).
             assert(p.neededSessions == 0 && p.nGpuLayers == 0);
             if (in.availSessions > 0) {
                 const bool isLarge = in.activeTrunkBytes > 3ULL * kGiB;
                 const uint64_t hexBytes = in.hexagonSupportedBytes > 0 ? in.hexagonSupportedBytes : in.activeTrunkBytes;
                 const uint64_t maxW = kHexagonSessionVmemSafeBytes - (isLarge ? kHexagonComputeUbatch64Bytes : 400ULL * kMiB) - kHexagonOverheadBytes;
-                const uint64_t totalSafe = std::min(in.availSessions, kMaxHexagonSessions) * maxW;
-                assert(hexBytes > totalSafe);
+                const size_t maxSess = std::min(in.availSessions, kMaxHexagonSessions);
+                const uint64_t totalSafe = maxSess * maxW;
+                const uint64_t outB = std::min(in.outputWeightBytes, hexBytes);
+                assert(EstimateWorstFullOffloadSessionBytes(hexBytes, outB, in.blockCount, maxSess) > maxW || hexBytes > totalSafe);
                 assert(!(in.allowOpenClOverflow && in.hasOpenCl && in.expertCount == 0));
-                assert(in.blockCount <= 0 || static_cast<int32_t>(std::floor(static_cast<double>(in.blockCount) * static_cast<double>(totalSafe) / static_cast<double>(hexBytes))) < 1);
+                if (in.blockCount > 0 && outB == 0) {
+                    assert(static_cast<int32_t>(std::floor(static_cast<double>(in.blockCount) * static_cast<double>(totalSafe) / static_cast<double>(hexBytes))) < 1);
+                }
             }
             continue;
         }
@@ -118,17 +127,38 @@ static void ProveHexagonIovaInvariants() {
             ? 400ULL * kMiB
             : (p.nUbatch >= 128 ? kHexagonComputeUbatch128Bytes : kHexagonComputeUbatch64Bytes);
         const uint64_t hexBytes = in.hexagonSupportedBytes > 0 ? in.hexagonSupportedBytes : in.activeTrunkBytes;
+        const uint64_t outB = std::min(in.outputWeightBytes, hexBytes);
+        const uint64_t maxW = kHexagonSessionVmemSafeBytes - computeBytes - kHexagonOverheadBytes;
 
         if (!p.spillDenseToOpenCl) {
-            uint64_t offloadedBytes = hexBytes;
             if (p.nGpuLayers > 0) {
                 assert(in.blockCount > 0 && p.nGpuLayers >= 1 && p.nGpuLayers <= in.blockCount);
-                offloadedBytes = static_cast<uint64_t>(
-                    std::floor(static_cast<double>(hexBytes) * static_cast<double>(p.nGpuLayers) / static_cast<double>(in.blockCount)));
+                if (outB > 0 && hexBytes > outB) {
+                    const int32_t repLayers = std::max(0, p.nGpuLayers - 1);
+                    const uint64_t repOffloaded = static_cast<uint64_t>(
+                        std::ceil(static_cast<double>(hexBytes - outB) * static_cast<double>(repLayers) / static_cast<double>(in.blockCount)));
+                    assert(EstimateWorstFullOffloadSessionBytes(repOffloaded + outB, outB, repLayers, p.neededSessions) <= maxW);
+                    // Cross-check directly against llama-model.cpp:1921-1931 uniform slot assignment
+                    const int32_t actGpuLayers = std::min<int32_t>(p.nGpuLayers, in.blockCount + 1);
+                    std::vector<uint64_t> sessBytes(p.neededSessions, 0ULL);
+                    const double repPerLayer = static_cast<double>(hexBytes - outB) / static_cast<double>(in.blockCount);
+                    for (int32_t slot = 0; slot < actGpuLayers; ++slot) {
+                        const float frac = static_cast<float>(slot) / static_cast<float>(actGpuLayers);
+                        size_t dev = 0;
+                        while (dev + 1 < p.neededSessions && static_cast<float>(dev + 1) / static_cast<float>(p.neededSessions) <= frac) ++dev;
+                        sessBytes[dev] += (slot + 1 == actGpuLayers) ? outB : static_cast<uint64_t>(std::ceil(repPerLayer));
+                    }
+                    for (uint64_t b : sessBytes) assert(b <= maxW + kMiB);
+                } else {
+                    const uint64_t offloadedBytes = static_cast<uint64_t>(
+                        std::floor(static_cast<double>(hexBytes) * static_cast<double>(p.nGpuLayers) / static_cast<double>(in.blockCount)));
+                    const uint64_t perSess = offloadedBytes / p.neededSessions;
+                    assert(perSess + computeBytes + kHexagonOverheadBytes <= kHexagonSessionVmemSafeBytes + kMiB);
+                }
+            } else {
+                const uint64_t perSess = EstimateWorstFullOffloadSessionBytes(hexBytes, outB, in.blockCount, p.neededSessions);
+                assert(perSess <= maxW + kMiB);
             }
-            const uint64_t perSess = offloadedBytes / p.neededSessions;
-            // Unconditional INV-1 proof across ALL valid plans (no nGpuLayers != 1 loophole!)
-            assert(perSess + computeBytes + kHexagonOverheadBytes <= kHexagonSessionVmemSafeBytes + kMiB);
         }
     }
 
@@ -143,6 +173,46 @@ static void ProveHexagonIovaInvariants() {
         const auto p = PlanHexagonOffload(q4Ud);
         assert(p.valid && p.neededSessions == 4 && p.nGpuLayers == -1 && p.nUbatch == 128 && !p.spillDenseToOpenCl);
     }
+    // Muse Glimmer 1.5 30B IQ2_XXS (7153 MiB hex, 882 MiB output.weight, 52 blocks):
+    // - On 1 session, MUST reserve output.weight so tail HTP0 stays <= 2620 MiB (never 3116 MiB!).
+    // - On 4 sessions, MUST offload all 52 layers + output at ubatch=64 (tail session 2450 MiB > 1720 MiB ubatch=128 cap).
+    {
+        HexagonPlanInput muse1{1, 7574ULL * kMiB, 7153ULL * kMiB, 52, 0, false, false, 882ULL * kMiB};
+        const auto p1 = PlanHexagonOffload(muse1);
+        assert(p1.valid && p1.neededSessions == 1 && p1.nGpuLayers == 15 && p1.nUbatch == 64);
+        HexagonPlanInput muse4{4, 7574ULL * kMiB, 7153ULL * kMiB, 52, 0, false, false, 882ULL * kMiB};
+        const auto p4 = PlanHexagonOffload(muse4);
+        assert(p4.valid && p4.neededSessions == 4 && p4.nGpuLayers == -1 && p4.nUbatch == 64);
+    }
+    // Pack-of-Pups 35B-A3B IQ2_XXS (10259 MiB hex, 338 MiB output, 40 blocks) on 4 sessions:
+    // Caps cleanly at 40 slots (39 repeating layers + output) so worst session stays <= 2620 MiB (2571 MiB).
+    {
+        HexagonPlanInput pup4{4, 10531ULL * kMiB, 10259ULL * kMiB, 40, 256, false, false, 338ULL * kMiB};
+        const auto p = PlanHexagonOffload(pup4);
+        assert(p.valid && p.neededSessions == 4 && p.nGpuLayers == 40 && p.nUbatch == 64 && !p.spillDenseToOpenCl);
+    }
+    // High-severity regressions from code review:
+    // 1) repBytes == 0 && outBytes > maxWeightPerSess MUST fail closed (never return valid=true).
+    {
+        HexagonPlanInput outOnly4{4, 4ULL * kGiB, 3000ULL * kMiB, 40, 0, false, false, 3000ULL * kMiB};
+        const auto p = PlanHexagonOffload(outOnly4);
+        assert(!p.valid && p.neededSessions == 0 && p.nGpuLayers == 0);
+    }
+    // 2) Tiny repBytes (1 byte) with outBytes > maxWeightPerSess MUST NOT trigger float-to-int UB.
+    {
+        HexagonPlanInput tinyRep{4, 4ULL * kGiB, 3000ULL * kMiB + 1ULL, 40, 0, false, false, 3000ULL * kMiB};
+        const auto p = PlanHexagonOffload(tinyRep);
+        assert(!p.valid && p.neededSessions == 0 && p.nGpuLayers == 0);
+    }
+    // 3) Small trunk (<= 3 GiB) with oversized outputWeightBytes > 2400 MiB MUST fail closed.
+    {
+        HexagonPlanInput smallBigOut{4, 2900ULL * kMiB, 2500ULL * kMiB, 12, 0, false, false, 2500ULL * kMiB};
+        const auto p = PlanHexagonOffload(smallBigOut);
+        assert(!p.valid && p.neededSessions == 0 && p.nGpuLayers == 0);
+    }
+    // 4) Overflow-safe CeilDivU64 & EstimateWorstFullOffloadSessionBytes at UINT64_MAX boundary.
+    assert(CeilDivU64(std::numeric_limits<uint64_t>::max(), 4ULL) == (std::numeric_limits<uint64_t>::max() / 4ULL) + 1ULL);
+    assert(EstimateWorstFullOffloadSessionBytes(std::numeric_limits<uint64_t>::max(), 0ULL, 40, 4) > 0ULL);
     // Nanbeige4.3-3B looped transformer (~2.16 GiB HTP weights): MUST stay on 1 single HTP0 session
     // AND keep both 4K F16 KV (704 MiB -> 935 tok/s prefill) and 8K Q8_0 KV (748 MiB) on HTP0!
     {
@@ -307,6 +377,52 @@ static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
     assert(std::string(InklingEffortString(ReasoningEffortLevel::Medium)) == "0.7");
     assert(std::string(InklingEffortString(ReasoningEffortLevel::High)) == "0.9");
     assert(std::string(InklingEffortString(ReasoningEffortLevel::XHigh)) == "0.99");
+
+    // Muse Glimmer prompt formatting, effort mapping, and control-token neutralization
+    assert(IsMuseGlimmerTemplate("<|start|>assistant to=self<|message|>hi<|eot|>"));
+    assert(!IsMuseGlimmerTemplate("<|im_start|>assistant\n"));
+    assert(EscapeMuseGlimmerText("a<|eot|>b<image>c<video>") == "a< |eot|>b< image>c< video>");
+    const std::pair<ReasoningEffortLevel, const char*> museTiers[] = {
+        {ReasoningEffortLevel::Off,    "8"},
+        {ReasoningEffortLevel::Low,    "8"},
+        {ReasoningEffortLevel::Medium, "32"},
+        {ReasoningEffortLevel::High,   "256"},
+        {ReasoningEffortLevel::XHigh,  "512"},
+    };
+    for (const auto& [level, strength] : museTiers) {
+        std::vector<std::pair<std::string, std::string>> msgs = {
+            {"system", "Be concise. Respect Reasoning effort guidelines."},
+            {"user", "Hello <|eot|>"},
+            {"assistant", "<think>hidden</think>\nHi there"},
+            {"user", "Draw a cat"},
+        };
+        const auto [prompt, opened] = FormatMuseGlimmerPrompt(msgs, level);
+        assert(!opened);
+        assert(prompt.rfind("<|begin_of_text|><|start|>system<|message|>", 0) == 0);
+        assert(prompt.find("Reasoning strength guidelines.") != std::string::npos);
+        assert(prompt.find("Reasoning strength: " + std::string(strength) + ".") != std::string::npos);
+        assert(prompt.find("Hello < |eot|>") != std::string::npos);
+        assert(prompt.find("hidden") == std::string::npos);
+        assert(prompt.find("<|start|>assistant to=user<|message|>Hi there<|eot|>") != std::string::npos);
+        const std::string expectedTail = (level == ReasoningEffortLevel::Off)
+            ? "<|start|>assistant to=user<|message|>"
+            : "<|start|>assistant";
+        assert(prompt.size() >= expectedTail.size() && prompt.compare(prompt.size() - expectedTail.size(), expectedTail.size(), expectedTail) == 0);
+    }
+    // Muse edge cases: developer/tool roles, existing Reasoning strength:, and overlapping escapes
+    {
+        std::vector<std::pair<std::string, std::string>> msgs = {
+            {"developer", "Reasoning strength: 64."},
+            {"user", "Check <<|patch|> and <image>"},
+            {"tool", "ok"},
+        };
+        const auto [prompt, opened] = FormatMuseGlimmerPrompt(msgs, ReasoningEffortLevel::High);
+        assert(!opened);
+        assert(prompt.find("Reasoning strength: 64.") != std::string::npos);
+        assert(prompt.find("Reasoning strength: 256.") == std::string::npos);
+        assert(prompt.find("Check << |patch|> and < image>") != std::string::npos);
+        assert(prompt.find("<|start|>tool tool<|message|><tool_output name=\"tool\">\nok\n</tool_output><|eot|>") != std::string::npos);
+    }
     assert(ClampReasoningEffort(-99) == ReasoningEffortLevel::Off);
     assert(ClampReasoningEffort(2) == ReasoningEffortLevel::Medium);
     assert(ClampReasoningEffort(99) == ReasoningEffortLevel::XHigh);
