@@ -24,7 +24,11 @@ import java.util.UUID
  * installed Vision LLM with an `mmproj` projector — zero additional native libraries required.
  */
 class OcrEngine(private val context: Context) {
-    private val llama = LocalLlamaChatEngine()
+    private val llamaLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ArmCpuCapabilities.requireArmv82DotprodFp16("文档扫描 OCR")
+        LocalLlamaChatEngine()
+    }
+    private val llama: LocalLlamaChatEngine get() = llamaLazy.value
     private val runMutex = Mutex()
     private val rootDir: File get() = File(context.filesDir, "omni_ocr").apply { mkdirs() }
     private val historyFile: File get() = File(rootDir, "history.json")
@@ -46,8 +50,8 @@ class OcrEngine(private val context: Context) {
         }
     }
     fun newCameraImageFile(): File = File(rootDir, "scan_${System.currentTimeMillis()}.jpg")
-    fun cancelActive() { llama.cancel() }
-    suspend fun unload() { llama.unload() }
+    fun cancelActive() { if (llamaLazy.isInitialized()) llamaLazy.value.cancel() }
+    suspend fun unload() { if (llamaLazy.isInitialized()) llamaLazy.value.unload() }
     /** Copies and normalizes an image URI (downscaling extreme camera photos to <= 2048px) into private scan storage. */
     suspend fun prepareImageFromUri(uri: Uri): File = withContext(Dispatchers.IO) {
         val dest = File(rootDir, "doc_${System.currentTimeMillis()}.png"); val raw = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
