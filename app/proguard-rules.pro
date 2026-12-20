@@ -35,6 +35,12 @@
     void onBytes(byte[]);
 }
 
+-keep interface com.tiggy.bako.engine.TtsStreamCallback { *; }
+-keep class * implements com.tiggy.bako.engine.TtsStreamCallback {
+    void onPcmChunk(short[], int);
+    void onLog(java.lang.String);
+}
+
 # Qwen-Image 2.1 native library & JNI progress callback.
 -keep class com.scsonic.qwenimage21.** { *; }
 -keep class * implements com.scsonic.qwenimage21.QwenImage21$ProgressListener {

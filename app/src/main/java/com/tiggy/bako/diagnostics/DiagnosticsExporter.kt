@@ -119,6 +119,25 @@ object DiagnosticsRedactor {
         while (start < bytes.size && (bytes[start].toInt() and 0xC0) == 0x80) { start++ }
         val tail = String(bytes, start, bytes.size - start, StandardCharsets.UTF_8); return prefix + tail
     }
+    /**
+     * Safely truncates [text] to at most [maxBytes] UTF-8 bytes, keeping the leading head
+     * (e.g., `"main"` thread frames in ANR traces) and never splitting a multi-byte UTF-8 sequence.
+     */
+    fun truncateUtf8Head(text: String, maxBytes: Int): String {
+        if (maxBytes <= 0) return ""
+        val bytes = text.toByteArray(StandardCharsets.UTF_8)
+        if (bytes.size <= maxBytes) return text
+        val suffix = "\n... [truncated to first $maxBytes bytes]"; val suffixBytes = suffix.toByteArray(StandardCharsets.UTF_8)
+        if (suffixBytes.size >= maxBytes) {
+            var end = maxBytes
+            while (end > 0 && (bytes[end].toInt() and 0xC0) == 0x80) { end-- }
+            return String(bytes, 0, end, StandardCharsets.UTF_8)
+        }
+        var end = maxBytes - suffixBytes.size
+        // Back up off UTF-8 continuation bytes (10xxxxxx) so decoding stops on a valid character boundary.
+        while (end > 0 && (bytes[end].toInt() and 0xC0) == 0x80) { end-- }
+        return String(bytes, 0, end, StandardCharsets.UTF_8) + suffix
+    }
 }
 
 data class DiagnosticsModelEntry(val id: String, val modality: String, val engine: String, val supportsVision: Boolean = false, val contextLength: Int? = null)
@@ -268,7 +287,7 @@ object DiagnosticsExporter {
         val cleanErr = DiagnosticsRedactor.redact(errorSummary.trim()).take(400)
         val titleSuffix = cleanErr.lineSequence().firstOrNull()?.take(72).orEmpty().ifBlank { "Runtime error feedback" }
         val title = "[$cleanCategory] $titleSuffix"
-        val primaryExit = data.recentExitReasons.firstOrNull()?.reasonName.orEmpty()
+        val primaryExit = if (cleanCategory.equals("crash_exit", ignoreCase = true)) data.recentExitReasons.firstOrNull()?.reasonName.orEmpty() else ""
         val fingerprint = computeFingerprint(data.appVersionName, cleanCategory, cleanErr, primaryExit)
         val filteredLogcat = filterHighSignalLogcat(data.rawLogcat)
         val logTail = DiagnosticsRedactor.truncateUtf8Tail(
@@ -361,6 +380,10 @@ object DiagnosticsExporter {
             .replace(Regex("request_id\\s*[:=]\\s*[0-9a-fA-F-]+", RegexOption.IGNORE_CASE), "request_id:ID")
             .replace(Regex("api key:\\s*\\*{2,}[A-Za-z0-9_-]+", RegexOption.IGNORE_CASE), "api key:****MASKED")
             .replace(Regex("（当前可用内存\\s*\\d+(?:\\.\\d+)?\\s*/\\s*\\d+(?:\\.\\d+)?\\s*GB）"), "（当前可用内存 MEM）")
+            .replace(Regex("exit_self_\\d+_\\d+", RegexOption.IGNORE_CASE), "exit_self_PID_UID")
+            .replace(Regex("\\bWaited\\s+\\d+ms\\b", RegexOption.IGNORE_CASE), "Waited Nms")
+            .replace(Regex("(?:Window:)?[0-9a-fA-F]{6,8}(?=\\s+(?:type=\\d+\\s+)?com\\.tiggy\\.bako)"), "WIN")
+            .replace(Regex("\\b\\d+ms\\b", RegexOption.IGNORE_CASE), "Nms")
             .replace(Regex("\\b\\d{3,}\\b"), "N")
             .trim()
             .take(120)
@@ -625,6 +648,24 @@ object DiagnosticsExporter {
             localApiAuthRequired = apiConfig?.requireAuth ?: false, apiRequestLogs = apiLogs, rawLogcat = captureAppLogcat(), recentExitReasons = collectRecentExitReasons(context),
             buildType = if (com.tiggy.bako.BuildConfig.DEBUG) "debug" else "release", breadcrumbs = DiagnosticsBreadcrumbs.readRecent(context), lastJavaCrash = DiagnosticsBreadcrumbs.peekLastJavaCrash(context))
     }
+    private val BENIGN_EXIT_SELF_REGEX = Regex("^exit_self_\\d+_\\d+$", RegexOption.IGNORE_CASE)
+    internal fun isBenignProcessExit(reason: Int, status: Int, rssKb: Long, description: String): Boolean {
+        val desc = description.trim()
+        if (desc.contains("installPackageLI", ignoreCase = true) ||
+            desc.contains("force-stop", ignoreCase = true) ||
+            desc.contains("StartBgAppCleanup", ignoreCase = true) ||
+            desc.contains("GameMode", ignoreCase = true)
+        ) return true
+        // ColorOS / OxygenOS emit benign exit_self_<pid>_<uid> SIGKILL notices on clean teardown/recycle.
+        if (reason == ApplicationExitInfo.REASON_SIGNALED && status == 9 && BENIGN_EXIT_SELF_REGEX.matches(desc)) {
+            return true
+        }
+        // Ignore routine low-RSS SIGKILL (user swiped away or OEM background killer).
+        if (reason == ApplicationExitInfo.REASON_SIGNALED && status == 9 && rssKb < MIN_SIGNALED_KILL_RSS_KB) {
+            return true
+        }
+        return false
+    }
     private fun collectRecentExitReasons(context: Context): List<DiagnosticsExitReasonEntry> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
         return runCatching {
@@ -641,17 +682,7 @@ object DiagnosticsExporter {
             am.getHistoricalProcessExitReasons(context.packageName, 0, 5)
                 .filter { info ->
                     if (info.reason !in reportableReasons) return@filter false
-                    val desc = info.description.orEmpty()
-                    if (desc.contains("installPackageLI", ignoreCase = true) ||
-                        desc.contains("force-stop", ignoreCase = true) ||
-                        desc.contains("StartBgAppCleanup", ignoreCase = true) ||
-                        desc.contains("GameMode", ignoreCase = true)
-                    ) return@filter false
-                    // Ignore routine low-RSS SIGKILL (user swiped away or OEM background killer).
-                    if (info.reason == ApplicationExitInfo.REASON_SIGNALED && info.status == 9 && info.rss < MIN_SIGNALED_KILL_RSS_KB) {
-                        return@filter false
-                    }
-                    true
+                    !isBenignProcessExit(info.reason, info.status, info.rss, info.description.orEmpty())
                 }
                 .map { info ->
                     val reasonName = when (info.reason) {
@@ -697,9 +728,14 @@ object DiagnosticsExporter {
                 val extracted = if (isNativeBinaryTombstone && looksLikeBinaryBytes(rawBytes)) {
                     extractPrintableTombstoneStrings(rawBytes)
                 } else {
-                    extractRelevantTraceLines(String(rawBytes, StandardCharsets.UTF_8))
+                    extractRelevantTraceLines(String(rawBytes, StandardCharsets.UTF_8), prioritizeMainThread = !isNativeBinaryTombstone)
                 }
-                DiagnosticsRedactor.truncateUtf8Tail(DiagnosticsRedactor.redact(extracted), maxBytes = MAX_TRACE_EXCERPT_BYTES).trim()
+                val redacted = DiagnosticsRedactor.redact(extracted)
+                if (isNativeBinaryTombstone) {
+                    DiagnosticsRedactor.truncateUtf8Tail(redacted, maxBytes = MAX_TRACE_EXCERPT_BYTES).trim()
+                } else {
+                    DiagnosticsRedactor.truncateUtf8Head(redacted, maxBytes = MAX_TRACE_EXCERPT_BYTES).trim()
+                }
             }.orEmpty()
         }.getOrDefault("")
     }
@@ -755,10 +791,50 @@ object DiagnosticsExporter {
         flush()
         return if (strings.isEmpty()) "" else "[Tombstone symbols]\n" + strings.joinToString("\n")
     }
-    private fun extractRelevantTraceLines(text: String): String {
+    internal fun extractRelevantTraceLines(text: String, prioritizeMainThread: Boolean = true): String {
         val sb = StringBuilder()
         var kept = 0
-        for (line in text.lineSequence()) {
+        val lines = text.lineSequence().toList()
+        val mainHeaderIdx = if (prioritizeMainThread) lines.indexOfFirst { it.trimStart().startsWith("\"main\" ") || it.trim() == "\"main\"" } else -1
+        if (mainHeaderIdx >= 0) {
+            var inMain = false
+            for (idx in mainHeaderIdx until lines.size) {
+                if (sb.length >= MAX_TRACE_EXCERPT_BYTES * 2 || kept >= 80) break
+                val line = lines[idx]
+                val trimmed = line.trim()
+                if (idx == mainHeaderIdx) {
+                    inMain = true
+                    sb.append(line).append('\n')
+                    kept++
+                    continue
+                }
+                if (inMain) {
+                    // Stop capturing body of main thread once the next thread header starts,
+                    // then keep scanning later lines for signal/Abort/Cause/native frames.
+                    if (trimmed.startsWith("\"") && (trimmed.contains("prio=") || trimmed.contains("tid=") || trimmed.contains("sysTid="))) {
+                        inMain = false
+                        continue
+                    }
+                    sb.append(line).append('\n')
+                    kept++
+                    continue
+                }
+                val relevant = trimmed.startsWith("signal ") ||
+                    trimmed.startsWith("Abort message:") ||
+                    trimmed.startsWith("Cause:") ||
+                    trimmed.startsWith("Caused by:") ||
+                    trimmed.contains("libomni_") ||
+                    trimmed.contains("libggml") ||
+                    trimmed.contains("libMNN") ||
+                    trimmed.contains("com.tiggy.bako")
+                if (relevant) {
+                    sb.append(line).append('\n')
+                    kept++
+                }
+            }
+            if (sb.isNotEmpty()) return sb.toString()
+        }
+        for (line in lines) {
             if (sb.length >= MAX_TRACE_EXCERPT_BYTES * 2 || kept >= 80) break
             val trimmed = line.trim()
             val relevant = trimmed.startsWith("signal ") ||
@@ -768,7 +844,7 @@ object DiagnosticsExporter {
                 trimmed.startsWith("backtrace:") ||
                 trimmed.startsWith("at ") ||
                 trimmed.startsWith("Caused by:") ||
-                trimmed.startsWith("\"main\"") ||
+                trimmed.startsWith("\"main\" ") ||
                 trimmed.contains("Exception") ||
                 trimmed.contains("Error") ||
                 trimmed.contains("libomni_") ||

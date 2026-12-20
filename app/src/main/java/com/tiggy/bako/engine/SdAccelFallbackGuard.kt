@@ -48,16 +48,28 @@ object SdAccelFallbackGuard {
             lower.contains("unknown model architecture") ||
             lower.contains("invalid gguf") ||
             lower.contains("no such file") ||
+            lower.contains("failed to open") ||
+            lower.contains("failed to load") ||
             lower.contains("out of memory") ||
             lower.contains("bad_alloc")
         if (isModelOrOom) return false
+        val hasOpenClContext = lower.contains("opencl") || lower.contains("kernel") ||
+            lower.contains("build program") || lower.contains("cl_build")
+        val hasFaultWord = lower.contains("error") || lower.contains("fail") ||
+            lower.contains("invalid") || lower.contains("fault") ||
+            lower.contains("compile") || lower.contains("abort") ||
+            lower.contains("err=-")
         return lower.contains("cl_invalid") ||
             lower.contains("cl_out_of_") ||
             lower.contains("cl_build_program") ||
             lower.contains("cl_mem_object") ||
             lower.contains("opencl error") ||
             lower.contains("opencl fault") ||
-            lower.contains("ggml-opencl") ||
+            ((lower.contains("ggml-opencl") || lower.contains("ggml_opencl")) && hasFaultWord) ||
+            (lower.contains("kernel compile error") && hasOpenClContext) ||
+            lower.contains("invalid in opencl") ||
+            lower.contains("sub_group_shuffle") ||
+            (lower.contains("err=-11") && hasOpenClContext) ||
             lower.contains("vtcm-too-small") ||
             lower.contains("fastrpc_mmap") ||
             lower.contains("fastrpc error") ||

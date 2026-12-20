@@ -54,7 +54,8 @@ object MemoryGuardrails {
         return when {
             exitCode == 137 || exitCode == -9 || lower.contains("bad_alloc") || lower.contains("out of memory") || lower.contains("failed to allocate") ||
                 lower.contains("cl_out_of_resources") || lower.contains("cl_mem_object_allocation_failure") -> "内存或显存不足，推理进程被中止$memSuffix。建议清理后台应用、开启 VAE 分块、降低分辨率或换用更低量化模型。"
-            lower.contains("opencl") && (lower.contains("error") || lower.contains("fault") || lower.contains("build program")) -> "OpenCL GPU 驱动执行异常，建议在参数中关闭 OpenCL GPU 改为 CPU 稳定模式重试。"
+            (lower.contains("opencl") && (lower.contains("error") || lower.contains("fault") || lower.contains("build program") || lower.contains("cl_build_program_failure") || lower.contains("invalid in opencl") || lower.contains("kernel compile"))) ||
+                lower.contains("sub_group_shuffle") -> "OpenCL GPU 驱动执行异常，建议在参数中关闭 OpenCL GPU 改为 CPU 稳定模式重试。"
             lower.contains("first_stage_model.") && lower.contains("not in model metadata") -> "视频解码器（TAE/VAE）权重不匹配或未加载成功，请在「模型」页校验或重新下载该视频模型（若为手动导入，请确认 TAE 版本与 Wan2.2/Wan2.1 匹配）$memSuffix。"
             lower.contains("int8 tensorwise/convrot is not supported") || lower.contains("convrot") -> "当前图像引擎暂不支持该 int8_convrot 量化权重，请改用 GGUF 或标准 FP16/BF16 safetensors 版本。"
             lower.contains("unknown model architecture") || lower.contains("unsupported") || lower.contains("invalid gguf") -> "模型架构或文件格式暂不兼容，请核对文件完整性或在模型页选择兼容架构的权重。"

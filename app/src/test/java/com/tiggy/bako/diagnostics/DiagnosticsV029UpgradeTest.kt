@@ -278,4 +278,121 @@ class DiagnosticsV029UpgradeTest {
         )
         assertTrue(convrotMsg.contains("int8_convrot"))
     }
+
+    @Test
+    fun proguardRulesKeepTtsStreamCallback() {
+        var dir = java.io.File(System.getProperty("user.dir") ?: ".").canonicalFile
+        repeat(4) {
+            if (java.io.File(dir, "app/proguard-rules.pro").isFile) return@repeat
+            dir = dir.parentFile ?: return@repeat
+        }
+        val rules = java.io.File(dir, "app/proguard-rules.pro").readText()
+        assertTrue(rules.contains("com.tiggy.bako.engine.TtsStreamCallback"))
+        assertTrue(rules.contains("void onPcmChunk(short[], int);"))
+        assertTrue(rules.contains("void onLog(java.lang.String);"))
+    }
+
+    @Test
+    fun openClKernelCompileErrorTriggersFallbackAndFriendlyMessage() {
+        val guard = com.tiggy.bako.engine.SdAccelFallbackGuard
+        guard.resetForTest()
+        val detail = "ggml_opencl: kernel compile error (err=-11): implicit declaration of function 'sub_group_shuffle_xor' is invalid in OpenCL"
+        assertTrue(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 1, outputValid = false, outputTail = detail))
+        assertFalse(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 1, outputValid = false, outputTail = "socket read failed: err=-11"))
+        assertFalse(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 1, outputValid = false, outputTail = "ggml_opencl: device Adreno 750 initialized\nfailed to open model file"))
+        val msg = com.tiggy.bako.engine.MemoryGuardrails.diagnoseNativeFailure(1, detail)
+        assertTrue(msg.contains("OpenCL"))
+        assertFalse(com.tiggy.bako.engine.MemoryGuardrails.diagnoseNativeFailure(1, "vulkan kernel compile error").contains("OpenCL"))
+        guard.resetForTest()
+    }
+
+    @Test
+    fun truncateUtf8HeadPreservesMainThreadHeaderAndValidUtf8() {
+        val trace = "\"main\" prio=5 tid=1 Runnable\n  at com.tiggy.bako.ModelHubViewModel.<init>(ModelHubViewModel.kt:58)\n" + "中文帧".repeat(80)
+        val head = DiagnosticsRedactor.truncateUtf8Head(trace, 140)
+        assertTrue(head.startsWith("\"main\" prio=5 tid=1 Runnable"))
+        assertTrue(head.contains("ModelHubViewModel"))
+        assertTrue(head.contains("[truncated to first 140 bytes]"))
+        assertTrue(head.toByteArray(Charsets.UTF_8).size <= 140)
+        assertFalse(head.contains('\uFFFD'))
+    }
+
+    @Test
+    fun extractRelevantTraceLinesPrioritizesMainThreadOverDaemons() {
+        val raw = buildString {
+            appendLine("\"Signal Catcher\" prio=10 tid=2 Waiting")
+            appendLine("  at art::SignalCatcher::Run()")
+            appendLine("\"main\" prio=5 tid=1 Native")
+            appendLine("  at java.lang.Runtime.nativeLoad(Native method)")
+            appendLine("  at com.tiggy.bako.engine.LocalLlamaChatEngine.probeBackends(LocalLlamaChatEngine.kt:105)")
+            appendLine("\"ReferenceQueueDaemon\" prio=5 tid=3 Waiting")
+            appendLine("  at java.lang.Object.wait(Native method)")
+            repeat(30) { appendLine("  at java.lang.Daemons\$ReferenceQueueDaemon.runInternal(Daemons.java:$it)") }
+            appendLine("Abort message: fatal native assertion")
+        }
+        val extracted = DiagnosticsExporter.extractRelevantTraceLines(raw)
+        assertTrue(extracted.contains("\"main\""))
+        assertTrue(extracted.contains("LocalLlamaChatEngine.probeBackends"))
+        assertTrue(extracted.contains("Abort message: fatal native assertion"))
+        assertFalse(extracted.contains("ReferenceQueueDaemon"))
+    }
+
+    @Test
+    fun fingerprintMergesDynamicExitSelfAnrAndNonCrashExitReasons() {
+        val exitA = DiagnosticsExporter.computeFingerprint("0.2.9", "crash_exit", "Previous process exit: SIGNALED (status=9) exit_self_18054_10628", "SIGNALED")
+        val exitB = DiagnosticsExporter.computeFingerprint("0.2.9", "crash_exit", "Previous process exit: SIGNALED (status=9) exit_self_30237_12478", "SIGNALED")
+        assertEquals(exitA, exitB)
+
+        val anrA = DiagnosticsExporter.computeFingerprint("0.2.9", "crash_exit", "Previous process exit: ANR (status=0) user request after error: Input dispatching timed out (a3af5ed com.tiggy.bako/com.tiggy.bako.MainActivity is not responding. Waited 5001ms for MotionEvent(action=DOWN)).", "ANR")
+        val anrB = DiagnosticsExporter.computeFingerprint("0.2.9", "crash_exit", "Previous process exit: ANR (status=0) user request after error: Input dispatching timed out (c1e9ace com.tiggy.bako/com.tiggy.bako.MainActivity is not responding. Waited 5000ms for MotionEvent(action=MOVE)).", "ANR")
+        assertEquals(anrA, anrB)
+
+        val baseData = DiagnosticsBundleData(
+            generatedAtIso = "2026-12-20T00:00:00Z", appVersionName = "0.2.9", appVersionCode = 11,
+            androidSdkInt = 36, androidRelease = "16", deviceBrand = "Test", deviceModel = "Phone",
+            socModel = "SM8550", primaryAbi = "arm64-v8a", totalRamMb = 12000, availRamMb = 6000,
+            storageRootType = "private", ignoringBatteryOptimizations = true, isHyperOs = false, oemFamily = "GENERIC",
+            readyModels = emptyList(), ggufCapabilities = com.tiggy.bako.engine.GgufBackendCapabilities(),
+            activeComputeBackend = "auto", localApiRunning = false, localApiPort = 8080, localApiAuthRequired = false,
+            apiRequestLogs = emptyList(), rawLogcat = ""
+        )
+        val pNoExit = DiagnosticsExporter.formatFeedbackPreview(baseData, "当前输入超过上下文预算，请缩短输入或新建会话", "chat")
+        val pWithExit = DiagnosticsExporter.formatFeedbackPreview(
+            baseData.copy(recentExitReasons = listOf(DiagnosticsExitReasonEntry("2026-12-20T00:00:00Z", "SIGNALED", 9, 100, 2000, "exit_self_1_2"))),
+            "当前输入超过上下文预算，请缩短输入或新建会话",
+            "chat"
+        )
+        assertEquals(pNoExit.fingerprint, pWithExit.fingerprint)
+
+        val crashSig = DiagnosticsExporter.formatFeedbackPreview(
+            baseData.copy(recentExitReasons = listOf(DiagnosticsExitReasonEntry("2026-12-20T00:00:00Z", "CRASH_NATIVE", 6, 100, 2000, "crash"))),
+            "Previous process exit: crash",
+            "crash_exit"
+        )
+        val crashSegv = DiagnosticsExporter.formatFeedbackPreview(
+            baseData.copy(recentExitReasons = listOf(DiagnosticsExitReasonEntry("2026-12-20T00:00:00Z", "CRASH_NATIVE", 11, 100, 2000, "crash"))),
+            "Previous process exit: crash",
+            "crash_exit"
+        )
+        assertEquals(crashSig.fingerprint, crashSegv.fingerprint)
+        val crashAnr = DiagnosticsExporter.formatFeedbackPreview(
+            baseData.copy(recentExitReasons = listOf(DiagnosticsExitReasonEntry("2026-12-20T00:00:00Z", "ANR", 0, 100, 2000, "anr"))),
+            "Previous process exit: crash",
+            "crash_exit"
+        )
+        assertNotEquals(crashSig.fingerprint, crashAnr.fingerprint)
+    }
+
+    @Test
+    fun localApiNotificationDedupAndBenignExitSelfFilter() {
+        val sig1 = com.tiggy.bako.api.localApiNotificationSignature("127.0.0.1", 8080, 0)
+        val sig2 = com.tiggy.bako.api.localApiNotificationSignature("127.0.0.1", 8080, 1)
+        assertFalse(com.tiggy.bako.api.shouldPostLocalApiNotificationUpdate(sig1, sig1))
+        assertTrue(com.tiggy.bako.api.shouldPostLocalApiNotificationUpdate(sig1, sig2))
+        assertTrue(com.tiggy.bako.api.shouldPostLocalApiNotificationUpdate(null, sig1))
+
+        assertTrue(DiagnosticsExporter.isBenignProcessExit(android.app.ApplicationExitInfo.REASON_SIGNALED, 9, 3_000_000L, "exit_self_18054_10628"))
+        assertFalse(DiagnosticsExporter.isBenignProcessExit(android.app.ApplicationExitInfo.REASON_SIGNALED, 9, 3_000_000L, "exit_self_corrupted_reason"))
+        assertFalse(DiagnosticsExporter.isBenignProcessExit(android.app.ApplicationExitInfo.REASON_CRASH_NATIVE, 6, 3_000_000L, "crash"))
+    }
 }
