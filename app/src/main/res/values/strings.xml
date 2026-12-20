@@ -1139,4 +1139,21 @@
     <string name="room_expand_full">Full Screen</string>
     <string name="room_collapse_drawer">Back to Stage</string>
     <string name="room_input_placeholder">Talk to %1$s…</string>
+
+    <string name="models_download_list_short">Downloads</string>
+    <string name="models_download_list_title">Download queue</string>
+    <string name="models_download_active_section">Downloading</string>
+    <string name="models_download_queue_section">Queued (%1$d)</string>
+    <string name="models_download_resumable_section">Resumable cache (%1$d)</string>
+    <string name="models_download_resumable_hint">Re-downloading the same model resumes automatically from cached .part files.</string>
+    <string name="models_download_history_section">Recent activity</string>
+    <string name="models_download_cancel_all">Cancel all</string>
+    <string name="models_download_clear_history">Clear history</string>
+    <string name="models_download_empty">No active downloads, queued tasks, or cached partial files.</string>
+    <string name="models_download_status_done">Completed</string>
+    <string name="models_download_status_cancelled">Cancelled</string>
+    <string name="models_download_status_failed">Failed</string>
+    <string name="models_download_view_queue">View queue</string>
+    <string name="models_download_remove_queued">Remove from queue</string>
+    <string name="models_download_delete_part">Delete partial file</string>
 </resources>

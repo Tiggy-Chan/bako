@@ -1045,4 +1045,21 @@
     <string name="agent_chip_cloud">雲端</string>
     <string name="agent_trace_header_fmt">本機工具呼叫（%1$d 步）</string>
     <string name="agent_manage_providers">前往「設定 → Agent」管理外部模型</string>
+
+    <string name="models_download_list_short">下載</string>
+    <string name="models_download_list_title">模型下載清單</string>
+    <string name="models_download_active_section">正在下載</string>
+    <string name="models_download_queue_section">排隊中（%1$d）</string>
+    <string name="models_download_resumable_section">可續傳快取（%1$d）</string>
+    <string name="models_download_resumable_hint">重新下載同一模型將自動從 .part 快取斷點續傳。</string>
+    <string name="models_download_history_section">最近紀錄</string>
+    <string name="models_download_cancel_all">全部取消</string>
+    <string name="models_download_clear_history">清除紀錄</string>
+    <string name="models_download_empty">目前沒有進行中、排隊中或待續傳的模型下載。</string>
+    <string name="models_download_status_done">已完成</string>
+    <string name="models_download_status_cancelled">已取消</string>
+    <string name="models_download_status_failed">失敗</string>
+    <string name="models_download_view_queue">檢視佇列</string>
+    <string name="models_download_remove_queued">移出佇列</string>
+    <string name="models_download_delete_part">清除快取</string>
 </resources>

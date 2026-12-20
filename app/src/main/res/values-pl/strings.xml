@@ -675,4 +675,21 @@
     <string name="update_already_latest">Masz już najnowszą wersję</string>
     <string name="update_downloading_fmt">Pobieranie… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Przygotowywanie pobierania…</string>
+
+    <string name="models_download_list_short">Pobrania</string>
+    <string name="models_download_list_title">Kolejka pobierania</string>
+    <string name="models_download_active_section">Pobieranie</string>
+    <string name="models_download_queue_section">W kolejce (%1$d)</string>
+    <string name="models_download_resumable_section">Pamięć wznawiania (%1$d)</string>
+    <string name="models_download_resumable_hint">Ponowne pobranie tego samego modelu automatycznie wznowi plik .part.</string>
+    <string name="models_download_history_section">Ostatnia aktywność</string>
+    <string name="models_download_cancel_all">Anuluj wszystko</string>
+    <string name="models_download_clear_history">Wyczyść historię</string>
+    <string name="models_download_empty">Brak aktywnych pobrań, zadań w kolejce i plików częściowych.</string>
+    <string name="models_download_status_done">Ukończono</string>
+    <string name="models_download_status_cancelled">Anulowano</string>
+    <string name="models_download_status_failed">Błąd</string>
+    <string name="models_download_view_queue">Pokaż kolejkę</string>
+    <string name="models_download_remove_queued">Usuń z kolejki</string>
+    <string name="models_download_delete_part">Usuń plik częściowy</string>
 </resources>

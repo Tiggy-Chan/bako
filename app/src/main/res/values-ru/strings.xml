@@ -675,4 +675,21 @@
     <string name="update_already_latest">Установлена последняя версия</string>
     <string name="update_downloading_fmt">Загрузка… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Подготовка загрузки…</string>
+
+    <string name="models_download_list_short">Загрузки</string>
+    <string name="models_download_list_title">Очередь загрузок</string>
+    <string name="models_download_active_section">Загружается</string>
+    <string name="models_download_queue_section">В очереди (%1$d)</string>
+    <string name="models_download_resumable_section">Кэш докачки (%1$d)</string>
+    <string name="models_download_resumable_hint">Повторная загрузка той же модели автоматически продолжится с файла .part.</string>
+    <string name="models_download_history_section">Недавние действия</string>
+    <string name="models_download_cancel_all">Отменить все</string>
+    <string name="models_download_clear_history">Очистить историю</string>
+    <string name="models_download_empty">Нет активных, ожидающих или частично загруженных файлов.</string>
+    <string name="models_download_status_done">Готово</string>
+    <string name="models_download_status_cancelled">Отменено</string>
+    <string name="models_download_status_failed">Ошибка</string>
+    <string name="models_download_view_queue">Очередь</string>
+    <string name="models_download_remove_queued">Убрать из очереди</string>
+    <string name="models_download_delete_part">Удалить .part</string>
 </resources>

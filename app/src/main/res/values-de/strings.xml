@@ -675,4 +675,21 @@
     <string name="update_already_latest">Bereits auf dem neuesten Stand</string>
     <string name="update_downloading_fmt">Update wird geladen… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Update-Download wird vorbereitet…</string>
+
+    <string name="models_download_list_short">Downloads</string>
+    <string name="models_download_list_title">Download-Warteschlange</string>
+    <string name="models_download_active_section">Wird heruntergeladen</string>
+    <string name="models_download_queue_section">In Warteschlange (%1$d)</string>
+    <string name="models_download_resumable_section">Fortsetzbarer Cache (%1$d)</string>
+    <string name="models_download_resumable_hint">Beim erneuten Download wird automatisch ab der .part-Datei fortgesetzt.</string>
+    <string name="models_download_history_section">Letzte Aktivität</string>
+    <string name="models_download_cancel_all">Alle abbrechen</string>
+    <string name="models_download_clear_history">Verlauf leeren</string>
+    <string name="models_download_empty">Keine aktiven, eingereihten oder unvollständigen Downloads.</string>
+    <string name="models_download_status_done">Abgeschlossen</string>
+    <string name="models_download_status_cancelled">Abgebrochen</string>
+    <string name="models_download_status_failed">Fehlgeschlagen</string>
+    <string name="models_download_view_queue">Warteschlange</string>
+    <string name="models_download_remove_queued">Aus Warteschlange entfernen</string>
+    <string name="models_download_delete_part">Teildatei löschen</string>
 </resources>
