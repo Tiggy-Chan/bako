@@ -196,6 +196,55 @@ object PetRepository {
         if (!pack.isRemovable) return
         scope.launch { runCatching { File(pack.basePath).deleteRecursively() }; reloadPacksInternal(ctx) }
     }
+    /** Imports and validates a user `.vrm` or `.glb` 3D avatar file for the given character. */
+    fun importCustom3dAvatar(context: Context, petId: String, uri: Uri, onComplete: (Result<String>) -> Unit = {}) {
+        ensureInitialized(context); val ctx = context.applicationContext
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(ctx.filesDir, "custom_3d").apply { mkdirs() }
+                    val safeId = petId.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "avatar" }
+                    val tmp = File(dir, "$safeId.part.glb")
+                    ctx.contentResolver.openInputStream(uri)?.use { inp ->
+                        tmp.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024); var total = 0L
+                            while (true) {
+                                val n = inp.read(buf)
+                                if (n <= 0) break
+                                total += n
+                                require(total <= com.tiggy.bako.pets.stage3d.GlbVrmLoader.MAX_FILE_BYTES) { "3D 模型不能超过 40 MB" }
+                                out.write(buf, 0, n)
+                            }
+                        }
+                    } ?: throw IllegalStateException("无法读取所选 3D 模型文件")
+                    val parsed = com.tiggy.bako.pets.stage3d.GlbVrmLoader.loadFromFile(tmp).getOrThrow()
+                    val dest = File(dir, "$safeId.glb")
+                    if (dest.exists()) dest.delete()
+                    check(tmp.renameTo(dest)) { "保存 3D 角色文件失败" }
+                    val prev = _state.value.customizationFor(petId)
+                    updateCustomization(ctx, petId, prev.copy(model3dPath = dest.absolutePath))
+                    val tag = if (parsed.isVrm) "VRM" else "GLB"
+                    "已绑定 $tag 3D 形象（${parsed.triangleCount} 面）"
+                }
+            }
+            withContext(Dispatchers.Main) { onComplete(res) }
+        }
+    }
+    /** Loads the active 3D `.glb`/`.vrm` scene for [pet], falling back to built-in Bako-chan 3D asset. */
+    suspend fun loadAvatar3dScene(context: Context, pet: PetPack?): com.tiggy.bako.pets.stage3d.AvatarScene3d? = withContext(Dispatchers.IO) {
+        val ctx = context.applicationContext
+        val customPath = pet?.let { _state.value.customizationFor(it.id).model3dPath }?.takeIf { it.isNotBlank() }
+        if (customPath != null) {
+            val f = File(customPath)
+            if (f.isFile) {
+                com.tiggy.bako.pets.stage3d.GlbVrmLoader.loadFromFile(f).getOrNull()?.let { return@withContext it }
+            }
+        }
+        val assetPath = if (pet == null || pet.id == PetSettings.DEFAULT_PET_ID) "pets/bako-chan/bako_chan_3d.glb" else null
+        if (assetPath != null) {
+            runCatching { ctx.assets.open(assetPath).use { com.tiggy.bako.pets.stage3d.GlbVrmLoader.loadFromStream(it).getOrNull() } }.getOrNull()
+        } else null
+    }
     private fun saveTrimmedTransparentPng(source: File, dest: File, maxSide: Int) {
         val raw = BitmapFactory.decodeFile(source.absolutePath) ?: run { source.copyTo(dest, overwrite = true); return }
         try {

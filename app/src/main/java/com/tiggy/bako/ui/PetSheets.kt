@@ -147,6 +147,15 @@ import kotlin.math.roundToInt
     var showRestrictedSteps by remember { mutableStateOf(false) }; val oemFamily = remember { OemBackgroundGuide.detectCurrentOem() }
     val overlayOemGuidance = remember(oemFamily) { OemBackgroundGuide.overlayRestrictedGuidanceFor(oemFamily) }
     var personaDraft by remember(activePet?.id, petState.customizations[activePet?.id]) { mutableStateOf(petState.effectivePersonaPrompt(activePet)) }; val voiceBinding = petState.effectiveVoiceBinding(activePet)
+    val model3dPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val target = activePet ?: return@rememberLauncherForActivityResult
+        if (uri != null) {
+            PetRepository.importCustom3dAvatar(context, target.id, uri) { res ->
+                res.onSuccess { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                    .onFailure { err -> Toast.makeText(context, err.message ?: "导入 3D 模型失败", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
     OmniSheet(onDismiss = onDismiss, title = tr(R.string.pet_settings_title)) {
         Column(Modifier.fillMaxWidth().heightIn(max = 580.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SettingRow(title = tr(R.string.pet_enable_in_app), detail = tr(R.string.pet_enable_in_app_desc),
@@ -305,6 +314,28 @@ import kotlin.math.roundToInt
                         }
                     }
                 }
+                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                val custom3d = petState.customizationFor(activePet.id).model3dPath
+                SettingRow(
+                    title = "3D 形象（.vrm / .glb）",
+                    detail = when {
+                        !custom3d.isNullOrBlank() -> "已绑定自定义 3D 模型（支持 360° 交互与语音口型同步）"
+                        activePet.id == PetSettings.DEFAULT_PET_ID -> "已内置 Bako 酱 3D 形象，可导入自定义 .vrm / .glb 替换"
+                        else -> "导入标准 .vrm 或 .glb 模型以开启 3D 互动舞台"
+                    },
+                    trailing = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (!custom3d.isNullOrBlank()) {
+                                TextButton(onClick = {
+                                    val prev = petState.customizationFor(activePet.id)
+                                    PetRepository.updateCustomization(context, activePet.id, prev.copy(model3dPath = null))
+                                    Toast.makeText(context, "已恢复默认 3D 形象", Toast.LENGTH_SHORT).show()
+                                }) { Text("恢复", color = OmniColors.Muted) }
+                            }
+                            TextButton(onClick = { model3dPicker.launch(arrayOf("*/*")) }) { Text("导入") }
+                        }
+                    }
+                )
             }
             Spacer(Modifier.height(6.dp))
         }

@@ -58,20 +58,30 @@ data class PetPack(
     }
 }
 
-data class PetCustomization(val personaPromptOverride: String? = null, val voiceIdOverride: String? = null, val emotionOverride: String? = null, val voiceProfileId: String? = null) {
+data class PetCustomization(
+    val personaPromptOverride: String? = null,
+    val voiceIdOverride: String? = null,
+    val emotionOverride: String? = null,
+    val voiceProfileId: String? = null,
+    val model3dPath: String? = null
+) {
     fun toJson(): JSONObject = JSONObject().apply {
         if (personaPromptOverride != null) put("personaPromptOverride", personaPromptOverride)
         if (voiceIdOverride != null) put("voiceIdOverride", voiceIdOverride)
         if (emotionOverride != null) put("emotionOverride", emotionOverride)
         if (voiceProfileId != null) put("voiceProfileId", voiceProfileId)
+        if (model3dPath != null) put("model3dPath", model3dPath)
     }
     companion object {
         fun fromJson(o: JSONObject?): PetCustomization {
             if (o == null) return PetCustomization()
-            return PetCustomization(personaPromptOverride = if (o.has("personaPromptOverride") && !o.isNull("personaPromptOverride")) o.optString("personaPromptOverride") else null,
+            return PetCustomization(
+                personaPromptOverride = if (o.has("personaPromptOverride") && !o.isNull("personaPromptOverride")) o.optString("personaPromptOverride") else null,
                 voiceIdOverride = if (o.has("voiceIdOverride") && !o.isNull("voiceIdOverride")) o.optString("voiceIdOverride") else null,
                 emotionOverride = if (o.has("emotionOverride") && !o.isNull("emotionOverride")) o.optString("emotionOverride") else null,
-                voiceProfileId = if (o.has("voiceProfileId") && !o.isNull("voiceProfileId")) o.optString("voiceProfileId") else null)
+                voiceProfileId = if (o.has("voiceProfileId") && !o.isNull("voiceProfileId")) o.optString("voiceProfileId") else null,
+                model3dPath = if (o.has("model3dPath") && !o.isNull("model3dPath")) o.optString("model3dPath") else null
+            )
         }
     }
 }
@@ -79,11 +89,11 @@ data class PetCustomization(val personaPromptOverride: String? = null, val voice
 data class PetVoiceBinding(val voiceId: String, val emotion: String, val voiceProfileId: String)
 
 data class PetSettings(val enabledInApp: Boolean = true, val activePetId: String = DEFAULT_PET_ID, val scale: Float = 1.0f, val horizontalBias: Float = 0.84f, val quietMode: Boolean = false,
-    val personaPromptEnabled: Boolean = true, val snoozeUntilMs: Long = 0L, val autoSpeakInRoom: Boolean = false) {
+    val personaPromptEnabled: Boolean = true, val snoozeUntilMs: Long = 0L, val autoSpeakInRoom: Boolean = false, val prefer3dStage: Boolean = false) {
     fun isSnoozed(nowMs: Long = System.currentTimeMillis()): Boolean = snoozeUntilMs > nowMs
     fun toJson(): JSONObject = JSONObject().apply {
         put("enabledInApp", enabledInApp); put("activePetId", activePetId); put("scale", scale.toDouble()); put("horizontalBias", horizontalBias.toDouble()); put("quietMode", quietMode)
-        put("personaPromptEnabled", personaPromptEnabled); put("snoozeUntilMs", snoozeUntilMs); put("autoSpeakInRoom", autoSpeakInRoom)
+        put("personaPromptEnabled", personaPromptEnabled); put("snoozeUntilMs", snoozeUntilMs); put("autoSpeakInRoom", autoSpeakInRoom); put("prefer3dStage", prefer3dStage)
     }
     companion object {
         const val DEFAULT_PET_ID = "bako-chan"
@@ -95,7 +105,7 @@ data class PetSettings(val enabledInApp: Boolean = true, val activePetId: String
             return PetSettings(enabledInApp = o.optBoolean("enabledInApp", true), activePetId = o.optString("activePetId", DEFAULT_PET_ID).ifBlank { DEFAULT_PET_ID },
                 scale = o.optDouble("scale", 1.0).toFloat().coerceIn(MIN_SCALE, MAX_SCALE), horizontalBias = o.optDouble("horizontalBias", 0.84).toFloat().coerceIn(0.02f, 0.98f),
                 quietMode = o.optBoolean("quietMode", false), personaPromptEnabled = o.optBoolean("personaPromptEnabled", true), snoozeUntilMs = o.optLong("snoozeUntilMs", 0L),
-                autoSpeakInRoom = o.optBoolean("autoSpeakInRoom", false))
+                autoSpeakInRoom = o.optBoolean("autoSpeakInRoom", false), prefer3dStage = o.optBoolean("prefer3dStage", false))
         }
     }
 }

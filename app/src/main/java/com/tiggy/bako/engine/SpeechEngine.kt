@@ -57,6 +57,8 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
     val activeClip: StateFlow<SpeechClip?> = _activeClip.asStateFlow()
     private val _playbackError = MutableStateFlow<String?>(null)
     val playbackError: StateFlow<String?> = _playbackError.asStateFlow()
+    private val _liveSpeechAmplitude = MutableStateFlow(0f)
+    val liveSpeechAmplitude: StateFlow<Float> = _liveSpeechAmplitude.asStateFlow()
     private val speechDir = File(context.filesDir, "omni_speech").apply { mkdirs() }
     private val refDir = File(context.filesDir, "omni_speech_refs").apply { mkdirs() }
     fun createRecordedRefFile(): File { refDir.mkdirs(); return File(refDir, "rec_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.wav") }
@@ -164,6 +166,7 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
         releaseLiveTrack()
     }
     private fun releaseLiveTrack() {
+        _liveSpeechAmplitude.value = 0f
         val track = liveAudioTrack ?: return
         liveAudioTrack = null
         runCatching { track.pause() }
@@ -272,7 +275,14 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
                         }
                         var off = 0
                         while (off < pcm16.size && !cancelRequested) {
-                            val n = minOf(4096, pcm16.size - off)
+                            val n = minOf(2048, pcm16.size - off)
+                            var sumSq = 0.0
+                            for (i in off until (off + n)) {
+                                val s = pcm16[i] / 32768.0
+                                sumSq += s * s
+                            }
+                            val rms = kotlin.math.sqrt(sumSq / n.coerceAtLeast(1)).toFloat()
+                            _liveSpeechAmplitude.value = (rms * 4.5f).coerceIn(0f, 1f)
                             val written = runCatching { track.write(pcm16, off, n, AudioTrack.WRITE_BLOCKING) }.getOrDefault(-1)
                             if (written <= 0) break
                             off += written
