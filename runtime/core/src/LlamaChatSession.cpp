@@ -43,7 +43,7 @@ static_assert(IsHexagonNativeTypeCode(GGML_TYPE_F32) && IsHexagonNativeTypeCode(
     IsHexagonNativeTypeCode(GGML_TYPE_Q4_1) && IsHexagonNativeTypeCode(GGML_TYPE_Q5_0) && IsHexagonNativeTypeCode(GGML_TYPE_Q5_1) && IsHexagonNativeTypeCode(GGML_TYPE_Q8_0) &&
     IsHexagonNativeTypeCode(GGML_TYPE_Q2_K) && IsHexagonNativeTypeCode(GGML_TYPE_Q3_K) && IsHexagonNativeTypeCode(GGML_TYPE_Q4_K) && IsHexagonNativeTypeCode(GGML_TYPE_Q5_K) &&
     IsHexagonNativeTypeCode(GGML_TYPE_Q6_K) && IsHexagonNativeTypeCode(GGML_TYPE_IQ2_XXS) && IsHexagonNativeTypeCode(GGML_TYPE_IQ4_NL) && IsHexagonNativeTypeCode(GGML_TYPE_MXFP4) &&
-    IsHexagonNativeTypeCode(GGML_TYPE_NVFP4) && IsHexagonNativeTypeCode(GGML_TYPE_Q1_0) && IsHexagonNativeTypeCode(GGML_TYPE_Q2_0) && !IsHexagonNativeTypeCode(GGML_TYPE_IQ2_XS) &&
+    IsHexagonNativeTypeCode(GGML_TYPE_NVFP4) && IsHexagonNativeTypeCode(GGML_TYPE_Q1_0) && IsHexagonNativeTypeCode(GGML_TYPE_Q2_0) && IsHexagonNativeTypeCode(GGML_TYPE_PUP_T2) && !IsHexagonNativeTypeCode(GGML_TYPE_IQ2_XS) &&
     !IsHexagonNativeTypeCode(GGML_TYPE_IQ2_S) && !IsHexagonNativeTypeCode(GGML_TYPE_IQ3_XXS) && !IsHexagonNativeTypeCode(GGML_TYPE_IQ1_S) && !IsHexagonNativeTypeCode(GGML_TYPE_IQ4_XS),
     "IsHexagonNativeTypeCode must stay in exact bijection with ggml_type / ggml-hexagon");
 constexpr char kLogTag[] = "OmniLlamaChat";
@@ -834,16 +834,26 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
                 selectedDevs.push_back(openClDev); tensorSplits.assign(llama_max_devices(), 0.0f);
                 for (size_t i = 0; i < hexPlan.neededSessions; ++i) tensorSplits[i] = hexPlan.htpSplitWeight;
                 tensorSplits[hexPlan.neededSessions] = hexPlan.openClSplitWeight; modelParams.tensor_split = tensorSplits.data(); modelParams.split_mode = LLAMA_SPLIT_MODE_LAYER;
+            } else if (hexPlan.offloadOutputToCpu && hexPlan.neededSessions > 1) {
+                tensorSplits.assign(llama_max_devices(), 0.0f);
+                FillEvenOutputCpuSplits(preload.blockCount, hexPlan.neededSessions, tensorSplits.data());
+                modelParams.tensor_split = tensorSplits.data(); modelParams.split_mode = LLAMA_SPLIT_MODE_LAYER;
             } else { modelParams.split_mode = (hexPlan.neededSessions > 1) ? LLAMA_SPLIT_MODE_LAYER : LLAMA_SPLIT_MODE_NONE; }
             selectedDevs.push_back(nullptr); modelParams.devices = selectedDevs.data(); modelParams.n_gpu_layers = hexPlan.nGpuLayers; modelParams.no_host = hexPlan.noHost;
+            if (hexPlan.offloadOutputToCpu) {
+                ggml_backend_buffer_type_t cpuBuft = ggml_backend_cpu_buffer_type();
+                buftOverrides = {{"^(output\\.(weight|bias)|output_norm\\.(weight|bias)|output_hc_.*|output_res_score\\.weight)$", cpuBuft}, {nullptr, nullptr}};
+                modelParams.tensor_buft_overrides = buftOverrides.data();
+            }
             offloadActive = true; visionDev = openClDev ? openClDev : htpDevs.front();
             const std::string layerTag = (hexPlan.nGpuLayers > 0 && preload.blockCount > 0)
-                ? (" · " + std::to_string(hexPlan.nGpuLayers) + "/" + std::to_string(preload.blockCount) + "层") : "";
+                ? (" · " + std::to_string(hexPlan.nGpuLayers) + "/" + std::to_string(preload.blockCount) + "层")
+                : (hexPlan.offloadOutputToCpu ? " · output→CPU" : "");
             backendLabel = openClDev
                 ? ("三端协同 · HTP×" + std::to_string(hexPlan.neededSessions) + (hexPlan.spillDenseToOpenCl ? " + OpenCL" : " + OpenCL(视觉)") + " + CPU" + layerTag)
                 : ("Hexagon HTP · " + DeviceDisplayLabel(htpDevs.front(), "Hexagon") + (hexPlan.neededSessions > 1 ? (" (" + std::to_string(hexPlan.neededSessions) + "×会话)") : "") + layerTag);
-            BAKO_LOGI(kLogTag, "Hexagon plan: sessions=%zu ngl=%d batch=%d/%d hexBytes=%.2f GiB trunk=%.2f GiB pleLazy=%d",
-                hexPlan.neededSessions, hexPlan.nGpuLayers, hexPlan.nBatch, hexPlan.nUbatch, static_cast<double>(preload.hexagonSupportedBytes) / kGiB,
+            BAKO_LOGI(kLogTag, "Hexagon plan: sessions=%zu ngl=%d outCpu=%d batch=%d/%d hexBytes=%.2f GiB trunk=%.2f GiB pleLazy=%d",
+                hexPlan.neededSessions, hexPlan.nGpuLayers, hexPlan.offloadOutputToCpu ? 1 : 0, hexPlan.nBatch, hexPlan.nUbatch, static_cast<double>(preload.hexagonSupportedBytes) / kGiB,
                 static_cast<double>(preload.activeTrunkBytes) / kGiB, preload.hasLazyPleShard ? 1 : 0);
         };
         auto applyMetalDevice = [&](ggml_backend_dev_t mtlDev) {
@@ -1273,11 +1283,7 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
     bool stoppedByCb = false, hitEog = false, inInklingThink = false;
     const bool isInkling = impl_->IsInklingModel();
     const bool isMuseGlimmer = !isInkling && impl_->IsMuseGlimmerModel();
-    enum class MuseChannel { Header, Self, Commentary, User };
-    MuseChannel museChannel = (ClampReasoningEffort(request.reasoningEffort) == ReasoningEffortLevel::Off) ? MuseChannel::User : MuseChannel::Header;
-    std::string museHeaderBuf;
-    int museEmptyEoms = 0;
-    bool museSawBody = false;
+    MuseGlimmerStreamParser museParser(ClampReasoningEffort(request.reasoningEffort));
     bool inStandardThink = promptOpenedThink && !isInkling && !isMuseGlimmer;
     int thinkTokens = 0;
     const int effectiveMaxOut = std::min(request.maxNewTokens, std::max(1, impl_->contextTokens - static_cast<int>(currentPos)));
@@ -1286,17 +1292,6 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
     const int64_t decodeStart = NowUs();
     std::string decodeError;
     static constexpr const char* kStops[] = { "<|im_end|>", "<|eot_id|>", "<|eot|>", "<end_of_turn>", "<|endoftext|>", "<|end|>", "</s>", "<|content_model_end_sampling|>" };
-    auto matchMuseRecipient = [](const std::string& hdr, const char* target) -> bool {
-        const size_t tLen = std::strlen(target);
-        size_t pos = 0;
-        while ((pos = hdr.find(target, pos)) != std::string::npos) {
-            const size_t end = pos + tLen;
-            const bool endOk = (end == hdr.size()) || hdr[end] == ' ' || hdr[end] == '\n' || hdr[end] == '\r' || hdr[end] == '\t';
-            if (endOk) return true;
-            pos += tLen;
-        }
-        return false;
-    };
     auto isStopToken = [&](llama_token tok, std::string& specialOut) -> bool {
         if (isMuseGlimmer) {
             specialOut = impl_->TokenToPiece(tok, true);
@@ -1312,9 +1307,9 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
     auto emitToken = [&](llama_token tok) -> bool {
         std::string sp;
         if (isStopToken(tok, sp)) {
-            if (isMuseGlimmer && museChannel == MuseChannel::Self && inStandardThink) {
-                inStandardThink = false;
-                emitter.Feed("\n</think>\n\n", 11);
+            if (isMuseGlimmer) {
+                const std::string closeOut = museParser.OnStop(inStandardThink);
+                if (!closeOut.empty()) emitter.Feed(closeOut.data(), closeOut.size());
             }
             hitEog = true;
             return false;
@@ -1325,46 +1320,8 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             else if (sp == "<|end_message|>") { if (inInklingThink) { inInklingThink = false; piece = "\n</think>\n\n"; } }
             else if (sp != "<|message_model|>" && sp != "<|content_text|>") piece = impl_->TokenToPiece(tok, false);
         } else if (isMuseGlimmer) {
-            if (sp == "<|start|>") {
-                if (museChannel == MuseChannel::Self && inStandardThink) { inStandardThink = false; piece = "\n</think>\n\n"; }
-                museChannel = MuseChannel::Header;
-                museHeaderBuf.clear();
-                museSawBody = false;
-            } else if (sp == "<|eom|>") {
-                if (!museSawBody && ++museEmptyEoms >= 8) { hitEog = true; return false; }
-                if (museSawBody) museEmptyEoms = 0;
-                if (museChannel == MuseChannel::Self && inStandardThink) { inStandardThink = false; piece = "\n</think>\n\n"; }
-                else if (museChannel == MuseChannel::Commentary && museSawBody) { piece = "\n\n"; }
-                museChannel = MuseChannel::Header;
-                museHeaderBuf.clear();
-                museSawBody = false;
-            } else if (sp == "<|message|>") {
-                if (museChannel == MuseChannel::Header) {
-                    if (matchMuseRecipient(museHeaderBuf, "to=self")) { museChannel = MuseChannel::Self; inStandardThink = true; piece = "<think>\n"; }
-                    else if (matchMuseRecipient(museHeaderBuf, "to=commentary")) { museChannel = MuseChannel::Commentary; inStandardThink = false; }
-                    else { museChannel = MuseChannel::User; inStandardThink = false; }
-                    museHeaderBuf.clear();
-                    museSawBody = false;
-                } else {
-                    const std::string txt = impl_->TokenToPiece(tok, false);
-                    if (!txt.empty()) { museSawBody = true; museEmptyEoms = 0; }
-                    if (museChannel == MuseChannel::Self) ++thinkTokens;
-                    piece = txt;
-                }
-            } else if (museChannel == MuseChannel::Header) {
-                museHeaderBuf += impl_->TokenToPiece(tok, false);
-                if (museHeaderBuf.size() > 64) {
-                    // Fallback if a degenerate generation skips <|message|>.
-                    museChannel = MuseChannel::User;
-                    piece.swap(museHeaderBuf);
-                    museSawBody = true;
-                }
-            } else {
-                const std::string txt = impl_->TokenToPiece(tok, false);
-                if (!txt.empty()) { museSawBody = true; museEmptyEoms = 0; }
-                if (museChannel == MuseChannel::Self) ++thinkTokens;
-                piece = txt;
-            }
+            piece = museParser.HandleToken(sp, [&]() { return impl_->TokenToPiece(tok, false); }, inStandardThink, thinkTokens, hitEog);
+            if (hitEog) return false;
         } else {
             if (sp == "<think>") { inStandardThink = true; piece = sp; } else if (sp == "</think>") { inStandardThink = false; piece = sp; } else {
                 if (inStandardThink) ++thinkTokens;
@@ -1391,7 +1348,7 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             return true;
         }
         inStandardThink = false;
-        if (isMuseGlimmer) { museChannel = MuseChannel::User; museHeaderBuf.clear(); museSawBody = false; }
+        if (isMuseGlimmer) { museParser.OnForceCloseThink(); }
         if (!emitter.Feed(kCloseThink, sizeof(kCloseThink) - 1)) {
             stoppedByCb = true;
             impl_->cancelled.store(true);

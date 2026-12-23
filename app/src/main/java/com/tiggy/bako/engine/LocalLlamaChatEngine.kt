@@ -98,20 +98,7 @@ class LocalLlamaChatEngine : AutoCloseable {
         fun configureHexagonSkels(context: android.content.Context, powerMode: String = "balanced") {
             if (!com.tiggy.bako.BuildConfig.ENABLE_HEXAGON_NPU) return
             runCatching {
-                val assetManager = context.assets; val skelFiles = assetManager.list("hexagon").orEmpty().filter { it.startsWith("libggml-htp-") && it.endsWith(".so") }
-                if (skelFiles.isEmpty()) return
-                val outDir = File(context.filesDir, "hexagon-skels").apply { mkdirs() }
-                for (name in skelFiles) {
-                    val dest = File(outDir, name)
-                    assetManager.open("hexagon/$name").use { input ->
-                        val bytes = input.readBytes()
-                        if (!dest.isFile || dest.length() != bytes.size.toLong()) {
-                            val tmp = File(outDir, "$name.tmp"); tmp.writeBytes(bytes)
-                            if (dest.exists()) dest.delete()
-                            tmp.renameTo(dest)
-                        }
-                    }
-                }
+                val outDir = HexagonSkelInstaller.ensureInstalled(context) ?: return
                 nativeConfigureHexagon(outDir.absolutePath, powerMode)
             }
         }

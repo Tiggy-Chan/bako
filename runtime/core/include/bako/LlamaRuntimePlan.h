@@ -22,7 +22,9 @@ constexpr size_t kMaxHexagonSessions = 4;
 constexpr uint64_t kHexagonSessionVmemSafeBytes = 3000ULL * kMiB;
 constexpr uint64_t kHexagonOverheadBytes = 200ULL * kMiB;       // KV + RS + MTP + fragmentation
 constexpr uint64_t kHexagonComputeUbatch128Bytes = 1080ULL * kMiB;
-constexpr uint64_t kHexagonComputeUbatch64Bytes = 180ULL * kMiB;
+// Empirically calibrated on Snapdragon 8 Gen 3 (HTP v75, offload_kqv=false, ubatch=64):
+// Qwen4/Pack-of-Pups=19.63 MiB, official Qwen4 HTP3=65.19 MiB, Muse Glimmer HTP3=50.95 MiB.
+constexpr uint64_t kHexagonComputeUbatch64Bytes = 80ULL * kMiB;
 // Exact ggml block-size KV cache footprint estimator (FP16=2 B, Q8_0=34/32 B, Q4_0=18/32 B per element).
 // CE-19: kMaxSafe leaves room for `+ 31ULL` so `(elems * 34ULL + 31ULL)` NEVER wraps to 0ULL.
 constexpr uint64_t EstimateKvCacheBytes(int32_t kvLayers, int32_t nHeadKv, int32_t headDimK, int32_t headDimV, int32_t ctxLen, int kvQuantMode) {
@@ -151,6 +153,7 @@ constexpr bool IsHexagonNativeTypeCode(int ggmlTypeCode) {
         case 40: // NVFP4
         case 41: // Q1_0
         case 42: // Q2_0
+        case 44: // PUP_T2 (Pack-of-Pups lossless ternary + 2-bit step)
             return true;
         default:
             return false;
@@ -178,12 +181,28 @@ struct HexagonOffloadPlan {
     int32_t mtpUbatch = 32;
     bool noHost = true;
     bool spillDenseToOpenCl = false;
+    bool offloadOutputToCpu = false;
     float htpSplitWeight = 2.4f;
     float openClSplitWeight = 0.0f;
 };
 // Conservative upper bound on the heaviest HTP session when offloading all `blockCount` layers + output.
 constexpr uint64_t CeilDivU64(uint64_t num, uint64_t den) {
     return (den == 0ULL) ? 0ULL : (num / den + ((num % den) != 0ULL ? 1ULL : 0ULL));
+}
+// Generates llama-model.cpp tensor_split weights that balance all `blockCount` repeating layers
+// evenly across `sessions` HTP devices while keeping the CPU-overridden output slot on the tail session.
+inline void FillEvenOutputCpuSplits(int32_t blockCount, size_t sessions, float* outSplits) {
+    if (!outSplits || sessions == 0 || blockCount <= 0) return;
+    const int32_t base = blockCount / static_cast<int32_t>(sessions);
+    const int32_t rem  = blockCount % static_cast<int32_t>(sessions);
+    for (size_t i = 0; i < sessions; ++i) {
+        const int32_t rep = base + (static_cast<int32_t>(i) < rem ? 1 : 0);
+        if (i + 1 == sessions) {
+            outSplits[i] = static_cast<float>(rep) + 1.0f;
+        } else {
+            outSplits[i] = rep > 0 ? (static_cast<float>(rep) - 0.001f) : 0.0f;
+        }
+    }
 }
 constexpr uint64_t EstimateWorstFullOffloadSessionBytes(uint64_t hexBytes, uint64_t outputWeightBytes, int32_t blockCount, size_t sessions) {
     const uint64_t s = static_cast<uint64_t>(sessions > 0 ? sessions : 1);
@@ -251,6 +270,13 @@ inline HexagonOffloadPlan PlanHexagonOffload(const HexagonPlanInput& in) {
             plan.spillDenseToOpenCl = true; plan.nGpuLayers = -1; plan.htpSplitWeight = static_cast<float>(maxWeightPerSess) / static_cast<float>(kGiB);
             const uint64_t overflowBytes = (hexBytes > totalSafeWeightBytes) ? (hexBytes - totalSafeWeightBytes) : kGiB;
             plan.openClSplitWeight = std::max(1.0f, static_cast<float>(overflowBytes) / static_cast<float>(kGiB)); return plan;
+        }
+        // Prefer keeping output.weight on CPU so all repeating transformer layers remain on HTP
+        // rather than spilling blk.0 back to CPU (e.g. Pack-of-Pups on 4xHTP v75).
+        if (in.blockCount > 0 && outBytes > 0ULL && outBytes <= maxWeightPerSess &&
+            repBytes >= static_cast<uint64_t>(in.blockCount) * kMiB &&
+            EstimateWorstFullOffloadSessionBytes(repBytes, 0ULL, in.blockCount, sessions) <= maxWeightPerSess) {
+            plan.nGpuLayers = -1; plan.offloadOutputToCpu = true; return plan;
         }
         if (in.blockCount > 0) {
             if (outBytes > maxWeightPerSess) {
@@ -623,6 +649,108 @@ inline std::pair<std::string, bool> FormatMuseGlimmerPrompt(
     else out << "<|start|>assistant to=user<|message|>";
     return {out.str(), false};
 }
+struct MuseGlimmerStreamParser {
+    enum class Channel { Header, Self, Commentary, User };
+    Channel channel = Channel::Header;
+    std::string headerBuf;
+    int emptyEoms = 0;
+    bool sawBody = false;
+
+    explicit MuseGlimmerStreamParser(ReasoningEffortLevel effort = ReasoningEffortLevel::High)
+        : channel(effort == ReasoningEffortLevel::Off ? Channel::User : Channel::Header) {}
+
+    static bool MatchRecipient(const std::string& hdr, const char* target) {
+        const size_t tLen = std::strlen(target);
+        size_t pos = 0;
+        while ((pos = hdr.find(target, pos)) != std::string::npos) {
+            const size_t end = pos + tLen;
+            const bool endOk = (end == hdr.size()) || hdr[end] == ' ' || hdr[end] == '\n' ||
+                               hdr[end] == '\r' || hdr[end] == '\t';
+            if (endOk) return true;
+            pos += tLen;
+        }
+        return false;
+    }
+
+    std::string OnStop(bool& inStandardThink) {
+        if (channel == Channel::Self && inStandardThink) {
+            inStandardThink = false;
+            return "\n</think>\n\n";
+        }
+        return {};
+    }
+
+    void OnForceCloseThink() {
+        channel = Channel::User;
+        headerBuf.clear();
+        sawBody = false;
+    }
+
+    template <typename TextFn>
+    std::string HandleToken(const std::string& special, TextFn&& getText, bool& inStandardThink,
+                            int& thinkTokens, bool& hitEog) {
+        std::string piece;
+        if (special == "<|start|>") {
+            if (channel == Channel::Self && inStandardThink) {
+                inStandardThink = false;
+                piece = "\n</think>\n\n";
+            }
+            channel = Channel::Header;
+            headerBuf.clear();
+            sawBody = false;
+        } else if (special == "<|eom|>") {
+            if (!sawBody && ++emptyEoms >= 8) {
+                hitEog = true;
+                return {};
+            }
+            if (sawBody) emptyEoms = 0;
+            if (channel == Channel::Self && inStandardThink) {
+                inStandardThink = false;
+                piece = "\n</think>\n\n";
+            } else if (channel == Channel::Commentary && sawBody) {
+                piece = "\n\n";
+            }
+            channel = Channel::Header;
+            headerBuf.clear();
+            sawBody = false;
+        } else if (special == "<|message|>") {
+            if (channel == Channel::Header) {
+                if (MatchRecipient(headerBuf, "to=self")) {
+                    channel = Channel::Self;
+                    inStandardThink = true;
+                    piece = "<think>\n";
+                } else if (MatchRecipient(headerBuf, "to=commentary")) {
+                    channel = Channel::Commentary;
+                    inStandardThink = false;
+                } else {
+                    channel = Channel::User;
+                    inStandardThink = false;
+                }
+                headerBuf.clear();
+                sawBody = false;
+            } else {
+                const std::string txt = getText();
+                if (!txt.empty()) { sawBody = true; emptyEoms = 0; }
+                if (channel == Channel::Self) ++thinkTokens;
+                piece = txt;
+            }
+        } else if (channel == Channel::Header) {
+            headerBuf += getText();
+            if (headerBuf.size() > 64) {
+                // Fallback if a degenerate generation skips <|message|>.
+                channel = Channel::User;
+                piece.swap(headerBuf);
+                sawBody = true;
+            }
+        } else {
+            const std::string txt = getText();
+            if (!txt.empty()) { sawBody = true; emptyEoms = 0; }
+            if (channel == Channel::Self) ++thinkTokens;
+            piece = txt;
+        }
+        return piece;
+    }
+};
 inline std::pair<std::string, bool> FormatQwen4Prompt(
     const std::vector<std::pair<std::string, std::string>>& messages,
     ReasoningEffortLevel effort) {

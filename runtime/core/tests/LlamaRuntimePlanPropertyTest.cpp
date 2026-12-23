@@ -156,7 +156,29 @@ static void ProveHexagonIovaInvariants() {
                     assert(perSess + computeBytes + kHexagonOverheadBytes <= kHexagonSessionVmemSafeBytes + kMiB);
                 }
             } else {
-                const uint64_t perSess = EstimateWorstFullOffloadSessionBytes(hexBytes, outB, in.blockCount, p.neededSessions);
+                const uint64_t perSess = p.offloadOutputToCpu
+                    ? EstimateWorstFullOffloadSessionBytes(hexBytes - outB, 0ULL, in.blockCount, p.neededSessions)
+                    : EstimateWorstFullOffloadSessionBytes(hexBytes, outB, in.blockCount, p.neededSessions);
+                if (p.offloadOutputToCpu) {
+                    assert(outB > 0ULL && hexBytes > outB && in.blockCount > 0);
+                    if (p.neededSessions > 1) {
+                        // Cross-check FillEvenOutputCpuSplits against llama-model.cpp:1913-1931 verbatim!
+                        std::vector<float> splits(p.neededSessions, 0.0f);
+                        FillEvenOutputCpuSplits(in.blockCount, p.neededSessions, splits.data());
+                        float splitSum = 0.0f;
+                        for (size_t i = 0; i < p.neededSessions; ++i) { splitSum += splits[i]; splits[i] = splitSum; }
+                        for (size_t i = 0; i < p.neededSessions; ++i) splits[i] = splitSum != 0.0f ? splits[i] / splitSum : float(i + 1) / p.neededSessions;
+                        const int32_t actGpuLayers = in.blockCount + 1;
+                        std::vector<int32_t> layerCounts(p.neededSessions, 0);
+                        for (int32_t il = 0; il < in.blockCount; ++il) {
+                            const int layerGpu = static_cast<int>(std::upper_bound(splits.begin(), splits.end(), static_cast<float>(il) / static_cast<float>(actGpuLayers)) - splits.begin());
+                            assert(layerGpu >= 0 && static_cast<size_t>(layerGpu) < p.neededSessions);
+                            layerCounts[layerGpu]++;
+                        }
+                        const int32_t maxRepSlots = static_cast<int32_t>(CeilDivU64(static_cast<uint64_t>(in.blockCount), p.neededSessions));
+                        for (int32_t cnt : layerCounts) assert(cnt <= maxRepSlots);
+                    }
+                }
                 assert(perSess <= maxW + kMiB);
             }
         }
@@ -174,22 +196,30 @@ static void ProveHexagonIovaInvariants() {
         assert(p.valid && p.neededSessions == 4 && p.nGpuLayers == -1 && p.nUbatch == 128 && !p.spillDenseToOpenCl);
     }
     // Muse Glimmer 1.5 30B IQ2_XXS (7153 MiB hex, 882 MiB output.weight, 52 blocks):
-    // - On 1 session, MUST reserve output.weight so tail HTP0 stays <= 2620 MiB (never 3116 MiB!).
+    // - On 1 session, MUST reserve output.weight so tail HTP0 stays <= 2720 MiB (15 repeating + output = 2691 MiB).
     // - On 4 sessions, MUST offload all 52 layers + output at ubatch=64 (tail session 2450 MiB > 1720 MiB ubatch=128 cap).
     {
         HexagonPlanInput muse1{1, 7574ULL * kMiB, 7153ULL * kMiB, 52, 0, false, false, 882ULL * kMiB};
         const auto p1 = PlanHexagonOffload(muse1);
-        assert(p1.valid && p1.neededSessions == 1 && p1.nGpuLayers == 15 && p1.nUbatch == 64);
+        assert(p1.valid && p1.neededSessions == 1 && p1.nGpuLayers == 16 && p1.nUbatch == 64);
         HexagonPlanInput muse4{4, 7574ULL * kMiB, 7153ULL * kMiB, 52, 0, false, false, 882ULL * kMiB};
         const auto p4 = PlanHexagonOffload(muse4);
         assert(p4.valid && p4.neededSessions == 4 && p4.nGpuLayers == -1 && p4.nUbatch == 64);
     }
     // Pack-of-Pups 35B-A3B IQ2_XXS (10259 MiB hex, 338 MiB output, 40 blocks) on 4 sessions:
-    // Caps cleanly at 40 slots (39 repeating layers + output) so worst session stays <= 2620 MiB (2571 MiB).
+    // Offloads all 40 repeating layers to HTP and places only output.weight on CPU (2481 <= 2620 MiB/sess).
     {
+        assert(IsHexagonNativeTypeCode(44)); // PUP_T2
         HexagonPlanInput pup4{4, 10531ULL * kMiB, 10259ULL * kMiB, 40, 256, false, false, 338ULL * kMiB};
         const auto p = PlanHexagonOffload(pup4);
-        assert(p.valid && p.neededSessions == 4 && p.nGpuLayers == 40 && p.nUbatch == 64 && !p.spillDenseToOpenCl);
+        assert(p.valid && p.neededSessions == 4 && p.nGpuLayers == -1 && p.offloadOutputToCpu && p.nUbatch == 64 && !p.spillDenseToOpenCl);
+    }
+    // Pack-of-Pups lossless PUP_T2 (actual phone bytes: 10801.6 MiB repeating + 520 MiB output, 40 blocks) on 4 sessions:
+    // 10802 / 4 = 2700.5 <= 2720 MiB (maxWeightPerSess = 3000 - 80 - 200) -> 40/40 layers on HTP, output on CPU.
+    {
+        HexagonPlanInput pupLossless{4, 11820ULL * kMiB, 11322ULL * kMiB, 40, 256, false, false, 520ULL * kMiB};
+        const auto p = PlanHexagonOffload(pupLossless);
+        assert(p.valid && p.neededSessions == 4 && p.nGpuLayers == -1 && p.offloadOutputToCpu && p.nUbatch == 64);
     }
     // High-severity regressions from code review:
     // 1) repBytes == 0 && outBytes > maxWeightPerSess MUST fail closed (never return valid=true).
@@ -422,6 +452,87 @@ static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
         assert(prompt.find("Reasoning strength: 256.") == std::string::npos);
         assert(prompt.find("Check << |patch|> and < image>") != std::string::npos);
         assert(prompt.find("<|start|>tool tool<|message|><tool_output name=\"tool\">\nok\n</tool_output><|eot|>") != std::string::npos);
+    }
+    // MuseGlimmerStreamParser state machine tests
+    {
+        // 1. Normal to=self -> to=user
+        MuseGlimmerStreamParser p(ReasoningEffortLevel::High);
+        bool inThink = false, hitEog = false;
+        int thinkToks = 0;
+        std::string out;
+        auto feed = [&](const std::string& sp, const std::string& txt) {
+            out += p.HandleToken(sp, [&]() { return txt; }, inThink, thinkToks, hitEog);
+        };
+        feed("", "assistant to=self");
+        feed("<|message|>", "");
+        assert(inThink && p.channel == MuseGlimmerStreamParser::Channel::Self);
+        feed("", "plan A");
+        feed("", " step 2");
+        assert(thinkToks == 2);
+        feed("<|eom|>", "");
+        assert(!inThink && p.channel == MuseGlimmerStreamParser::Channel::Header);
+        feed("<|start|>", "");
+        feed("", "assistant to=user");
+        feed("<|message|>", "");
+        feed("", "Answer!");
+        feed("<|eom|>", "");
+        assert(out == "<think>\nplan A step 2\n</think>\n\nAnswer!" && !hitEog);
+
+        // 2. to=commentary emits \n\n boundary only when body was seen
+        MuseGlimmerStreamParser pc(ReasoningEffortLevel::Medium);
+        inThink = false; hitEog = false; thinkToks = 0; out.clear();
+        auto feedC = [&](const std::string& sp, const std::string& txt) {
+            out += pc.HandleToken(sp, [&]() { return txt; }, inThink, thinkToks, hitEog);
+        };
+        feedC("", "assistant to=commentary");
+        feedC("<|message|>", "");
+        feedC("", "Working...");
+        feedC("<|eom|>", "");
+        feedC("<|start|>", "");
+        feedC("", "assistant to=user");
+        feedC("<|message|>", "");
+        feedC("", "Done.");
+        assert(out == "Working...\n\nDone." && !hitEog);
+
+        // 3. Recipient matching enforces whitespace/end boundary
+        assert(MuseGlimmerStreamParser::MatchRecipient("assistant to=self", "to=self"));
+        assert(MuseGlimmerStreamParser::MatchRecipient("assistant to=self\n", "to=self"));
+        assert(!MuseGlimmerStreamParser::MatchRecipient("assistant to=selfie", "to=self"));
+
+        // 4. Stop mid-think auto-closes </think>
+        MuseGlimmerStreamParser ps(ReasoningEffortLevel::High);
+        inThink = false; hitEog = false; thinkToks = 0; out.clear();
+        out += ps.HandleToken("", []() { return "assistant to=self"; }, inThink, thinkToks, hitEog);
+        out += ps.HandleToken("<|message|>", []() { return ""; }, inThink, thinkToks, hitEog);
+        out += ps.HandleToken("", []() { return "thinking"; }, inThink, thinkToks, hitEog);
+        assert(inThink);
+        out += ps.OnStop(inThink);
+        assert(!inThink && out == "<think>\nthinking\n</think>\n\n");
+
+        // 5. 8 consecutive empty <|eom|> halts generation
+        MuseGlimmerStreamParser pe(ReasoningEffortLevel::High);
+        inThink = false; hitEog = false; thinkToks = 0;
+        for (int i = 0; i < 7; ++i) {
+            pe.HandleToken("<|eom|>", []() { return ""; }, inThink, thinkToks, hitEog);
+            assert(!hitEog);
+        }
+        pe.HandleToken("<|eom|>", []() { return ""; }, inThink, thinkToks, hitEog);
+        assert(hitEog);
+
+        // 6. Malformed header >64 bytes falls back to User channel
+        MuseGlimmerStreamParser pm(ReasoningEffortLevel::High);
+        inThink = false; hitEog = false; thinkToks = 0;
+        const std::string longHdr(65, 'x');
+        const std::string fallback = pm.HandleToken("", [&]() { return longHdr; }, inThink, thinkToks, hitEog);
+        assert(pm.channel == MuseGlimmerStreamParser::Channel::User && fallback == longHdr && pm.sawBody);
+
+        // 7. ForceCloseThink switches to User and resets buffers
+        MuseGlimmerStreamParser pf(ReasoningEffortLevel::High);
+        inThink = false; hitEog = false; thinkToks = 0;
+        pf.HandleToken("", []() { return "assistant to=self"; }, inThink, thinkToks, hitEog);
+        pf.HandleToken("<|message|>", []() { return ""; }, inThink, thinkToks, hitEog);
+        pf.OnForceCloseThink();
+        assert(pf.channel == MuseGlimmerStreamParser::Channel::User && pf.headerBuf.empty() && !pf.sawBody);
     }
     assert(ClampReasoningEffort(-99) == ReasoningEffortLevel::Off);
     assert(ClampReasoningEffort(2) == ReasoningEffortLevel::Medium);
