@@ -191,6 +191,8 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
             onMenu = onMenu,
             onTitleClick = onSwitchMode,
             titleDropdownCue = true,
+            hazeState = null,
+            showStatusCapsule = false,
             actions = {
                 if (avatar3dScene != null) {
                     TextButton(

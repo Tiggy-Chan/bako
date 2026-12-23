@@ -23,8 +23,8 @@ import kotlinx.coroutines.launch
 object PerformanceTelemetryHub {
     private const val PREFS_NAME = "bako-perf-dock"
     private const val KEY_ENABLED = "enabled"
-    private const val KEY_POS_X = "pos_x_fraction"
-    private const val KEY_POS_Y = "pos_y_fraction"
+    private const val KEY_POS_X = "pos_x_fraction_v2"
+    private const val KEY_POS_Y = "pos_y_fraction_v2"
     private const val POLL_ACTIVE_MS = 1_000L
     private const val POLL_IDLE_MS = 2_500L
     private const val TOKEN_EMIT_THROTTLE_MS = 150L
@@ -59,8 +59,8 @@ object PerformanceTelemetryHub {
                 val p = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 prefs = p
                 val enabled = p.getBoolean(KEY_ENABLED, true)
-                val posX = p.getFloat(KEY_POS_X, 0.5f).coerceIn(0f, 1f)
-                val posY = p.getFloat(KEY_POS_Y, 0.0f).coerceIn(0f, 1f)
+                val posX = p.getFloat(KEY_POS_X, 1.0f).coerceIn(0f, 1f)
+                val posY = p.getFloat(KEY_POS_Y, 1.0f).coerceIn(0f, 1f)
                 _state.update { it.copy(enabled = enabled, posXFraction = posX, posYFraction = posY) }
             }
         }

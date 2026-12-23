@@ -676,11 +676,11 @@
     <string name="update_already_latest">Masz już najnowszą wersję</string>
     <string name="update_downloading_fmt">Pobieranie… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Przygotowywanie pobierania…</string>
-    <string name="settings_perf_dock_title">Pasek wydajności</string>
-    <string name="settings_perf_dock_detail">RAM, CPU, GPU, NPU, tok/s i temperatura na żywo</string>
-    <string name="perf_dock_title">Wydajność</string>
+    <string name="settings_perf_dock_title">Kapsuła wydajności</string>
+    <string name="settings_perf_dock_detail">Inferencja, pobieranie, odtwarzanie, API i sprzęt na górnym pasku</string>
+    <string name="perf_dock_title">Kapsuła wydajności</string>
     <string name="perf_dock_idle">Bezczynny</string>
-    <string name="perf_dock_hide">Ukryj pasek</string>
+    <string name="perf_dock_hide">Ukryj kapsułę wydajności</string>
     <string name="perf_dock_hidden_hint">Ukryto — włącz ponownie w Ustawieniach</string>
     <string name="perf_dock_collapse">Zwiń</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>
@@ -714,4 +714,12 @@
     <string name="models_download_view_queue">Pokaż kolejkę</string>
     <string name="models_download_remove_queued">Usuń z kolejki</string>
     <string name="models_download_delete_part">Usuń plik częściowy</string>
+    <string name="island_approval_needed">Wymagana zgoda</string>
+    <string name="island_recording">Nagrywanie</string>
+    <string name="island_downloading">Pobieranie</string>
+    <string name="island_playing">Odtwarzanie</string>
+    <string name="island_api_running_fmt">Lokalne API · :%1$d</string>
+    <string name="island_remote_peer">Zdalny węzeł</string>
+    <string name="island_open_models">Modele</string>
+    <string name="island_open_chat">Otwórz</string>
 </resources>

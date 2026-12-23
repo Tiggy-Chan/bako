@@ -1046,11 +1046,11 @@
     <string name="agent_chip_cloud">雲端</string>
     <string name="agent_trace_header_fmt">本機工具呼叫（%1$d 步）</string>
     <string name="agent_manage_providers">前往「設定 → Agent」管理外部模型</string>
-    <string name="settings_perf_dock_title">即時效能浮窗</string>
-    <string name="settings_perf_dock_detail">動態顯示活躍的 RAM、CPU、GPU、NPU、速度與溫度</string>
-    <string name="perf_dock_title">即時效能</string>
+    <string name="settings_perf_dock_title">效能膠囊</string>
+    <string name="settings_perf_dock_detail">在頂欄顯示即時推論、下載、播放、API 與硬體效能</string>
+    <string name="perf_dock_title">效能膠囊</string>
     <string name="perf_dock_idle">待機</string>
-    <string name="perf_dock_hide">隱藏浮窗</string>
+    <string name="perf_dock_hide">隱藏效能膠囊</string>
     <string name="perf_dock_hidden_hint">已隱藏，可在設定中重新開啟</string>
     <string name="perf_dock_collapse">收合</string>
     <string name="perf_dock_ram_app_fmt">Bako 佔用 %1$s</string>
@@ -1084,4 +1084,12 @@
     <string name="models_download_view_queue">檢視佇列</string>
     <string name="models_download_remove_queued">移出佇列</string>
     <string name="models_download_delete_part">清除快取</string>
+    <string name="island_approval_needed">工具待核准</string>
+    <string name="island_recording">錄音中</string>
+    <string name="island_downloading">下載中</string>
+    <string name="island_playing">正在播放</string>
+    <string name="island_api_running_fmt">本機 API · :%1$d</string>
+    <string name="island_remote_peer">遠端算力</string>
+    <string name="island_open_models">模型頁</string>
+    <string name="island_open_chat">去查看</string>
 </resources>

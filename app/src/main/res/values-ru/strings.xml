@@ -676,11 +676,11 @@
     <string name="update_already_latest">Установлена последняя версия</string>
     <string name="update_downloading_fmt">Загрузка… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Подготовка загрузки…</string>
-    <string name="settings_perf_dock_title">Панель производительности</string>
-    <string name="settings_perf_dock_detail">RAM, CPU, GPU, NPU, tok/s и температура в реальном времени</string>
-    <string name="perf_dock_title">Производительность</string>
+    <string name="settings_perf_dock_title">Капсула производительности</string>
+    <string name="settings_perf_dock_detail">Инференс, загрузки, звук, API и телеметрия в верхней панели</string>
+    <string name="perf_dock_title">Капсула производительности</string>
     <string name="perf_dock_idle">Простой</string>
-    <string name="perf_dock_hide">Скрыть панель</string>
+    <string name="perf_dock_hide">Скрыть капсулу</string>
     <string name="perf_dock_hidden_hint">Скрыто — включите снова в Настройках</string>
     <string name="perf_dock_collapse">Свернуть</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>
@@ -714,4 +714,12 @@
     <string name="models_download_view_queue">Очередь</string>
     <string name="models_download_remove_queued">Убрать из очереди</string>
     <string name="models_download_delete_part">Удалить .part</string>
+    <string name="island_approval_needed">Требуется одобрение</string>
+    <string name="island_recording">Запись</string>
+    <string name="island_downloading">Загрузка</string>
+    <string name="island_playing">Воспроизведение</string>
+    <string name="island_api_running_fmt">Локальный API · :%1$d</string>
+    <string name="island_remote_peer">Удалённый узел</string>
+    <string name="island_open_models">Модели</string>
+    <string name="island_open_chat">Открыть</string>
 </resources>

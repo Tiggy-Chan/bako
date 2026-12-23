@@ -676,12 +676,12 @@
     <string name="update_already_latest">Vous avez déjà la dernière version</string>
     <string name="update_downloading_fmt">Téléchargement… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Préparation du téléchargement…</string>
-    <string name="settings_perf_dock_title">Barre de performances</string>
-    <string name="settings_perf_dock_detail">RAM, CPU, GPU, NPU, tok/s et température en direct</string>
-    <string name="perf_dock_title">Performances</string>
+    <string name="settings_perf_dock_title">Capsule performances</string>
+    <string name="settings_perf_dock_detail">Inférence, téléchargements, lecture, API et matériel dans la barre supérieure</string>
+    <string name="perf_dock_title">Capsule performances</string>
     <string name="perf_dock_idle">Inactif</string>
-    <string name="perf_dock_hide">Masquer la barre</string>
-    <string name="perf_dock_hidden_hint">Masquée — réactiver dans Réglages</string>
+    <string name="perf_dock_hide">Masquer la capsule</string>
+    <string name="perf_dock_hidden_hint">Masquée — réactivez-la dans Paramètres</string>
     <string name="perf_dock_collapse">Réduire</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>
     <string name="perf_dock_thermal_nominal">Normal</string>
@@ -714,4 +714,12 @@
     <string name="models_download_view_queue">Voir la file</string>
     <string name="models_download_remove_queued">Retirer de la file</string>
     <string name="models_download_delete_part">Supprimer le fichier partiel</string>
+    <string name="island_approval_needed">Approbation requise</string>
+    <string name="island_recording">Enregistrement</string>
+    <string name="island_downloading">Téléchargement</string>
+    <string name="island_playing">Lecture</string>
+    <string name="island_api_running_fmt">API locale · :%1$d</string>
+    <string name="island_remote_peer">Pair distant</string>
+    <string name="island_open_models">Modèles</string>
+    <string name="island_open_chat">Ouvrir</string>
 </resources>

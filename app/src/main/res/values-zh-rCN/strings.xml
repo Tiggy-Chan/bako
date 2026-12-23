@@ -1140,11 +1140,11 @@
     <string name="room_expand_full">全屏记录</string>
     <string name="room_collapse_drawer">收起看立绘</string>
     <string name="room_input_placeholder">和 %1$s 说点什么…</string>
-    <string name="settings_perf_dock_title">实时性能浮窗</string>
-    <string name="settings_perf_dock_detail">动态显示活跃的 RAM、CPU、GPU、NPU、速度与温度</string>
-    <string name="perf_dock_title">实时性能</string>
+    <string name="settings_perf_dock_title">性能胶囊</string>
+    <string name="settings_perf_dock_detail">在顶栏显示实时推理、下载、播放、API 与硬件性能</string>
+    <string name="perf_dock_title">性能胶囊</string>
     <string name="perf_dock_idle">待机</string>
-    <string name="perf_dock_hide">隐藏浮窗</string>
+    <string name="perf_dock_hide">隐藏性能胶囊</string>
     <string name="perf_dock_hidden_hint">已隐藏，可在设置中重新开启</string>
     <string name="perf_dock_collapse">收起</string>
     <string name="perf_dock_ram_app_fmt">Bako 占用 %1$s</string>
@@ -1178,4 +1178,12 @@
     <string name="models_download_view_queue">查看队列</string>
     <string name="models_download_remove_queued">移出队列</string>
     <string name="models_download_delete_part">清理缓存</string>
+    <string name="island_approval_needed">工具待审批</string>
+    <string name="island_recording">录音中</string>
+    <string name="island_downloading">下载中</string>
+    <string name="island_playing">正在播放</string>
+    <string name="island_api_running_fmt">本机 API · :%1$d</string>
+    <string name="island_remote_peer">远端算力</string>
+    <string name="island_open_models">模型页</string>
+    <string name="island_open_chat">去查看</string>
 </resources>

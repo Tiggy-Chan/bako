@@ -130,25 +130,126 @@ import java.io.File
         BackHandler(enabled = !wide && drawer.isOpen && !spotlight.active) { scope.launch { drawer.close() } }
         BackHandler(enabled = page != AppPage.Workspace && !drawer.isOpen && !spotlight.active) { page = AppPage.Workspace }
         val perfDockState by com.tiggy.bako.telemetry.PerformanceTelemetryHub.state.collectAsStateWithLifecycle()
+        val downloadState by ModelDownloadManager.state.collectAsStateWithLifecycle()
+        val apiStatus by LocalApiServerController.status.collectAsStateWithLifecycle()
         val drawerShowing = !wide && (drawer.currentValue != DrawerValue.Closed || drawer.targetValue != DrawerValue.Closed)
-        val useRootHaze = perfDockState.enabled && !spotlight.active && !drawerShowing && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-        val rootHaze = remember { HazeState() }
-        Box(Modifier.fillMaxSize().then(if (useRootHaze) Modifier.haze(rootHaze) else Modifier)) {
-            if (wide) {
-                Row(Modifier.fillMaxSize()) { sidebar(); VerticalDivider(thickness = 0.5.dp, color = OmniColors.Line); Box(Modifier.weight(1f)) { destination() } }
+        // Only enable full-root Haze while the expanded Dynamic Island hub is visible (+150ms exit hold).
+        var rootHazeHold by remember { mutableStateOf(false) }
+        LaunchedEffect(perfDockState.expanded) {
+            if (perfDockState.expanded) {
+                rootHazeHold = true
             } else {
-                ModalNavigationDrawer(
-                    drawerState = drawer,
-                    gesturesEnabled = !spotlight.active,
-                    scrimColor = LocalOmniPalette.current.scrim,
-                    drawerContent = {
-                        ModalDrawerSheet(modifier = Modifier.width(SidebarWidth), drawerContainerColor = OmniColors.Sidebar,
-                            drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp), windowInsets = androidx.compose.foundation.layout.WindowInsets(0)) { sidebar() }
-                    }
-                ) { destination() }
+                delay(150L)
+                rootHazeHold = false
             }
         }
-        PerformanceDockOverlay(hazeState = if (useRootHaze) rootHaze else null, hidden = spotlight.active || drawerShowing)
+        val useRootHaze = (perfDockState.expanded || rootHazeHold) && !spotlight.active && !drawerShowing && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+        val rootHaze = remember { HazeState() }
+        val activeDownload = downloadState.active
+        val activeDownloadId = activeDownload?.id
+        val isRecording = transcribeState.isRecording || speechState.isRecordingRef
+        val recSeconds = if (transcribeState.isRecording) transcribeState.recordingSec else speechState.refRecordingSec
+        val recAmp = if (transcribeState.isRecording) transcribeState.micAmplitude else speechState.refAmplitude
+        val playingMusic = state.isMusicPlaying && state.nowPlayingTrack != null
+        val playingSpeech = !playingMusic && speechState.isPlaying && speechState.nowPlayingClip != null
+        val islandInput = remember(
+            perfDockState, llmState.pendingApproval, isRecording, transcribeState.isVoiceCallRecording, recSeconds, recAmp,
+            activeDownload, downloadState.queue.size, playingMusic, state.nowPlayingTrack?.title,
+            playingSpeech, speechState.nowPlayingClip?.text, apiStatus.running, apiStatus.port,
+            pendingPairRequests.size, computeState.activeRemotePeer, computeState.activeRemoteOnline,
+            computeState.activeRemoteLatencyMs
+        ) {
+            com.tiggy.bako.telemetry.DynamicIslandInput(
+                telemetry = perfDockState,
+                pendingApprovalTool = llmState.pendingApproval?.toolName,
+                isRecordingVoice = isRecording,
+                isVoiceCallRecording = transcribeState.isVoiceCallRecording,
+                recordingSeconds = recSeconds,
+                recordingAmplitude = recAmp,
+                activeDownloadTitle = activeDownload?.title,
+                downloadFraction = activeDownload?.fraction ?: 0f,
+                downloadDownloadedBytes = activeDownload?.downloadedBytes ?: 0L,
+                downloadTotalBytes = activeDownload?.totalBytes ?: 0L,
+                downloadBytesPerSec = activeDownload?.bytesPerSecond ?: 0L,
+                downloadQueueCount = downloadState.queue.size,
+                playingMediaTitle = when {
+                    playingMusic -> state.nowPlayingTrack?.title
+                    playingSpeech -> speechState.nowPlayingClip?.text?.take(28)
+                    else -> null
+                },
+                playingIsMusic = playingMusic,
+                localApiRunning = apiStatus.running,
+                localApiPort = apiStatus.port,
+                pendingPairCount = pendingPairRequests.size,
+                remotePeerName = computeState.activeRemotePeer?.deviceName,
+                remotePeerOnline = computeState.activeRemoteOnline,
+                remotePeerLatencyMs = computeState.activeRemoteLatencyMs
+            )
+        }
+        val dynamicIslandPillSlot: (@Composable () -> Unit)? = if (perfDockState.enabled && !spotlight.active) {
+            { DynamicIslandTopBarPill(input = islandInput) }
+        } else null
+        CompositionLocalProvider(LocalDynamicIslandPill provides dynamicIslandPillSlot) {
+            Box(Modifier.fillMaxSize().then(if (useRootHaze) Modifier.haze(rootHaze) else Modifier)) {
+                if (wide) {
+                    Row(Modifier.fillMaxSize()) { sidebar(); VerticalDivider(thickness = 0.5.dp, color = OmniColors.Line); Box(Modifier.weight(1f)) { destination() } }
+                } else {
+                    ModalNavigationDrawer(
+                        drawerState = drawer,
+                        gesturesEnabled = !spotlight.active,
+                        scrimColor = LocalOmniPalette.current.scrim,
+                        drawerContent = {
+                            ModalDrawerSheet(modifier = Modifier.width(SidebarWidth),
+                                drawerContainerColor = if (LocalOmniPalette.current.dark) OmniColors.Sidebar.copy(alpha = 0.94f) else OmniColors.Sidebar.copy(alpha = 0.96f),
+                                drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp), windowInsets = androidx.compose.foundation.layout.WindowInsets(0)) { sidebar() }
+                        }
+                    ) { destination() }
+                }
+            }
+        }
+        // Pass rootHaze explicitly ONLY to sibling overlay outside Modifier.haze(rootHaze).
+        BakoDynamicIslandOverlay(
+            input = islandInput,
+            hazeState = if (useRootHaze) rootHaze else null,
+            hidden = spotlight.active || drawerShowing,
+            onStopInference = if (llmState.pendingApproval != null) null else ({
+                val activeMod = perfDockState.workload.modality.lowercase()
+                val activeTask = state.activeTask
+                when {
+                    activeMod == "decision" && decisionState.busy -> decisionViewModel.cancel()
+                    activeMod == "asr" && transcribeState.activeJob != null -> transcribeViewModel.cancelActive()
+                    activeMod == "ocr" && ocrState.activeJob != null -> ocrViewModel.cancelActive()
+                    activeMod == "enhance" && enhanceState.processing -> imageEnhanceViewModel.cancelActive()
+                    activeMod == "video" && activeTask?.domain == TaskDomain.Video -> viewModel.cancelVideoGeneration()
+                    activeMod == "music" && activeTask?.domain == TaskDomain.Music -> viewModel.cancelMusicGeneration()
+                    activeMod == "image" && activeTask?.domain == TaskDomain.Image -> viewModel.cancelJob(activeTask.id)
+                    activeMod == "tts" && speechState.running -> speechViewModel.cancelSynthesis()
+                    llmState.phase == LlmPhase.Loading || llmState.phase == LlmPhase.Generating -> llmViewModel.cancel()
+                    activeTask?.domain == TaskDomain.Video -> viewModel.cancelVideoGeneration()
+                    activeTask?.domain == TaskDomain.Music -> viewModel.cancelMusicGeneration()
+                    activeTask?.domain == TaskDomain.Image -> viewModel.cancelJob(activeTask.id)
+                    decisionState.busy -> decisionViewModel.cancel()
+                    transcribeState.activeJob != null -> transcribeViewModel.cancelActive()
+                    ocrState.activeJob != null -> ocrViewModel.cancelActive()
+                    enhanceState.processing -> imageEnhanceViewModel.cancelActive()
+                    speechState.running -> speechViewModel.cancelSynthesis()
+                }
+            }),
+            onStopRecording = if (transcribeState.isVoiceCallRecording) ({
+                transcribeViewModel.cancelRecording()
+            }) else ({
+                if (transcribeState.isRecording) transcribeViewModel.stopRecordingAndTranscribe()
+                else if (speechState.isRecordingRef) speechViewModel.stopRecordingCloneSample()
+            }),
+            onStopPlayback = {
+                if (state.isMusicPlaying) viewModel.stopMusic()
+                if (speechState.isPlaying) speechViewModel.stopPlayback()
+            },
+            onCancelDownload = { if (activeDownloadId != null) ModelDownloadManager.cancelQueued(activeDownloadId) },
+            onOpenModels = { com.tiggy.bako.telemetry.PerformanceTelemetryHub.setExpanded(false); page = AppPage.Models },
+            onOpenChat = { com.tiggy.bako.telemetry.PerformanceTelemetryHub.setExpanded(false); viewModel.setDomain(AppDomain.Conversation); page = AppPage.Workspace },
+            onOpenComputeSheet = { com.tiggy.bako.telemetry.PerformanceTelemetryHub.setExpanded(false); showComputeSheet = true }
+        )
         if (spotlight.active) {
             SpotlightGuideOverlay(
                 controller = spotlight,
@@ -189,8 +290,8 @@ import java.io.File
     }
     }
     state.alert?.let { message ->
-        AlertDialog(onDismissRequest = viewModel::clearError, title = { Text(tr(R.string.common_action_needed)) }, text = { Text(message) },
-            confirmButton = { TextButton(onClick = viewModel::clearError) { Text(tr(R.string.common_got_it)) } }, containerColor = OmniColors.Raised)
+        OmniGlassDialog(onDismissRequest = viewModel::clearError, title = { Text(tr(R.string.common_action_needed)) }, text = { Text(message) },
+            confirmButton = { LiquidGlassPill(selected = true, onClick = viewModel::clearError) { Text(tr(R.string.common_got_it), color = liquidGlassAccentInk(LocalOmniPalette.current), style = MaterialTheme.typography.labelLarge) } })
     }
     previewImagePath?.let { path -> ImagePreviewDialog(path, viewModel, onDismiss = { previewImagePath = null }) }
     if (showModeSheet) {
@@ -214,23 +315,22 @@ import java.io.File
     }
     // Host Phone A owner-approval dialog for incoming LAN pairing requests
     pendingPairRequests.firstOrNull()?.let { req ->
-        AlertDialog(onDismissRequest = { LocalApiServerController.denyPendingPeer(req.requestId) }, containerColor = OmniColors.Raised, title = { Text(tr(R.string.peer_approve_dialog_title), color = OmniColors.Ink) },
-            text = { Text(tr(R.string.peer_approve_dialog_body, req.clientName, req.remoteIp), color = OmniColors.Muted) },
-            confirmButton = { TextButton(onClick = { LocalApiServerController.approvePendingPeer(req.requestId) }) { Text(tr(R.string.peer_approve_allow), color = OmniColors.Accent) } },
-            dismissButton = { TextButton(onClick = { LocalApiServerController.denyPendingPeer(req.requestId) }) { Text(tr(R.string.peer_approve_deny), color = OmniColors.Danger) } })
+        OmniGlassDialog(onDismissRequest = { LocalApiServerController.denyPendingPeer(req.requestId) }, title = { Text(tr(R.string.peer_approve_dialog_title)) },
+            text = { Text(tr(R.string.peer_approve_dialog_body, req.clientName, req.remoteIp)) },
+            confirmButton = { LiquidGlassPill(selected = true, onClick = { LocalApiServerController.approvePendingPeer(req.requestId) }) { Text(tr(R.string.peer_approve_allow), color = liquidGlassAccentInk(LocalOmniPalette.current), style = MaterialTheme.typography.labelLarge) } },
+            dismissButton = { TextButton(onClick = { LocalApiServerController.denyPendingPeer(req.requestId) }) { Text(tr(R.string.peer_approve_deny), color = liquidGlassDangerInk(LocalOmniPalette.current)) } })
     }
     // Client Phone B confirmation dialog when opened via NFC tap or QR `bako://connect?...`
     computeState.pendingConnectUri?.let { uri ->
-        AlertDialog(
+        OmniGlassDialog(
             onDismissRequest = ComputeTargetManager::dismissPendingConnectUri,
-            containerColor = OmniColors.Raised,
-            title = { Text(tr(R.string.peer_incoming_uri_title), color = OmniColors.Ink) },
-            text = { Text(tr(R.string.peer_incoming_uri_body, uri.deviceName ?: uri.host, uri.host, uri.port), color = OmniColors.Muted) },
+            title = { Text(tr(R.string.peer_incoming_uri_title)) },
+            text = { Text(tr(R.string.peer_incoming_uri_body, uri.deviceName ?: uri.host, uri.host, uri.port)) },
             confirmButton = {
-                TextButton(onClick = {
+                LiquidGlassPill(selected = true, onClick = {
                     ComputeTargetManager.connectAndPair(context, uri); showComputeSheet = true
                 }) {
-                    Text(tr(R.string.peer_connect_action), color = OmniColors.Accent)
+                    Text(tr(R.string.peer_connect_action), color = liquidGlassAccentInk(LocalOmniPalette.current), style = MaterialTheme.typography.labelLarge)
                 }
             },
             dismissButton = { TextButton(onClick = ComputeTargetManager::dismissPendingConnectUri) { Text(tr(R.string.common_cancel), color = OmniColors.Muted) } }
@@ -253,9 +353,8 @@ import java.io.File
 @Composable private fun AppUpdateDialog(state: AppUpdateUiState, onDownloadOrInstall: () -> Unit, onCancelDownload: () -> Unit, onIgnore: () -> Unit, onDismiss: () -> Unit) {
     val latest = state.latest ?: return; val localizedCtx = LocalLocalizedContext.current; val preferZh = remember(localizedCtx) { localizedCtx.resources.configuration.locales[0]?.language?.startsWith("zh") == true }
     val notes = remember(latest, preferZh) { latest.localizedNotes(preferZh) }; val readyFile = state.readyApkPath?.let(::File)?.takeIf { it.isFile }
-    AlertDialog(
+    OmniGlassDialog(
         onDismissRequest = { if (!state.downloading) onDismiss() },
-        containerColor = OmniColors.Raised,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(tr(R.string.update_dialog_title, latest.versionName), color = OmniColors.Ink); UpdateNewBadge() }
         },
@@ -275,8 +374,8 @@ import java.io.File
                         } else { tr(R.string.update_downloading_preparing) }
                         Text(progressText, color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall)
                         if (state.totalBytes > 0L) {
-                            LinearProgressIndicator(progress = { state.progress }, modifier = Modifier.fillMaxWidth(), color = OmniColors.Accent, trackColor = OmniColors.Field)
-                        } else { LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = OmniColors.Accent, trackColor = OmniColors.Field) }
+                            LinearProgressIndicator(progress = { state.progress }, drawStopIndicator = {}, gapSize = 0.dp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp)), color = OmniColors.Accent, trackColor = OmniColors.Field)
+                        } else { LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp)), color = OmniColors.Accent, trackColor = OmniColors.Field) }
                     }
                 }
                 state.error?.let { err -> Text(err, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) }

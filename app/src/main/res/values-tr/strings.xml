@@ -676,12 +676,12 @@
     <string name="update_already_latest">En güncel sürümü kullanıyorsunuz</string>
     <string name="update_downloading_fmt">Güncelleme indiriliyor… %%%1$d (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Güncelleme hazırlanıyor…</string>
-    <string name="settings_perf_dock_title">Performans çubuğu</string>
-    <string name="settings_perf_dock_detail">Canlı RAM, CPU, GPU, NPU, tok/s ve sıcaklık göstergesi</string>
-    <string name="perf_dock_title">Performans</string>
+    <string name="settings_perf_dock_title">Performans kapsülü</string>
+    <string name="settings_perf_dock_detail">Üst çubukta çıkarım, indirme, oynatma, API ve donanım durumunu göster</string>
+    <string name="perf_dock_title">Performans kapsülü</string>
     <string name="perf_dock_idle">Boşta</string>
-    <string name="perf_dock_hide">Çubuğu gizle</string>
-    <string name="perf_dock_hidden_hint">Gizlendi — Ayarlar üzerinden açın</string>
+    <string name="perf_dock_hide">Performans kapsülünü gizle</string>
+    <string name="perf_dock_hidden_hint">Gizlendi — Ayarlar\'dan tekrar açabilirsiniz</string>
     <string name="perf_dock_collapse">Daralt</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>
     <string name="perf_dock_thermal_nominal">Serin</string>
@@ -714,4 +714,12 @@
     <string name="models_download_view_queue">Kuyruğu gör</string>
     <string name="models_download_remove_queued">Kuyruktan kaldır</string>
     <string name="models_download_delete_part">Kısmi dosyayı sil</string>
+    <string name="island_approval_needed">Onay gerekli</string>
+    <string name="island_recording">Kaydediliyor</string>
+    <string name="island_downloading">İndiriliyor</string>
+    <string name="island_playing">Oynatılıyor</string>
+    <string name="island_api_running_fmt">Yerel API · :%1$d</string>
+    <string name="island_remote_peer">Uzak cihaz</string>
+    <string name="island_open_models">Modeller</string>
+    <string name="island_open_chat">Aç</string>
 </resources>

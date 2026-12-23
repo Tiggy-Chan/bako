@@ -676,12 +676,12 @@
     <string name="update_already_latest">Hai già l’ultima versione</string>
     <string name="update_downloading_fmt">Download… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Preparazione download…</string>
-    <string name="settings_perf_dock_title">Dock prestazioni</string>
-    <string name="settings_perf_dock_detail">RAM, CPU, GPU, NPU, tok/s e temperatura in tempo reale</string>
-    <string name="perf_dock_title">Prestazioni</string>
+    <string name="settings_perf_dock_title">Capsula prestazioni</string>
+    <string name="settings_perf_dock_detail">Mostra inferenza, download, riproduzione, API e hardware nella barra superiore</string>
+    <string name="perf_dock_title">Capsula prestazioni</string>
     <string name="perf_dock_idle">Inattivo</string>
-    <string name="perf_dock_hide">Nascondi dock</string>
-    <string name="perf_dock_hidden_hint">Nascosto — riattiva in Impostazioni</string>
+    <string name="perf_dock_hide">Nascondi capsula prestazioni</string>
+    <string name="perf_dock_hidden_hint">Nascosta — riattivala in Impostazioni</string>
     <string name="perf_dock_collapse">Comprimi</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>
     <string name="perf_dock_thermal_nominal">Fresco</string>
@@ -714,4 +714,12 @@
     <string name="models_download_view_queue">Vedi coda</string>
     <string name="models_download_remove_queued">Rimuovi dalla coda</string>
     <string name="models_download_delete_part">Elimina file parziale</string>
+    <string name="island_approval_needed">Approvazione richiesta</string>
+    <string name="island_recording">Registrazione</string>
+    <string name="island_downloading">Download</string>
+    <string name="island_playing">Riproduzione</string>
+    <string name="island_api_running_fmt">API locale · :%1$d</string>
+    <string name="island_remote_peer">Peer remoto</string>
+    <string name="island_open_models">Modelli</string>
+    <string name="island_open_chat">Apri</string>
 </resources>

@@ -1,31 +1,28 @@
 package com.tiggy.bako.ui
 
+import android.os.Build
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -37,10 +34,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -48,47 +45,65 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.core.view.ViewCompat
+import kotlin.math.abs
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiggy.bako.R
 import com.tiggy.bako.telemetry.ActiveWorkloadTelemetry
 import com.tiggy.bako.telemetry.ComputeUnit
+import com.tiggy.bako.telemetry.DynamicIslandActivityKind
+import com.tiggy.bako.telemetry.DynamicIslandCompactState
+import com.tiggy.bako.telemetry.DynamicIslandCutoutSpec
+import com.tiggy.bako.telemetry.DynamicIslandInput
+import com.tiggy.bako.telemetry.DynamicIslandSelector
 import com.tiggy.bako.telemetry.InferencePhase
 import com.tiggy.bako.telemetry.MetricSeverity
 import com.tiggy.bako.telemetry.PerformanceDockState
@@ -98,21 +113,161 @@ import com.tiggy.bako.telemetry.SystemTelemetrySnapshot
 import com.tiggy.bako.telemetry.ThermalLevel
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Restrained floating hardware telemetry dock. In its collapsed pill form it shows only active
- * or alert metrics (hiding idle units); tapping expands the full real-time instrument panel.
+ * Provides the compact Apple Liquid Glass Dynamic Island capsule inside [WorkspaceTopBar],
+ * keeping the Android status bar 100% unobstructed and the workspace canvas free of floating widgets.
+ */
+val LocalDynamicIslandPill = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
+
+/**
+ * Compact theme-matching Apple Liquid Glass Dynamic Island capsule embedded inside [WorkspaceTopBar].
+ * Zero collision with SystemUI status-bar icons, 100% tappable 48dp hit height.
  */
 @Composable
-fun PerformanceDockOverlay(
+fun DynamicIslandTopBarPill(
+    input: DynamicIslandInput,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalOmniPalette.current
+    val density = LocalDensity.current
+    val islandTitle = tr(R.string.perf_dock_title)
+    val approvalCompactLabel = tr(R.string.island_approval_needed).take(4)
+    val pairingCompactLabel = tr(R.string.island_remote_peer).take(4)
+    val nowMs = remember(input.telemetry.system.sampledAtMs, input.telemetry.workload.updatedAtMs) {
+        SystemClock.elapsedRealtime()
+    }
+    val compact = remember(input, nowMs, approvalCompactLabel, pairingCompactLabel) {
+        DynamicIslandSelector.select(
+            input = input,
+            nowMs = nowMs,
+            approvalLabel = approvalCompactLabel,
+            pairingLabel = pairingCompactLabel
+        )
+    }
+    val dotColor = when (compact.severity) {
+        MetricSeverity.Danger -> if (palette.dark) Color(0xFFFF6B7A) else Color(0xFFC4384C)
+        MetricSeverity.Warning -> if (palette.dark) Color(0xFFF5BC52) else Color(0xFFB36B00)
+        MetricSeverity.Accent -> palette.accent
+        MetricSeverity.Normal -> when (compact.primaryKind) {
+            DynamicIslandActivityKind.Connectivity -> palette.success
+            else -> if (palette.dark) Color(0xFF9EA6B2) else Color(0xFF6B7380)
+        }
+    }
+    val pulseTransition = if (compact.isPulsing) rememberInfiniteTransition(label = "island-dot") else null
+    val pulseAlpha = pulseTransition?.animateFloat(
+        initialValue = 0.42f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing), RepeatMode.Reverse),
+        label = "island-dot-alpha"
+    )?.value ?: 1f
+
+    val pillTint = when (compact.severity) {
+        MetricSeverity.Danger -> palette.danger.copy(alpha = if (palette.dark) 0.24f else 0.14f)
+        MetricSeverity.Warning -> palette.warning.copy(alpha = if (palette.dark) 0.24f else 0.14f)
+        else -> if (palette.dark) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.90f)
+    }
+    val alertRim = when (compact.severity) {
+        MetricSeverity.Danger -> palette.danger.copy(alpha = 0.55f)
+        MetricSeverity.Warning -> palette.warning.copy(alpha = 0.50f)
+        else -> Color.Unspecified
+    }
+    val summaryCd = remember(islandTitle, compact) {
+        "$islandTitle ${compact.leftText} ${compact.rightText}"
+    }
+    val lockedFontDensity = remember(density.density) { Density(density.density, fontScale = 1.0f) }
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .semantics { contentDescription = summaryCd }
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { PerformanceTelemetryHub.setExpanded(true) },
+        contentAlignment = Alignment.Center
+    ) {
+        LiquidGlassControl(
+            kind = GlassSurfaceKind.Hybrid,
+            shape = CircleShape,
+            radiusDp = 999.dp,
+            tintColor = pillTint,
+            alertRimColor = alertRim,
+            shadowElevation = if (palette.dark) 3.dp else 4.dp,
+            modifier = Modifier
+                .widthIn(max = 128.dp)
+                .heightIn(min = 32.dp)
+                .liquidGlassInteractive(enabled = true, swellAmount = 0.04f)
+        ) {
+            CompositionLocalProvider(LocalDensity provides lockedFontDensity) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.5.dp)
+                            .graphicsLayer { alpha = pulseAlpha }
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Text(
+                        text = compact.leftText,
+                        color = palette.ink,
+                        fontSize = 10.5.sp,
+                        lineHeight = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Box(Modifier.size(width = 1.dp, height = 9.dp).background(palette.line))
+                    Text(
+                        text = compact.rightText,
+                        color = when (compact.severity) {
+                            MetricSeverity.Danger -> liquidGlassDangerInk(palette)
+                            MetricSeverity.Warning -> if (palette.dark) Color(0xFFFFCF75) else Color(0xFF8F590B)
+                            MetricSeverity.Accent -> liquidGlassAccentInk(palette)
+                            MetricSeverity.Normal -> if (palette.dark) Color.White.copy(alpha = 0.86f) else Color(0xFF434A54)
+                        },
+                        fontSize = 10.5.sp,
+                        lineHeight = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Expanded Apple Liquid Glass Dynamic Island hub overlay (only mounted when expanded; the compact
+ * pill lives cleanly inside [WorkspaceTopBar] via [LocalDynamicIslandPill]).
+ */
+@Composable
+fun BakoDynamicIslandOverlay(
+    input: DynamicIslandInput,
     hazeState: HazeState? = null,
     modifier: Modifier = Modifier,
-    hidden: Boolean = false
+    hidden: Boolean = false,
+    onStopInference: (() -> Unit)? = null,
+    onStopRecording: (() -> Unit)? = null,
+    onStopPlayback: (() -> Unit)? = null,
+    onCancelDownload: (() -> Unit)? = null,
+    onOpenModels: (() -> Unit)? = null,
+    onOpenChat: (() -> Unit)? = null,
+    onOpenComputeSheet: (() -> Unit)? = null
 ) {
-    val state by PerformanceTelemetryHub.state.collectAsStateWithLifecycle()
+    val state = input.telemetry
     if (!state.enabled || hidden) return
 
     BackHandler(enabled = state.expanded) {
@@ -120,15 +275,15 @@ fun PerformanceDockOverlay(
     }
 
     val context = LocalContext.current
+    val view = LocalView.current
     val density = LocalDensity.current
-    val layoutDir = LocalLayoutDirection.current
-    val scope = rememberCoroutineScope()
+    val config = LocalConfiguration.current
     val hiddenHint = tr(R.string.perf_dock_hidden_hint)
-    val dockTitle = tr(R.string.perf_dock_title)
+    val islandTitle = tr(R.string.perf_dock_title)
 
     var expiryTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(state.workload.lastCompletedAtMs, state.workload.isActive) {
-        if (!state.workload.isActive && state.workload.lastCompletedAtMs > 0L) {
+    LaunchedEffect(state.expanded, state.workload.lastCompletedAtMs, state.workload.isActive) {
+        if (state.expanded && !state.workload.isActive && state.workload.lastCompletedAtMs > 0L) {
             val remaining = PerformanceMetricSelector.RECENT_THROUGHPUT_HOLD_MS -
                 (SystemClock.elapsedRealtime() - state.workload.lastCompletedAtMs)
             if (remaining > 0L) {
@@ -138,59 +293,21 @@ fun PerformanceDockOverlay(
         }
     }
 
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navPadding = WindowInsets.navigationBars.asPaddingValues()
-    val cutoutPadding = WindowInsets.displayCutout.asPaddingValues()
-    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-
-    val startSafeDp = maxOf(navPadding.calculateLeftPadding(layoutDir), cutoutPadding.calculateLeftPadding(layoutDir)) + 12.dp
-    val endSafeDp = maxOf(navPadding.calculateRightPadding(layoutDir), cutoutPadding.calculateRightPadding(layoutDir)) + 12.dp
-    val topSafeDp = maxOf(statusTop, cutoutPadding.calculateTopPadding()) + 56.dp + 6.dp
-    val bottomSafeDp = maxOf(navPadding.calculateBottomPadding(), imeBottom, cutoutPadding.calculateBottomPadding()) + 88.dp
+    val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val cutoutTopDp = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+    val navBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val imeBottomDp = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val nowMs = remember(state.system.sampledAtMs, state.workload.updatedAtMs, expiryTick) {
+        SystemClock.elapsedRealtime()
+    }
+    val expandedTopOffset = maxOf(statusBarTopDp, cutoutTopDp) + 6.dp
+    val expandedCutoutClearance = 18.dp
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val containerW = with(density) { maxWidth.toPx() }
-        val containerH = with(density) { maxHeight.toPx() }
-        val startPadPx = with(density) { startSafeDp.toPx() }
-        val endPadPx = with(density) { endSafeDp.toPx() }
-        val topPadPx = with(density) { topSafeDp.toPx() }
-        val bottomPadPx = with(density) { bottomSafeDp.toPx() }
-        val maxSlots = if (maxWidth >= 600.dp) 6 else 4
-        val panelWidth = (maxWidth - startSafeDp - endSafeDp).coerceAtMost(336.dp)
-        val panelMaxHeight = (maxHeight - topSafeDp - maxOf(navPadding.calculateBottomPadding(), imeBottom) - 16.dp).coerceAtLeast(180.dp)
+        val panelWidth = (maxWidth - 24.dp).coerceAtMost(368.dp)
+        val panelMaxHeight = (maxHeight - expandedTopOffset - maxOf(navBottomDp, imeBottomDp) - 20.dp).coerceAtLeast(220.dp)
 
-        var pillSize by remember { mutableStateOf(IntSize.Zero) }
-        val maxX = (containerW - startPadPx - endPadPx - pillSize.width).coerceAtLeast(0f)
-        val maxY = (containerH - topPadPx - bottomPadPx - pillSize.height).coerceAtLeast(0f)
-        val latestMaxX by rememberUpdatedState(maxX)
-        val latestMaxY by rememberUpdatedState(maxY)
-
-        val xAnim = remember { Animatable(0f) }
-        val yAnim = remember { Animatable(0f) }
-        var dragging by remember { mutableStateOf(false) }
-        var snapping by remember { mutableStateOf(false) }
-        var dragX by remember { mutableFloatStateOf(0f) }
-        var dragY by remember { mutableFloatStateOf(0f) }
-
-        LaunchedEffect(state.posXFraction, state.posYFraction, maxX, maxY, dragging, snapping) {
-            if (!dragging && !snapping) {
-                val targetX = (state.posXFraction * maxX).coerceIn(0f, maxX)
-                val targetY = (state.posYFraction * maxY).coerceIn(0f, maxY)
-                xAnim.snapTo(targetX)
-                yAnim.snapTo(targetY)
-                dragX = targetX
-                dragY = targetY
-            }
-        }
-
-        val nowMs = remember(state.system.sampledAtMs, state.workload.updatedAtMs, expiryTick) {
-            SystemClock.elapsedRealtime()
-        }
-        val selection = remember(state, maxSlots, nowMs) {
-            PerformanceMetricSelector.selectCompactPills(state, maxSlots = maxSlots, nowMs = nowMs)
-        }
-
-        // Expanded scrim + panel (single AnimatedVisibility with animateEnterExit on card)
+        // Expanded scrim + blooming frosted Liquid Glass hub
         AnimatedVisibility(
             visible = state.expanded,
             enter = fadeIn(tween(150)),
@@ -199,7 +316,10 @@ fun PerformanceDockOverlay(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(LocalOmniPalette.current.scrim.copy(alpha = 0.25f))
+                    .background(
+                        if (LocalOmniPalette.current.dark) Color.Black.copy(alpha = 0.44f)
+                        else Color(0xFF1F2328).copy(alpha = 0.28f)
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -209,20 +329,29 @@ fun PerformanceDockOverlay(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(
-                            top = topSafeDp + 4.dp,
-                            start = startSafeDp,
-                            end = endSafeDp,
-                            bottom = maxOf(navPadding.calculateBottomPadding(), imeBottom) + 12.dp
+                            top = expandedTopOffset,
+                            start = 12.dp,
+                            end = 12.dp,
+                            bottom = maxOf(navBottomDp, imeBottomDp) + 12.dp
                         )
                         .animateEnterExit(
-                            enter = scaleIn(initialScale = 0.94f, animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)),
-                            exit = scaleOut(targetScale = 0.96f, animationSpec = tween(120))
+                            enter = scaleIn(
+                                initialScale = 0.78f,
+                                transformOrigin = TransformOrigin(0.5f, 0f),
+                                animationSpec = LiquidGlassPhysics.PressSpec
+                            ) + fadeIn(tween(140)),
+                            exit = scaleOut(
+                                targetScale = 0.86f,
+                                transformOrigin = TransformOrigin(0.5f, 0f),
+                                animationSpec = tween(110)
+                            ) + fadeOut(tween(110))
                         )
                 ) {
-                    ExpandedTelemetryPanel(
+                    ExpandedDynamicIslandPanel(
                         hazeState = hazeState,
-                        state = state,
+                        input = input,
                         nowMs = nowMs,
+                        cutoutClearanceDp = expandedCutoutClearance,
                         modifier = Modifier
                             .widthIn(max = panelWidth)
                             .heightIn(max = panelMaxHeight)
@@ -230,191 +359,20 @@ fun PerformanceDockOverlay(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
-                            ) { /* consume taps inside card */ },
+                            ) { /* consume taps inside island card */ },
                         onCollapse = { PerformanceTelemetryHub.setExpanded(false) },
                         onHide = {
                             PerformanceTelemetryHub.setEnabled(context, false)
                             Toast.makeText(context, hiddenHint, Toast.LENGTH_SHORT).show()
-                        }
+                        },
+                        onStopInference = onStopInference,
+                        onStopRecording = onStopRecording,
+                        onStopPlayback = onStopPlayback,
+                        onCancelDownload = onCancelDownload,
+                        onOpenModels = onOpenModels,
+                        onOpenChat = onOpenChat,
+                        onOpenComputeSheet = onOpenComputeSheet
                     )
-                }
-            }
-        }
-
-        // Collapsed draggable pill dock
-        AnimatedVisibility(
-            visible = !state.expanded && selection.visible.isNotEmpty(),
-            enter = fadeIn(tween(140)),
-            exit = fadeOut(tween(100))
-        ) {
-            val highestSeverity = remember(selection.visible) {
-                when {
-                    selection.visible.any { it.severity == MetricSeverity.Danger } -> MetricSeverity.Danger
-                    selection.visible.any { it.severity == MetricSeverity.Warning } -> MetricSeverity.Warning
-                    selection.visible.any { it.severity == MetricSeverity.Accent } -> MetricSeverity.Accent
-                    else -> MetricSeverity.Normal
-                }
-            }
-            val alertRim = when (highestSeverity) {
-                MetricSeverity.Danger -> OmniColors.Danger.copy(alpha = 0.65f)
-                MetricSeverity.Warning -> OmniColors.Warning.copy(alpha = 0.58f)
-                else -> Color.Unspecified
-            }
-            val dotColor = when (highestSeverity) {
-                MetricSeverity.Danger -> OmniColors.Danger
-                MetricSeverity.Warning -> OmniColors.Warning
-                MetricSeverity.Accent -> OmniColors.Accent
-                MetricSeverity.Normal -> OmniColors.Dim
-            }
-
-            val pulseTransition = if (state.workload.isActive) rememberInfiniteTransition(label = "perf-dot") else null
-            val pulseAlphaState = pulseTransition?.animateFloat(
-                initialValue = 0.45f,
-                targetValue = 1.0f,
-                animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
-                label = "perf-dot-alpha"
-            )
-            val summaryCd = remember(dockTitle, selection.visible) {
-                buildString {
-                    append(dockTitle)
-                    selection.visible.forEach { pill ->
-                        append(' ')
-                        if (pill.shortLabel.isNotEmpty()) append(pill.shortLabel).append(' ')
-                        append(pill.valueText)
-                    }
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .offset {
-                        val ox = if (dragging) dragX else xAnim.value
-                        val oy = if (dragging) dragY else yAnim.value
-                        IntOffset(
-                            x = (startPadPx + ox.coerceIn(0f, maxX)).roundToInt(),
-                            y = (topPadPx + oy.coerceIn(0f, maxY)).roundToInt()
-                        )
-                    }
-                    .graphicsLayer { alpha = if (pillSize.width > 0) 1f else 0f }
-                    .onSizeChanged { pillSize = it }
-                    .semantics { contentDescription = summaryCd }
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = {
-                                dragX = xAnim.value
-                                dragY = yAnim.value
-                                dragging = true
-                                snapping = false
-                            },
-                            onDragEnd = {
-                                val curMaxX = latestMaxX
-                                val curMaxY = latestMaxY
-                                val clampedX = dragX.coerceIn(0f, curMaxX)
-                                val clampedY = dragY.coerceIn(0f, curMaxY)
-                                val curFracX = if (curMaxX > 0f) (clampedX / curMaxX).coerceIn(0f, 1f) else 0.5f
-                                val snappedFracX = when {
-                                    curFracX < 0.33f -> 0f
-                                    curFracX > 0.67f -> 1f
-                                    else -> 0.5f
-                                }
-                                val finalFracY = if (curMaxY > 0f) (clampedY / curMaxY).coerceIn(0f, 1f) else 0f
-                                dragging = false
-                                snapping = true
-                                scope.launch {
-                                    xAnim.snapTo(clampedX)
-                                    yAnim.snapTo(clampedY)
-                                    xAnim.animateTo(
-                                        snappedFracX * curMaxX,
-                                        spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-                                    )
-                                    PerformanceTelemetryHub.setPosition(snappedFracX, finalFracY)
-                                    snapping = false
-                                }
-                            },
-                            onDragCancel = {
-                                val curMaxX = latestMaxX
-                                val curMaxY = latestMaxY
-                                val clampedX = dragX.coerceIn(0f, curMaxX)
-                                val clampedY = dragY.coerceIn(0f, curMaxY)
-                                dragging = false
-                                scope.launch {
-                                    xAnim.snapTo(clampedX)
-                                    yAnim.snapTo(clampedY)
-                                }
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                dragX = (dragX + dragAmount.x).coerceIn(0f, latestMaxX)
-                                dragY = (dragY + dragAmount.y).coerceIn(0f, latestMaxY)
-                            }
-                        )
-                    }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { PerformanceTelemetryHub.setExpanded(true) }
-                    .padding(vertical = 6.dp)
-            ) {
-                LiquidGlassSurface(
-                    hazeState = hazeState,
-                    shape = RoundedCornerShape(999.dp),
-                    blurRadius = 24.dp,
-                    alertRimColor = alertRim,
-                    shadowElevation = if (LocalOmniPalette.current.dark) 6.dp else 10.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            Modifier
-                                .size(6.dp)
-                                .graphicsLayer { alpha = pulseAlphaState?.value ?: 1f }
-                                .clip(CircleShape)
-                                .background(dotColor)
-                        )
-                        selection.visible.forEach { pill ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                if (pill.shortLabel.isNotEmpty()) {
-                                    Text(
-                                        text = pill.shortLabel,
-                                        color = OmniColors.Muted,
-                                        fontSize = 10.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1
-                                    )
-                                }
-                                Text(
-                                    text = pill.valueText,
-                                    color = when (pill.severity) {
-                                        MetricSeverity.Danger -> OmniColors.Danger
-                                        MetricSeverity.Warning -> OmniColors.Warning
-                                        MetricSeverity.Accent -> OmniColors.Accent
-                                        MetricSeverity.Normal -> OmniColors.Ink
-                                    },
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.SemiBold,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        if (selection.hiddenActiveCount > 0) {
-                            Text(
-                                text = "+${selection.hiddenActiveCount}",
-                                color = OmniColors.Muted,
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -422,59 +380,205 @@ fun PerformanceDockOverlay(
 }
 
 @Composable
-private fun ExpandedTelemetryPanel(
+private fun CompactDynamicIslandPill(
+    compact: DynamicIslandCompactState,
+    cutoutSpec: DynamicIslandCutoutSpec,
+    pillHeightDp: androidx.compose.ui.unit.Dp,
+    maxTotalWidth: androidx.compose.ui.unit.Dp
+) {
+    val dotColor = when (compact.severity) {
+        MetricSeverity.Danger -> Color(0xFFFF6B7A)
+        MetricSeverity.Warning -> Color(0xFFF5BC52)
+        MetricSeverity.Accent -> Color(0xFF7AA2FF)
+        MetricSeverity.Normal -> when (compact.primaryKind) {
+            DynamicIslandActivityKind.Connectivity -> Color(0xFF6CCB97)
+            else -> Color(0xFF9EA6B2)
+        }
+    }
+    val pulseTransition = if (compact.isPulsing) rememberInfiniteTransition(label = "island-dot") else null
+    val pulseAlpha = pulseTransition?.animateFloat(
+        initialValue = 0.42f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing), RepeatMode.Reverse),
+        label = "island-dot-alpha"
+    )?.value ?: 1f
+
+    val shape = CircleShape
+    val rimColor = when (compact.severity) {
+        MetricSeverity.Danger -> Color(0x99FF6B7A)
+        MetricSeverity.Warning -> Color(0x88F5BC52)
+        else -> Color.White.copy(alpha = 0.22f)
+    }
+    val islandBg = Color(0xF5090B10)
+
+    Box(
+        modifier = Modifier
+            .widthIn(max = maxTotalWidth)
+            .height(pillHeightDp)
+            .shadow(elevation = 6.dp, shape = shape, ambientColor = Color(0x55000000), spotColor = Color(0x66000000))
+            .clip(shape)
+            .background(islandBg)
+            .drawWithCache {
+                val h = size.height.coerceAtLeast(1f)
+                val outline = shape.createOutline(size, layoutDirection, this)
+                val sheen = Brush.verticalGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+                    startY = 0f,
+                    endY = h * 0.48f
+                )
+                val rimBrush = Brush.linearGradient(
+                    colors = listOf(
+                        rimColor,
+                        Color.White.copy(alpha = 0.08f),
+                        rimColor.copy(alpha = rimColor.alpha * 0.72f)
+                    ),
+                    start = Offset.Zero,
+                    end = Offset(size.width, h)
+                )
+                val stroke = Stroke(width = 0.85.dp.toPx())
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(sheen)
+                    drawOutline(outline = outline, brush = rimBrush, style = stroke)
+                }
+            }
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            // Left wing
+            Row(
+                modifier = Modifier.widthIn(max = 72.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.5.dp)
+                        .graphicsLayer { alpha = pulseAlpha }
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+                Text(
+                    text = compact.leftText,
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (cutoutSpec.hasCenterCutout) {
+                Spacer(Modifier.width((cutoutSpec.cutoutWidthDp.dp + 8.dp).coerceAtLeast(24.dp)))
+            } else {
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.size(width = 1.dp, height = 10.dp).background(Color.White.copy(alpha = 0.18f)))
+                Spacer(Modifier.width(8.dp))
+            }
+
+            // Right wing
+            Text(
+                text = compact.rightText,
+                color = when (compact.severity) {
+                    MetricSeverity.Danger -> Color(0xFFFF8F9B)
+                    MetricSeverity.Warning -> Color(0xFFFFCF75)
+                    MetricSeverity.Accent -> Color(0xFF9CBCFF)
+                    else -> Color.White.copy(alpha = 0.90f)
+                },
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 58.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpandedDynamicIslandPanel(
     hazeState: HazeState?,
-    state: PerformanceDockState,
+    input: DynamicIslandInput,
     nowMs: Long,
+    cutoutClearanceDp: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
     onCollapse: () -> Unit,
-    onHide: () -> Unit
+    onHide: () -> Unit,
+    onStopInference: (() -> Unit)?,
+    onStopRecording: (() -> Unit)?,
+    onStopPlayback: (() -> Unit)?,
+    onCancelDownload: (() -> Unit)?,
+    onOpenModels: (() -> Unit)?,
+    onOpenChat: (() -> Unit)?,
+    onOpenComputeSheet: (() -> Unit)?
 ) {
-    val w = state.workload
-    val s = state.system
+    val palette = LocalOmniPalette.current
+    val w = input.telemetry.workload
+    val s = input.telemetry.system
     val isRecent = !w.isActive && w.lastCompletedAtMs > 0L &&
         (nowMs - w.lastCompletedAtMs) in 0L..PerformanceMetricSelector.RECENT_THROUGHPUT_HOLD_MS
     val showWorkloadSection = w.isActive || (isRecent && (w.prefillTokPerSec != null || w.decodeTokPerSec != null))
+    val hasDownload = !input.activeDownloadTitle.isNullOrBlank()
+    val hasPlayback = !input.playingMediaTitle.isNullOrBlank()
+    val hasConnectivity = input.localApiRunning || input.pendingPairCount > 0 || !input.remotePeerName.isNullOrBlank()
 
     val headerSubtitle = when {
+        !input.pendingApprovalTool.isNullOrBlank() -> tr(R.string.island_approval_needed)
+        input.isRecordingVoice -> tr(R.string.island_recording)
         w.isActive && w.backendLabel.isNotBlank() -> "${modalityLabel(w.modality)} · ${w.backendLabel}"
         w.isActive -> modalityLabel(w.modality)
+        hasDownload -> tr(R.string.island_downloading)
+        hasPlayback -> tr(R.string.island_playing)
         isRecent && w.backendLabel.isNotBlank() -> "${modalityLabel(w.modality)} · ${w.backendLabel}"
         else -> tr(R.string.perf_dock_idle)
     }
 
     LiquidGlassSurface(
         hazeState = hazeState,
-        shape = RoundedCornerShape(20.dp),
-        blurRadius = 28.dp,
-        shadowElevation = if (LocalOmniPalette.current.dark) 12.dp else 18.dp,
+        kind = GlassSurfaceKind.Frosted,
+        shape = RoundedCornerShape(34.dp),
+        radiusDp = 34.dp,
+        blurRadius = 30.dp,
+        tintColor = if (palette.dark) palette.raised.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.90f),
+        shadowElevation = if (palette.dark) 18.dp else 24.dp,
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(start = 16.dp, end = 16.dp, top = cutoutClearanceDp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(
                     Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(if (w.isActive) OmniColors.Accent else OmniColors.Dim)
+                        .background(if (w.isActive || input.isRecordingVoice || hasDownload || hasPlayback) OmniColors.Accent else OmniColors.Dim)
                 )
-                Spacer(Modifier.size(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = tr(R.string.perf_dock_title),
                         color = OmniColors.Ink,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = headerSubtitle,
@@ -484,30 +588,222 @@ private fun ExpandedTelemetryPanel(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(onClick = onHide, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = Icons.Outlined.VisibilityOff,
-                        contentDescription = tr(R.string.perf_dock_hide),
-                        tint = OmniColors.Dim,
-                        modifier = Modifier.size(18.dp)
-                    )
+                Box(
+                    modifier = Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onHide),
+                    contentAlignment = Alignment.Center
+                ) {
+                    LiquidGlassControl(
+                        kind = GlassSurfaceKind.Frosted,
+                        shape = CircleShape,
+                        radiusDp = 999.dp,
+                        modifier = Modifier.size(36.dp).liquidGlassInteractive(swellAmount = 0.06f)
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.VisibilityOff, tr(R.string.perf_dock_hide), tint = OmniColors.Muted, modifier = Modifier.size(16.dp))
+                        }
+                    }
                 }
-                IconButton(onClick = onCollapse, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = tr(R.string.perf_dock_collapse),
-                        tint = OmniColors.Muted,
-                        modifier = Modifier.size(19.dp)
-                    )
+                Box(
+                    modifier = Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onCollapse),
+                    contentAlignment = Alignment.Center
+                ) {
+                    LiquidGlassControl(
+                        kind = GlassSurfaceKind.Frosted,
+                        shape = CircleShape,
+                        radiusDp = 999.dp,
+                        modifier = Modifier.size(36.dp).liquidGlassInteractive(swellAmount = 0.06f)
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Close, tr(R.string.perf_dock_collapse), tint = OmniColors.Muted, modifier = Modifier.size(17.dp))
+                        }
+                    }
                 }
             }
 
+            // 1. Agent Tool Approval card
+            if (!input.pendingApprovalTool.isNullOrBlank()) {
+                LiquidGlassControl(
+                    kind = GlassSurfaceKind.Tinted,
+                    shape = RoundedCornerShape(16.dp),
+                    radiusDp = 16.dp,
+                    tintColor = OmniColors.Warning.copy(alpha = if (palette.dark) 0.20f else 0.14f),
+                    alertRimColor = OmniColors.Warning.copy(alpha = 0.45f),
+                    onClick = onOpenChat,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Outlined.Security, null, tint = OmniColors.Warning, modifier = Modifier.size(18.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(tr(R.string.island_approval_needed), color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            Text(input.pendingApprovalTool, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (onOpenChat != null) {
+                            Text(tr(R.string.island_open_chat), color = liquidGlassAccentInk(palette), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
+            // 2. Voice Recording card
+            if (input.isRecordingVoice) {
+                val secs = input.recordingSeconds.coerceAtLeast(0)
+                val timer = String.format(Locale.US, "%d:%02d", secs / 60, secs % 60)
+                LiquidGlassControl(
+                    kind = GlassSurfaceKind.Tinted,
+                    shape = RoundedCornerShape(16.dp),
+                    radiusDp = 16.dp,
+                    tintColor = OmniColors.Danger.copy(alpha = if (palette.dark) 0.20f else 0.12f),
+                    alertRimColor = OmniColors.Danger.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Outlined.Mic, null, tint = OmniColors.Danger, modifier = Modifier.size(18.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(tr(R.string.island_recording), color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Text(timer, color = liquidGlassDangerInk(palette), style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), fontFamily = FontFamily.Monospace)
+                            }
+                            LinearProgressIndicator(
+                                progress = { input.recordingAmplitude.coerceIn(0.05f, 1f) },
+                                color = OmniColors.Danger,
+                                trackColor = OmniColors.Field,
+                                drawStopIndicator = {},
+                                gapSize = 0.dp,
+                                modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape)
+                            )
+                        }
+                        if (onStopRecording != null) {
+                            LiquidGlassPill(
+                                tintColor = OmniColors.Danger.copy(alpha = 0.20f),
+                                minHeight = 48.dp,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                onClick = onStopRecording
+                            ) {
+                                Icon(Icons.Outlined.Stop, tr(R.string.common_stop), tint = liquidGlassDangerInk(palette), modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Active Inference Throughput section
             if (showWorkloadSection) {
                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
-                ThroughputSection(w)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) { ThroughputSection(w) }
+                    if (w.isActive && onStopInference != null) {
+                        LiquidGlassPill(
+                            tintColor = OmniColors.Danger.copy(alpha = 0.16f),
+                            minHeight = 48.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            onClick = onStopInference
+                        ) {
+                            Icon(Icons.Outlined.Stop, tr(R.string.common_stop), tint = liquidGlassDangerInk(palette), modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
             }
 
-            // Compute units row (CPU / GPU / NPU)
+            // 4. Active Download Queue card
+            if (hasDownload) {
+                val pct = (input.downloadFraction.coerceIn(0f, 1f) * 100f).roundToInt()
+                LiquidGlassControl(
+                    kind = GlassSurfaceKind.Frosted,
+                    shape = RoundedCornerShape(16.dp),
+                    radiusDp = 16.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Outlined.Download, null, tint = liquidGlassAccentInk(palette), modifier = Modifier.size(16.dp))
+                            Text(input.activeDownloadTitle.orEmpty(), color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text("$pct%", color = liquidGlassAccentInk(palette), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.SemiBold)
+                        }
+                        LinearProgressIndicator(
+                            progress = { input.downloadFraction.coerceIn(0f, 1f) },
+                            color = OmniColors.Accent,
+                            trackColor = OmniColors.Field,
+                            drawStopIndicator = {},
+                            gapSize = 0.dp,
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape)
+                        )
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val meta = buildList {
+                                if (input.downloadBytesPerSec > 0L) add(DynamicIslandSelector.formatCompactSpeed(input.downloadBytesPerSec))
+                                if (input.downloadQueueCount > 0) add("+${input.downloadQueueCount}")
+                            }.joinToString(" · ")
+                            Text(meta.ifEmpty { tr(R.string.island_downloading) }, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (onOpenModels != null) {
+                                    LiquidGlassPill(selected = true, minHeight = 48.dp, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp), onClick = onOpenModels) {
+                                        Text(tr(R.string.island_open_models), color = liquidGlassAccentInk(palette), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                if (onCancelDownload != null) {
+                                    LiquidGlassPill(tintColor = OmniColors.Danger.copy(alpha = 0.14f), minHeight = 48.dp, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp), onClick = onCancelDownload) {
+                                        Text(tr(R.string.common_cancel), color = liquidGlassDangerInk(palette), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. Active Music / Speech Playback card
+            if (hasPlayback) {
+                LiquidGlassControl(
+                    kind = GlassSurfaceKind.Frosted,
+                    shape = RoundedCornerShape(16.dp),
+                    radiusDp = 16.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(if (input.playingIsMusic) Icons.Outlined.MusicNote else Icons.Outlined.GraphicEq, null, tint = liquidGlassAccentInk(palette), modifier = Modifier.size(18.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(tr(R.string.island_playing), color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall)
+                            Text(input.playingMediaTitle.orEmpty(), color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (onStopPlayback != null) {
+                            LiquidGlassPill(
+                                tintColor = OmniColors.Danger.copy(alpha = 0.16f),
+                                minHeight = 48.dp,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                onClick = onStopPlayback
+                            ) {
+                                Icon(Icons.Outlined.Stop, tr(R.string.common_stop), tint = liquidGlassDangerInk(palette), modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 6. Local API / Remote Peer bar
+            if (hasConnectivity) {
+                val statusText = when {
+                    !input.remotePeerName.isNullOrBlank() -> "${tr(R.string.island_remote_peer)} · ${input.remotePeerName}" +
+                        (input.remotePeerLatencyMs?.let { " · ${it}ms" } ?: "")
+                    input.localApiRunning -> tr(R.string.island_api_running_fmt, input.localApiPort)
+                    else -> "${tr(R.string.island_remote_peer)} (+${input.pendingPairCount})"
+                }
+                LiquidGlassControl(
+                    kind = GlassSurfaceKind.Frosted,
+                    shape = RoundedCornerShape(14.dp),
+                    radiusDp = 14.dp,
+                    onClick = onOpenComputeSheet,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Outlined.Devices, null, tint = if (input.remotePeerOnline || input.localApiRunning) OmniColors.Success else OmniColors.Warning, modifier = Modifier.size(16.dp))
+                        Text(statusText, color = OmniColors.Ink, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        if (onOpenComputeSheet != null) {
+                            Text(tr(R.string.common_change), color = liquidGlassAccentInk(palette), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
+            // 7. Always-visible Hardware Telemetry section (CPU / GPU / NPU + RAM + Thermal)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -562,8 +858,6 @@ private fun ExpandedTelemetryPanel(
             }
 
             HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
-
-            // Memory + Thermal section
             MemoryAndThermalSection(s)
         }
     }
@@ -577,10 +871,7 @@ private fun ThroughputSection(w: ActiveWorkloadTelemetry) {
         w.phase == InferencePhase.Decision
 
     if (isStageBased) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricReadout(
                 label = localizedStageLabel(w.stageLabel).ifBlank { modalityLabel(w.modality) },
                 value = if (w.stepTotal > 0) "${w.stepCurrent}/${w.stepTotal}" else tr(R.string.perf_dock_active),
@@ -589,20 +880,11 @@ private fun ThroughputSection(w: ActiveWorkloadTelemetry) {
                 modifier = Modifier.weight(1f)
             )
             if (w.backendLabel.isNotBlank()) {
-                MetricReadout(
-                    label = tr(R.string.perf_dock_backend),
-                    value = w.backendLabel,
-                    subtext = "",
-                    highlight = false,
-                    modifier = Modifier.weight(1f)
-                )
+                MetricReadout(label = tr(R.string.perf_dock_backend), value = w.backendLabel, subtext = "", highlight = false, modifier = Modifier.weight(1f))
             }
         }
     } else {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val pfValue = when {
                 w.prefillTokPerSec != null && w.prefillTokPerSec > 0.0 ->
                     PerformanceMetricSelector.formatTokPerSec(w.prefillTokPerSec, w.isEstimate)
@@ -615,13 +897,7 @@ private fun ThroughputSection(w: ActiveWorkloadTelemetry) {
                 w.ttftMs?.takeIf { it > 0L }?.let { add("TTFT ${it}ms") }
                 if (w.promptTokens > 0) add("$approxPrefix${w.promptTokens}t")
             }.joinToString(" · ")
-            MetricReadout(
-                label = "Prefill",
-                value = pfValue,
-                subtext = pfSub,
-                highlight = w.phase == InferencePhase.Prefill,
-                modifier = Modifier.weight(1f)
-            )
+            MetricReadout(label = "Prefill", value = pfValue, subtext = pfSub, highlight = w.phase == InferencePhase.Prefill, modifier = Modifier.weight(1f))
 
             val decValue = when {
                 w.decodeTokPerSec != null && w.decodeTokPerSec > 0.0 ->
@@ -630,36 +906,18 @@ private fun ThroughputSection(w: ActiveWorkloadTelemetry) {
                 else -> "—"
             }
             val decSub = if (w.generatedTokens > 0) "$approxPrefix${w.generatedTokens} tok" else ""
-            MetricReadout(
-                label = "Decode",
-                value = decValue,
-                subtext = decSub,
-                highlight = w.phase == InferencePhase.Decode,
-                modifier = Modifier.weight(1f)
-            )
+            MetricReadout(label = "Decode", value = decValue, subtext = decSub, highlight = w.phase == InferencePhase.Decode, modifier = Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun MetricReadout(
-    label: String,
-    value: String,
-    subtext: String,
-    highlight: Boolean,
-    modifier: Modifier = Modifier
-) {
+private fun MetricReadout(label: String, value: String, subtext: String, highlight: Boolean, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = label,
-            color = OmniColors.Dim,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Text(text = label, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
             text = value,
-            color = if (highlight) OmniColors.Accent else OmniColors.Ink,
+            color = if (highlight) liquidGlassAccentInk(LocalOmniPalette.current) else OmniColors.Ink,
             fontSize = 14.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.SemiBold,
@@ -682,35 +940,24 @@ private fun MetricReadout(
 }
 
 @Composable
-private fun ComputeUnitTile(
-    title: String,
-    value: String,
-    subtext: String,
-    active: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val tileBg = when {
-        active -> OmniColors.AccentSoft.copy(alpha = if (LocalOmniPalette.current.dark) 0.72f else 0.78f)
-        LocalOmniPalette.current.dark -> Color.White.copy(alpha = 0.06f)
-        else -> Color.White.copy(alpha = 0.48f)
+private fun ComputeUnitTile(title: String, value: String, subtext: String, active: Boolean, modifier: Modifier = Modifier) {
+    val palette = LocalOmniPalette.current
+    val tileTint = when {
+        active -> palette.accentSoft.copy(alpha = if (palette.dark) 0.78f else 0.88f)
+        palette.dark -> Color.White.copy(alpha = 0.06f)
+        else -> Color.White.copy(alpha = 0.62f)
     }
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = tileBg,
-        border = BorderStroke(0.5.dp, if (active) OmniColors.Accent.copy(alpha = 0.5f) else LocalOmniPalette.current.glassEdge),
+    LiquidGlassControl(
+        kind = if (active) GlassSurfaceKind.Tinted else GlassSurfaceKind.Frosted,
+        shape = RoundedCornerShape(14.dp),
+        radiusDp = 14.dp,
+        tintColor = tileTint,
+        alertRimColor = if (active) palette.accent.copy(alpha = 0.45f) else Color.Unspecified,
+        shadowElevation = if (active) 3.dp else 0.dp,
         modifier = modifier
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = title,
-                color = if (active) OmniColors.Accent else OmniColors.Dim,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1
-            )
+        Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(text = title, color = if (active) liquidGlassAccentInk(palette) else OmniColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
             Text(
                 text = value,
                 color = if (active) OmniColors.Ink else OmniColors.Muted,
@@ -722,13 +969,7 @@ private fun ComputeUnitTile(
                 overflow = TextOverflow.Ellipsis
             )
             if (subtext.isNotEmpty()) {
-                Text(
-                    text = subtext,
-                    color = OmniColors.Dim,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Text(text = subtext, color = OmniColors.Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -746,17 +987,8 @@ private fun MemoryAndThermalSection(s: SystemTelemetrySnapshot) {
                 else -> OmniColors.Accent
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "RAM",
-                        color = OmniColors.Dim,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium
-                    )
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(text = "RAM", color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
                     Text(
                         text = "${PerformanceMetricSelector.formatGb(s.usedRamBytes)} / ${PerformanceMetricSelector.formatGb(s.totalRamBytes)} GB",
                         color = OmniColors.Ink,
@@ -769,10 +1001,9 @@ private fun MemoryAndThermalSection(s: SystemTelemetrySnapshot) {
                     progress = { usedFraction },
                     color = ramBarColor,
                     trackColor = OmniColors.Field,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                    drawStopIndicator = {},
+                    gapSize = 0.dp,
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp))
                 )
                 if (s.appPssBytes > 0L) {
                     Text(
@@ -786,7 +1017,6 @@ private fun MemoryAndThermalSection(s: SystemTelemetrySnapshot) {
             }
         }
 
-        // Thermal row
         val thermalText = when (s.thermalLevel) {
             ThermalLevel.Nominal -> tr(R.string.perf_dock_thermal_nominal)
             ThermalLevel.Light -> tr(R.string.perf_dock_thermal_light)
@@ -795,20 +1025,15 @@ private fun MemoryAndThermalSection(s: SystemTelemetrySnapshot) {
             ThermalLevel.Critical -> tr(R.string.perf_dock_thermal_critical)
         }
         val thermalColor = when (s.thermalLevel) {
-            ThermalLevel.Severe, ThermalLevel.Critical -> OmniColors.Danger
-            ThermalLevel.Moderate -> OmniColors.Warning
+            ThermalLevel.Severe, ThermalLevel.Critical -> liquidGlassDangerInk(LocalOmniPalette.current)
+            ThermalLevel.Moderate -> if (LocalOmniPalette.current.dark) OmniColors.Warning else Color(0xFF8F590B)
             else -> OmniColors.Muted
         }
         val tempParts = buildList {
             s.socTempC?.let { add(String.format(Locale.US, "%s %.1f°C", s.socTempLabel.ifBlank { "SoC" }, it)) }
             s.batteryTempC?.let { add(String.format(Locale.US, "BAT %.1f°C", it)) }
-            s.thermalHeadroom?.let { add(String.format(Locale.US, "HR %.2f", it)) }
         }.joinToString(" · ")
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
                 text = tempParts.ifEmpty { "—" },
                 color = OmniColors.Ink,
@@ -820,13 +1045,7 @@ private fun MemoryAndThermalSection(s: SystemTelemetrySnapshot) {
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.size(8.dp))
-            Text(
-                text = thermalText,
-                color = thermalColor,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1
-            )
+            Text(text = thermalText, color = thermalColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, maxLines = 1)
         }
     }
 }

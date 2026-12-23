@@ -118,9 +118,14 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = padding.calculateBottomPadding() + 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(SettingsTab.entries) { tab ->
                             val selected = activeTab == tab
-                            Surface(onClick = { activeTab = tab }, shape = RoundedCornerShape(10.dp), color = if (selected) OmniColors.AccentSoft else androidx.compose.ui.graphics.Color.Transparent,
-                                modifier = Modifier.fillMaxWidth()) {
-                                Text(text = tabLabel(tab), color = if (selected) OmniColors.Accent else OmniColors.Ink, style = MaterialTheme.typography.bodyMedium,
+                            LiquidGlassControl(
+                                kind = if (selected) GlassSurfaceKind.Tinted else GlassSurfaceKind.Clear,
+                                shape = RoundedCornerShape(12.dp),
+                                radiusDp = 12.dp,
+                                tintColor = if (selected) OmniColors.AccentSoft.copy(alpha = if (LocalOmniPalette.current.dark) 0.85f else 0.92f) else androidx.compose.ui.graphics.Color.Transparent,
+                                modifier = Modifier.fillMaxWidth().liquidGlassInteractive(swellAmount = 0.025f).clickable { activeTab = tab }
+                            ) {
+                                Text(text = tabLabel(tab), color = if (selected) liquidGlassAccentInk(LocalOmniPalette.current) else OmniColors.Ink, style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
                             }
                         }
@@ -156,6 +161,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                     trailing = {
                                         Switch(
                                             checked = perfDockState.enabled,
+                                            colors = omniSwitchColors(),
                                             onCheckedChange = { com.tiggy.bako.telemetry.PerformanceTelemetryHub.setEnabled(context, it) }
                                         )
                                     }
@@ -208,7 +214,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                             item(key = "oem-background") {
                                 SectionLabel("后台保活与省电放行", Modifier.padding(top = 18.dp))
                                 SettingRow(
-                                    title = "${oemGuidance.title(isZh = true)}（${if (ignoringBatteryOpt) "已放行电池优化" else "建议放行"}）",
+                                    title = "${oemGuidance.title(isZh = true)}（${if (ignoringBatteryOpt) "已放行" else "待放行"}）",
                                     detail = "避免长任务或本机 API 在后台被清理",
                                     onClick = { OemBackgroundGuide.openBatteryWhitelist(context); ignoringBatteryOpt = OemBackgroundGuide.isIgnoringBatteryOptimizations(context) },
                                     trailing = {
@@ -239,6 +245,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                     trailing = {
                                         Switch(
                                             checked = diagnosticsConsent.autoUploadEnabled,
+                                            colors = omniSwitchColors(),
                                             onCheckedChange = { com.tiggy.bako.diagnostics.DiagnosticsConsentStore.setAutoUploadEnabled(context, it) }
                                         )
                                     }
@@ -382,7 +389,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                     OmniTabs(items = KvCachePrecision.entries, selected = llmState.ggufKvPrecision, label = { it.label }, onSelect = llmViewModel::setGgufKvPrecision)
                                     Text(llmState.ggufKvPrecision.localizedDetail(), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
                                     SettingRow(title = tr(R.string.settings_mnn_opencl), detail = tr(R.string.settings_mnn_opencl_detail), onClick = { llmViewModel.setMnnUseOpenCl(!llmState.mnnUseOpenCl) },
-                                        trailing = { Switch(checked = llmState.mnnUseOpenCl, onCheckedChange = null) })
+                                        trailing = { Switch(checked = llmState.mnnUseOpenCl, onCheckedChange = null, colors = omniSwitchColors()) })
                                     Text(tr(R.string.settings_gguf_backend), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge); val caps = llmState.ggufCapabilities
                                     val visibleBackends = if (com.tiggy.bako.BuildConfig.ENABLE_HEXAGON_NPU) {
                                         GgufComputeBackend.entries
@@ -430,7 +437,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                     SettingRow(title = tr(R.string.settings_image_threads), detail = tr(R.string.settings_image_threads_detail, state.cpuThreads))
                                     Slider(value = state.cpuThreads.toFloat(), onValueChange = { viewModel.setCpuThreads(it.roundToInt()) }, valueRange = 2f..8f, steps = 5)
                                     SettingRow(title = tr(R.string.settings_keep_qwen_loaded), onClick = { viewModel.setKeepModelsLoaded(!state.keepModelsLoaded) },
-                                        trailing = { Switch(checked = state.keepModelsLoaded, onCheckedChange = null) })
+                                        trailing = { Switch(checked = state.keepModelsLoaded, onCheckedChange = null, colors = omniSwitchColors()) })
                                     Text(tr(R.string.settings_sd_sampler), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge)
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(SUPPORTED_SD_SAMPLERS) { sampler ->
@@ -439,9 +446,9 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                         }
                                     }
                                     SettingRow(title = tr(R.string.settings_sd_opencl), detail = tr(R.string.settings_sd_opencl_detail),
-                                        onClick = { viewModel.setAllDiffusionOpenCl(!state.customSdSettings.useOpenCl) }, trailing = { Switch(checked = state.customSdSettings.useOpenCl, onCheckedChange = null) })
+                                        onClick = { viewModel.setAllDiffusionOpenCl(!state.customSdSettings.useOpenCl) }, trailing = { Switch(checked = state.customSdSettings.useOpenCl, onCheckedChange = null, colors = omniSwitchColors()) })
                                     SettingRow(title = tr(R.string.settings_sd_vae_tiling), detail = tr(R.string.settings_sd_vae_tiling_detail),
-                                        onClick = { viewModel.updateCustomSdSettings { it.copy(vaeTiling = !it.vaeTiling) } }, trailing = { Switch(checked = state.customSdSettings.vaeTiling, onCheckedChange = null) })
+                                        onClick = { viewModel.updateCustomSdSettings { it.copy(vaeTiling = !it.vaeTiling) } }, trailing = { Switch(checked = state.customSdSettings.vaeTiling, onCheckedChange = null, colors = omniSwitchColors()) })
                                 }
                             }
                         }
@@ -467,11 +474,11 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                     SettingRow(title = tr(R.string.settings_video_threads), detail = tr(R.string.settings_video_threads_detail, v.threads))
                                     Slider(value = v.threads.toFloat(), onValueChange = { viewModel.setVideoThreads(it.roundToInt()) }, valueRange = 2f..8f, steps = 5)
                                     SettingRow(title = tr(R.string.settings_video_opencl), detail = tr(R.string.settings_video_opencl_detail),
-                                        onClick = { viewModel.setAllDiffusionOpenCl(!v.useOpenCl) }, trailing = { Switch(checked = v.useOpenCl, onCheckedChange = null) })
+                                        onClick = { viewModel.setAllDiffusionOpenCl(!v.useOpenCl) }, trailing = { Switch(checked = v.useOpenCl, onCheckedChange = null, colors = omniSwitchColors()) })
                                     SettingRow(title = tr(R.string.settings_video_vae_tiling), detail = tr(R.string.settings_video_vae_tiling_detail),
-                                        onClick = { viewModel.setVideoVaeTiling(!v.vaeTiling) }, trailing = { Switch(checked = v.vaeTiling, onCheckedChange = null) })
+                                        onClick = { viewModel.setVideoVaeTiling(!v.vaeTiling) }, trailing = { Switch(checked = v.vaeTiling, onCheckedChange = null, colors = omniSwitchColors()) })
                                     SettingRow(title = tr(R.string.settings_video_disk_stream), detail = tr(R.string.settings_video_disk_stream_detail),
-                                        onClick = { viewModel.setVideoDiskStreaming(!v.diskStreaming) }, trailing = { Switch(checked = v.diskStreaming, onCheckedChange = null) })
+                                        onClick = { viewModel.setVideoDiskStreaming(!v.diskStreaming) }, trailing = { Switch(checked = v.diskStreaming, onCheckedChange = null, colors = omniSwitchColors()) })
                                 }
                             }
                         }
@@ -480,7 +487,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                 val m = state.musicSettings; SectionLabel(tr(R.string.settings_music_gen))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SettingRow(title = tr(R.string.settings_music_vulkan), detail = tr(R.string.settings_music_vulkan_detail),
-                                        onClick = { viewModel.setMusicUseVulkan(!m.useVulkan) }, trailing = { Switch(checked = m.useVulkan, onCheckedChange = null) })
+                                        onClick = { viewModel.setMusicUseVulkan(!m.useVulkan) }, trailing = { Switch(checked = m.useVulkan, onCheckedChange = null, colors = omniSwitchColors()) })
                                     SettingRow(title = tr(R.string.settings_music_threads), detail = tr(R.string.settings_music_threads_detail, m.threads))
                                     Slider(value = m.threads.toFloat(), onValueChange = { viewModel.setMusicThreads(it.roundToInt()) }, valueRange = 2f..8f, steps = 5)
                                     Text(tr(R.string.settings_music_duration), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge)
@@ -502,7 +509,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                     SettingRow(title = tr(R.string.voice_guidance_scale), detail = String.format(Locale.US, "%.1f", sp.guidanceScale))
                                     Slider(value = sp.guidanceScale, onValueChange = { speechViewModel.setGuidanceScale((it * 10f).roundToInt() / 10f) }, valueRange = 0.5f..4.0f)
                                     SettingRow(title = tr(R.string.voice_vulkan_title), detail = tr(R.string.voice_vulkan_desc),
-                                        trailing = { Switch(checked = sp.useVulkan, onCheckedChange = speechViewModel::setUseVulkan) })
+                                        trailing = { Switch(checked = sp.useVulkan, onCheckedChange = speechViewModel::setUseVulkan, colors = omniSwitchColors()) })
                                 }
                             }
                         }
@@ -527,28 +534,30 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun LanguagePickerSheet(selected: AppLanguage, onSelect: (AppLanguage) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = OmniColors.Raised) {
-        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-            Text(text = tr(R.string.settings_language_picker_title), color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp))
-            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                item(key = AppLanguage.System.tag) {
-                    LanguageOptionRow(label = AppLanguage.System.displayLabel(), selected = selected == AppLanguage.System, onClick = { onSelect(AppLanguage.System) })
-                    HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line, modifier = Modifier.padding(vertical = 6.dp))
-                }
-                items(AppLanguage.EXPLICIT_LANGUAGES, key = { it.tag }) { lang -> LanguageOptionRow(label = lang.nativeName, selected = selected == lang, onClick = { onSelect(lang) }) }
+    OmniSheet(title = tr(R.string.settings_language_picker_title), onDismiss = onDismiss) {
+        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            item(key = AppLanguage.System.tag) {
+                LanguageOptionRow(label = AppLanguage.System.displayLabel(), selected = selected == AppLanguage.System, onClick = { onSelect(AppLanguage.System) })
+                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line, modifier = Modifier.padding(vertical = 6.dp))
             }
+            items(AppLanguage.EXPLICIT_LANGUAGES, key = { it.tag }) { lang -> LanguageOptionRow(label = lang.nativeName, selected = selected == lang, onClick = { onSelect(lang) }) }
         }
     }
 }
 
 @Composable private fun LanguageOptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(10.dp), color = if (selected) OmniColors.AccentSoft else androidx.compose.ui.graphics.Color.Transparent,
-        border = if (selected) BorderStroke(0.5.dp, OmniColors.Accent.copy(alpha = 0.35f)) else null, modifier = Modifier.fillMaxWidth()) {
+    LiquidGlassControl(
+        kind = if (selected) GlassSurfaceKind.Tinted else GlassSurfaceKind.Clear,
+        shape = RoundedCornerShape(12.dp),
+        radiusDp = 12.dp,
+        tintColor = if (selected) OmniColors.AccentSoft.copy(alpha = if (LocalOmniPalette.current.dark) 0.85f else 0.92f) else androidx.compose.ui.graphics.Color.Transparent,
+        alertRimColor = if (selected) OmniColors.Accent.copy(alpha = 0.35f) else androidx.compose.ui.graphics.Color.Unspecified,
+        modifier = Modifier.fillMaxWidth().liquidGlassInteractive(swellAmount = 0.018f).clickable(onClick = onClick)
+    ) {
         Row(modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(text = label, color = if (selected) OmniColors.Accent else OmniColors.Ink, style = MaterialTheme.typography.bodyMedium,
+            Text(text = label, color = if (selected) liquidGlassAccentInk(LocalOmniPalette.current) else OmniColors.Ink, style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal, modifier = Modifier.weight(1f))
-            if (selected) { Icon(Icons.Outlined.Check, contentDescription = tr(R.string.common_current), tint = OmniColors.Accent, modifier = Modifier.size(18.dp)) }
+            if (selected) { Icon(Icons.Outlined.Check, contentDescription = tr(R.string.common_current), tint = liquidGlassAccentInk(LocalOmniPalette.current), modifier = Modifier.size(18.dp)) }
         }
     }
 }

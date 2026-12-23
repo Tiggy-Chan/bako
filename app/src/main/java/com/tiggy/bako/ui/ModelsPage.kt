@@ -1438,9 +1438,17 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
 }
 
 @Composable private fun ConfirmModelDelete(name: String, text: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(tr(R.string.models_delete_confirm, name)) }, text = { Text(text) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(tr(R.string.common_delete), color = OmniColors.Danger) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(tr(R.string.common_cancel)) } }, containerColor = OmniColors.Raised)
+    OmniGlassDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr(R.string.models_delete_confirm, name)) },
+        text = { Text(text) },
+        confirmButton = {
+            LiquidGlassPill(tintColor = OmniColors.Danger.copy(alpha = 0.16f), onClick = onConfirm) {
+                Text(tr(R.string.common_delete), color = liquidGlassDangerInk(LocalOmniPalette.current), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr(R.string.common_cancel), color = OmniColors.Muted) } }
+    )
 }
 
 private fun formatCount(value: Long): String = when {

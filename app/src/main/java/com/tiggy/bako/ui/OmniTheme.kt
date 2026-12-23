@@ -13,10 +13,10 @@ data class OmniPalette(val dark: Boolean, val background: Color, val surface: Co
     val muted: Color, val dim: Color, val line: Color, val accent: Color, val accentSoft: Color, val onAccent: Color, val danger: Color, val warning: Color, val success: Color,
     val glass: Color, val glassFallback: Color, val glassEdge: Color, val scrim: Color)
 
-val LightPalette = OmniPalette(dark = false, background = Color(0xFFF7F8FA), surface = Color(0xFFFFFFFF), raised = Color(0xFFFFFFFF), sidebar = Color(0xFFF0F2F5),
-    field = Color(0xFFF2F4F7), selected = Color(0xFFE3E8EF), ink = Color(0xFF1F2328), muted = Color(0xFF5F6670), dim = Color(0xFF8C939C), line = Color(0xFFE2E5E9),
-    accent = Color(0xFF3A6FE0), accentSoft = Color(0xFFE7EEFC), onAccent = Color(0xFFFFFFFF), danger = Color(0xFFC4384C), warning = Color(0xFFA86A12), success = Color(0xFF2F7D55),
-    glass = Color(0xB8FFFFFF), glassFallback = Color(0xF7FFFFFF), glassEdge = Color(0x1A1F2328), scrim = Color(0x33202630))
+val LightPalette = OmniPalette(dark = false, background = Color(0xFFECEEF3), surface = Color(0xFFFFFFFF), raised = Color(0xFFFFFFFF), sidebar = Color(0xFFE4E7EE),
+    field = Color(0xFFE1E5EE), selected = Color(0xFFD5DCE8), ink = Color(0xFF1F2328), muted = Color(0xFF4F5660), dim = Color(0xFF6B7380), line = Color(0xFFCFD6E2),
+    accent = Color(0xFF3A6FE0), accentSoft = Color(0xFFE3ECFD), onAccent = Color(0xFFFFFFFF), danger = Color(0xFFC4384C), warning = Color(0xFFA86A12), success = Color(0xFF2F7D55),
+    glass = Color(0xDCFFFFFF), glassFallback = Color(0xF6FFFFFF), glassEdge = Color(0x2E182030), scrim = Color(0x33202630))
 
 val DarkPalette = OmniPalette(dark = true, background = Color(0xFF0F1115), surface = Color(0xFF16191E), raised = Color(0xFF1C2026), sidebar = Color(0xFF121418),
     field = Color(0xFF1A1D23), selected = Color(0xFF242932), ink = Color(0xFFECEEF1), muted = Color(0xFFA2A8B1), dim = Color(0xFF7B828C), line = Color(0xFF262A31),

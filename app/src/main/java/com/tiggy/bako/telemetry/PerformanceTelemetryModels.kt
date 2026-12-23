@@ -76,8 +76,8 @@ data class SystemTelemetrySnapshot(
 data class PerformanceDockState(
     val enabled: Boolean = true,
     val expanded: Boolean = false,
-    val posXFraction: Float = 0.5f,
-    val posYFraction: Float = 0.0f,
+    val posXFraction: Float = 1.0f,
+    val posYFraction: Float = 1.0f,
     val system: SystemTelemetrySnapshot = SystemTelemetrySnapshot(),
     val workload: ActiveWorkloadTelemetry = ActiveWorkloadTelemetry()
 )
@@ -298,9 +298,12 @@ object PerformanceMetricSelector {
 
         val tempC = s.displayTempC
         if (tempC != null || s.thermalLevel >= ThermalLevel.Moderate) {
+            val isSocTemp = s.socTempC != null
+            val warnThresh = if (isSocTemp) 65f else 40f
+            val dangerThresh = if (isSocTemp) 78f else 44f
             val tempSeverity = when {
-                s.thermalLevel >= ThermalLevel.Severe || (tempC != null && tempC >= 44f) -> MetricSeverity.Danger
-                s.thermalLevel == ThermalLevel.Moderate || (tempC != null && tempC >= 40f) -> MetricSeverity.Warning
+                s.thermalLevel >= ThermalLevel.Severe || (tempC != null && tempC >= dangerThresh) -> MetricSeverity.Danger
+                s.thermalLevel == ThermalLevel.Moderate || (tempC != null && tempC >= warnThresh) -> MetricSeverity.Warning
                 else -> MetricSeverity.Normal
             }
             val tempPriority = when (tempSeverity) {

@@ -133,8 +133,16 @@ import java.util.Locale
     }
     val summarizeActionLabel = tr(R.string.chat_doc_summarize); val keyPointsActionLabel = tr(R.string.chat_doc_keypoints)
     state.alert?.let { message ->
-        AlertDialog(onDismissRequest = viewModel::clearAlert, title = { Text(tr(R.string.common_action_needed)) }, text = { Text(message) },
-            confirmButton = { TextButton(onClick = viewModel::clearAlert) { Text(tr(R.string.common_got_it)) } }, containerColor = OmniColors.Raised)
+        OmniGlassDialog(
+            onDismissRequest = viewModel::clearAlert,
+            title = { Text(tr(R.string.common_action_needed)) },
+            text = { Text(message) },
+            confirmButton = {
+                LiquidGlassPill(selected = true, onClick = viewModel::clearAlert) {
+                    Text(tr(R.string.common_got_it), color = liquidGlassAccentInk(LocalOmniPalette.current), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
     }
     if (picking) {
         ModelPicker(
@@ -238,7 +246,7 @@ import java.util.Locale
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (pendingApproval != null) { AgentApprovalInlineCard(request = pendingApproval, onApprove = { viewModel.resolvePendingApproval(true) }, onDecline = { viewModel.resolvePendingApproval(false) }) }
                     if (queuedFollowUp != null) {
-                        Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                        LiquidGlassControl(kind = GlassSurfaceKind.Frosted, shape = RoundedCornerShape(12.dp), radiusDp = 12.dp, modifier = Modifier.fillMaxWidth()) {
                             Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("已排队：${queuedFollowUp.take(36)}", color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 TextButton(onClick = { viewModel.steerNow(queuedFollowUp) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
@@ -262,7 +270,7 @@ import java.util.Locale
                         }
                     }
                     if (isRecording) {
-                        Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.AccentSoft, border = BorderStroke(0.5.dp, OmniColors.Accent.copy(alpha = 0.35f)), modifier = Modifier.fillMaxWidth()) {
+                        LiquidGlassControl(kind = GlassSurfaceKind.Tinted, shape = RoundedCornerShape(14.dp), radiusDp = 14.dp, tintColor = OmniColors.AccentSoft.copy(alpha = if (LocalOmniPalette.current.dark) 0.85f else 0.92f), alertRimColor = OmniColors.Accent.copy(alpha = 0.4f), modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Outlined.Mic, null, tint = OmniColors.Accent, modifier = Modifier.size(18.dp))
                                 Text("${tr(R.string.chat_voice_input)} · ${asrState?.recordingSec ?: 0}s", color = OmniColors.Accent, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))

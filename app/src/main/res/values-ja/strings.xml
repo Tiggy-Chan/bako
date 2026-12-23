@@ -676,12 +676,12 @@
     <string name="update_already_latest">最新バージョンです</string>
     <string name="update_downloading_fmt">更新をダウンロード中… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">更新を準備しています…</string>
-    <string name="settings_perf_dock_title">パフォーマンスドック</string>
-    <string name="settings_perf_dock_detail">RAM・CPU・GPU・NPU・速度・温度をライブ表示</string>
-    <string name="perf_dock_title">パフォーマンス</string>
+    <string name="settings_perf_dock_title">パフォーマンスカプセル</string>
+    <string name="settings_perf_dock_detail">推論・ダウンロード・再生・API・ハードウェアを上バーに表示</string>
+    <string name="perf_dock_title">パフォーマンスカプセル</string>
     <string name="perf_dock_idle">待機中</string>
-    <string name="perf_dock_hide">ドックを非表示</string>
-    <string name="perf_dock_hidden_hint">非表示にしました（設定から再表示）</string>
+    <string name="perf_dock_hide">カプセルを非表示</string>
+    <string name="perf_dock_hidden_hint">非表示 — 設定から再表示できます</string>
     <string name="perf_dock_collapse">閉じる</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>
     <string name="perf_dock_thermal_nominal">正常</string>
@@ -714,4 +714,12 @@
     <string name="models_download_view_queue">キューを見る</string>
     <string name="models_download_remove_queued">キューから削除</string>
     <string name="models_download_delete_part">一時ファイルを削除</string>
+    <string name="island_approval_needed">承認が必要</string>
+    <string name="island_recording">録音中</string>
+    <string name="island_downloading">ダウンロード中</string>
+    <string name="island_playing">再生中</string>
+    <string name="island_api_running_fmt">ローカルAPI · :%1$d</string>
+    <string name="island_remote_peer">リモート端末</string>
+    <string name="island_open_models">モデル</string>
+    <string name="island_open_chat">開く</string>
 </resources>

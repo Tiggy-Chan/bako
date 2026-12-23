@@ -1140,11 +1140,11 @@
     <string name="room_expand_full">Full Screen</string>
     <string name="room_collapse_drawer">Back to Stage</string>
     <string name="room_input_placeholder">Talk to %1$s…</string>
-    <string name="settings_perf_dock_title">Performance dock</string>
-    <string name="settings_perf_dock_detail">Live RAM, CPU, GPU, NPU, tok/s, and thermal pill</string>
-    <string name="perf_dock_title">Performance</string>
+    <string name="settings_perf_dock_title">Performance capsule</string>
+    <string name="settings_perf_dock_detail">Show live inference, downloads, playback, API, and hardware metrics in the top bar</string>
+    <string name="perf_dock_title">Performance capsule</string>
     <string name="perf_dock_idle">Idle</string>
-    <string name="perf_dock_hide">Hide dock</string>
+    <string name="perf_dock_hide">Hide performance capsule</string>
     <string name="perf_dock_hidden_hint">Hidden — re-enable in Settings</string>
     <string name="perf_dock_collapse">Collapse</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>
@@ -1178,4 +1178,12 @@
     <string name="models_download_view_queue">View queue</string>
     <string name="models_download_remove_queued">Remove from queue</string>
     <string name="models_download_delete_part">Delete partial file</string>
+    <string name="island_approval_needed">Approval needed</string>
+    <string name="island_recording">Recording</string>
+    <string name="island_downloading">Downloading</string>
+    <string name="island_playing">Playing</string>
+    <string name="island_api_running_fmt">Local API · :%1$d</string>
+    <string name="island_remote_peer">Remote peer</string>
+    <string name="island_open_models">Models</string>
+    <string name="island_open_chat">Open</string>
 </resources>

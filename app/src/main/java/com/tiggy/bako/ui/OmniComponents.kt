@@ -5,6 +5,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,7 +26,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
@@ -59,62 +63,103 @@ val ContentMaxWidth: Dp = 760.dp
     subtitleDropdownCue: Boolean = false, menuAnchor: SpotlightAnchor? = null, headerAnchor: SpotlightAnchor? = null, actionsAnchor: SpotlightAnchor? = null, actions: @Composable RowScope.() -> Unit = {},
     composer: (@Composable (HazeState) -> Unit)? = null, content: @Composable (PaddingValues) -> Unit) {
     val haze = remember { HazeState() }; val density = LocalDensity.current; var topHeight by remember { mutableIntStateOf(0) }; var bottomHeight by remember { mutableIntStateOf(0) }
-    Box(Modifier.fillMaxSize().background(OmniColors.Background)) {
-        Box(Modifier.fillMaxSize().haze(haze)) {
-            // Wait for both bars to be measured so lists that scroll to their end on first
-            // composition see the final padding instead of zero.
-            if (topHeight > 0 && (composer == null || bottomHeight > 0)) {
-                content(PaddingValues(top = with(density) { topHeight.toDp() }, bottom = with(density) { bottomHeight.toDp() } + if (composer == null) 24.dp else 8.dp))
+    CompositionLocalProvider(LocalWorkspaceHazeState provides haze) {
+        Box(Modifier.fillMaxSize().background(OmniColors.Background)) {
+            Box(Modifier.fillMaxSize().haze(haze)) {
+                // Wait for both bars to be measured so lists that scroll to their end on first
+                // composition see the final padding instead of zero.
+                if (topHeight > 0 && (composer == null || bottomHeight > 0)) {
+                    content(PaddingValues(top = with(density) { topHeight.toDp() }, bottom = with(density) { bottomHeight.toDp() } + if (composer == null) 24.dp else 8.dp))
+                }
             }
-        }
-        Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).onSizeChanged { topHeight = it.height }) {
-            WorkspaceTopBar(title = title, subtitle = subtitle, onMenu = onMenu, onTitleClick = onTitleClick, titleDropdownCue = titleDropdownCue, onSubtitleClick = onSubtitleClick,
-                subtitleDropdownCue = subtitleDropdownCue, menuAnchor = menuAnchor, headerAnchor = headerAnchor, actionsAnchor = actionsAnchor, actions = actions)
-        }
-        Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter).onSizeChanged { bottomHeight = it.height }.imePadding().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
-            if (composer != null) { Box(Modifier.widthIn(max = ContentMaxWidth + 32.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) { composer(haze) } }
+            Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).onSizeChanged { topHeight = it.height }) {
+                WorkspaceTopBar(title = title, subtitle = subtitle, onMenu = onMenu, onTitleClick = onTitleClick, titleDropdownCue = titleDropdownCue, onSubtitleClick = onSubtitleClick,
+                    subtitleDropdownCue = subtitleDropdownCue, menuAnchor = menuAnchor, headerAnchor = headerAnchor, actionsAnchor = actionsAnchor, actions = actions, hazeState = haze)
+            }
+            Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter).onSizeChanged { bottomHeight = it.height }.imePadding().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
+                if (composer != null) { Box(Modifier.widthIn(max = ContentMaxWidth + 32.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) { composer(haze) } }
+            }
         }
     }
 }
 
 @Composable fun WorkspaceTopBar(title: String, subtitle: String? = null, onMenu: (() -> Unit)? = null, onTitleClick: (() -> Unit)? = null, titleDropdownCue: Boolean = false, onSubtitleClick: (() -> Unit)? = null,
-    subtitleDropdownCue: Boolean = false, menuAnchor: SpotlightAnchor? = null, headerAnchor: SpotlightAnchor? = null, actionsAnchor: SpotlightAnchor? = null, actions: @Composable RowScope.() -> Unit = {}) {
-    Column(Modifier.fillMaxWidth().background(OmniColors.Background).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (onMenu != null) {
-                val menuMod = if (menuAnchor != null) Modifier.size(48.dp).spotlightAnchor(menuAnchor) else Modifier.size(48.dp)
-                IconButton(onClick = onMenu, modifier = menuMod) { Icon(Icons.Outlined.Menu, tr(R.string.cd_open_sidebar), tint = OmniColors.Muted) }
-            } else { Spacer(Modifier.width(12.dp)) }
-            val wholeHeaderClickable = onTitleClick != null && onSubtitleClick == null; val headerMod = Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                .then(if (wholeHeaderClickable) Modifier.clickable(onClick = onTitleClick!!) else Modifier)
-                .then(if (headerAnchor != null) Modifier.spotlightAnchor(headerAnchor) else Modifier).padding(horizontal = 4.dp, vertical = 4.dp)
-            Column(headerMod, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Row(modifier = if (!wholeHeaderClickable && onTitleClick != null) { Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onTitleClick) } else { Modifier },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(title, color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false))
-                    if (titleDropdownCue) { Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim, modifier = Modifier.size(16.dp)) }
-                }
-                if (!subtitle.isNullOrBlank()) {
-                    Row(modifier = if (onSubtitleClick != null) { Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onSubtitleClick) } else { Modifier }, verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(subtitle, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (subtitleDropdownCue) { Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim, modifier = Modifier.size(13.dp)) }
+    subtitleDropdownCue: Boolean = false, menuAnchor: SpotlightAnchor? = null, headerAnchor: SpotlightAnchor? = null, actionsAnchor: SpotlightAnchor? = null, hazeState: HazeState? = LocalWorkspaceHazeState.current,
+    showStatusCapsule: Boolean = true, actions: @Composable RowScope.() -> Unit = {}) {
+    val palette = LocalOmniPalette.current
+    val headerTint = if (palette.dark) palette.background.copy(alpha = 0.68f) else Color(0xD8F8FAFD)
+    LiquidGlassSurface(
+        hazeState = hazeState,
+        kind = GlassSurfaceKind.Hybrid,
+        shape = RectangleShape,
+        radiusDp = 0.dp,
+        blurRadius = 22.dp,
+        tintColor = headerTint,
+        shadowElevation = 0.dp,
+        drawBottomDivider = true,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (onMenu != null) {
+                    val menuHitMod = (if (menuAnchor != null) Modifier.size(48.dp).spotlightAnchor(menuAnchor) else Modifier.size(48.dp))
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onMenu)
+                    Box(modifier = menuHitMod, contentAlignment = Alignment.Center) {
+                        LiquidGlassControl(
+                            kind = GlassSurfaceKind.Clear,
+                            shape = CircleShape,
+                            radiusDp = 999.dp,
+                            tintColor = if (palette.dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.86f),
+                            shadowElevation = if (palette.dark) 3.dp else 4.dp,
+                            modifier = Modifier.size(40.dp).liquidGlassInteractive(swellAmount = 0.055f)
+                        ) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.Menu, tr(R.string.cd_open_sidebar), tint = OmniColors.Ink, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                } else { Spacer(Modifier.width(6.dp)) }
+                val wholeHeaderClickable = onTitleClick != null && onSubtitleClick == null; val headerMod = Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                    .then(if (wholeHeaderClickable) Modifier.clickable(onClick = onTitleClick!!) else Modifier)
+                    .then(if (headerAnchor != null) Modifier.spotlightAnchor(headerAnchor) else Modifier).padding(horizontal = 6.dp, vertical = 4.dp)
+                Column(headerMod, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Row(modifier = if (!wholeHeaderClickable && onTitleClick != null) { Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onTitleClick) } else { Modifier },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(title, color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false))
+                        if (titleDropdownCue) { Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim, modifier = Modifier.size(16.dp)) }
+                    }
+                    if (!subtitle.isNullOrBlank()) {
+                        Row(modifier = if (onSubtitleClick != null) { Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onSubtitleClick) } else { Modifier }, verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(subtitle, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (subtitleDropdownCue) { Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim, modifier = Modifier.size(13.dp)) }
+                        }
                     }
                 }
-            }
-            val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle(); val openComputeSheet = LocalOpenComputeTargetSheet.current; val activePeer = computeState.activeRemotePeer
-            if (activePeer != null && openComputeSheet != null) {
-                Surface(onClick = openComputeSheet, shape = RoundedCornerShape(999.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.padding(end = 4.dp)) {
-                    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Box(Modifier .size(6.dp) .clip(androidx.compose.foundation.shape.CircleShape).background(if (computeState.activeRemoteOnline) OmniColors.Success else OmniColors.Warning))
+                val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle(); val openComputeSheet = LocalOpenComputeTargetSheet.current; val activePeer = computeState.activeRemotePeer
+                val dynamicIslandPill = if (showStatusCapsule) LocalDynamicIslandPill.current else null
+                if (dynamicIslandPill != null) {
+                    Box(Modifier.padding(end = 4.dp), contentAlignment = Alignment.Center) {
+                        dynamicIslandPill()
+                    }
+                } else if (activePeer != null && openComputeSheet != null) {
+                    LiquidGlassPill(
+                        kind = GlassSurfaceKind.Clear,
+                        onClick = openComputeSheet,
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(end = 6.dp)
+                    ) {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(if (computeState.activeRemoteOnline) OmniColors.Success else OmniColors.Warning))
+                        Spacer(Modifier.width(5.dp))
                         Text(activePeer.deviceName.take(12), color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = if (actionsAnchor != null) Modifier.spotlightAnchor(actionsAnchor) else Modifier, content = actions)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = if (actionsAnchor != null) Modifier.spotlightAnchor(actionsAnchor) else Modifier, content = actions)
         }
-        HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
     }
 }
 
@@ -129,15 +174,27 @@ val ContentMaxWidth: Dp = 760.dp
  */
 @Composable fun OmniComposer(hazeState: HazeState, value: String, onValueChange: (String) -> Unit, placeholder: String, onSend: () -> Unit, modifier: Modifier = Modifier, sendEnabled: Boolean = value.isNotBlank(),
     running: Boolean = false, onStop: (() -> Unit)? = null, enabled: Boolean = true, maxLines: Int = 6, status: (@Composable () -> Unit)? = null, tools: @Composable RowScope.() -> Unit = {}) {
-    OverlayGlass(hazeState, modifier.fillMaxWidth(), radius = 24.dp) {
-        Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 6.dp)) {
-            status?.let { Box(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp)) { it() } }
+    var lightDir by remember { mutableStateOf(LiquidGlassPhysics.DefaultLightDir) }
+    val palette = LocalOmniPalette.current
+    LiquidGlassSurface(
+        hazeState = hazeState,
+        kind = GlassSurfaceKind.Hybrid,
+        shape = RoundedCornerShape(28.dp),
+        radiusDp = 28.dp,
+        blurRadius = 26.dp,
+        tintColor = if (palette.dark) palette.raised.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.86f),
+        lightDir = lightDir,
+        shadowElevation = if (palette.dark) 12.dp else 18.dp,
+        modifier = modifier.fillMaxWidth().liquidGlassInteractive(enabled = enabled, swellAmount = 0.008f) { lightDir = it }
+    ) {
+        Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 7.dp)) {
+            status?.let { Box(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp)) { it() } }
             val canSubmit = !running && sendEnabled && enabled
             TextField(
                 value = value,
                 onValueChange = onValueChange,
                 enabled = enabled,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).onPreviewKeyEvent { event ->
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter) && !event.isShiftPressed && canSubmit) {
                             onSend()
                             true
@@ -151,8 +208,8 @@ val ContentMaxWidth: Dp = 760.dp
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent, cursorColor = OmniColors.Accent)
             )
-            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, content = tools)
+            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), content = tools)
                 SendButton(running = running, enabled = if (running) onStop != null else sendEnabled && enabled, onClick = { if (running) onStop?.invoke() else onSend() })
             }
         }
@@ -161,34 +218,73 @@ val ContentMaxWidth: Dp = 760.dp
 
 @Composable fun SendButton(running: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val active = enabled || running
-    Surface(onClick = onClick, enabled = enabled, modifier = Modifier.padding(end = 4.dp).size(40.dp), shape = CircleShape, color = if (active) OmniColors.Accent else OmniColors.Selected) {
-        Box(contentAlignment = Alignment.Center) {
+    val palette = LocalOmniPalette.current
+    var lightDir by remember { mutableStateOf(LiquidGlassPhysics.DefaultLightDir) }
+    LiquidGlassControl(
+        kind = if (active) GlassSurfaceKind.Tinted else GlassSurfaceKind.Clear,
+        shape = CircleShape,
+        radiusDp = 999.dp,
+        tintColor = if (active) palette.accent else palette.selected.copy(alpha = if (palette.dark) 0.55f else 0.72f),
+        lightDir = lightDir,
+        shadowElevation = if (active) 5.dp else 0.dp,
+        modifier = Modifier
+            .padding(end = 2.dp)
+            .size(40.dp)
+            .liquidGlassInteractive(enabled = enabled, swellAmount = 0.06f) { lightDir = it }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(if (running) Icons.Outlined.Stop else Icons.Outlined.ArrowUpward, if (running) tr(R.string.common_stop) else tr(R.string.common_send),
-                tint = if (active) OmniColors.OnAccent else OmniColors.Dim, modifier = Modifier.size(20.dp))
+                tint = if (active) palette.onAccent else palette.dim, modifier = Modifier.size(20.dp))
         }
     }
 }
 
-/** Small text button for composer tool rows, e.g. a mode or model picker. */
+/** Small liquid glass button for composer tool rows, e.g. a mode or model picker. */
 @Composable fun ComposerChip(label: String, onClick: () -> Unit, icon: ImageVector? = null, enabled: Boolean = true, selected: Boolean = false, contentDescription: String? = null) {
-    val baseContentColor = if (selected) OmniColors.Accent else OmniColors.Muted; val contentColor = if (enabled) baseContentColor else baseContentColor.copy(alpha = 0.38f)
-    Surface(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(10.dp), color = if (selected) OmniColors.AccentSoft else Color.Transparent, modifier = Modifier.heightIn(min = 40.dp)) {
-        Row(Modifier.padding(horizontal = 8.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+    val palette = LocalOmniPalette.current
+    val baseContentColor = if (selected) liquidGlassAccentInk(palette) else palette.muted
+    val contentColor = if (enabled) baseContentColor else baseContentColor.copy(alpha = 0.38f)
+    var lightDir by remember { mutableStateOf(LiquidGlassPhysics.DefaultLightDir) }
+    LiquidGlassControl(
+        kind = if (selected) GlassSurfaceKind.Tinted else GlassSurfaceKind.Clear,
+        shape = CircleShape,
+        radiusDp = 999.dp,
+        tintColor = if (selected) palette.accentSoft.copy(alpha = if (palette.dark) 0.88f else 0.96f) else if (palette.dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.78f),
+        lightDir = lightDir,
+        shadowElevation = if (selected) 3.dp else if (palette.dark) 0.dp else 2.dp,
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .heightIn(min = 40.dp)
+            .liquidGlassInteractive(enabled = enabled, swellAmount = 0.04f) { lightDir = it }
+    ) {
+        Row(Modifier.padding(horizontal = 10.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
                 Icon(icon, contentDescription ?: label, tint = contentColor, modifier = Modifier.size(18.dp))
-                if (label.isNotEmpty()) Spacer(Modifier.width(4.dp))
+                if (label.isNotEmpty()) Spacer(Modifier.width(5.dp))
             }
-            if (label.isNotEmpty()) { Text(label, color = contentColor, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            if (label.isNotEmpty()) { Text(label, color = contentColor, style = MaterialTheme.typography.labelMedium, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
 
-/** Bottom sheet with the app palette and a plain title. */
+/** Bottom sheet styled as Apple Liquid Glass with rounded-28dp top corners and a glass grabber. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun OmniSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = OmniColors.Surface, contentColor = OmniColors.Ink,
-        scrimColor = LocalOmniPalette.current.scrim) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
+    val palette = LocalOmniPalette.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = if (palette.dark) palette.raised.copy(alpha = 0.96f) else Color(0xF5FFFFFF),
+        contentColor = palette.ink,
+        scrimColor = palette.scrim,
+        dragHandle = {
+            Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 38.dp, height = 4.5.dp).clip(CircleShape).background(if (palette.dark) Color.White.copy(alpha = 0.24f) else Color(0x301F2328)))
+        }
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold); content()
         }
@@ -210,11 +306,19 @@ val ContentMaxWidth: Dp = 760.dp
     }
 }
 
-/** A request the user sent, shown right-aligned like a chat message. */
+/** A request the user sent, styled as a uniform-radius Apple Liquid Glass pill bubble (matches AGSL SDF). */
 @Composable fun RequestBubble(text: String, modifier: Modifier = Modifier) {
+    val palette = LocalOmniPalette.current
+    val bubbleShape = RoundedCornerShape(20.dp)
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        Surface(color = OmniColors.Selected, shape = RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp)) {
-            Text(text, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.widthIn(max = 560.dp).padding(horizontal = 14.dp, vertical = 10.dp))
+        LiquidGlassControl(
+            kind = GlassSurfaceKind.Hybrid,
+            shape = bubbleShape,
+            radiusDp = 20.dp,
+            tintColor = if (palette.dark) palette.selected.copy(alpha = 0.90f) else palette.accentSoft.copy(alpha = 0.78f),
+            shadowElevation = if (palette.dark) 3.dp else 4.dp
+        ) {
+            Text(text, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.widthIn(max = 560.dp).padding(horizontal = 15.dp, vertical = 10.dp))
         }
     }
 }
@@ -231,16 +335,24 @@ val ContentMaxWidth: Dp = 760.dp
             }
         }
         if (task.running) {
+            val barMod = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape)
             if (task.progress == null) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = OmniColors.Accent, trackColor = OmniColors.Line)
-            } else { LinearProgressIndicator(progress = { task.progress / 100f }, modifier = Modifier.fillMaxWidth().height(2.dp), color = OmniColors.Accent, trackColor = OmniColors.Line, drawStopIndicator = {}) }
+                LinearProgressIndicator(barMod, color = OmniColors.Accent, trackColor = OmniColors.Line.copy(alpha = 0.7f))
+            } else { LinearProgressIndicator(progress = { task.progress / 100f }, modifier = barMod, color = OmniColors.Accent, trackColor = OmniColors.Line.copy(alpha = 0.7f), drawStopIndicator = {}, gapSize = 0.dp) }
         }
         task.error?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
     }
 }
 
 @Composable fun ContentCard(modifier: Modifier = Modifier, title: String? = null, trailing: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = androidx.compose.foundation.BorderStroke(0.5.dp, OmniColors.Line), tonalElevation = 0.dp) {
+    val palette = LocalOmniPalette.current
+    LiquidGlassControl(
+        modifier = modifier.fillMaxWidth(),
+        kind = GlassSurfaceKind.Frosted,
+        shape = RoundedCornerShape(20.dp),
+        radiusDp = 20.dp,
+        shadowElevation = if (palette.dark) 4.dp else 6.dp
+    ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (title != null || trailing != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -256,34 +368,120 @@ val ContentMaxWidth: Dp = 760.dp
 @Composable fun OmniTextField(value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, placeholder: String? = null, minLines: Int = 1, maxLines: Int = if (minLines == 1) 1 else 8,
     enabled: Boolean = true, keyboardOptions: KeyboardOptions = KeyboardOptions.Default, keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None, trailingIcon: (@Composable () -> Unit)? = null) {
+    val palette = LocalOmniPalette.current
+    val fieldShape = RoundedCornerShape(14.dp)
     OutlinedTextField(value = value, onValueChange = onValueChange, modifier = modifier, enabled = enabled, singleLine = minLines == 1 && maxLines == 1, minLines = minLines,
         maxLines = maxLines, keyboardOptions = keyboardOptions, keyboardActions = keyboardActions, visualTransformation = visualTransformation, label = { Text(label) },
-        placeholder = placeholder?.let { { Text(it, color = OmniColors.Dim) } }, trailingIcon = trailingIcon, shape = RoundedCornerShape(12.dp),
+        placeholder = placeholder?.let { { Text(it, color = OmniColors.Dim) } }, trailingIcon = trailingIcon, shape = fieldShape,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = OmniColors.Ink), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = OmniColors.Ink,
-        unfocusedTextColor = OmniColors.Ink, focusedContainerColor = OmniColors.Field, unfocusedContainerColor = OmniColors.Field, disabledContainerColor = OmniColors.Field,
-        focusedBorderColor = OmniColors.Accent, unfocusedBorderColor = Color.Transparent, disabledBorderColor = Color.Transparent, focusedLabelColor = OmniColors.Accent,
-        unfocusedLabelColor = OmniColors.Muted, cursorColor = OmniColors.Accent))
+        unfocusedTextColor = OmniColors.Ink, focusedContainerColor = if (palette.dark) palette.field.copy(alpha = 0.82f) else Color.White,
+        unfocusedContainerColor = if (palette.dark) palette.field.copy(alpha = 0.68f) else Color.White.copy(alpha = 0.90f),
+        disabledContainerColor = palette.field.copy(alpha = 0.55f),
+        focusedBorderColor = palette.accent, unfocusedBorderColor = palette.glassEdge, disabledBorderColor = Color.Transparent, focusedLabelColor = palette.accent,
+        unfocusedLabelColor = palette.muted, cursorColor = palette.accent))
 }
 
-/** Segmented single choice. [accent] is kept for older call sites and ignored. */
+/**
+ * Segmented control with a physically travelling Apple Liquid Glass lens (modeled on
+ * bilalgursen/liquid-glass `GlassTabs` and `TAB_BAR` spring curves).
+ */
 @Composable fun <T> OmniTabs(items: List<T>, selected: T, @Suppress("UNUSED_PARAMETER") accent: Color = Color.Unspecified, label: (T) -> String, enabled: Boolean = true, onSelect: (T) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(OmniColors.Field).padding(3.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        items.forEach { item ->
-            val isSelected = item == selected
-            Box(Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(9.dp)).background(if (isSelected) OmniColors.Raised else Color.Transparent)
-                .selectable(selected = isSelected, enabled = enabled, role = Role.Tab, onClick = { onSelect(item) }).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-                Text(label(item), color = if (isSelected) OmniColors.Ink else OmniColors.Muted, style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (items.isEmpty()) return
+    val palette = LocalOmniPalette.current
+    val selectedIndex = items.indexOf(selected).coerceAtLeast(0)
+    val trackTint = if (palette.dark) Color.White.copy(alpha = 0.08f) else Color(0xFFDCE1EB)
+    val gapDp = 3.dp
+    LiquidGlassControl(
+        kind = GlassSurfaceKind.Frosted,
+        shape = RoundedCornerShape(14.dp),
+        radiusDp = 14.dp,
+        tintColor = trackTint,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth().padding(3.dp).selectableGroup()
+        ) {
+            val count = items.size
+            val totalGap = gapDp * (count - 1)
+            val slotWidth = ((maxWidth - totalGap) / count).coerceAtLeast(1.dp)
+            val targetOffsetX = (slotWidth + gapDp) * selectedIndex
+            val lensOffsetX by animateDpAsState(
+                targetValue = targetOffsetX,
+                animationSpec = LiquidGlassPhysics.TabSettleDpSpec,
+                label = "omni-tab-lens-x"
+            )
+            val lensWidth by animateDpAsState(
+                targetValue = slotWidth,
+                animationSpec = LiquidGlassPhysics.TabSizeDpSpec,
+                label = "omni-tab-lens-w"
+            )
+            val distanceFrac = (kotlin.math.abs((lensOffsetX - targetOffsetX).value) / slotWidth.value.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            val lensStretchX by animateFloatAsState(
+                targetValue = 1f + distanceFrac * 0.06f,
+                animationSpec = LiquidGlassPhysics.SwellXSpec,
+                label = "omni-tab-lens-sx"
+            )
+            val lensStretchY by animateFloatAsState(
+                targetValue = 1f - distanceFrac * 0.04f,
+                animationSpec = LiquidGlassPhysics.SwellYSpec,
+                label = "omni-tab-lens-sy"
+            )
+            val density = LocalDensity.current
+            var tabRowHeightPx by remember { mutableIntStateOf(0) }
+            val lensHeight = if (tabRowHeightPx > 0) with(density) { tabRowHeightPx.toDp() } else 40.dp
+            LiquidGlassLens(
+                radiusDp = 11.dp,
+                modifier = Modifier
+                    .offset(x = lensOffsetX)
+                    .width(lensWidth)
+                    .height(lensHeight)
+                    .graphicsLayer {
+                        scaleX = lensStretchX
+                        scaleY = lensStretchY
+                    }
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().onSizeChanged { tabRowHeightPx = it.height },
+                horizontalArrangement = Arrangement.spacedBy(gapDp)
+            ) {
+                items.forEach { item ->
+                    val isSelected = item == selected
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .heightIn(min = 40.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .selectable(selected = isSelected, enabled = enabled, role = Role.Tab, onClick = { onSelect(item) })
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            label(item),
+                            color = if (isSelected) OmniColors.Ink else OmniColors.Muted,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable fun OmniPrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false, @Suppress("UNUSED_PARAMETER") accent: Color = Color.Unspecified) {
-    Button(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent, disabledContainerColor = OmniColors.Selected, disabledContentColor = OmniColors.Dim)) {
-        if (busy) { CircularProgressIndicator(modifier = Modifier.size(16.dp), color = OmniColors.OnAccent, strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
-        Text(text, fontWeight = FontWeight.SemiBold)
+    val palette = LocalOmniPalette.current
+    LiquidGlassButton(
+        onClick = onClick,
+        enabled = enabled,
+        kind = GlassSurfaceKind.Tinted,
+        shape = RoundedCornerShape(16.dp),
+        radiusDp = 16.dp,
+        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp)
+    ) {
+        if (busy) { CircularProgressIndicator(modifier = Modifier.size(16.dp), color = if (enabled) palette.onAccent else palette.dim, strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
+        Text(text, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
     }
 }
 
