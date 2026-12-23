@@ -157,6 +157,12 @@ class VideoEngine(private val context: Context, private val hubModels: Installed
             if (initImageFile != null) onUpdate(EngineUpdate(null, "已载入参考首帧"))
             activeWorker = worker
             if (cancelRequested) throw CancellationException("已取消视频生成")
+            val videoTeleToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginStageWorkload(
+                modality = "video",
+                backendLabel = accelLabel,
+                phase = com.tiggy.bako.telemetry.InferencePhase.Diffusion,
+                stageLabel = "启动"
+            )
             val openClCacheDir = File(context.cacheDir, "opencl-kernels").apply { mkdirs() }.absolutePath
             suspend fun runOnce(cmdOptions: SdCliVideoOptions): Pair<Int, String> {
                 val parser = SdCliProgressParser(); val tailLock = Any(); var tail = ""
@@ -166,9 +172,9 @@ class VideoEngine(private val context: Context, private val hubModels: Installed
                     chunk.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("|") }.forEach { line ->
                         android.util.Log.i("VideoEngine", line.take(300))
                     }
-                    synchronized(tailLock) { tail = (tail + chunk).takeLast(4_000); parser.feed(chunk).forEach { event -> dispatchEvent(event, onUpdate) } }
+                    synchronized(tailLock) { tail = (tail + chunk).takeLast(4_000); parser.feed(chunk).forEach { event -> dispatchEvent(event, videoTeleToken, onUpdate) } }
                 }
-                synchronized(tailLock) { parser.finish().forEach { event -> dispatchEvent(event, onUpdate) } }
+                synchronized(tailLock) { parser.finish().forEach { event -> dispatchEvent(event, videoTeleToken, onUpdate) } }
                 return code to tail
             }
             val usedAccel = canUseHexagonNpu || effectiveUseOpenCl
@@ -177,33 +183,38 @@ class VideoEngine(private val context: Context, private val hubModels: Installed
             var exitCode = 1
             var outputTail = ""
             try {
-                val res = runOnce(options)
-                exitCode = res.first; outputTail = res.second
-            } catch (crashed: InferenceWorkerClient.WorkerCrashedException) {
-                workerCrashed = true; crashError = crashed
-            }
-            currentCoroutineContext().ensureActive()
-            if (cancelRequested) throw CancellationException("已取消视频生成")
-            val shouldFallback = SdAccelFallbackGuard.shouldFallbackToCpu(
-                usedAccelerator = usedAccel,
-                isCancelled = cancelRequested,
-                workerCrashed = workerCrashed,
-                exitCode = exitCode,
-                outputValid = partialFile.length() >= 1024L,
-                outputTail = outputTail
-            )
-            if (shouldFallback) {
-                SdAccelFallbackGuard.recordFailure(if (canUseHexagonNpu) SdAccelFallbackGuard.BACKEND_SD_HEXAGON else SdAccelFallbackGuard.BACKEND_SD_OPENCL)
-                partialFile.delete()
-                val fallbackStage = if (canUseHexagonNpu) "Hexagon NPU 异常或不可用，自动回退 CPU 稳定模式重试…" else "OpenCL GPU 异常，自动回退 CPU 稳定模式重试…"
-                onUpdate(EngineUpdate(0.02f, fallbackStage, "切换 CPU 后端重试"))
-                val cpuBudget = if (useDiskStreaming) computeDiskStreamBudgetGb(hwRamGb) else null
-                val retry = runOnce(options.copy(useOpenCl = false, useHexagonNpu = false, diskStreaming = useDiskStreaming, maxVramGb = cpuBudget))
-                exitCode = retry.first; outputTail = retry.second; workerCrashed = false; crashError = null
+                try {
+                    val res = runOnce(options)
+                    exitCode = res.first; outputTail = res.second
+                } catch (crashed: InferenceWorkerClient.WorkerCrashedException) {
+                    workerCrashed = true; crashError = crashed
+                }
                 currentCoroutineContext().ensureActive()
                 if (cancelRequested) throw CancellationException("已取消视频生成")
-            } else if (workerCrashed && crashError != null) {
-                throw crashError
+                val shouldFallback = SdAccelFallbackGuard.shouldFallbackToCpu(
+                    usedAccelerator = usedAccel,
+                    isCancelled = cancelRequested,
+                    workerCrashed = workerCrashed,
+                    exitCode = exitCode,
+                    outputValid = partialFile.length() >= 1024L,
+                    outputTail = outputTail
+                )
+                if (shouldFallback) {
+                    SdAccelFallbackGuard.recordFailure(if (canUseHexagonNpu) SdAccelFallbackGuard.BACKEND_SD_HEXAGON else SdAccelFallbackGuard.BACKEND_SD_OPENCL)
+                    partialFile.delete()
+                    val fallbackStage = if (canUseHexagonNpu) "Hexagon NPU 异常或不可用，自动回退 CPU 稳定模式重试…" else "OpenCL GPU 异常，自动回退 CPU 稳定模式重试…"
+                    onUpdate(EngineUpdate(0.02f, fallbackStage, "切换 CPU 后端重试"))
+                    com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "回退 CPU", backendLabel = "CPU", turnToken = videoTeleToken)
+                    val cpuBudget = if (useDiskStreaming) computeDiskStreamBudgetGb(hwRamGb) else null
+                    val retry = runOnce(options.copy(useOpenCl = false, useHexagonNpu = false, diskStreaming = useDiskStreaming, maxVramGb = cpuBudget))
+                    exitCode = retry.first; outputTail = retry.second; workerCrashed = false; crashError = null
+                    currentCoroutineContext().ensureActive()
+                    if (cancelRequested) throw CancellationException("已取消视频生成")
+                } else if (workerCrashed && crashError != null) {
+                    throw crashError
+                }
+            } finally {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.endStageWorkload(videoTeleToken)
             }
             if (exitCode != 0 || partialFile.length() < 1024L) {
                 val detail = outputTail.replace(ANSI, "").trim()
@@ -238,16 +249,30 @@ class VideoEngine(private val context: Context, private val hubModels: Installed
         }
         val files = requiredLocalFiles(); return ResolvedVideoWeights(files.getValue(DIT), files.getValue(T5), files.getValue(VAE), "Wan2.2 Turbo")
     }
-    private fun dispatchEvent(event: SdCliEvent, onUpdate: (EngineUpdate) -> Unit) {
+    private fun dispatchEvent(event: SdCliEvent, teleToken: Long, onUpdate: (EngineUpdate) -> Unit) {
         val seconds = event.finishedSeconds?.let { " · ${it.formatSeconds()}" }.orEmpty()
         when (event.stage) {
-            SdCliStage.Loading -> onUpdate(EngineUpdate(null, "正在加载模型")); SdCliStage.TextEncoding -> onUpdate(EngineUpdate(null, "文本编码完成$seconds"))
+            SdCliStage.Loading -> {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "加载", turnToken = teleToken)
+                onUpdate(EngineUpdate(null, "正在加载模型"))
+            }
+            SdCliStage.TextEncoding -> {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "编码", turnToken = teleToken)
+                onUpdate(EngineUpdate(null, "文本编码完成$seconds"))
+            }
             SdCliStage.Denoising -> if (event.step > 0) {
                 val progress = 0.1f + 0.75f * event.step.toFloat() / event.totalSteps; val timing = event.secondsPerStep?.let { " · ${it.formatSeconds()}/步" }.orEmpty()
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "去噪", stepCurrent = event.step, stepTotal = event.totalSteps, secondsPerStep = event.secondsPerStep, turnToken = teleToken)
                 onUpdate(EngineUpdate(progress, "去噪 ${event.step}/${event.totalSteps}", "采样 ${event.step}/${event.totalSteps}$timing"))
             }
-            SdCliStage.Decoding -> onUpdate(EngineUpdate(0.88f, "正在解码视频", "采样完成$seconds"))
-            SdCliStage.Saving -> onUpdate(EngineUpdate(if (event.completed) 0.99f else 0.96f, "正在保存视频", if (event.completed) "推理完成$seconds" else "解码完成$seconds"))
+            SdCliStage.Decoding -> {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "解码", turnToken = teleToken)
+                onUpdate(EngineUpdate(0.88f, "正在解码视频", "采样完成$seconds"))
+            }
+            SdCliStage.Saving -> {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "保存", turnToken = teleToken)
+                onUpdate(EngineUpdate(if (event.completed) 0.99f else 0.96f, "正在保存视频", if (event.completed) "推理完成$seconds" else "解码完成$seconds"))
+            }
         }
     }
     private fun createItem(file: File, settings: VideoSettings, backend: VideoBackend, fallbackDuration: Float, fallbackFps: Int = settings.fps, fallbackResolution: String = "${settings.width}×${settings.height}"

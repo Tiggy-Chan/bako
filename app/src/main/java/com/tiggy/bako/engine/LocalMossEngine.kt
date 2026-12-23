@@ -39,13 +39,19 @@ class LocalMossEngine(private val context: Context, private val repository: Moss
             val backendLabel = when { canUseHexagonNpu -> "Hexagon HTP0 NPU"; effectiveUseOpenCl -> "OpenCL"; else -> "CPU" }
             onUpdate(EngineUpdate(0f, "正在启动 MOSS 本机", "stable-diffusion.cpp · $backendLabel · ${settings.local.steps} 步")); activeWorker = worker
             if (cancelRequested) throw CancellationException("已取消 MOSS 本机生成")
+            val mossTeleToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginStageWorkload(
+                modality = "image",
+                backendLabel = backendLabel,
+                phase = com.tiggy.bako.telemetry.InferencePhase.Diffusion,
+                stageLabel = "启动"
+            )
             val openClCacheDir = File(context.cacheDir, "opencl-kernels").apply { mkdirs() }.absolutePath
             suspend fun runOnce(cmdOptions: SdCliMossOptions): Pair<Int, String> {
                 val parser = SdCliProgressParser(); val tailLock = Any(); var tail = ""
                 val code = worker.run(jobId = jobId, engine = InferenceWorkerProtocol.ENGINE_SD, args = buildSdCliMossCommand(cmdOptions), openClCacheDir = openClCacheDir) { chunk ->
-                    synchronized(tailLock) { tail = (tail + chunk).takeLast(4_000); parser.feed(chunk).forEach { event -> dispatchEvent(event, onUpdate) } }
+                    synchronized(tailLock) { tail = (tail + chunk).takeLast(4_000); parser.feed(chunk).forEach { event -> dispatchEvent(event, mossTeleToken, onUpdate) } }
                 }
-                synchronized(tailLock) { parser.finish().forEach { event -> dispatchEvent(event, onUpdate) } }
+                synchronized(tailLock) { parser.finish().forEach { event -> dispatchEvent(event, mossTeleToken, onUpdate) } }
                 return code to tail
             }
             val usedAccel = canUseHexagonNpu || effectiveUseOpenCl
@@ -54,32 +60,37 @@ class LocalMossEngine(private val context: Context, private val repository: Moss
             var exitCode = 1
             var outputTail = ""
             try {
-                val res = runOnce(options)
-                exitCode = res.first; outputTail = res.second
-            } catch (crashed: InferenceWorkerClient.WorkerCrashedException) {
-                workerCrashed = true; crashError = crashed
-            }
-            currentCoroutineContext().ensureActive()
-            if (cancelRequested) throw CancellationException("已取消 MOSS 本机生成")
-            val shouldFallback = SdAccelFallbackGuard.shouldFallbackToCpu(
-                usedAccelerator = usedAccel,
-                isCancelled = cancelRequested,
-                workerCrashed = workerCrashed,
-                exitCode = exitCode,
-                outputValid = partialFile.length() >= 128L,
-                outputTail = outputTail
-            )
-            if (shouldFallback) {
-                SdAccelFallbackGuard.recordFailure(if (canUseHexagonNpu) SdAccelFallbackGuard.BACKEND_SD_HEXAGON else SdAccelFallbackGuard.BACKEND_SD_OPENCL)
-                partialFile.delete()
-                val fb = if (canUseHexagonNpu) "Hexagon NPU 异常或不可用，自动回退 CPU 稳定模式重试…" else "OpenCL GPU 异常，自动回退 CPU 稳定模式重试…"
-                onUpdate(EngineUpdate(0.02f, fb, "切换 CPU 后端重试"))
-                val retry = runOnce(options.copy(useOpenCl = false, useHexagonNpu = false, diskStreaming = false, maxVramGb = null))
-                exitCode = retry.first; outputTail = retry.second; workerCrashed = false; crashError = null
+                try {
+                    val res = runOnce(options)
+                    exitCode = res.first; outputTail = res.second
+                } catch (crashed: InferenceWorkerClient.WorkerCrashedException) {
+                    workerCrashed = true; crashError = crashed
+                }
                 currentCoroutineContext().ensureActive()
                 if (cancelRequested) throw CancellationException("已取消 MOSS 本机生成")
-            } else if (workerCrashed && crashError != null) {
-                throw crashError
+                val shouldFallback = SdAccelFallbackGuard.shouldFallbackToCpu(
+                    usedAccelerator = usedAccel,
+                    isCancelled = cancelRequested,
+                    workerCrashed = workerCrashed,
+                    exitCode = exitCode,
+                    outputValid = partialFile.length() >= 128L,
+                    outputTail = outputTail
+                )
+                if (shouldFallback) {
+                    SdAccelFallbackGuard.recordFailure(if (canUseHexagonNpu) SdAccelFallbackGuard.BACKEND_SD_HEXAGON else SdAccelFallbackGuard.BACKEND_SD_OPENCL)
+                    partialFile.delete()
+                    val fb = if (canUseHexagonNpu) "Hexagon NPU 异常或不可用，自动回退 CPU 稳定模式重试…" else "OpenCL GPU 异常，自动回退 CPU 稳定模式重试…"
+                    onUpdate(EngineUpdate(0.02f, fb, "切换 CPU 后端重试"))
+                    com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "回退 CPU", backendLabel = "CPU", turnToken = mossTeleToken)
+                    val retry = runOnce(options.copy(useOpenCl = false, useHexagonNpu = false, diskStreaming = false, maxVramGb = null))
+                    exitCode = retry.first; outputTail = retry.second; workerCrashed = false; crashError = null
+                    currentCoroutineContext().ensureActive()
+                    if (cancelRequested) throw CancellationException("已取消 MOSS 本机生成")
+                } else if (workerCrashed && crashError != null) {
+                    throw crashError
+                }
+            } finally {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.endStageWorkload(mossTeleToken)
             }
             if (exitCode != 0 || partialFile.length() < 128L) {
                 val detail = outputTail.replace(ANSI, "").trim().takeLast(600)
@@ -111,16 +122,30 @@ class LocalMossEngine(private val context: Context, private val repository: Moss
         activeWorker?.cancel()
     }
     override fun close() = cancelGeneration()
-    private fun dispatchEvent(event: SdCliEvent, onUpdate: (EngineUpdate) -> Unit) {
+    private fun dispatchEvent(event: SdCliEvent, teleToken: Long, onUpdate: (EngineUpdate) -> Unit) {
         val seconds = event.finishedSeconds?.let { " · ${it.formatSeconds()}" }.orEmpty()
         when (event.stage) {
-            SdCliStage.Loading -> onUpdate(EngineUpdate(null, "正在加载 MOSS 模型")); SdCliStage.TextEncoding -> onUpdate(EngineUpdate(0.05f, "文本编码完成$seconds"))
+            SdCliStage.Loading -> {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "加载", turnToken = teleToken)
+                onUpdate(EngineUpdate(null, "正在加载 MOSS 模型"))
+            }
+            SdCliStage.TextEncoding -> {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "编码", turnToken = teleToken)
+                onUpdate(EngineUpdate(0.05f, "文本编码完成$seconds"))
+            }
             SdCliStage.Denoising -> if (event.step > 0) {
                 val progress = 0.1f + 0.75f * event.step.toFloat() / event.totalSteps; val timing = event.secondsPerStep?.let { " · ${it.formatSeconds()}/步" }.orEmpty()
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "去噪", stepCurrent = event.step, stepTotal = event.totalSteps, secondsPerStep = event.secondsPerStep, turnToken = teleToken)
                 onUpdate(EngineUpdate(progress, "去噪 ${event.step}/${event.totalSteps}", "采样 ${event.step}/${event.totalSteps}$timing"))
             }
-            SdCliStage.Decoding -> onUpdate(EngineUpdate(0.88f, "正在解码图像", "采样完成$seconds"))
-            SdCliStage.Saving -> onUpdate(EngineUpdate(if (event.completed) 0.99f else 0.96f, "正在保存图像", if (event.completed) "推理完成$seconds" else "解码完成$seconds"))
+            SdCliStage.Decoding -> {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "解码", turnToken = teleToken)
+                onUpdate(EngineUpdate(0.88f, "正在解码图像", "采样完成$seconds"))
+            }
+            SdCliStage.Saving -> {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "保存", turnToken = teleToken)
+                onUpdate(EngineUpdate(if (event.completed) 0.99f else 0.96f, "正在保存图像", if (event.completed) "推理完成$seconds" else "解码完成$seconds"))
+            }
         }
     }
     private companion object { val ANSI = Regex("\u001B\\[[0-9;]*[A-Za-z]") }

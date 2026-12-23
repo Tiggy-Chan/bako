@@ -156,6 +156,13 @@ class OcrEngine(private val context: Context) {
             onUpdate(EngineUpdate(0.35f, "正在解析文档版面与文字（$backendTag）…", "视觉编码与解码")); val prompt = OcrPromptBuilder.buildPrompt(mode, flavor); val sb = StringBuilder(); var tokenCount = 0
             suspend fun runOnce(): NativeLlmResult {
                 sb.clear(); tokenCount = 0
+                val ocrBackend = llama.activeBackendLabel.ifBlank { backendTag }
+                val ocrTeleToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginStageWorkload(
+                    modality = "ocr",
+                    backendLabel = ocrBackend,
+                    phase = com.tiggy.bako.telemetry.InferencePhase.Vision,
+                    stageLabel = "识别"
+                )
                 return try {
                     llama.generate(
                         conversationId = "ocr_${UUID.randomUUID().toString().take(8)}",
@@ -174,13 +181,19 @@ class OcrEngine(private val context: Context) {
                                     if (chunk.isNotBlank() && tail.split(chunk).size >= 5) { return false }
                                 }
                                 onStreamText(sb.toString())
-                                if (tokenCount % 8 == 0) { val p = (0.4f + (tokenCount / 512f).coerceAtMost(0.55f)); onUpdate(EngineUpdate(p, "正在输出文档内容（$tokenCount tokens）…", "")) }
+                                if (tokenCount % 8 == 0) {
+                                    val p = (0.4f + (tokenCount / 512f).coerceAtMost(0.55f))
+                                    com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "${tokenCount}t", turnToken = ocrTeleToken)
+                                    onUpdate(EngineUpdate(p, "正在输出文档内容（$tokenCount tokens）…", ""))
+                                }
                                 return true
                             }
                         }
                     )
                 } catch (err: Throwable) {
                     NativeLlmResult(finish = 3, text = "", error = err.message ?: err.javaClass.simpleName, promptTokens = 0, generatedTokens = 0, droppedMessages = 0, prefillUs = 0L, decodeUs = 0L)
+                } finally {
+                    com.tiggy.bako.telemetry.PerformanceTelemetryHub.endStageWorkload(ocrTeleToken)
                 }
             }
             var result = try {

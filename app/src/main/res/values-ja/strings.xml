@@ -675,4 +675,25 @@
     <string name="update_already_latest">最新バージョンです</string>
     <string name="update_downloading_fmt">更新をダウンロード中… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">更新を準備しています…</string>
+    <string name="settings_perf_dock_title">パフォーマンスドック</string>
+    <string name="settings_perf_dock_detail">RAM・CPU・GPU・NPU・速度・温度をライブ表示</string>
+    <string name="perf_dock_title">パフォーマンス</string>
+    <string name="perf_dock_idle">待機中</string>
+    <string name="perf_dock_hide">ドックを非表示</string>
+    <string name="perf_dock_hidden_hint">非表示にしました（設定から再表示）</string>
+    <string name="perf_dock_collapse">閉じる</string>
+    <string name="perf_dock_ram_app_fmt">Bako %1$s</string>
+    <string name="perf_dock_thermal_nominal">正常</string>
+    <string name="perf_dock_thermal_light">やや発熱</string>
+    <string name="perf_dock_thermal_moderate">高温</string>
+    <string name="perf_dock_thermal_severe">制限中</string>
+    <string name="perf_dock_thermal_critical">危険</string>
+    <string name="perf_dock_active">動作中</string>
+    <string name="perf_dock_ready">待機可能</string>
+    <string name="perf_dock_unavailable">未検出</string>
+    <string name="perf_dock_backend">バックエンド</string>
+    <string name="perf_dock_stage_loading">読込中</string>
+    <string name="perf_dock_stage_encoding">エンコード中</string>
+    <string name="perf_dock_stage_finishing">完了処理中</string>
+    <string name="perf_dock_stage_cpu_fallback">CPU 切替</string>
 </resources>

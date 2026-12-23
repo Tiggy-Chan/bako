@@ -237,62 +237,88 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
             onUpdate(EngineUpdate(progress = 0.08f, stage = "正在准备 ${resolved.label}", log = "${resolved.label} · $accelLabel · ${settings.threads} 线程"))
             if (cancelRequested) throw CancellationException("已取消语音合成")
 
-            val logLock = Any(); val errorLines = mutableListOf<String>()
-            var streamedAny = false
-            var firstChunkMs = 0L
-            val ttsCallback = object : TtsStreamCallback {
-                override fun onPcmChunk(pcm16: ShortArray, sampleRate: Int) {
-                    if (cancelRequested || pcm16.isEmpty() || !streamPlay) return
-                    val track = liveAudioTrack ?: run {
-                        val rate = sampleRate.coerceIn(8000, 96000)
-                        val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(8192)
-                        AudioTrack.Builder()
-                            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                            .setBufferSizeInBytes(minBuf * 4)
-                            .setTransferMode(AudioTrack.MODE_STREAM)
-                            .build()
-                            .also { it.play(); liveAudioTrack = it }
+            val ttsTeleToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginStageWorkload(
+                modality = "tts",
+                backendLabel = accelLabel,
+                phase = com.tiggy.bako.telemetry.InferencePhase.Audio,
+                stageLabel = "准备"
+            )
+            val exitCode = try {
+                val logLock = Any(); val errorLines = mutableListOf<String>()
+                var streamedAny = false
+                var firstChunkMs = 0L
+                val ttsCallback = object : TtsStreamCallback {
+                    override fun onPcmChunk(pcm16: ShortArray, sampleRate: Int) {
+                        if (cancelRequested || pcm16.isEmpty() || !streamPlay) return
+                        val track = liveAudioTrack ?: run {
+                            val rate = sampleRate.coerceIn(8000, 96000)
+                            val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(8192)
+                            AudioTrack.Builder()
+                                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                                .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                                .setBufferSizeInBytes(minBuf * 4)
+                                .setTransferMode(AudioTrack.MODE_STREAM)
+                                .build()
+                                .also { it.play(); liveAudioTrack = it }
+                        }
+                        if (!streamedAny) {
+                            streamedAny = true
+                            firstChunkMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(1L)
+                            _isPlaying.value = true
+                            onLivePlaybackStarted()
+                            com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "播报", turnToken = ttsTeleToken)
+                            onUpdate(EngineUpdate(0.7f, "正在实时播报", "首包延迟 ${String.format(Locale.US, "%.2f", firstChunkMs / 1000f)} 秒"))
+                        }
+                        var off = 0
+                        while (off < pcm16.size && !cancelRequested) {
+                            val n = minOf(4096, pcm16.size - off)
+                            val written = runCatching { track.write(pcm16, off, n, AudioTrack.WRITE_BLOCKING) }.getOrDefault(-1)
+                            if (written <= 0) break
+                            off += written
+                        }
                     }
-                    if (!streamedAny) {
-                        streamedAny = true
-                        firstChunkMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(1L)
-                        _isPlaying.value = true
-                        onLivePlaybackStarted()
-                        onUpdate(EngineUpdate(0.7f, "正在实时播报", "首包延迟 ${String.format(Locale.US, "%.2f", firstChunkMs / 1000f)} 秒"))
-                    }
-                    var off = 0
-                    while (off < pcm16.size && !cancelRequested) {
-                        val n = minOf(4096, pcm16.size - off)
-                        val written = runCatching { track.write(pcm16, off, n, AudioTrack.WRITE_BLOCKING) }.getOrDefault(-1)
-                        if (written <= 0) break
-                        off += written
+                    override fun onLog(message: String) {
+                        when (message) {
+                            "stage:loading" -> {
+                                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "加载", turnToken = ttsTeleToken)
+                                onUpdate(EngineUpdate(0.15f, "正在加载 ${resolved.label}"))
+                            }
+                            "stage:warm_hit" -> {
+                                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "热命中", turnToken = ttsTeleToken)
+                                onUpdate(EngineUpdate(0.25f, "模型已热驻留 · 正在合成"))
+                            }
+                            "stage:synthesizing" -> {
+                                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "合成", turnToken = ttsTeleToken)
+                                onUpdate(EngineUpdate(0.35f, "正在合成语音"))
+                            }
+                            "stage:done" -> {
+                                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "完成", turnToken = ttsTeleToken)
+                                onUpdate(EngineUpdate(0.95f, "语音已生成"))
+                            }
+                            else -> synchronized(logLock) { errorLines += message }
+                        }
                     }
                 }
-                override fun onLog(message: String) {
-                    when (message) {
-                        "stage:loading" -> onUpdate(EngineUpdate(0.15f, "正在加载 ${resolved.label}"))
-                        "stage:warm_hit" -> onUpdate(EngineUpdate(0.25f, "模型已热驻留 · 正在合成"))
-                        "stage:synthesizing" -> onUpdate(EngineUpdate(0.35f, "正在合成语音"))
-                        "stage:done" -> onUpdate(EngineUpdate(0.95f, "语音已生成"))
-                        else -> synchronized(logLock) { errorLines += message }
-                    }
-                }
-            }
 
-            val exitCode = NativeEngineBridge.runTtsStream(command.toTypedArray(), workDir.absolutePath, partialFile.absolutePath, ttsCallback)
+                Triple(NativeEngineBridge.runTtsStream(command.toTypedArray(), workDir.absolutePath, partialFile.absolutePath, ttsCallback), errorLines to (logLock), streamedAny to firstChunkMs)
+            } finally {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.endStageWorkload(ttsTeleToken)
+            }
+            val code = exitCode.first
+            val (errorLines, logLock) = exitCode.second
+            val (streamedAny, firstChunkMs) = exitCode.third
             currentCoroutineContext().ensureActive()
-            if (cancelRequested || exitCode == 4) {
+            if (cancelRequested || code == 4) {
                 releaseLiveTrack()
                 throw CancellationException("已取消语音合成")
             }
-            if (exitCode != 0 || partialFile.length() < 512L) {
+            if (code != 0 || partialFile.length() < 512L) {
                 releaseLiveTrack()
                 val detail = synchronized(logLock) { errorLines.joinToString("\n").trim().takeLast(600) }
                 if (detail.contains("missing model package file 'config'", ignoreCase = true)) {
                     throw IOException("该社区语音 GGUF 不是 audio.cpp 自包含格式（缺少内嵌 config.json 与声码器）。请在「模型」页删除后，从推荐的 audio-cpp/audio.cpp-gguf 下载对应模型。")
                 }
-                throw IOException("本机语音合成失败（退出码 $exitCode）${if (detail.isEmpty()) "" else "\n$detail"}")
+                throw IOException("本机语音合成失败（退出码 $code）${if (detail.isEmpty()) "" else "\n$detail"}")
             }
             if (outputFile.exists() || !partialFile.renameTo(outputFile)) { throw IOException("无法保存生成的语音文件") }
             val info = readAudioInfo(outputFile); require(info.valid) { "生成的语音文件格式异常" }; val elapsedSec = ((System.currentTimeMillis() - startedMs).coerceAtLeast(1L)) / 1000f

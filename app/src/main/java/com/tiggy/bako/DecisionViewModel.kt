@@ -184,7 +184,18 @@ class DecisionViewModel(application: Application, private val coordinator: Local
             try {
                 if (remoteClient != null) {
                     _state.update { it.copy(phase = DecisionPhase.Computing, total = questions.size) }; val remoteModelId = remoteState.remoteModelsFor("decision").firstOrNull()?.id.orEmpty()
-                    val (_, answers) = remoteClient.runDecision(renderedState, questions, remoteModelId)
+                    val remoteDecToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginStageWorkload(
+                        modality = "decision",
+                        backendLabel = "远端 · ${remoteState.activeRemotePeer?.deviceName ?: "Bako"}",
+                        phase = com.tiggy.bako.telemetry.InferencePhase.Decision,
+                        stageLabel = "决策",
+                        isRemote = true
+                    )
+                    val (_, answers) = try {
+                        remoteClient.runDecision(renderedState, questions, remoteModelId)
+                    } finally {
+                        com.tiggy.bako.telemetry.PerformanceTelemetryHub.endStageWorkload(remoteDecToken)
+                    }
                     if (cancelRequested) {
                         _state.update { it.copy(phase = DecisionPhase.Idle, progress = 0) }
                     } else { _state.update { it.copy(phase = DecisionPhase.Idle, result = answers, progress = questions.size, error = null) } }
@@ -218,9 +229,20 @@ class DecisionViewModel(application: Application, private val coordinator: Local
                     check(slots.size in 26..256) { "Incomplete decision slot tokens" }; val plan = planDecisionRequest(renderedState, questions, slots.size)
                     _state.update { it.copy(phase = DecisionPhase.Computing, total = plan.branches.size) }
                     if (cancelRequested) return@withInference null to CANCELLED
-                    plan to engine.decide(plan.state, plan.suffixes, plan.optionCounts) { completed, total ->
-                        _state.update { it.copy(progress = completed, total = total) }
-                        !cancelRequested
+                    val decTeleToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginStageWorkload(
+                        modality = "decision",
+                        backendLabel = "CPU",
+                        phase = com.tiggy.bako.telemetry.InferencePhase.Decision,
+                        stageLabel = "0/${plan.branches.size}"
+                    )
+                    try {
+                        plan to engine.decide(plan.state, plan.suffixes, plan.optionCounts) { completed, total ->
+                            com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "$completed/$total", stepCurrent = completed, stepTotal = total, turnToken = decTeleToken)
+                            _state.update { it.copy(progress = completed, total = total) }
+                            !cancelRequested
+                        }
+                    } finally {
+                        com.tiggy.bako.telemetry.PerformanceTelemetryHub.endStageWorkload(decTeleToken)
                     }
                 }
                 val (plan, result) = checkNotNull(outcome) { "Another inference task is currently running" }

@@ -80,17 +80,27 @@ class ImageEnhanceEngine(private val context: Context) {
                 repeats = 1, threads = threads, useOpenCl = false))
             val openClCacheDir = File(context.cacheDir, "opencl-kernels").apply { mkdirs() }.absolutePath; val startedMs = System.currentTimeMillis(); val tailLock = Any()
             var outputTail = ""; onUpdate(EngineUpdate(0.12f, "正在加载 Real-ESRGAN 4× 超分模型…", "启动离线超分"))
-            val exit = workerClient.run(jobId = "upscale-${startedMs % 100000}", engine = InferenceWorkerProtocol.ENGINE_SD, args = args, openClCacheDir = openClCacheDir, workDir = workDir.absolutePath) { chunk ->
-                synchronized(tailLock) {
-                    outputTail = (outputTail + chunk).takeLast(4_000)
-                    chunk.lineSequence().forEach { line ->
-                        val lower = line.lowercase(Locale.ROOT)
-                        when {
-                            lower.contains("tile") || lower.contains("upscal") -> onUpdate(EngineUpdate(0.55f, "正在分块超分重建细节…", line))
-                            lower.contains("save") || lower.contains("wrote") -> onUpdate(EngineUpdate(0.92f, "正在写入高清成图…", line))
+            val upscaleTeleToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginStageWorkload(
+                modality = "enhance",
+                backendLabel = "CPU",
+                phase = com.tiggy.bako.telemetry.InferencePhase.Vision,
+                stageLabel = "超分"
+            )
+            val exit = try {
+                workerClient.run(jobId = "upscale-${startedMs % 100000}", engine = InferenceWorkerProtocol.ENGINE_SD, args = args, openClCacheDir = openClCacheDir, workDir = workDir.absolutePath) { chunk ->
+                    synchronized(tailLock) {
+                        outputTail = (outputTail + chunk).takeLast(4_000)
+                        chunk.lineSequence().forEach { line ->
+                            val lower = line.lowercase(Locale.ROOT)
+                            when {
+                                lower.contains("tile") || lower.contains("upscal") -> onUpdate(EngineUpdate(0.55f, "正在分块超分重建细节…", line))
+                                lower.contains("save") || lower.contains("wrote") -> onUpdate(EngineUpdate(0.92f, "正在写入高清成图…", line))
+                            }
                         }
                     }
                 }
+            } finally {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.endStageWorkload(upscaleTeleToken)
             }
             val elapsed = ((System.currentTimeMillis() - startedMs) / 1000f).coerceAtLeast(0.1f)
             if (exit != 0 || !outFile.isFile || outFile.length() < 100L) {
@@ -133,6 +143,12 @@ class ImageEnhanceEngine(private val context: Context) {
                     runCatching { addXnnpack(mapOf("intra_op_num_threads" to safeThreads.toString())) }
                 }
                 onUpdate(EngineUpdate(0.45f, "正在分割主体边缘与发丝…", "${targetSize}×${targetSize} ONNX XNNPACK 推理"))
+                val mattingTeleToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginStageWorkload(
+                    modality = "enhance",
+                    backendLabel = "XNNPACK CPU",
+                    phase = com.tiggy.bako.telemetry.InferencePhase.Vision,
+                    stageLabel = "抠图"
+                )
                 val maskFloats: FloatArray; var maskH = targetSize; var maskW = targetSize
                 try {
                     env.createSession(onnxModelFile.absolutePath, opts).use { session ->
@@ -146,6 +162,7 @@ class ImageEnhanceEngine(private val context: Context) {
                         }
                     }
                 } finally {
+                    com.tiggy.bako.telemetry.PerformanceTelemetryHub.endStageWorkload(mattingTeleToken)
                     opts.close()
                 }
                 android.util.Log.i("ImageEnhanceEngine", "Matting completed on XNNPACK in ${(System.currentTimeMillis() - startedMs) / 1000f}s")

@@ -675,4 +675,25 @@
     <string name="update_already_latest">Установлена последняя версия</string>
     <string name="update_downloading_fmt">Загрузка… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Подготовка загрузки…</string>
+    <string name="settings_perf_dock_title">Панель производительности</string>
+    <string name="settings_perf_dock_detail">RAM, CPU, GPU, NPU, tok/s и температура в реальном времени</string>
+    <string name="perf_dock_title">Производительность</string>
+    <string name="perf_dock_idle">Простой</string>
+    <string name="perf_dock_hide">Скрыть панель</string>
+    <string name="perf_dock_hidden_hint">Скрыто — включите снова в Настройках</string>
+    <string name="perf_dock_collapse">Свернуть</string>
+    <string name="perf_dock_ram_app_fmt">Bako %1$s</string>
+    <string name="perf_dock_thermal_nominal">Норма</string>
+    <string name="perf_dock_thermal_light">Тёплый</string>
+    <string name="perf_dock_thermal_moderate">Горячий</string>
+    <string name="perf_dock_thermal_severe">Троттлинг</string>
+    <string name="perf_dock_thermal_critical">Критично</string>
+    <string name="perf_dock_active">Активно</string>
+    <string name="perf_dock_ready">Готово</string>
+    <string name="perf_dock_unavailable">Недоступно</string>
+    <string name="perf_dock_backend">Бэкенд</string>
+    <string name="perf_dock_stage_loading">Загрузка</string>
+    <string name="perf_dock_stage_encoding">Кодирование</string>
+    <string name="perf_dock_stage_finishing">Завершение</string>
+    <string name="perf_dock_stage_cpu_fallback">Откат на CPU</string>
 </resources>

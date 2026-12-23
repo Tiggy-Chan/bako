@@ -428,7 +428,7 @@ import java.util.Locale
             TextButton(onClick = onOpenAgentSheet, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) { Text("切换", style = MaterialTheme.typography.labelSmall) }
         }
         if (files.isEmpty()) {
-            Text("当前工作区暂无文件，可让 Agent 创建 HTML / SVG / 代码文件并在此预览。", color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
+            Text("暂无文件，可让 Agent 生成 HTML / SVG / 代码并预览。", color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
         } else {
             LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(files, key = { it.absolutePath }) { f ->

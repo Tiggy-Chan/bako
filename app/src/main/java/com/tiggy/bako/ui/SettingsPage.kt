@@ -147,6 +147,19 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                 OmniTabs(items = ThemeMode.entries, selected = state.themeMode, label = { themeLabels[it] ?: it.name }, onSelect = viewModel::setThemeMode); Spacer(Modifier.height(10.dp))
                                 SettingRow(title = tr(R.string.settings_language), detail = appLanguage.displayLabel(), onClick = { showLanguageSheet = true },
                                     trailing = { TextButton(onClick = { showLanguageSheet = true }) { Text(tr(R.string.common_change)) } })
+                                val perfDockState by com.tiggy.bako.telemetry.PerformanceTelemetryHub.state.collectAsStateWithLifecycle()
+                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                                SettingRow(
+                                    title = tr(R.string.settings_perf_dock_title),
+                                    detail = tr(R.string.settings_perf_dock_detail),
+                                    onClick = { com.tiggy.bako.telemetry.PerformanceTelemetryHub.setEnabled(context, !perfDockState.enabled) },
+                                    trailing = {
+                                        Switch(
+                                            checked = perfDockState.enabled,
+                                            onCheckedChange = { com.tiggy.bako.telemetry.PerformanceTelemetryHub.setEnabled(context, it) }
+                                        )
+                                    }
+                                )
                                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }
                             item(key = "hardware-source") {
@@ -196,7 +209,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                 SectionLabel("后台保活与省电放行", Modifier.padding(top = 18.dp))
                                 SettingRow(
                                     title = "${oemGuidance.title(isZh = true)}（${if (ignoringBatteryOpt) "已放行电池优化" else "建议放行"}）",
-                                    detail = "避免长推理、模型下载或本机 API 在国产 ROM 后台被清理",
+                                    detail = "避免长任务或本机 API 在后台被清理",
                                     onClick = { OemBackgroundGuide.openBatteryWhitelist(context); ignoringBatteryOpt = OemBackgroundGuide.isIgnoringBatteryOptimizations(context) },
                                     trailing = {
                                         TextButton(onClick = {
@@ -317,7 +330,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                     val deviceTotalRamGb = remember(context) { runCatching { com.tiggy.bako.data.DeviceHardwareProbe.read(context).totalRamGb }.getOrDefault(12.0) }
                                     if (llmState.contextTokens >= 65_536 && deviceTotalRamGb < 18.0) {
                                         Text(
-                                            "提示：当前上下文窗口 ${formatTokenCount(llmState.contextTokens)}（KV 缓存占用可能达数 GB），在本机约 ${deviceTotalRamGb.roundToInt()} GB 内存下易触发系统低内存回收。建议开启 Q4_0/Q8_0 KV 量化，或按需下调至 8K–32K。",
+                                            "上下文 ${formatTokenCount(llmState.contextTokens)}，本机约 ${deviceTotalRamGb.roundToInt()} GB 内存可能吃紧，建议开启 KV 量化或调至 8K–32K。",
                                             color = OmniColors.Warning,
                                             style = MaterialTheme.typography.labelSmall
                                         )

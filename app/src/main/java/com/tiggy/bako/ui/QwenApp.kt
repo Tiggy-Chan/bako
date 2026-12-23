@@ -34,6 +34,8 @@ import com.tiggy.bako.TranscribeViewModel
 import com.tiggy.bako.api.LocalApiServerController
 import com.tiggy.bako.data.*
 import com.tiggy.bako.peer.ComputeTargetManager
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -127,19 +129,26 @@ import java.io.File
         }
         BackHandler(enabled = !wide && drawer.isOpen && !spotlight.active) { scope.launch { drawer.close() } }
         BackHandler(enabled = page != AppPage.Workspace && !drawer.isOpen && !spotlight.active) { page = AppPage.Workspace }
-        if (wide) {
-            Row(Modifier.fillMaxSize()) { sidebar(); VerticalDivider(thickness = 0.5.dp, color = OmniColors.Line); Box(Modifier.weight(1f)) { destination() } }
-        } else {
-            ModalNavigationDrawer(
-                drawerState = drawer,
-                gesturesEnabled = !spotlight.active,
-                scrimColor = LocalOmniPalette.current.scrim,
-                drawerContent = {
-                    ModalDrawerSheet(modifier = Modifier.width(SidebarWidth), drawerContainerColor = OmniColors.Sidebar,
-                        drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp), windowInsets = androidx.compose.foundation.layout.WindowInsets(0)) { sidebar() }
-                }
-            ) { destination() }
+        val perfDockState by com.tiggy.bako.telemetry.PerformanceTelemetryHub.state.collectAsStateWithLifecycle()
+        val drawerShowing = !wide && (drawer.currentValue != DrawerValue.Closed || drawer.targetValue != DrawerValue.Closed)
+        val useRootHaze = perfDockState.enabled && !spotlight.active && !drawerShowing && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+        val rootHaze = remember { HazeState() }
+        Box(Modifier.fillMaxSize().then(if (useRootHaze) Modifier.haze(rootHaze) else Modifier)) {
+            if (wide) {
+                Row(Modifier.fillMaxSize()) { sidebar(); VerticalDivider(thickness = 0.5.dp, color = OmniColors.Line); Box(Modifier.weight(1f)) { destination() } }
+            } else {
+                ModalNavigationDrawer(
+                    drawerState = drawer,
+                    gesturesEnabled = !spotlight.active,
+                    scrimColor = LocalOmniPalette.current.scrim,
+                    drawerContent = {
+                        ModalDrawerSheet(modifier = Modifier.width(SidebarWidth), drawerContainerColor = OmniColors.Sidebar,
+                            drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp), windowInsets = androidx.compose.foundation.layout.WindowInsets(0)) { sidebar() }
+                    }
+                ) { destination() }
+            }
         }
+        PerformanceDockOverlay(hazeState = if (useRootHaze) rootHaze else null, hidden = spotlight.active || drawerShowing)
         if (spotlight.active) {
             SpotlightGuideOverlay(
                 controller = spotlight,

@@ -353,7 +353,7 @@ private sealed interface MusicBlock {
                             customDurText = digits
                             digits.toIntOrNull()?.takeIf { it >= 10 }?.let(viewModel::setMusicTargetDuration)
                         },
-                        label = "自定义时长（秒，无软件硬上限，受模型与内存约束）",
+                        label = "自定义时长（秒）",
                         modifier = Modifier.weight(1f)
                     )
                 }

@@ -118,6 +118,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             LocalLlamaChatEngine.configureCacheDir(File(application.cacheDir, "llama-opencl-cache")); LocalLlamaChatEngine.configureKvCacheDir(File(application.cacheDir, "llama-kv-cache"))
             val hexPowerMode = when (_state.value.thermalProfile) { ThermalPowerProfile.Eco -> "power_saver"; ThermalPowerProfile.Balanced -> "sustained_high_performance"; ThermalPowerProfile.Performance -> "burst" }
             LocalLlamaChatEngine.configureHexagonSkels(application, hexPowerMode); refreshAgentWorkbench(); val caps = LocalLlamaChatEngine.probeBackends()
+            com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateHardwareCapabilities(caps)
             val shouldApplyAutoThreads = !prefs.contains("threads"); val tunedThreads = caps.recommendedThreads.coerceIn(2, 10)
             _state.update { current ->
                 val effectiveBackend = if (caps.isSelectable(current.ggufBackend)) { current.ggufBackend } else { GgufComputeBackend.Auto }
@@ -831,26 +832,37 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                 })?.id.orEmpty()
                 val peerName = remoteState.activeRemotePeer?.deviceName ?: "远端设备"; _state.update { it.copy(loadedBackendLabel = "远端 · $peerName", phase = LlmPhase.Generating) }
                 val contentBuf = StringBuilder(); val reasoningBuf = StringBuilder()
-                val out = remoteClient.chatCompletionStreaming(
-                    requestedModelId = remoteModelId,
-                    messages = messages,
-                    imagePaths = turnImagePaths,
-                    maxTokens = snapshot.maxNewTokens,
-                    temperature = snapshot.temperature,
-                    topP = snapshot.topP,
-                    reasoningEffort = conversation.reasoningEffort,
-                    onThinking = { chunk ->
-                        reasoningBuf.append(chunk)
-                        if (activeConversationId == conversationId && activeMessageId == messageId) { updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString()) }
-                    },
-                    onDelta = { chunk ->
-                        contentBuf.append(chunk)
-                        if (activeConversationId == conversationId && activeMessageId == messageId && !cancelRequested) {
-                            updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString())
-                            true
-                        } else false
-                    }
-                )
+                val teleToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginLlmTurn(modality = "chat", backendLabel = "远端 · $peerName", isRemote = true)
+                var teleEnded = false
+                val out = try {
+                    val remoteOut = remoteClient.chatCompletionStreaming(
+                        requestedModelId = remoteModelId,
+                        messages = messages,
+                        imagePaths = turnImagePaths,
+                        maxTokens = snapshot.maxNewTokens,
+                        temperature = snapshot.temperature,
+                        topP = snapshot.topP,
+                        reasoningEffort = conversation.reasoningEffort,
+                        onThinking = { chunk ->
+                            com.tiggy.bako.telemetry.PerformanceTelemetryHub.onLlmToken(chunk, teleToken)
+                            reasoningBuf.append(chunk)
+                            if (activeConversationId == conversationId && activeMessageId == messageId) { updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString()) }
+                        },
+                        onDelta = { chunk ->
+                            com.tiggy.bako.telemetry.PerformanceTelemetryHub.onLlmToken(chunk, teleToken)
+                            contentBuf.append(chunk)
+                            if (activeConversationId == conversationId && activeMessageId == messageId && !cancelRequested) {
+                                updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString())
+                                true
+                            } else false
+                        }
+                    )
+                    com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(remoteOut.promptTokens, remoteOut.completionTokens, remoteOut.prefillMs * 1000L, remoteOut.decodeMs * 1000L, teleToken)
+                    teleEnded = true
+                    remoteOut
+                } finally {
+                    if (!teleEnded) com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(turnToken = teleToken, completed = false)
+                }
                 val status = if (cancelRequested) LlmMessageStatus.Cancelled else LlmMessageStatus.Complete
                 val (parsedContent, parsedReasoning) = if (out.reasoning.isNotBlank()) { out.text to out.reasoning } else { splitReasoning(out.text) }
                 updateAgentMessage(conversationId, messageId, text = parsedContent, reasoning = parsedReasoning, status = status)
@@ -936,14 +948,24 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                                 )
                             }
                             var raw = ""
-                            var nativeResult = llamaEngine.generate(conversationId = conversationId, messages = messages, maxNewTokens = maxNewTokens, thinking = conversation.reasoningEffort.isEnabled,
-                                sampling = sampling, imagePaths = turnImagePaths, reasoningEffort = conversation.reasoningEffort) { chunk ->
-                                raw += chunk
-                                if (activeConversationId == conversationId && activeMessageId == messageId) {
-                                    // GGUF emits explicit <think> tags when thinking is active; never implicitly treat plain replies as thinking.
-                                    updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, implicitThinking = false)
-                                    true
-                                } else false
+                            val ggufTeleToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginLlmTurn(modality = "chat", backendLabel = llamaEngine.activeBackendLabel.ifBlank { activeBackendPref.name })
+                            var ggufTeleEnded = false
+                            var nativeResult = try {
+                                val r = llamaEngine.generate(conversationId = conversationId, messages = messages, maxNewTokens = maxNewTokens, thinking = conversation.reasoningEffort.isEnabled,
+                                    sampling = sampling, imagePaths = turnImagePaths, reasoningEffort = conversation.reasoningEffort) { chunk ->
+                                    com.tiggy.bako.telemetry.PerformanceTelemetryHub.onLlmToken(chunk, ggufTeleToken)
+                                    raw += chunk
+                                    if (activeConversationId == conversationId && activeMessageId == messageId) {
+                                        // GGUF emits explicit <think> tags when thinking is active; never implicitly treat plain replies as thinking.
+                                        updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, implicitThinking = false)
+                                        true
+                                    } else false
+                                }
+                                com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, ggufTeleToken, completed = r.finish == 0 || r.finish == 2)
+                                ggufTeleEnded = true
+                                r
+                            } finally {
+                                if (!ggufTeleEnded) com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(turnToken = ggufTeleToken, completed = false)
                             }
                             // If GPU/NPU compute fails during first decode before emitting any text (e.g. Adreno Vulkan shader link error),
                             // reload cleanly on CPU and retry once so driver quirks never break chat.
@@ -959,13 +981,23 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                                         it.copy(loadedBackendLabel = llamaEngine.activeBackendLabel, loadedEffectiveContext = cpuEffectiveCtx,
                                             loadedTrainContext = llamaEngine.modelTrainContextTokens, alert = "${requestedBackend.name} 后端推理失败，已自动回退到 CPU 运行")
                                     }
-                                    nativeResult = llamaEngine.generate(conversationId = conversationId, messages = messages, maxNewTokens = cpuMaxNewTokens, thinking = conversation.reasoningEffort.isEnabled,
-                                        sampling = sampling, imagePaths = turnImagePaths, reasoningEffort = conversation.reasoningEffort) { chunk ->
-                                        raw += chunk
-                                        if (activeConversationId == conversationId && activeMessageId == messageId) {
-                                            updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, implicitThinking = false)
-                                            true
-                                        } else false
+                                    val retryToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginLlmTurn(modality = "chat", backendLabel = llamaEngine.activeBackendLabel.ifBlank { "CPU" })
+                                    var retryEnded = false
+                                    nativeResult = try {
+                                        val r = llamaEngine.generate(conversationId = conversationId, messages = messages, maxNewTokens = cpuMaxNewTokens, thinking = conversation.reasoningEffort.isEnabled,
+                                            sampling = sampling, imagePaths = turnImagePaths, reasoningEffort = conversation.reasoningEffort) { chunk ->
+                                            com.tiggy.bako.telemetry.PerformanceTelemetryHub.onLlmToken(chunk, retryToken)
+                                            raw += chunk
+                                            if (activeConversationId == conversationId && activeMessageId == messageId) {
+                                                updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, implicitThinking = false)
+                                                true
+                                            } else false
+                                        }
+                                        com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, retryToken, completed = r.finish == 0 || r.finish == 2)
+                                        retryEnded = true
+                                        r
+                                    } finally {
+                                        if (!retryEnded) com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(turnToken = retryToken, completed = false)
                                     }
                                 }
                             }
@@ -979,12 +1011,23 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                             val error = mnnEngine.load(config = entry, modelKey = "${hubModel.id}:${hubModel.installedAt}", threads = threads, contextTokens = mnnCtx, useOpenCl = snapshot.mnnUseOpenCl)
                             if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
                             check(error == null) { error.orEmpty() }; _state.update { it.copy(loadedModelId = modelId, loadedEffectiveContext = mnnCtx, loadedTrainContext = 0, phase = LlmPhase.Generating) }; var raw = ""
-                            mnnEngine.generate(conversationId, messages, maxNewTokens, conversation.thinking, sampling) { chunk ->
-                                raw += chunk
-                                if (activeConversationId == conversationId && activeMessageId == messageId) {
-                                    updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, conversation.thinking)
-                                    true
-                                } else false
+                            val mnnLabel = if (snapshot.mnnUseOpenCl) "MNN · OpenCL" else "MNN · CPU"
+                            val mnnToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginLlmTurn(modality = "chat", backendLabel = mnnLabel)
+                            var mnnEnded = false
+                            try {
+                                val r = mnnEngine.generate(conversationId, messages, maxNewTokens, conversation.thinking, sampling) { chunk ->
+                                    com.tiggy.bako.telemetry.PerformanceTelemetryHub.onLlmToken(chunk, mnnToken)
+                                    raw += chunk
+                                    if (activeConversationId == conversationId && activeMessageId == messageId) {
+                                        updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, conversation.thinking)
+                                        true
+                                    } else false
+                                }
+                                com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, mnnToken, completed = r.finish == 0 || r.finish == 2)
+                                mnnEnded = true
+                                r
+                            } finally {
+                                if (!mnnEnded) com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(turnToken = mnnToken, completed = false)
                             }
                         }
                         else -> error("Selected model type cannot be used for chat")
@@ -1003,12 +1046,23 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     val error = mnnEngine.load(config = File(status.directory, "config.json"), modelKey = status.spec.revision, threads = threads, contextTokens = mnnCtx, useOpenCl = snapshot.mnnUseOpenCl)
                     if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
                     check(error == null) { error.orEmpty() }; _state.update { it.copy(loadedModelId = modelId, loadedEffectiveContext = mnnCtx, loadedTrainContext = 0, phase = LlmPhase.Generating) }; var raw = ""
-                    mnnEngine.generate(conversationId, messages, maxNewTokens, conversation.thinking, sampling) { chunk ->
-                        raw += chunk
-                        if (activeConversationId == conversationId && activeMessageId == messageId) {
-                            updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, conversation.thinking)
-                            true
-                        } else false
+                    val mnnLabel = if (snapshot.mnnUseOpenCl) "MNN · OpenCL" else "MNN · CPU"
+                    val mnnToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginLlmTurn(modality = "chat", backendLabel = mnnLabel)
+                    var mnnEnded = false
+                    try {
+                        val r = mnnEngine.generate(conversationId, messages, maxNewTokens, conversation.thinking, sampling) { chunk ->
+                            com.tiggy.bako.telemetry.PerformanceTelemetryHub.onLlmToken(chunk, mnnToken)
+                            raw += chunk
+                            if (activeConversationId == conversationId && activeMessageId == messageId) {
+                                updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, conversation.thinking)
+                                true
+                            } else false
+                        }
+                        com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, mnnToken, completed = r.finish == 0 || r.finish == 2)
+                        mnnEnded = true
+                        r
+                    } finally {
+                        if (!mnnEnded) com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(turnToken = mnnToken, completed = false)
                     }
                 }
             }
@@ -1038,24 +1092,38 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     else -> "请按请求「${action.name}」分析文档《${doc.fileName}》并给出清晰结论：\n\n$docText"
                 }
                 val remoteModelId = remoteState.remoteModelsFor("chat").firstOrNull()?.id.orEmpty()
-                _state.update { it.copy(phase = LlmPhase.Generating, loadedBackendLabel = "远端 · ${remoteState.activeRemotePeer?.deviceName ?: "Bako"}") }
+                val docPeerName = remoteState.activeRemotePeer?.deviceName ?: "Bako"
+                _state.update { it.copy(phase = LlmPhase.Generating, loadedBackendLabel = "远端 · $docPeerName") }
                 val contentBuf = StringBuilder(); val reasoningBuf = StringBuilder()
-                val out = remoteClient.chatCompletionStreaming(
-                    requestedModelId = remoteModelId,
-                    messages = listOf("system" to systemPrompt, "user" to prompt),
-                    maxTokens = snapshot.maxNewTokens,
-                    temperature = snapshot.temperature.coerceAtMost(0.5f),
-                    topP = snapshot.topP,
-                    reasoningEffort = conversation.reasoningEffort,
-                    onThinking = { chunk -> reasoningBuf.append(chunk); updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString()) },
-                    onDelta = { chunk ->
-                        contentBuf.append(chunk)
-                        if (!cancelRequested) {
-                            updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString())
-                            true
-                        } else false
-                    }
-                )
+                val docRemoteToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginLlmTurn(modality = "doc", backendLabel = "远端 · $docPeerName", isRemote = true)
+                var docRemoteEnded = false
+                val out = try {
+                    val remoteOut = remoteClient.chatCompletionStreaming(
+                        requestedModelId = remoteModelId,
+                        messages = listOf("system" to systemPrompt, "user" to prompt),
+                        maxTokens = snapshot.maxNewTokens,
+                        temperature = snapshot.temperature.coerceAtMost(0.5f),
+                        topP = snapshot.topP,
+                        reasoningEffort = conversation.reasoningEffort,
+                        onThinking = { chunk ->
+                            com.tiggy.bako.telemetry.PerformanceTelemetryHub.onLlmToken(chunk, docRemoteToken)
+                            reasoningBuf.append(chunk); updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString())
+                        },
+                        onDelta = { chunk ->
+                            com.tiggy.bako.telemetry.PerformanceTelemetryHub.onLlmToken(chunk, docRemoteToken)
+                            contentBuf.append(chunk)
+                            if (!cancelRequested) {
+                                updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString())
+                                true
+                            } else false
+                        }
+                    )
+                    com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(remoteOut.promptTokens, remoteOut.completionTokens, remoteOut.prefillMs * 1000L, remoteOut.decodeMs * 1000L, docRemoteToken)
+                    docRemoteEnded = true
+                    remoteOut
+                } finally {
+                    if (!docRemoteEnded) com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(turnToken = docRemoteToken, completed = false)
+                }
                 updateAgentMessage(conversationId, messageId, text = out.text, reasoning = out.reasoning, status = if (cancelRequested) LlmMessageStatus.Cancelled else LlmMessageStatus.Complete)
                 _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, documentProgress = null) }
                 return
@@ -1105,12 +1173,22 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     runner = { prompt, stepMaxTokens, streamToUser ->
                         stepCounter++
                         val stepConvId = "doc-$conversationId-$messageId-$stepCounter"; val msgs = listOf("system" to systemPrompt, "user" to prompt); var raw = ""
-                        llamaEngine.generate(stepConvId, msgs, stepMaxTokens, false, sampling) { chunk ->
-                            raw += chunk
-                            if (streamToUser && activeConversationId == conversationId && activeMessageId == messageId) {
-                                updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, implicitThinking = false)
+                        val docToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginLlmTurn(modality = "doc", backendLabel = llamaEngine.activeBackendLabel.ifBlank { activeBackendPref.name })
+                        var docEnded = false
+                        try {
+                            val r = llamaEngine.generate(stepConvId, msgs, stepMaxTokens, false, sampling) { chunk ->
+                                com.tiggy.bako.telemetry.PerformanceTelemetryHub.onLlmToken(chunk, docToken)
+                                raw += chunk
+                                if (streamToUser && activeConversationId == conversationId && activeMessageId == messageId) {
+                                    updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, implicitThinking = false)
+                                }
+                                !cancelRequested && activeConversationId == conversationId && activeMessageId == messageId
                             }
-                            !cancelRequested && activeConversationId == conversationId && activeMessageId == messageId
+                            com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, docToken, completed = r.finish == 0 || r.finish == 2)
+                            docEnded = true
+                            r
+                        } finally {
+                            if (!docEnded) com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(turnToken = docToken, completed = false)
                         }
                     }
                 } else {
@@ -1134,12 +1212,23 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     runner = { prompt, stepMaxTokens, streamToUser ->
                         stepCounter++
                         val stepConvId = "doc-$conversationId-$messageId-$stepCounter"; val msgs = listOf("system" to systemPrompt, "user" to prompt); var raw = ""
-                        mnnEngine.generate(stepConvId, msgs, stepMaxTokens, false, sampling) { chunk ->
-                            raw += chunk
-                            if (streamToUser && activeConversationId == conversationId && activeMessageId == messageId) {
-                                updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, implicitThinking = false)
+                        val mnnLabel = if (snapshot.mnnUseOpenCl) "MNN · OpenCL" else "MNN · CPU"
+                        val docToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginLlmTurn(modality = "doc", backendLabel = mnnLabel)
+                        var docEnded = false
+                        try {
+                            val r = mnnEngine.generate(stepConvId, msgs, stepMaxTokens, false, sampling) { chunk ->
+                                com.tiggy.bako.telemetry.PerformanceTelemetryHub.onLlmToken(chunk, docToken)
+                                raw += chunk
+                                if (streamToUser && activeConversationId == conversationId && activeMessageId == messageId) {
+                                    updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, implicitThinking = false)
+                                }
+                                !cancelRequested && activeConversationId == conversationId && activeMessageId == messageId
                             }
-                            !cancelRequested && activeConversationId == conversationId && activeMessageId == messageId
+                            com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, docToken, completed = r.finish == 0 || r.finish == 2)
+                            docEnded = true
+                            r
+                        } finally {
+                            if (!docEnded) com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(turnToken = docToken, completed = false)
                         }
                     }
                 }

@@ -675,4 +675,25 @@
     <string name="update_already_latest">최신 버전입니다</string>
     <string name="update_downloading_fmt">업데이트 다운로드 중… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">업데이트 다운로드 준비 중…</string>
+    <string name="settings_perf_dock_title">성능 독</string>
+    <string name="settings_perf_dock_detail">RAM, CPU, GPU, NPU, 속도 및 온도 실시간 표시</string>
+    <string name="perf_dock_title">실시간 성능</string>
+    <string name="perf_dock_idle">대기</string>
+    <string name="perf_dock_hide">독 숨기기</string>
+    <string name="perf_dock_hidden_hint">숨김 — 설정에서 다시 켜기</string>
+    <string name="perf_dock_collapse">접기</string>
+    <string name="perf_dock_ram_app_fmt">Bako %1$s</string>
+    <string name="perf_dock_thermal_nominal">정상</string>
+    <string name="perf_dock_thermal_light">미온</string>
+    <string name="perf_dock_thermal_moderate">높음</string>
+    <string name="perf_dock_thermal_severe">스로틀링</string>
+    <string name="perf_dock_thermal_critical">과열</string>
+    <string name="perf_dock_active">활성</string>
+    <string name="perf_dock_ready">준비됨</string>
+    <string name="perf_dock_unavailable">미지원</string>
+    <string name="perf_dock_backend">백엔드</string>
+    <string name="perf_dock_stage_loading">로딩 중</string>
+    <string name="perf_dock_stage_encoding">인코딩 중</string>
+    <string name="perf_dock_stage_finishing">마무리 중</string>
+    <string name="perf_dock_stage_cpu_fallback">CPU 전환</string>
 </resources>

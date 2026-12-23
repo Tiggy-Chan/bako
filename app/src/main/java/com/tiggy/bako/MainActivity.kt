@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
         com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.record(applicationContext, "app", "onCreate v${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})")
         com.tiggy.bako.engine.NativeProcessEnv.ensureWritableTempEnv(applicationContext); AppLanguageManager.current(this); LocalApiServerController.ensureInitialized(this)
         ComputeTargetManager.ensureInitialized(this, LocalApiServerController::localServerId); PetRepository.ensureInitialized(this); CompanionRoomStore.ensureInitialized(this)
-        FloatingPetController.ensureInitialized(this); dispatchConnectIntent(intent); enableEdgeToEdge()
+        FloatingPetController.ensureInitialized(this); com.tiggy.bako.telemetry.PerformanceTelemetryHub.ensureInitialized(this); dispatchConnectIntent(intent); enableEdgeToEdge()
         setContent {
             val appState by viewModel.state.collectAsStateWithLifecycle(); val appLanguage by AppLanguageManager.language.collectAsStateWithLifecycle()
             ProvideOmniLocalization(appLanguage) {
@@ -65,8 +65,8 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    override fun onStart() { super.onStart(); FloatingPetController.setAppInForeground(this, true) }
-    override fun onStop() { super.onStop(); FloatingPetController.setAppInForeground(this, false) }
+    override fun onStart() { super.onStart(); FloatingPetController.setAppInForeground(this, true); com.tiggy.bako.telemetry.PerformanceTelemetryHub.setAppForeground(true) }
+    override fun onStop() { super.onStop(); FloatingPetController.setAppInForeground(this, false); com.tiggy.bako.telemetry.PerformanceTelemetryHub.setAppForeground(false) }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); dispatchConnectIntent(intent) }
     private fun dispatchConnectIntent(intent: Intent?) {
         if (intent == null) return

@@ -675,4 +675,25 @@
     <string name="update_already_latest">Vous avez déjà la dernière version</string>
     <string name="update_downloading_fmt">Téléchargement… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Préparation du téléchargement…</string>
+    <string name="settings_perf_dock_title">Barre de performances</string>
+    <string name="settings_perf_dock_detail">RAM, CPU, GPU, NPU, tok/s et température en direct</string>
+    <string name="perf_dock_title">Performances</string>
+    <string name="perf_dock_idle">Inactif</string>
+    <string name="perf_dock_hide">Masquer la barre</string>
+    <string name="perf_dock_hidden_hint">Masquée — réactiver dans Réglages</string>
+    <string name="perf_dock_collapse">Réduire</string>
+    <string name="perf_dock_ram_app_fmt">Bako %1$s</string>
+    <string name="perf_dock_thermal_nominal">Normal</string>
+    <string name="perf_dock_thermal_light">Tiède</string>
+    <string name="perf_dock_thermal_moderate">Chaud</string>
+    <string name="perf_dock_thermal_severe">Bridé</string>
+    <string name="perf_dock_thermal_critical">Critique</string>
+    <string name="perf_dock_active">Actif</string>
+    <string name="perf_dock_ready">Prêt</string>
+    <string name="perf_dock_unavailable">Indisponible</string>
+    <string name="perf_dock_backend">Moteur</string>
+    <string name="perf_dock_stage_loading">Chargement</string>
+    <string name="perf_dock_stage_encoding">Encodage</string>
+    <string name="perf_dock_stage_finishing">Finalisation</string>
+    <string name="perf_dock_stage_cpu_fallback">Repli CPU</string>
 </resources>
