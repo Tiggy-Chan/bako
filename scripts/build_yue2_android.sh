@@ -128,8 +128,8 @@ CLANGXX="$TOOLCHAIN/bin/aarch64-linux-android28-clang++"
 JNI_OBJ_DIR="$BUILD_ROOT/jni-obj"
 mkdir -p "$JNI_OBJ_DIR" "$(dirname "$OUTPUT")"
 
-YUE2_PREFIX_FLAGS="-g0 -ffile-prefix-map=$ROOT=. -fmacro-prefix-map=$ROOT=. -fdebug-prefix-map=$ROOT=. -ffile-prefix-map=$BUILD_ROOT=. -fmacro-prefix-map=$BUILD_ROOT=. -fdebug-prefix-map=$BUILD_ROOT=."
-"$CLANGXX" -std=c++17 -O3 -fPIC -fopenmp=libomp $YUE2_PREFIX_FLAGS \
+YUE2_PREFIX_FLAGS=(-g0 "-ffile-prefix-map=$ROOT=." "-fmacro-prefix-map=$ROOT=." "-fdebug-prefix-map=$ROOT=." "-ffile-prefix-map=$BUILD_ROOT=." "-fmacro-prefix-map=$BUILD_ROOT=." "-fdebug-prefix-map=$BUILD_ROOT=.")
+"$CLANGXX" -std=c++17 -O3 -fPIC -fopenmp=libomp "${YUE2_PREFIX_FLAGS[@]}" \
     -DGGML_USE_CPU -DGGML_USE_VULKAN \
     -Dmain=omni_yue2_cli_main \
     -I"$OUT_BUILD/generated" \
@@ -139,7 +139,7 @@ YUE2_PREFIX_FLAGS="-g0 -ffile-prefix-map=$ROOT=. -fmacro-prefix-map=$ROOT=. -fde
     -c "$SRC/app/cli/main.cpp" \
     -o "$JNI_OBJ_DIR/yue2_cli_main.o"
 
-"$CLANGXX" -std=c++17 -O3 -fPIC -fopenmp=libomp $YUE2_PREFIX_FLAGS \
+"$CLANGXX" -std=c++17 -O3 -fPIC -fopenmp=libomp "${YUE2_PREFIX_FLAGS[@]}" \
     -I"$OUT_BUILD/generated" \
     -I"$SRC" \
     -I"$SRC/include" \

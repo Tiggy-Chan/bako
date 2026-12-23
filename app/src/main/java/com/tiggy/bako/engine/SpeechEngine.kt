@@ -36,6 +36,9 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var activeWorker: InferenceWorkerClient? = null
     @Volatile private var cancelRequested = false
+    private val liveTrackLock = Any()
+    private var liveTrackWriting = false
+    private var liveTrackReleasePending = false
     init {
         LocalInferenceCoordinator.shared.registerEvictor("speech:warm-tts") {
             NativeEngineBridge.unloadTtsSession()
@@ -167,12 +170,25 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
     }
     private fun releaseLiveTrack() {
         _liveSpeechAmplitude.value = 0f
-        val track = liveAudioTrack ?: return
-        liveAudioTrack = null
-        runCatching { track.pause() }
-        runCatching { track.flush() }
-        runCatching { track.stop() }
-        runCatching { track.release() }
+        val toRelease: AudioTrack? = synchronized(liveTrackLock) {
+            val track = liveAudioTrack ?: return
+            liveAudioTrack = null
+            if (liveTrackWriting) {
+                liveTrackReleasePending = true
+                runCatching { track.pause() }
+                runCatching { track.flush() }
+                runCatching { track.stop() }
+                null
+            } else {
+                track
+            }
+        }
+        if (toRelease != null) {
+            runCatching { toRelease.pause() }
+            runCatching { toRelease.flush() }
+            runCatching { toRelease.stop() }
+            runCatching { toRelease.release() }
+        }
     }
     fun cancelGeneration() {
         cancelRequested = true
@@ -253,17 +269,31 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
                 var firstChunkMs = 0L
                 val ttsCallback = object : TtsStreamCallback {
                     override fun onPcmChunk(pcm16: ShortArray, sampleRate: Int) {
-                        if (cancelRequested || pcm16.isEmpty() || !streamPlay) return
-                        val track = liveAudioTrack ?: run {
-                            val rate = sampleRate.coerceIn(8000, 96000)
-                            val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(8192)
-                            AudioTrack.Builder()
-                                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                                .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                                .setBufferSizeInBytes(minBuf * 4)
-                                .setTransferMode(AudioTrack.MODE_STREAM)
-                                .build()
-                                .also { it.play(); liveAudioTrack = it }
+                        if (pcm16.isEmpty() || !streamPlay) return
+                        val track: AudioTrack = synchronized(liveTrackLock) {
+                            if (cancelRequested) return
+                            val existing = liveAudioTrack
+                            if (existing != null) {
+                                liveTrackWriting = true
+                                existing
+                            } else {
+                                val rate = sampleRate.coerceIn(8000, 96000)
+                                val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(8192)
+                                val created = AudioTrack.Builder()
+                                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                                    .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                                    .setBufferSizeInBytes(minBuf * 4)
+                                    .setTransferMode(AudioTrack.MODE_STREAM)
+                                    .build()
+                                if (cancelRequested) {
+                                    runCatching { created.release() }
+                                    return
+                                }
+                                created.play()
+                                liveAudioTrack = created
+                                liveTrackWriting = true
+                                created
+                            }
                         }
                         if (!streamedAny) {
                             streamedAny = true
@@ -273,19 +303,33 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
                             com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "播报", turnToken = ttsTeleToken)
                             onUpdate(EngineUpdate(0.7f, "正在实时播报", "首包延迟 ${String.format(Locale.US, "%.2f", firstChunkMs / 1000f)} 秒"))
                         }
-                        var off = 0
-                        while (off < pcm16.size && !cancelRequested) {
-                            val n = minOf(2048, pcm16.size - off)
-                            var sumSq = 0.0
-                            for (i in off until (off + n)) {
-                                val s = pcm16[i] / 32768.0
-                                sumSq += s * s
+                        var pendingRelease: AudioTrack? = null
+                        try {
+                            var off = 0
+                            while (off < pcm16.size && !cancelRequested) {
+                                val n = minOf(2048, pcm16.size - off)
+                                var sumSq = 0.0
+                                for (i in off until (off + n)) {
+                                    val s = pcm16[i] / 32768.0
+                                    sumSq += s * s
+                                }
+                                val rms = kotlin.math.sqrt(sumSq / n.coerceAtLeast(1)).toFloat()
+                                _liveSpeechAmplitude.value = (rms * 4.5f).coerceIn(0f, 1f)
+                                val written = runCatching { track.write(pcm16, off, n, AudioTrack.WRITE_BLOCKING) }.getOrDefault(-1)
+                                if (written <= 0) break
+                                off += written
                             }
-                            val rms = kotlin.math.sqrt(sumSq / n.coerceAtLeast(1)).toFloat()
-                            _liveSpeechAmplitude.value = (rms * 4.5f).coerceIn(0f, 1f)
-                            val written = runCatching { track.write(pcm16, off, n, AudioTrack.WRITE_BLOCKING) }.getOrDefault(-1)
-                            if (written <= 0) break
-                            off += written
+                        } finally {
+                            synchronized(liveTrackLock) {
+                                liveTrackWriting = false
+                                if (liveTrackReleasePending) {
+                                    liveTrackReleasePending = false
+                                    pendingRelease = track
+                                }
+                            }
+                            if (pendingRelease != null) {
+                                runCatching { pendingRelease.release() }
+                            }
                         }
                     }
                     override fun onLog(message: String) {

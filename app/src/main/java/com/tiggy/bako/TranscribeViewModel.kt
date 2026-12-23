@@ -18,7 +18,7 @@ data class AsrModelOption(val id: String, val name: String, val family: AsrFamil
 
 data class TranscribeUiState(val settings: AsrSettings = AsrSettings(), val builtInAsrStatus: PackagedModelStatus? = null, val builtInS2sStatus: PackagedModelStatus? = null,
     val availableModels: List<AsrModelOption> = emptyList(), val s2sModels: List<AsrModelOption> = emptyList(), val downloadingAsr: Boolean = false, val asrDownloadProgress: Float = 0f,
-    val asrDownloadMessage: String = "", val downloadingS2s: Boolean = false, val s2sDownloadProgress: Float = 0f, val s2sDownloadMessage: String = "", val isRecording: Boolean = false, val micAmplitude: Float = 0f,
+    val asrDownloadMessage: String = "", val downloadingS2s: Boolean = false, val s2sDownloadProgress: Float = 0f, val s2sDownloadMessage: String = "", val isRecording: Boolean = false, val isVoiceCallRecording: Boolean = false, val micAmplitude: Float = 0f,
     val recordingSec: Int = 0, val activeJob: AsrJob? = null, val records: List<AsrRecord> = emptyList(), val error: String? = null) {
     val activeModel: AsrModelOption? get() = availableModels.firstOrNull { it.id == settings.selectedModelId }
             ?: availableModels.firstOrNull { it.ready }
@@ -41,7 +41,7 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
     private var s2sDownloadJob: Job? = null
     init {
         refreshModels(); viewModelScope.launch { hubRepo.models.collect { refreshModels() } }; viewModelScope.launch { ComputeTargetManager.state.collect { refreshModels() } }
-        viewModelScope.launch { recorder.isRecording.collect { rec -> _state.update { it.copy(isRecording = rec) } } }
+        viewModelScope.launch { recorder.isRecording.collect { rec -> _state.update { it.copy(isRecording = rec, isVoiceCallRecording = if (rec) it.isVoiceCallRecording else false) } } }
         viewModelScope.launch { recorder.amplitude.collect { amp -> _state.update { it.copy(micAmplitude = amp) } } }
         viewModelScope.launch { recorder.elapsedSec.collect { sec -> _state.update { it.copy(recordingSec = sec) } } }
     }
@@ -118,14 +118,16 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
     fun deleteBuiltInS2s() { viewModelScope.launch(Dispatchers.IO) { builtInS2sRepo.delete(); refreshModels() } }
-    fun startRecording() { val out = engine.newRecordingFile(); val res = recorder.start(out); res.onFailure { err -> _state.update { it.copy(error = err.message ?: "无法启动录音") } } }
+    fun startRecording() { _state.update { it.copy(isVoiceCallRecording = false) }; val out = engine.newRecordingFile(); val res = recorder.start(out); res.onFailure { err -> _state.update { it.copy(error = err.message ?: "无法启动录音") } } }
     fun startVoiceCallRecording(onPcmChunk: (ShortArray, Int) -> Unit) {
+        _state.update { it.copy(isVoiceCallRecording = true) }
         val out = engine.newRecordingFile(); val res = recorder.start(outputWav = out, sampleRate = AudioRecorderHelper.SAMPLE_RATE, chunkSamples = 512, enableVoiceEffects = true, onPcmChunk = onPcmChunk)
-        res.onFailure { err -> _state.update { it.copy(error = err.message ?: "无法启动语音通话录音") } }
+        res.onFailure { err -> _state.update { it.copy(isVoiceCallRecording = false, error = err.message ?: "无法启动语音通话录音") } }
     }
     fun newTempVoiceWavFile(): File = engine.newRecordingFile()
-    fun cancelRecording() { viewModelScope.launch { recorder.cancel() } }
+    fun cancelRecording() { _state.update { it.copy(isVoiceCallRecording = false) }; viewModelScope.launch { recorder.cancel() } }
     fun stopRecordingAndTranscribe() {
+        _state.update { it.copy(isVoiceCallRecording = false) }
         viewModelScope.launch {
             val captured = recorder.stop()
             if (captured == null) {

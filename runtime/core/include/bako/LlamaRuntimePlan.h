@@ -663,10 +663,12 @@ struct MuseGlimmerStreamParser {
         const size_t tLen = std::strlen(target);
         size_t pos = 0;
         while ((pos = hdr.find(target, pos)) != std::string::npos) {
+            const bool startOk = (pos == 0) || hdr[pos - 1] == ' ' || hdr[pos - 1] == '\n' ||
+                                 hdr[pos - 1] == '\r' || hdr[pos - 1] == '\t';
             const size_t end = pos + tLen;
             const bool endOk = (end == hdr.size()) || hdr[end] == ' ' || hdr[end] == '\n' ||
                                hdr[end] == '\r' || hdr[end] == '\t';
-            if (endOk) return true;
+            if (startOk && endOk) return true;
             pos += tLen;
         }
         return false;
@@ -683,6 +685,7 @@ struct MuseGlimmerStreamParser {
     void OnForceCloseThink() {
         channel = Channel::User;
         headerBuf.clear();
+        emptyEoms = 0;
         sawBody = false;
     }
 
@@ -700,8 +703,12 @@ struct MuseGlimmerStreamParser {
             sawBody = false;
         } else if (special == "<|eom|>") {
             if (!sawBody && ++emptyEoms >= 8) {
+                if (channel == Channel::Self && inStandardThink) {
+                    inStandardThink = false;
+                    piece = "\n</think>\n\n";
+                }
                 hitEog = true;
-                return {};
+                return piece;
             }
             if (sawBody) emptyEoms = 0;
             if (channel == Channel::Self && inStandardThink) {

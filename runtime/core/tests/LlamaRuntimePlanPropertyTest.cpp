@@ -494,10 +494,12 @@ static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
         feedC("", "Done.");
         assert(out == "Working...\n\nDone." && !hitEog);
 
-        // 3. Recipient matching enforces whitespace/end boundary
+        // 3. Recipient matching enforces both leading and trailing whitespace/end boundaries
         assert(MuseGlimmerStreamParser::MatchRecipient("assistant to=self", "to=self"));
         assert(MuseGlimmerStreamParser::MatchRecipient("assistant to=self\n", "to=self"));
+        assert(MuseGlimmerStreamParser::MatchRecipient("to=self", "to=self"));
         assert(!MuseGlimmerStreamParser::MatchRecipient("assistant to=selfie", "to=self"));
+        assert(!MuseGlimmerStreamParser::MatchRecipient("foo_to=self", "to=self"));
 
         // 4. Stop mid-think auto-closes </think>
         MuseGlimmerStreamParser ps(ReasoningEffortLevel::High);
@@ -509,10 +511,15 @@ static void ProvePromptNgramAndQwen4AndUtf8Invariants() {
         out += ps.OnStop(inThink);
         assert(!inThink && out == "<think>\nthinking\n</think>\n\n");
 
-        // 5. 8 consecutive empty <|eom|> halts generation
+        // 5. Empty <|eom|> closes </think> on first boundary; 8 consecutive empty <|eom|> halts generation
         MuseGlimmerStreamParser pe(ReasoningEffortLevel::High);
         inThink = false; hitEog = false; thinkToks = 0;
-        for (int i = 0; i < 7; ++i) {
+        pe.HandleToken("", []() { return "assistant to=self"; }, inThink, thinkToks, hitEog);
+        pe.HandleToken("<|message|>", []() { return ""; }, inThink, thinkToks, hitEog);
+        assert(inThink);
+        const std::string firstEmpty = pe.HandleToken("<|eom|>", []() { return ""; }, inThink, thinkToks, hitEog);
+        assert(!hitEog && !inThink && firstEmpty == "\n</think>\n\n");
+        for (int i = 1; i < 7; ++i) {
             pe.HandleToken("<|eom|>", []() { return ""; }, inThink, thinkToks, hitEog);
             assert(!hitEog);
         }

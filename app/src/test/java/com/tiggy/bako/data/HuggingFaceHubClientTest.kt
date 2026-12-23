@@ -296,6 +296,14 @@ class HuggingFaceHubClientTest {
     }
 
     @Test
+    fun mossImageStandaloneRepoCarriesLocalizedBundleWarning() {
+        val tree = """[{"type":"file","path":"MOSS-Image-SFT-Q4_0.gguf","size":3327400800}]"""
+        val opts = HuggingFaceHubClient.parseRepoTree("leejet/MOSS-Image-SFT-GGUF", "main", tree, HubSearchCategory.SdImage)
+        assertEquals(1, opts.size)
+        assertEquals(HubSplitWarning.MossImageRequiresBundle, opts.single().splitWarningKey)
+    }
+
+    @Test
     fun extractsFlux3KleinErnieImageAndFlux2Klein9BWithVerifiedCompanions() {
         val flux3Json = """[{"type":"file","path":"flux-3-image-klein-UD-Q4_K_XL.gguf","size":4000000000}]"""
         val flux3Opts = HuggingFaceHubClient.parseRepoTree("unsloth/flux-3-image-klein-GGUF", "main", flux3Json, HubSearchCategory.SdImage)
