@@ -69,10 +69,12 @@ object NativeEngineBridge {
         if (yue2Loaded) { runCatching { nativeUnloadTtsSession() } }
     }
     private fun ensureSdLoaded() {
+        ArmCpuCapabilities.requireArmv82DotprodFp16("图像/视频推理")
         if (sdLoaded) return
         synchronized(sdLoadLock) { if (!sdLoaded) { System.loadLibrary(SD_LIBRARY_NAME); sdLoaded = true } }
     }
     private fun ensureYue2Loaded() {
+        ArmCpuCapabilities.requireArmv82Dotprod("语音/音乐推理")
         if (yue2Loaded) return
         synchronized(yue2LoadLock) { if (!yue2Loaded) { System.loadLibrary(YUE2_LIBRARY_NAME); yue2Loaded = true } }
     }

@@ -56,7 +56,14 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
     private val store = LlmChatStore(application)
     private val prefs = application.getSharedPreferences("llm-settings", Context.MODE_PRIVATE)
     private val mnnEngine = LocalLlmEngine(File(application.cacheDir, "llm-runtime"))
-    private val llamaEngine = LocalLlamaChatEngine()
+    private val llamaEngineLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF 对话")
+        LocalLlamaChatEngine()
+    }
+    private val llamaEngine: LocalLlamaChatEngine get() = llamaEngineLazy.value
+    private suspend fun unloadLlamaIfInitialized() { if (llamaEngineLazy.isInitialized()) llamaEngineLazy.value.unload() }
+    private fun cancelLlamaIfInitialized() { if (llamaEngineLazy.isInitialized()) llamaEngineLazy.value.cancel() }
+    private fun closeLlamaIfInitialized() { if (llamaEngineLazy.isInitialized()) llamaEngineLazy.value.close() }
     private val _state = MutableStateFlow(LlmUiState(maxNewTokens = prefs.getInt("maxNewTokens", DEFAULT_MAX_NEW_TOKENS).coerceIn(MIN_MAX_NEW_TOKENS, MAX_MAX_NEW_TOKENS),
         contextTokens = prefs.getInt("contextTokens", DEFAULT_CONTEXT_TOKENS).coerceIn(MIN_CONTEXT_TOKENS, MAX_CONTEXT_TOKENS),
         threads = prefs.getInt("threads", DEFAULT_THREADS).coerceIn(2, 10), thermalProfile = ThermalPowerProfile.fromPref(prefs.getString("thermalProfile", null)),
@@ -78,7 +85,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
     private var persistenceEnabled = false
     private var storageErrorShown = false
     init {
-        coordinator.registerEvictor(evictionKey) { mnnEngine.unload(); llamaEngine.unload(); _state.update { it.copy(loadedModelId = null) } }; PetRepository.registerApprovalResolver(::resolvePendingApproval)
+        coordinator.registerEvictor(evictionKey) { mnnEngine.unload(); unloadLlamaIfInitialized(); _state.update { it.copy(loadedModelId = null) } }; PetRepository.registerApprovalResolver(::resolvePendingApproval)
         viewModelScope.launch {
             _state.collect { st ->
                 val lastMsg = st.conversation?.messages?.lastOrNull()
@@ -115,6 +122,11 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
+            refreshAgentWorkbench()
+            if (!ArmCpuCapabilities.current().supportsArmv82DotprodFp16) {
+                _state.update { current -> current.copy(ggufCapabilities = GgufBackendCapabilities(), ggufBackend = GgufComputeBackend.Cpu) }
+                return@launch
+            }
             LocalLlamaChatEngine.configureCacheDir(File(application.cacheDir, "llama-opencl-cache")); LocalLlamaChatEngine.configureKvCacheDir(File(application.cacheDir, "llama-kv-cache"))
             val hexPowerMode = when (_state.value.thermalProfile) { ThermalPowerProfile.Eco -> "power_saver"; ThermalPowerProfile.Balanced -> "sustained_high_performance"; ThermalPowerProfile.Performance -> "burst" }
             LocalLlamaChatEngine.configureHexagonSkels(application, hexPowerMode); refreshAgentWorkbench(); val caps = LocalLlamaChatEngine.probeBackends()
@@ -918,6 +930,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     }
                     when {
                         ggufTarget != null -> {
+                            ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF 对话")
                             val (entry, modelKey, mmprojFile) = ggufTarget; mnnEngine.unload(); activeBackend = ChatEngineBackend.LlamaGguf
                             if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
                             val turnImagePaths = listOfNotNull(conversation.messages.lastOrNull { it.role == "user" }?.imagePath?.takeIf { File(it).isFile })
@@ -1004,7 +1017,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                             nativeResult
                         }
                         hubModel?.type == HubModelType.MnnChat -> {
-                            check(hubRepository.isPresent(hubModel)) { "模型文件缺失，请重新下载" }; val entry = hubRepository.entryFile(hubModel); llamaEngine.unload(); activeBackend = ChatEngineBackend.Mnn
+                            check(hubRepository.isPresent(hubModel)) { "模型文件缺失，请重新下载" }; val entry = hubRepository.entryFile(hubModel); unloadLlamaIfInitialized(); activeBackend = ChatEngineBackend.Mnn
                             if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
                             val mnnCtx = contextTokens.coerceAtMost(65536); val maxNewTokens = snapshot.maxNewTokens.coerceAtMost((mnnCtx - 256).coerceAtLeast(128))
                             com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.record(getApplication(), "chat", "mnn_load model=$modelId opencl=${snapshot.mnnUseOpenCl} ctx=$mnnCtx")
@@ -1033,7 +1046,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                         else -> error("Selected model type cannot be used for chat")
                     }
                 } else {
-                    llamaEngine.unload(); activeBackend = ChatEngineBackend.Mnn
+                    unloadLlamaIfInitialized(); activeBackend = ChatEngineBackend.Mnn
                     val status = withContext(Dispatchers.IO) {
                         var current = repository.status(modelId)
                         if (!current.ready && current.present == current.spec.artifacts.size) { runCatching { repository.verify(modelId) }; current = repository.status(modelId) }
@@ -1155,6 +1168,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     else -> null
                 }
                 if (docGguf != null) {
+                    ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF 对话")
                     val (entry, modelKey) = docGguf; mnnEngine.unload(); activeBackend = ChatEngineBackend.LlamaGguf
                     if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
                     var activeBackendPref = LocalLlamaChatEngine.resolveEffectiveBackend(snapshot.ggufBackend)
@@ -1192,7 +1206,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                         }
                     }
                 } else {
-                    llamaEngine.unload(); activeBackend = ChatEngineBackend.Mnn; val configFile: File; val modelKey: String
+                    unloadLlamaIfInitialized(); activeBackend = ChatEngineBackend.Mnn; val configFile: File; val modelKey: String
                     if (hubModel != null && hubModel.type == HubModelType.MnnChat) {
                         check(hubRepository.isPresent(hubModel)) { "模型文件缺失，请重新下载" }; configFile = hubRepository.entryFile(hubModel); modelKey = "${hubModel.id}:${hubModel.installedAt}"
                     } else {
@@ -1276,9 +1290,9 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             LlmPhase.Loading, LlmPhase.Generating -> {
                 ComputeTargetManager.activeClient(getApplication())?.cancelCurrent()
                 when (activeBackend) {
-                    ChatEngineBackend.LlamaGguf -> llamaEngine.cancel(); ChatEngineBackend.Mnn -> mnnEngine.cancel()
+                    ChatEngineBackend.LlamaGguf -> cancelLlamaIfInitialized(); ChatEngineBackend.Mnn -> mnnEngine.cancel()
                     null -> {
-                        mnnEngine.cancel(); llamaEngine.cancel(); LocalMultimodalRuntime.get(getApplication()).cancelCurrent()
+                        mnnEngine.cancel(); cancelLlamaIfInitialized(); LocalMultimodalRuntime.get(getApplication()).cancelCurrent()
                         operation?.cancel()
                     }
                 }
@@ -1318,7 +1332,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             _state.update { it.copy(phase = LlmPhase.Downloading, workingModelId = id) }
             try {
                 val deleted = coordinator.withInference("llm-delete:$id") {
-                    if (_state.value.loadedModelId == id) { mnnEngine.unload(); llamaEngine.unload(); _state.update { it.copy(loadedModelId = null) } }
+                    if (_state.value.loadedModelId == id) { mnnEngine.unload(); unloadLlamaIfInitialized(); _state.update { it.copy(loadedModelId = null) } }
                     withContext(Dispatchers.IO) { repository.delete(id) }
                 }
                 checkNotNull(deleted) { "另一个任务正在运行，请稍后重试" }; val (models, choices) = withContext(Dispatchers.IO) { buildModelLists() }
@@ -1332,7 +1346,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         }
     }
     suspend fun unloadIfLoadedSync(modelId: String) {
-        if (_state.value.loadedModelId == modelId) { mnnEngine.unload(); llamaEngine.unload(); _state.update { it.copy(loadedModelId = null, loadedEffectiveContext = 0, loadedTrainContext = 0) } }
+        if (_state.value.loadedModelId == modelId) { mnnEngine.unload(); unloadLlamaIfInitialized(); _state.update { it.copy(loadedModelId = null, loadedEffectiveContext = 0, loadedTrainContext = 0) } }
     }
     fun unloadIfLoaded(modelId: String) { if (_state.value.loadedModelId == modelId) { viewModelScope.launch { unloadIfLoadedSync(modelId) } } }
     private fun buildModelLists(): Pair<List<LlmModelStatus>, List<ChatModelChoice>> {
@@ -1423,13 +1437,13 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         }
     }
     override fun onCleared() {
-        mnnEngine.cancel(); llamaEngine.cancel()
+        mnnEngine.cancel(); cancelLlamaIfInitialized()
         val snapshotToSave = if (_state.value.ready && persistenceEnabled) {
             LlmChatSnapshot(_state.value.conversations, _state.value.selectedId, _state.value.drafts)
         } else null
         Thread({
             if (snapshotToSave != null) { runCatching { store.save(snapshotToSave) } }
-            mnnEngine.close(); llamaEngine.close(); coordinator.unregisterEvictor(evictionKey)
+            mnnEngine.close(); closeLlamaIfInitialized(); coordinator.unregisterEvictor(evictionKey)
         }, "llm-engine-close").start()
         super.onCleared()
     }

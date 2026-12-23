@@ -696,4 +696,21 @@
     <string name="perf_dock_stage_encoding">Kodlanıyor</string>
     <string name="perf_dock_stage_finishing">Tamamlanıyor</string>
     <string name="perf_dock_stage_cpu_fallback">CPU yedeği</string>
+
+    <string name="models_download_list_short">İndirmeler</string>
+    <string name="models_download_list_title">İndirme kuyruğu</string>
+    <string name="models_download_active_section">İndiriliyor</string>
+    <string name="models_download_queue_section">Sırada (%1$d)</string>
+    <string name="models_download_resumable_section">Sürdürülebilir önbellek (%1$d)</string>
+    <string name="models_download_resumable_hint">Aynı modeli yeniden indirmek .part dosyasından otomatik devam eder.</string>
+    <string name="models_download_history_section">Son etkinlik</string>
+    <string name="models_download_cancel_all">Tümünü iptal et</string>
+    <string name="models_download_clear_history">Geçmişi temizle</string>
+    <string name="models_download_empty">Etkin indirme, bekleyen görev veya kısmi dosya yok.</string>
+    <string name="models_download_status_done">Tamamlandı</string>
+    <string name="models_download_status_cancelled">İptal edildi</string>
+    <string name="models_download_status_failed">Başarısız</string>
+    <string name="models_download_view_queue">Kuyruğu gör</string>
+    <string name="models_download_remove_queued">Kuyruktan kaldır</string>
+    <string name="models_download_delete_part">Kısmi dosyayı sil</string>
 </resources>

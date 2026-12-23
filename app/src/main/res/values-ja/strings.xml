@@ -696,4 +696,21 @@
     <string name="perf_dock_stage_encoding">エンコード中</string>
     <string name="perf_dock_stage_finishing">完了処理中</string>
     <string name="perf_dock_stage_cpu_fallback">CPU 切替</string>
+
+    <string name="models_download_list_short">ダウンロード</string>
+    <string name="models_download_list_title">ダウンロードキュー</string>
+    <string name="models_download_active_section">ダウンロード中</string>
+    <string name="models_download_queue_section">待機中（%1$d）</string>
+    <string name="models_download_resumable_section">再開可能キャッシュ（%1$d）</string>
+    <string name="models_download_resumable_hint">同じモデルを再ダウンロードすると、.part キャッシュから自動で続きを再開します。</string>
+    <string name="models_download_history_section">最近の履歴</string>
+    <string name="models_download_cancel_all">すべてキャンセル</string>
+    <string name="models_download_clear_history">履歴を消去</string>
+    <string name="models_download_empty">進行中・待機中・再開可能なダウンロードはありません。</string>
+    <string name="models_download_status_done">完了</string>
+    <string name="models_download_status_cancelled">キャンセル済み</string>
+    <string name="models_download_status_failed">失敗</string>
+    <string name="models_download_view_queue">キューを見る</string>
+    <string name="models_download_remove_queued">キューから削除</string>
+    <string name="models_download_delete_part">一時ファイルを削除</string>
 </resources>

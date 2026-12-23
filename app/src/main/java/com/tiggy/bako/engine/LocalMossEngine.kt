@@ -14,7 +14,7 @@ class LocalMossEngine(private val context: Context, private val repository: Moss
     @Volatile private var cancelRequested = false
     suspend fun executeGeneration(jobId: String, settings: MossSettings, threadsOverride: Int? = null, onUpdate: (EngineUpdate) -> Unit = {}): MossGenerationResult = withContext(Dispatchers.IO) {
         require(jobId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "MOSS 任务 ID 无效" }; cancelRequested = false; currentCoroutineContext().ensureActive(); settings.validateLocal()
-        val modelStatus = repository.status(); check(modelStatus.ready) { modelStatus.message }; check(NativeEngineBridge.isSdEngineAvailable(context)) { "本机 MOSS 推理库未安装" }
+        val modelStatus = repository.status(); check(modelStatus.ready) { modelStatus.message }; ArmCpuCapabilities.requireArmv82DotprodFp16("MOSS 图像推理"); check(NativeEngineBridge.isSdEngineAvailable(context)) { "本机 MOSS 推理库未安装" }
         check(activeWorker == null) { "已有 MOSS 本机任务正在执行" }
         if (!outputDirectory.isDirectory && !outputDirectory.mkdirs()) throw IOException("无法创建 MOSS 输出目录")
         val outputFile = File(outputDirectory, "$jobId.png"); val partialFile = File(outputDirectory, "$jobId.part.png"); check(!outputFile.exists()) { "MOSS 输出文件已存在" }

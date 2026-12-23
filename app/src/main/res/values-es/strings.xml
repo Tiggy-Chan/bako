@@ -696,4 +696,21 @@
     <string name="perf_dock_stage_encoding">Codificando</string>
     <string name="perf_dock_stage_finishing">Finalizando</string>
     <string name="perf_dock_stage_cpu_fallback">Respaldo CPU</string>
+
+    <string name="models_download_list_short">Descargas</string>
+    <string name="models_download_list_title">Cola de descargas</string>
+    <string name="models_download_active_section">Descargando</string>
+    <string name="models_download_queue_section">En cola (%1$d)</string>
+    <string name="models_download_resumable_section">Caché reanudable (%1$d)</string>
+    <string name="models_download_resumable_hint">Al volver a descargar el mismo modelo se reanuda desde el archivo .part.</string>
+    <string name="models_download_history_section">Actividad reciente</string>
+    <string name="models_download_cancel_all">Cancelar todo</string>
+    <string name="models_download_clear_history">Borrar historial</string>
+    <string name="models_download_empty">No hay descargas activas, en cola ni archivos parciales.</string>
+    <string name="models_download_status_done">Completada</string>
+    <string name="models_download_status_cancelled">Cancelada</string>
+    <string name="models_download_status_failed">Error</string>
+    <string name="models_download_view_queue">Ver cola</string>
+    <string name="models_download_remove_queued">Quitar de la cola</string>
+    <string name="models_download_delete_part">Eliminar archivo parcial</string>
 </resources>

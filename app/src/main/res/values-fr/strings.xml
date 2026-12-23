@@ -696,4 +696,21 @@
     <string name="perf_dock_stage_encoding">Encodage</string>
     <string name="perf_dock_stage_finishing">Finalisation</string>
     <string name="perf_dock_stage_cpu_fallback">Repli CPU</string>
+
+    <string name="models_download_list_short">Téléchargements</string>
+    <string name="models_download_list_title">File de téléchargement</string>
+    <string name="models_download_active_section">En cours</string>
+    <string name="models_download_queue_section">En attente (%1$d)</string>
+    <string name="models_download_resumable_section">Cache reprenable (%1$d)</string>
+    <string name="models_download_resumable_hint">Relancer le même modèle reprendra automatiquement depuis le fichier .part.</string>
+    <string name="models_download_history_section">Activité récente</string>
+    <string name="models_download_cancel_all">Tout annuler</string>
+    <string name="models_download_clear_history">Effacer l’historique</string>
+    <string name="models_download_empty">Aucun téléchargement actif, en attente ou partiel.</string>
+    <string name="models_download_status_done">Terminé</string>
+    <string name="models_download_status_cancelled">Annulé</string>
+    <string name="models_download_status_failed">Échec</string>
+    <string name="models_download_view_queue">Voir la file</string>
+    <string name="models_download_remove_queued">Retirer de la file</string>
+    <string name="models_download_delete_part">Supprimer le fichier partiel</string>
 </resources>

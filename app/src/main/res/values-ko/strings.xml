@@ -696,4 +696,21 @@
     <string name="perf_dock_stage_encoding">인코딩 중</string>
     <string name="perf_dock_stage_finishing">마무리 중</string>
     <string name="perf_dock_stage_cpu_fallback">CPU 전환</string>
+
+    <string name="models_download_list_short">다운로드</string>
+    <string name="models_download_list_title">다운로드 대기열</string>
+    <string name="models_download_active_section">다운로드 중</string>
+    <string name="models_download_queue_section">대기 중 (%1$d)</string>
+    <string name="models_download_resumable_section">이어받기 캐시 (%1$d)</string>
+    <string name="models_download_resumable_hint">같은 모델을 다시 다운로드하면 캐시된 .part 파일에서 자동으로 이어받습니다.</string>
+    <string name="models_download_history_section">최근 기록</string>
+    <string name="models_download_cancel_all">모두 취소</string>
+    <string name="models_download_clear_history">기록 지우기</string>
+    <string name="models_download_empty">진행 중이거나 대기 중인 다운로드 및 이어받기 파일이 없습니다.</string>
+    <string name="models_download_status_done">완료</string>
+    <string name="models_download_status_cancelled">취소됨</string>
+    <string name="models_download_status_failed">실패</string>
+    <string name="models_download_view_queue">대기열 보기</string>
+    <string name="models_download_remove_queued">대기열에서 제거</string>
+    <string name="models_download_delete_part">임시 파일 삭제</string>
 </resources>

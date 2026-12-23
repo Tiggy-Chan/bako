@@ -223,17 +223,18 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
             if (!workDir.mkdirs()) throw IOException("无法创建语音临时目录")
             NativeProcessEnv.ensureWritableTempEnv(context)
             val refFile = settings.referenceAudioPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
-            val baseCmd = buildAudioCppTtsCommand(AudioCppTtsOptions(family = resolved.family, modelPath = resolved.modelPath, output = partialFile, text = settings.text,
+            val effectiveUseVulkan = settings.useVulkan && !SdAccelFallbackGuard.hasFailed(SdAccelFallbackGuard.BACKEND_TTS_VULKAN)
+            val baseOptions = AudioCppTtsOptions(family = resolved.family, modelPath = resolved.modelPath, output = partialFile, text = settings.text,
                 mode = settings.mode, language = settings.language, voiceId = settings.voiceId, instruct = settings.instruct, emotion = settings.emotion, dialect = settings.dialect,
                 speed = settings.speed, pitch = settings.pitch, referenceAudio = refFile, referenceText = settings.referenceText, seed = settings.seed,
-                guidanceScale = settings.guidanceScale, threads = settings.threads, useVulkan = settings.useVulkan, qwenVariant = resolved.qwenVariant))
+                guidanceScale = settings.guidanceScale, threads = settings.threads, useVulkan = effectiveUseVulkan, qwenVariant = resolved.qwenVariant)
+            val baseCmd = buildAudioCppTtsCommand(baseOptions)
             // For longer utterances with live playback, stream decoded PCM chunks immediately to AudioTrack;
             // for short audition utterances (<= 28 chars), warm in-memory offline synthesis finishes in ~2s with lower overhead.
             val useStreamingMode = streamPlay && settings.text.trim().length > 28 && resolved.family == SpeechFamily.Ming3Tts
-            val command = if (useStreamingMode) {
-                baseCmd + listOf("--mode", "streaming", "--request-option", "stream_frames_per_event=6", "--request-option", "stream_chunk_policy=grow")
-            } else baseCmd
-            val accelLabel = if (settings.useVulkan) "Vulkan GPU" else "CPU 热会话"
+            val streamingArgs = listOf("--mode", "streaming", "--request-option", "stream_frames_per_event=6", "--request-option", "stream_chunk_policy=grow")
+            val command = if (useStreamingMode) baseCmd + streamingArgs else baseCmd
+            val accelLabel = if (effectiveUseVulkan) "Vulkan GPU" else "CPU 热会话"
             onUpdate(EngineUpdate(progress = 0.08f, stage = "正在准备 ${resolved.label}", log = "${resolved.label} · $accelLabel · ${settings.threads} 线程"))
             if (cancelRequested) throw CancellationException("已取消语音合成")
 
@@ -300,18 +301,60 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
                     }
                 }
 
-                Triple(NativeEngineBridge.runTtsStream(command.toTypedArray(), workDir.absolutePath, partialFile.absolutePath, ttsCallback), errorLines to (logLock), streamedAny to firstChunkMs)
+                var exitCode = NativeEngineBridge.runTtsStream(command.toTypedArray(), workDir.absolutePath, partialFile.absolutePath, ttsCallback)
+                currentCoroutineContext().ensureActive()
+                if (cancelRequested || exitCode == 4) {
+                    releaseLiveTrack()
+                    throw CancellationException("已取消语音合成")
+                }
+                if (effectiveUseVulkan && !cancelRequested && !streamedAny && (exitCode != 0 || partialFile.length() < 512L)) {
+                    val firstDetail = synchronized(logLock) { errorLines.joinToString("\n").trim() }
+                    if (SdAccelFallbackGuard.shouldFallbackToCpu(
+                            usedAccelerator = true,
+                            isCancelled = false,
+                            workerCrashed = false,
+                            exitCode = exitCode,
+                            outputValid = false,
+                            outputTail = firstDetail
+                        )
+                    ) {
+                        if (SdAccelFallbackGuard.isVulkanDeviceLostError(firstDetail)) {
+                            SdAccelFallbackGuard.recordFailure(SdAccelFallbackGuard.BACKEND_TTS_VULKAN)
+                        }
+                        releaseLiveTrack()
+                        NativeEngineBridge.unloadTtsSession()
+                        partialFile.delete()
+                        synchronized(logLock) { errorLines.clear() }
+                        currentCoroutineContext().ensureActive()
+                        if (cancelRequested) throw CancellationException("已取消语音合成")
+                        com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(
+                            stageLabel = "回退 CPU",
+                            backendLabel = "CPU 热会话",
+                            turnToken = ttsTeleToken
+                        )
+                        onUpdate(EngineUpdate(0.15f, "Vulkan GPU 异常，自动回退 CPU 稳定模式重试…", "切换 CPU 后端重试"))
+                        val cpuBaseCmd = buildAudioCppTtsCommand(baseOptions.copy(useVulkan = false))
+                        val cpuCmd = if (useStreamingMode) cpuBaseCmd + streamingArgs else cpuBaseCmd
+                        currentCoroutineContext().ensureActive()
+                        if (cancelRequested) throw CancellationException("已取消语音合成")
+                        exitCode = NativeEngineBridge.runTtsStream(cpuCmd.toTypedArray(), workDir.absolutePath, partialFile.absolutePath, ttsCallback)
+                        if (exitCode != 0 && synchronized(logLock) { errorLines.isEmpty() } && firstDetail.isNotBlank()) {
+                            synchronized(logLock) { errorLines += firstDetail }
+                        }
+                        currentCoroutineContext().ensureActive()
+                        if (cancelRequested || exitCode == 4) {
+                            releaseLiveTrack()
+                            throw CancellationException("已取消语音合成")
+                        }
+                    }
+                }
+                Triple(exitCode, errorLines to logLock, streamedAny to firstChunkMs)
             } finally {
                 com.tiggy.bako.telemetry.PerformanceTelemetryHub.endStageWorkload(ttsTeleToken)
             }
             val code = exitCode.first
             val (errorLines, logLock) = exitCode.second
             val (streamedAny, firstChunkMs) = exitCode.third
-            currentCoroutineContext().ensureActive()
-            if (cancelRequested || code == 4) {
-                releaseLiveTrack()
-                throw CancellationException("已取消语音合成")
-            }
             if (code != 0 || partialFile.length() < 512L) {
                 releaseLiveTrack()
                 val detail = synchronized(logLock) { errorLines.joinToString("\n").trim().takeLast(600) }

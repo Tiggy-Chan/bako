@@ -23,7 +23,9 @@ object DeviceHardwareProbe {
     fun read(context: Context, runtimeCaps: com.tiggy.bako.engine.GgufBackendCapabilities? = null): DeviceHardwareSnapshot {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager; val memInfo = ActivityManager.MemoryInfo()
         am?.getMemoryInfo(memInfo)
-        val probedCaps = runtimeCaps ?: runCatching { com.tiggy.bako.engine.LocalLlamaChatEngine.probeBackends() }.getOrNull()
+        val probedCaps = runtimeCaps ?: if (com.tiggy.bako.engine.ArmCpuCapabilities.current().supportsArmv82DotprodFp16) {
+            runCatching { com.tiggy.bako.engine.LocalLlamaChatEngine.probeBackends() }.getOrNull()
+        } else null
         val hasVulkan = (probedCaps?.hasVulkan == true) || context.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL)
         // Drive OpenCL availability from the native ggml runtime probe when available so UI matches
         // selectable backends (avoids misreporting OpenCL when libGLES_mali.so exists but driver is rejected).

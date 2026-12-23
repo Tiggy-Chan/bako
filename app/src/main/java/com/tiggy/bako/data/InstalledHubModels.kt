@@ -458,7 +458,7 @@ class InstalledHubModelsRepository(private val context: Context) {
     companion object {
         private const val RESERVE_BYTES = 512L * 1024 * 1024
         private const val MIN_EXTERNAL_MODEL_BYTES = 50L * 1024 * 1024
-        private val SPLIT_PART_REGEX = Regex("-(?!00001-of-)\\d{5}-of-\\d{5}\\.gguf$", RegexOption.IGNORE_CASE)
+        private val SPLIT_PART_REGEX = Regex("-(?!00001-of-)\\d{5}-of-\\d{5}\\.gguf$|-\\d{5}-of-\\d{5}\\.(safetensors|ckpt)$", RegexOption.IGNORE_CASE)
         private val MODEL_EXT_REGEX = Regex("\\.(gguf|safetensors|ckpt|pth|onnx)$", RegexOption.IGNORE_CASE)
         private val GENERIC_MODEL_STEMS = setOf("model", "weights", "weight", "ggml-model", "model.int8", "model.fp16", "model.bf16", "llm")
         private val MMPROJ_NOISE_TOKENS = setOf(

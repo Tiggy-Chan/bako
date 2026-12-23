@@ -70,7 +70,12 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
     private val ocrBuiltInRepo = PackagedModelRepository(appContext, "paddleocr_vl.json", "models/paddleocr_vl", "PaddleOCR-VL 1.5")
     private val upscalerRepo = PackagedModelRepository(appContext, "realesrgan_x4.json", "models/realesrgan_x4", "Real-ESRGAN 4×")
     private val mattingRepo = PackagedModelRepository(appContext, "birefnet_lite.json", "models/birefnet_lite", "BiRefNet-lite")
-    private val llamaChat = LocalLlamaChatEngine()
+    private val llamaChatLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF 对话")
+        LocalLlamaChatEngine()
+    }
+    private val llamaChat: LocalLlamaChatEngine get() = llamaChatLazy.value
+    private suspend fun unloadLlamaChatIfInitialized() { if (llamaChatLazy.isInitialized()) llamaChatLazy.value.unload() }
     private val mnnChat = LocalLlmEngine(File(appContext.cacheDir, "api-mnn-runtime"))
     private val embedEngine = LocalLlamaEmbeddingEngine()
     private val decisionEngine = LocalDecisionEngine(File(appContext.cacheDir, "api-decision-runtime"))
@@ -88,7 +93,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
     private val llmPrefs = appContext.getSharedPreferences("llm-settings", Context.MODE_PRIVATE)
     init { coordinator.registerEvictor(evictionKey) { unloadResidentEngines() } }
     private suspend fun unloadResidentEngines() {
-        runCatching { llamaChat.unload() }; runCatching { mnnChat.unload() }; runCatching { embedEngine.unload() }; runCatching { decisionEngine.unload() }; runCatching { ocrEngine.unload() }
+        runCatching { unloadLlamaChatIfInitialized() }; runCatching { mnnChat.unload() }; runCatching { embedEngine.unload() }; runCatching { decisionEngine.unload() }; runCatching { ocrEngine.unload() }
     }
     override fun listSavedVoiceProfiles(): List<SpeechVoiceProfile> = SpeechVoiceProfile.parseList(speechPrefs.getString("voice_profiles_json", null)).filter { File(it.audioPath).isFile }
     override fun listReadyModels(): List<LocalApiModelInfo> {
@@ -151,6 +156,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         val result = coordinator.withInferenceWaiting("local-api:chat:${target.id}") {
             runCatching { embedEngine.unload() }; runCatching { decisionEngine.unload() }; runCatching { ocrEngine.unload() }
             if (target.isGguf) {
+                ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF 对话")
                 mnnChat.unload(); LocalLlamaChatEngine.configureCacheDir(File(appContext.cacheDir, "llama-cl"))
                 LocalLlamaChatEngine.configureKvCacheDir(File(appContext.cacheDir, "llama-kv")); LocalLlamaChatEngine.configureHexagonSkels(appContext, "burst")
                 var activeBackend = LocalLlamaChatEngine.resolveEffectiveBackend(backend)
@@ -247,7 +253,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                 }
                 nativeResult
             } else {
-                llamaChat.unload(); val mnnCtx = effectiveContextTokens.coerceAtMost(65_536)
+                unloadLlamaChatIfInitialized(); val mnnCtx = effectiveContextTokens.coerceAtMost(65_536)
                 com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.record(appContext, "agent", "mnn_load model=${target.id} opencl=$mnnOpenCl ctx=$mnnCtx")
                 val err = mnnChat.load(config = target.entryFile, modelKey = target.id, threads = threads, contextTokens = mnnCtx, useOpenCl = mnnOpenCl)
                 check(err == null) { err ?: "加载 MNN 模型失败" }
@@ -312,7 +318,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         val (modelId, modelName, modelFile, mmprojFile, flavor) = resolveOcrTarget(requestedModelId)
         val ocrBackend = GgufComputeBackend.fromPref(appContext.getSharedPreferences("omni_ocr_prefs", Context.MODE_PRIVATE).getString("ocr_backend", "auto"), legacyGpuFlag = false)
         coordinator.withInferenceWaiting("local-api:ocr:$modelId") {
-            runCatching { llamaChat.unload() }; runCatching { mnnChat.unload() }; runCatching { embedEngine.unload() }; runCatching { decisionEngine.unload() }
+            runCatching { unloadLlamaChatIfInitialized() }; runCatching { mnnChat.unload() }; runCatching { embedEngine.unload() }; runCatching { decisionEngine.unload() }
             ocrEngine.recognize(imageFile = imageFile, title = imageFile.nameWithoutExtension, mode = mode, modelFile = modelFile, mmprojFile = mmprojFile, modelId = modelId,
                 modelName = modelName, flavor = flavor, threads = 6, preferredBackend = ocrBackend, onStreamText = {}, onUpdate = { upd -> upd.stage?.let(onProgress) })
         } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
@@ -409,7 +415,7 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
     override suspend fun runDecision(stateText: String, questions: List<DecisionQuestion>, requestedModelId: String): Pair<String, DecisionResult> = withContext(Dispatchers.IO) { opMutex.withLock {
         hubRepo.refresh(); val decisionHub = hubRepo.listByType(HubModelType.DecisionGguf).firstOrNull { it.id == requestedModelId || it.name.equals(requestedModelId, true) }; val builtInId = "elephant-1"
         val res = coordinator.withInferenceWaiting("local-api:decision") {
-            runCatching { llamaChat.unload() }; runCatching { mnnChat.unload() }; runCatching { embedEngine.unload() }; runCatching { ocrEngine.unload() }; val usedId: String
+            runCatching { unloadLlamaChatIfInitialized() }; runCatching { mnnChat.unload() }; runCatching { embedEngine.unload() }; runCatching { ocrEngine.unload() }; val usedId: String
             if (decisionHub != null) {
                 val gguf = hubRepo.entryFile(decisionHub); check(gguf.isFile) { "决策模型文件缺失：${gguf.name}" }; val causal = decisionHub.metadata["attentionMode"] != "block_bidirectional"
                 val err = decisionEngine.loadGguf(gguf, "hub:${decisionHub.id}", threads = 6, causalAttention = causal); check(err == null) { err ?: "加载决策模型失败" }; usedId = decisionHub.id
@@ -436,7 +442,8 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
         KnowledgeBaseSearch.rankHybridHits(chunks = chunks, query = query, queryEmbedding = queryVec, topK = topK.coerceIn(1, 20))
     }
     override fun cancelCurrent() {
-        llamaChat.cancel(); mnnChat.cancel(); embedEngine.cancel(); decisionEngine.cancel(); speechEngine.cancelGeneration(); asrEngine.cancelActive(); ocrEngine.cancelActive()
+        if (llamaChatLazy.isInitialized()) llamaChatLazy.value.cancel()
+        mnnChat.cancel(); embedEngine.cancel(); decisionEngine.cancel(); speechEngine.cancelGeneration(); asrEngine.cancelActive(); ocrEngine.cancelActive()
         enhanceEngine.cancelActive(); mossEngine.cancelGeneration(); sdImageEngine.cancelGeneration(); musicEngine.cancelGeneration(); videoEngine.cancelGeneration()
     }
     override suspend fun unloadAll() { withContext(Dispatchers.IO) { opMutex.withLock { unloadResidentEngines() } } }

@@ -20,6 +20,8 @@ class LocalDecisionEngine(private val cacheDirectory: File) : AutoCloseable {
     private var loadedKey: String? = null
     suspend fun load(config: File, modelKey: String, threads: Int): String? = execution.withLock {
         withContext(Dispatchers.Default) {
+            ArmCpuCapabilities.requireArmv82DotprodFp16("决策模型")
+            ensureNativeLoaded()
             if (handle != 0L && loadedKey == modelKey) return@withContext null
             replaceHandle(0L); val created = nativeCreate(); check(created != 0L) { "Failed to create decision session" }
             // Publish the handle first so cancel() can interrupt the load; only the write lock may free it.
@@ -30,6 +32,8 @@ class LocalDecisionEngine(private val cacheDirectory: File) : AutoCloseable {
     }
     suspend fun loadGguf(ggufFile: File, modelKey: String, threads: Int, causalAttention: Boolean): String? = execution.withLock {
         withContext(Dispatchers.Default) {
+            ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF 决策模型")
+            ensureNativeLoaded()
             if (handle != 0L && loadedKey == modelKey) return@withContext null
             replaceHandle(0L); val created = nativeCreate(); check(created != 0L) { "Failed to create decision session" }; replaceHandle(created)
             val error = lifecycle.read { nativeLoadGguf(created, ggufFile.absolutePath, cacheDirectory.absolutePath, threads, causalAttention) }
@@ -39,7 +43,7 @@ class LocalDecisionEngine(private val cacheDirectory: File) : AutoCloseable {
     }
     private fun replaceHandle(next: Long) = lifecycle.write {
         val previous = handle; handle = next; loadedKey = null
-        if (previous != next) nativeDestroy(previous)
+        if (previous != next && previous != 0L) nativeDestroy(previous)
     }
     suspend fun slotLabels(): List<String> = execution.withLock {
         withContext(Dispatchers.Default) {
@@ -72,7 +76,18 @@ class LocalDecisionEngine(private val cacheDirectory: File) : AutoCloseable {
     suspend fun unload() = execution.withLock { withContext(Dispatchers.IO) { close() } }
     override fun close() = replaceHandle(0L)
     private companion object {
-        init { System.loadLibrary("omni_decision") }
+        private val loadLock = Any()
+        @Volatile private var nativeLoaded = false
+        private fun ensureNativeLoaded() {
+            ArmCpuCapabilities.requireArmv82DotprodFp16("决策模型")
+            if (nativeLoaded) return
+            synchronized(loadLock) {
+                if (!nativeLoaded) {
+                    System.loadLibrary("omni_decision")
+                    nativeLoaded = true
+                }
+            }
+        }
         @JvmStatic private external fun nativeCreate(): Long
         @JvmStatic private external fun nativeLoad(handle: Long, config: String, cache: String, threads: Int): String?
         @JvmStatic private external fun nativeLoadGguf(handle: Long, ggufPath: String, cache: String, threads: Int, causalAttention: Boolean): String?

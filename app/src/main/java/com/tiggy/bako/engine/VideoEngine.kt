@@ -123,6 +123,7 @@ class VideoEngine(private val context: Context, private val hubModels: Installed
                     scheduler = "piflow"; val maxRawT = if (useTwoStep) "0.93" else "0.96"; extraSampleArgs = "min_raw_t=0,max_raw_t=$maxRawT,final_step_size_scale=0.6"
                 } else { scheduler = null; extraSampleArgs = null }
             } else { piH3Adapter = null; scheduler = null; extraSampleArgs = null }
+            ArmCpuCapabilities.requireArmv82DotprodFp16("视频推理")
             LocalLlamaChatEngine.configureHexagonSkels(context, "burst")
             val canUseHexagonNpu = settings.useOpenCl &&
                 !SdAccelFallbackGuard.hasFailed(SdAccelFallbackGuard.BACKEND_SD_HEXAGON) &&

@@ -34,6 +34,7 @@ data class ModelHubUiState(
     val repoEmptyCategory: HubSearchCategory? = null,
     val installedModels: List<InstalledHubModel> = emptyList(),
     val downloads: DownloadManagerState = DownloadManagerState(),
+    val resumableParts: List<ResumablePartFile> = emptyList(),
     val storage: StorageSummary = StorageSummary(),
     val deviceHardware: DeviceHardwareSnapshot? = null,
     val liveBoards: Map<String, LiveLeaderboardSnapshot> = emptyMap(),
@@ -55,11 +56,12 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
     private val storageConfig = ModelStorageConfig.get(application)
     private val installedRepo = InstalledHubModelsRepository.get(application)
     private val _state = MutableStateFlow(ModelHubUiState(hubSettings = hubPreferences.current(), installedModels = installedRepo.models.value,
-        downloads = ModelDownloadManager.state.value, deviceHardware = runCatching { DeviceHardwareProbe.read(application) }.getOrNull(), storageSettings = storageConfig.current(),
+        downloads = ModelDownloadManager.state.value, deviceHardware = null, storageSettings = storageConfig.current(),
         activeStoragePath = storageConfig.activeRootDisplayPath(), hasExternalStoragePermission = storageConfig.hasExternalStoragePermission()))
     val state: StateFlow<ModelHubUiState> = _state.asStateFlow()
     private var searchJob: Job? = null
     private var inspectJob: Job? = null
+    private var scanPartsJob: Job? = null
     private val liveJobs = mutableMapOf<String, Job>()
     init {
         viewModelScope.launch { hubPreferences.settings.collect { settings -> _state.update { it.copy(hubSettings = settings) } } }
@@ -72,10 +74,19 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             ModelDownloadManager.state.collect { dl ->
                 val prevRev = _state.value.downloads.revision; _state.update { it.copy(downloads = dl) }
-                if (dl.revision != prevRev) { withContext(Dispatchers.IO) { installedRepo.refresh() }; refreshStorage() }
+                if (dl.revision != prevRev) {
+                    withContext(Dispatchers.IO) { installedRepo.refresh() }
+                    refreshStorage()
+                    refreshResumableParts()
+                }
             }
         }
+        viewModelScope.launch(Dispatchers.IO) {
+            val hw = runCatching { DeviceHardwareProbe.read(application) }.getOrNull()
+            if (hw != null) _state.update { it.copy(deviceHardware = hw) }
+        }
         refreshStorage()
+        refreshResumableParts()
         viewModelScope.launch {
             RemoteCatalogManager.loadCached(application)
             val updated = RemoteCatalogManager.refreshIfStale(application)
@@ -303,8 +314,28 @@ class ModelHubViewModel(application: Application) : AndroidViewModel(application
         }
     }
     fun cancelActiveDownload() = ModelDownloadManager.cancelActive()
+    fun cancelAllDownloads() = ModelDownloadManager.cancelAll()
     fun cancelQueuedDownload(id: String) = ModelDownloadManager.cancelQueued(id)
     fun clearDownloadError() = ModelDownloadManager.clearError()
+    fun clearDownloadHistory() = ModelDownloadManager.clearHistory()
+    fun refreshResumableParts() {
+        scanPartsJob?.cancel()
+        scanPartsJob = viewModelScope.launch(Dispatchers.IO) {
+            val parts = runCatching { scanResumablePartFiles(storageConfig.allManagedModelsRoots()) }.getOrDefault(emptyList())
+            _state.update { it.copy(resumableParts = parts) }
+        }
+    }
+    fun deleteResumablePart(path: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val roots = storageConfig.allManagedModelsRoots()
+            val target = File(path)
+            if (isPartFileLockedByActiveDownload(target.absolutePath, ModelDownloadManager.state.value.active) ||
+                !isSafeDeletablePartFile(target, roots)) return@launch
+            target.delete()
+            refreshResumableParts()
+            refreshStorage()
+        }
+    }
     fun refreshStoragePermission() {
         val granted = storageConfig.hasExternalStoragePermission(); _state.update { it.copy(hasExternalStoragePermission = granted, activeStoragePath = storageConfig.activeRootDisplayPath(), storageError = null) }
         viewModelScope.launch(Dispatchers.IO) { installedRepo.refresh(); refreshStorage() }
