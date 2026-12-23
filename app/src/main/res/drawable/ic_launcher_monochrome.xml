@@ -1,26 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-
-    <!-- Outer rounded crystal cube silhouette -->
-    <path
-        android:pathData="M 49.05,31.35 Q 54.00,29.20 58.95,31.35 L 73.45,37.65 Q 78.40,39.80 78.40,45.20 L 78.40,62.80 Q 78.40,68.20 73.45,70.35 L 58.95,76.65 Q 54.00,78.80 49.05,76.65 L 34.55,70.35 Q 29.60,68.20 29.60,62.80 L 29.60,45.20 Q 29.60,39.80 34.55,37.65 Z"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="3.6"
-        android:strokeLineJoin="round" />
-
-    <!-- Subtle cube facet corner ticks preserving negative space around the orb -->
-    <path
-        android:pathData="M 32.0,40.9 L 41.2,44.9 M 76.0,40.9 L 66.8,44.9 M 54.0,76.8 L 54.0,69.2"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2.4"
-        android:strokeLineCap="round" />
-
-    <!-- Suspended core orb -->
-    <path
-        android:pathData="M 54.00,44.20 A 10.60,10.60 0 1,0 54.00,65.40 A 10.60,10.60 0 1,0 54.00,44.20 Z"
-        android:fillColor="#FFFFFFFF" />
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF000000" android:fillType="evenOdd"
+        android:pathData="M30 67 V42 C30 31 36 26 47 26 H56 C69 26 76 31 76 40 C76 45 73 49 69 52 C76 54 79 59 79 65 C79 75 71 82 57 82 H46 C36 82 30 76 30 67 Z M43 51 L56 45.5 C61 43.7 63 42 63 39.8 Q63 36.7 56 36.7 H50 Q43 36.7 43 43 Z M43 67 Q43 71 50 71 H57 C63 71 66 69 66 65 C66 60 61 58 54 59 L49 61 C45 62.7 43 64.3 43 67 Z"/>
 </vector>

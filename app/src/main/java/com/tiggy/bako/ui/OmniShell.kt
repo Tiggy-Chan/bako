@@ -536,7 +536,7 @@ fun AppDomain.icon(): ImageVector = when (this) {
 
 @Composable internal fun OmniBrandMark(modifier: Modifier = Modifier, cornerRadius: Dp = 7.dp) {
     val dark = LocalOmniPalette.current.dark; val bgRes = if (dark) R.drawable.ic_brand_dark_bg else R.drawable.ic_brand_light_bg
-    val fgRes = if (dark) R.drawable.ic_brand_dark_fg else R.drawable.ic_brand_light_fg; val shape = RoundedCornerShape(cornerRadius)
+    val fgRes = R.drawable.ic_bako_mark; val shape = RoundedCornerShape(cornerRadius)
     Box(modifier = modifier.clip(shape).border(0.5.dp, OmniColors.Line, shape)) {
         Image(painter = painterResource(bgRes), contentDescription = null, modifier = Modifier.fillMaxSize().scale(1.5f))
         Image(painter = painterResource(fgRes), contentDescription = null, modifier = Modifier.fillMaxSize().scale(1.5f))

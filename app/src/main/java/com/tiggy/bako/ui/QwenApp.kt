@@ -189,7 +189,10 @@ import java.io.File
         val dynamicIslandPillSlot: (@Composable () -> Unit)? = if (perfDockState.enabled && !spotlight.active) {
             { DynamicIslandTopBarPill(input = islandInput) }
         } else null
-        CompositionLocalProvider(LocalDynamicIslandPill provides dynamicIslandPillSlot) {
+        CompositionLocalProvider(
+            LocalDynamicIslandPill provides dynamicIslandPillSlot,
+            LocalWelcomeVisible provides (!drawerShowing && !spotlight.active && !perfDockState.expanded)
+        ) {
             Box(Modifier.fillMaxSize().then(if (useRootHaze) Modifier.haze(rootHaze) else Modifier)) {
                 if (wide) {
                     Row(Modifier.fillMaxSize()) { sidebar(); VerticalDivider(thickness = 0.5.dp, color = OmniColors.Line); Box(Modifier.weight(1f)) { destination() } }

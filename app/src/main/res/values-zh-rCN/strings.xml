@@ -168,7 +168,7 @@
     <string name="about_license_view_text">点击查看协议全文</string>
     <string name="about_license_upstream_note">以上上游开源组件各自继续受原有开源许可证（Apache-2.0 / MIT / BSD / Unlicense）约束，不受本应用非商用条款限制。可选 Qualcomm Hexagon HTP 预编译组件依赖高通工具链条款；端侧自行下载的模型权重各自遵循原发布者协议。</string>
     <string name="about_star_prompt">欢迎在 GitHub 点个 Star 支持更新。</string>
-    <string name="about_star_button">去给个 Star</string>
+    <string name="about_star_button">去 GitHub 点 Star</string>
     <string name="about_local_note">对话、决策、生图、音乐、视频、语音与扫描均在本机离线运行。</string>
     <string name="chat_start_title">开始对话</string>
     <string name="chat_start_subtitle">先在模型页下载内置或社区对话模型</string>

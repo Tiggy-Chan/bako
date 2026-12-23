@@ -38,6 +38,7 @@
         android:theme="@style/Theme.Bako">
         <activity
             android:name=".MainActivity"
+            android:theme="@style/Theme.Bako.Launch"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">

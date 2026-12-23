@@ -464,50 +464,35 @@ import java.util.Locale
     readAloudPlaying: Boolean = false, onReadAloud: ((LlmMessage) -> Unit)? = null, onShareCard: ((LlmMessage, String?) -> Unit)? = null, onPreviewImage: (String) -> Unit = {},
     onPreviewArtifact: (AgentArtifact) -> Unit = {}, onQuickPrompt: (String) -> Unit = {}, previewingAudioPath: String? = null, onTogglePlayAudio: ((String) -> Unit)? = null) {
     val listState = rememberLazyListState(); val conversation = state.conversation; val messages = conversation?.messages.orEmpty()
+    if (messages.isEmpty()) {
+        BakoWelcome(
+            padding = padding,
+            needsModel = state.ready && !state.modelReady,
+            showShortcuts = state.ready && (state.agentModeEnabled || state.activeExternalProvider != null),
+            onModels = onModels,
+            onQuickPrompt = onQuickPrompt
+        )
+        return
+    }
     val atBottom by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index == listState.layoutInfo.totalItemsCount - 1 } }
     LaunchedEffect(conversation?.id, messages.size) { if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex, 100_000) }
     val tail = messages.lastOrNull()?.let { it.content.length + it.reasoning.length + it.toolTraces.size * 100 + it.artifacts.size * 100 + it.timeline.sumOf { e -> e.text.length + (e.trace?.resultSummary?.length ?: 0) + 20 } }
     LaunchedEffect(tail) { if (atBottom && messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex, 100_000) }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        if (messages.isEmpty()) {
-            item {
-                Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OmniBrandMark(modifier = Modifier.size(40.dp), cornerRadius = 11.dp); Text(tr(R.string.chat_start_title), color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium)
-                        if (state.ready && !state.modelReady) {
-                            Text(tr(R.string.chat_start_subtitle), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium); TextButton(onClick = onModels) { Text(tr(R.string.common_open_models)) }
-                        } else if (state.ready && (state.agentModeEnabled || state.activeExternalProvider != null)) {
-                            Spacer(Modifier.height(6.dp))
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ComposerChip(label = "帮我画一张图", onClick = { onQuickPrompt("帮我画：$BAKO_CHAN_PORTRAIT_PROMPT") })
-                                    ComposerChip(label = "优化本机设置", onClick = { onQuickPrompt("检查我当前的设备硬件与设置，帮我优化本地推理配置") })
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ComposerChip(label = "看看推荐模型", onClick = { onQuickPrompt("查看当前本机已就绪与可下载的推荐模型") })
-                                    ComposerChip(label = "诊断排查报错", onClick = { onQuickPrompt("帮我检查最近是否有异常退出并准备一份脱敏诊断摘要") })
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            val lastId = messages.last().id
-            items(messages.size, key = { messages[it].id }) { idx ->
-                val message = messages[idx]
-                val prevUserPrompt = if (message.role == "assistant") {
-                    (idx - 1 downTo 0).firstOrNull { messages[it].role == "user" }?.let { messages[it].content }
-                } else null
-                ReadingColumn {
-                    val isLast = message.id == lastId
-                    MessageItem(message = message, usage = if (isLast && !state.busy) state.usage else null, canRegenerate = isLast && !state.busy && message.role == "assistant",
-                        onRegenerate = onRegenerate, readAloudBusy = activeReadAloudId == message.id && readAloudSynthesizing, readAloudPlaying = activeReadAloudId == message.id && readAloudPlaying,
-                        onReadAloud = if (onReadAloud != null && !state.busy && message.role == "assistant") ({ onReadAloud(message) }) else null,
-                        onShareCard = if (onShareCard != null && message.role == "assistant") ({ onShareCard(message, prevUserPrompt) }) else null, onPreviewImage = onPreviewImage,
-                        onPreviewArtifact = onPreviewArtifact, previewingAudioPath = previewingAudioPath, onTogglePlayAudio = onTogglePlayAudio)
-                }
+        val lastId = messages.last().id
+        items(messages.size, key = { messages[it].id }) { idx ->
+            val message = messages[idx]
+            val prevUserPrompt = if (message.role == "assistant") {
+                (idx - 1 downTo 0).firstOrNull { messages[it].role == "user" }?.let { messages[it].content }
+            } else null
+            ReadingColumn {
+                val isLast = message.id == lastId
+                MessageItem(message = message, usage = if (isLast && !state.busy) state.usage else null, canRegenerate = isLast && !state.busy && message.role == "assistant",
+                    onRegenerate = onRegenerate, readAloudBusy = activeReadAloudId == message.id && readAloudSynthesizing, readAloudPlaying = activeReadAloudId == message.id && readAloudPlaying,
+                    onReadAloud = if (onReadAloud != null && !state.busy && message.role == "assistant") ({ onReadAloud(message) }) else null,
+                    onShareCard = if (onShareCard != null && message.role == "assistant") ({ onShareCard(message, prevUserPrompt) }) else null, onPreviewImage = onPreviewImage,
+                    onPreviewArtifact = onPreviewArtifact, previewingAudioPath = previewingAudioPath, onTogglePlayAudio = onTogglePlayAudio)
             }
         }
     }

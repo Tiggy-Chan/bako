@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt" android:drawable="@drawable/ic_bako_mark">
+    <target android:name="bako">
+        <aapt:attr name="android:animation">
+            <set android:interpolator="@android:interpolator/fast_out_slow_in">
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="0.75" android:valueTo="1" android:duration="520" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="0.75" android:valueTo="1" android:duration="520" />
+                <objectAnimator android:propertyName="rotation" android:valueFrom="-16" android:valueTo="0" android:duration="560" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="crown">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="translateY" android:valueFrom="-6" android:valueTo="0" android:duration="490" />
+        </aapt:attr>
+    </target>
+    <target android:name="back">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="translateY" android:valueFrom="6" android:valueTo="0" android:duration="490" />
+        </aapt:attr>
+    </target>
+    <target android:name="trace_edge">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1" android:duration="510" />
+                <objectAnimator android:propertyName="trimPathStart" android:valueFrom="0" android:valueTo="1" android:startOffset="180" android:duration="510" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

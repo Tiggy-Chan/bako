@@ -39,7 +39,6 @@ import kotlinx.coroutines.*
 
 private const val AUTHOR_NAME = "Tiggy-Chan"
 private const val AUTHOR_GITHUB_URL = "https://github.com/Tiggy-Chan"
-private const val OMNI_REPO_URL = "https://github.com/Tiggy-Chan/bako"
 private const val POLYFORM_NC_URL = "https://polyformproject.org/licenses/noncommercial/1.0.0"
 private const val REQUIRED_NOTICE_LINE = "Required Notice: Copyright 2026 Tiggy-Chan (https://github.com/Tiggy-Chan/bako)"
 
@@ -130,11 +129,11 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                                 Text(text = tr(R.string.about_repo_title), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                                 Text(text = tr(R.string.about_star_prompt), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
                                 Row(modifier = Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Button(onClick = { openUrl(OMNI_REPO_URL) }, shape = RoundedCornerShape(10.dp),
+                                    Button(onClick = { openUrl(BAKO_REPO_URL) }, shape = RoundedCornerShape(10.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent), modifier = Modifier.heightIn(min = 40.dp)) {
                                         Icon(Icons.Outlined.StarBorder, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)); Text(tr(R.string.about_star_button))
                                     }
-                                    OutlinedButton(onClick = { clipboard.setText(AnnotatedString(OMNI_REPO_URL)); copiedRepo = true }, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.5.dp, OmniColors.Line),
+                                    OutlinedButton(onClick = { clipboard.setText(AnnotatedString(BAKO_REPO_URL)); copiedRepo = true }, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.5.dp, OmniColors.Line),
                                         modifier = Modifier.heightIn(min = 40.dp)) {
                                         Icon(Icons.Outlined.ContentCopy, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
                                         Text(if (copiedRepo) tr(R.string.common_copied) else tr(R.string.common_copy), color = OmniColors.Ink)
