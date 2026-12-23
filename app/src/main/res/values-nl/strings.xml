@@ -536,6 +536,7 @@
     <string name="common_hide_token">Token verbergen</string>
     <string name="hub_comp_minimax_h3">Bevat gedeelde Qwen3-VL-tekstencoder, MiniMax-H3 video-/audio-VAE’s en pi-H3 2/4-stapsadapters (schijfstreaming)</string>
     <string name="hub_minimax_h3_unpruned">Niet-gesnoeide MiniMax-H3 31B is te groot voor telefoons; kies een Pruned (17B) Q2_K / Q3_K-versie</string>
+    <string name="hub_moss_image_requires_bundle">MOSS-Image vereist een bijbehorende tekstencoder en tokenizer; download via de ingebouwde MOSS-Image-kaart onder Modellen → Lokaal</string>
     <string name="curated_minimax_h3_unsloth">MiniMax-H3 Pruned audio-videogeneratie met pi-H3 2/4 stappen &amp; schijfstreaming</string>
     <string name="curated_minimax_h3_abiray">MiniMax-H3 17B Pruned GGUF-kwantisaties (Q3_K_M / Q4_K_M)</string>
     <string name="bench_str_minimax_h3">Native video+audio in 2–4 stappen met pi-H3; schijfstreaming voor 12 GB+ telefoons (~18 GB opslag)</string>

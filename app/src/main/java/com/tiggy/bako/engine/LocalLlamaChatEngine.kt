@@ -32,7 +32,7 @@ class LocalLlamaChatEngine : AutoCloseable {
             withContext(Dispatchers.Default) {
                 val mmprojPath = mmprojFile?.takeIf { it.isFile }?.absolutePath.orEmpty(); val effectiveKey = "$modelKey:$mmprojPath:$threads:$contextTokens:${kvPrecision.nativeMode}:${backend.nativeCode}"
                 if (handle != 0L && loadedKey == effectiveKey) return@withContext null
-                replaceHandle(0L); val created = nativeCreate(); check(created != 0L) { "无法创建 GGUF 对话会话" }; replaceHandle(created)
+                replaceHandle(0L); ensureNativeLoaded(); val created = nativeCreate(); check(created != 0L) { "无法创建 GGUF 对话会话" }; replaceHandle(created)
                 val rawError = lifecycle.read { nativeLoad(created, modelFile.absolutePath, mmprojPath, threads, contextTokens, kvPrecision.nativeMode, backend.nativeCode) }
                 val error = rawError?.let { ChatEngineGuards.formatFriendlyGgufLoadError(it) }
                 if (error != null) {
@@ -79,7 +79,16 @@ class LocalLlamaChatEngine : AutoCloseable {
     suspend fun unload() = execution.withLock { withContext(Dispatchers.IO) { close() } }
     override fun close() = replaceHandle(0L)
     companion object {
-        init { System.loadLibrary("omni_decision") }
+        @Volatile private var nativeLoaded = false
+        private fun ensureNativeLoaded() {
+            if (nativeLoaded) return
+            synchronized(this) {
+                if (nativeLoaded) return
+                ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF")
+                System.loadLibrary("omni_decision")
+                nativeLoaded = true
+            }
+        }
         private val failedBackends: MutableSet<GgufComputeBackend> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
         /**
          * Remembers a GPU/NPU backend that failed at load or first-decode (e.g. Adreno Vulkan shader
@@ -88,8 +97,8 @@ class LocalLlamaChatEngine : AutoCloseable {
          */
         fun recordFailedBackend(backend: GgufComputeBackend) { if (backend != GgufComputeBackend.Cpu && backend != GgufComputeBackend.Auto) { failedBackends.add(backend) } }
         fun resolveEffectiveBackend(requested: GgufComputeBackend): GgufComputeBackend = if (requested in failedBackends) GgufComputeBackend.Cpu else requested
-        fun configureCacheDir(cacheDir: File) { runCatching { cacheDir.mkdirs(); nativeSetCacheDir(cacheDir.absolutePath) } }
-        fun configureKvCacheDir(cacheDir: File) { runCatching { cacheDir.mkdirs(); nativeSetKvCacheDir(cacheDir.absolutePath) } }
+        fun configureCacheDir(cacheDir: File) { runCatching { ensureNativeLoaded(); cacheDir.mkdirs(); nativeSetCacheDir(cacheDir.absolutePath) } }
+        fun configureKvCacheDir(cacheDir: File) { runCatching { ensureNativeLoaded(); cacheDir.mkdirs(); nativeSetKvCacheDir(cacheDir.absolutePath) } }
         /**
          * Extracts bundled Qualcomm Hexagon DSP skels (`assets/hexagon/libggml-htp-v*.so`) to a
          * private readable directory and sets `ADSP_LIBRARY_PATH` + `GGML_HEXAGON_POWER_MODE`
@@ -99,12 +108,13 @@ class LocalLlamaChatEngine : AutoCloseable {
             if (!com.tiggy.bako.BuildConfig.ENABLE_HEXAGON_NPU) return
             runCatching {
                 val outDir = HexagonSkelInstaller.ensureInstalled(context) ?: return
+                ensureNativeLoaded()
                 nativeConfigureHexagon(outDir.absolutePath, powerMode)
             }
         }
-        fun probeBackends(): GgufBackendCapabilities = runCatching { nativeProbeBackends() }.getOrNull() ?: GgufBackendCapabilities()
-        fun hasGpuBackend(): Boolean = runCatching { nativeHasGpuBackend() }.getOrDefault(false)
-        fun gpuDeviceName(): String = runCatching { nativeGpuDeviceName().orEmpty() }.getOrDefault("")
+        fun probeBackends(): GgufBackendCapabilities = runCatching { ensureNativeLoaded(); nativeProbeBackends() }.getOrNull() ?: GgufBackendCapabilities()
+        fun hasGpuBackend(): Boolean = runCatching { ensureNativeLoaded(); nativeHasGpuBackend() }.getOrDefault(false)
+        fun gpuDeviceName(): String = runCatching { ensureNativeLoaded(); nativeGpuDeviceName().orEmpty() }.getOrDefault("")
         @JvmStatic private external fun nativeSetCacheDir(cacheDir: String)
         @JvmStatic private external fun nativeSetKvCacheDir(cacheDir: String)
         @JvmStatic private external fun nativeConfigureHexagon(skelDir: String, powerMode: String)

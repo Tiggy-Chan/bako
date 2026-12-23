@@ -536,6 +536,7 @@
     <string name="common_hide_token">Скрыть токен</string>
     <string name="hub_comp_minimax_h3">Включает общий текстовый энкодер Qwen3-VL, видео/аудио VAE MiniMax-H3 и адаптеры pi-H3 на 2/4 шага (потоковая загрузка с диска)</string>
     <string name="hub_minimax_h3_unpruned">Полная модель MiniMax-H3 31B слишком велика для телефона; выберите урезанную версию Pruned (17B) Q2_K / Q3_K</string>
+    <string name="hub_moss_image_requires_bundle">Для MOSS-Image нужны парный текстовый энкодер и токенизатор; загрузите их через встроенную карточку MOSS-Image в разделе Модели → Локальные</string>
     <string name="curated_minimax_h3_unsloth">MiniMax-H3 Pruned: совместная генерация видео и аудио за 2–4 шага (pi-H3 + стриминг с диска)</string>
     <string name="curated_minimax_h3_abiray">Квантизации GGUF MiniMax-H3 17B Pruned (Q3_K_M / Q4_K_M)</string>
     <string name="bench_str_minimax_h3">Совместное видео+аудио за 2–4 шага с pi-H3; потоковая загрузка с диска для смартфонов 12 ГБ+ (~18 ГБ памяти)</string>

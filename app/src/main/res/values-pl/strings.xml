@@ -536,6 +536,7 @@
     <string name="common_hide_token">Ukryj token</string>
     <string name="hub_comp_minimax_h3">Zawiera współdzielony enkoder Qwen3-VL, VAE wideo/audio MiniMax-H3 i adaptery pi-H3 2/4-krokowe (strumieniowanie z dysku)</string>
     <string name="hub_minimax_h3_unpruned">Nieprzycięty MiniMax-H3 31B jest za duży na telefon; wybierz wersję Pruned (17B) Q2_K / Q3_K</string>
+    <string name="hub_moss_image_requires_bundle">MOSS-Image wymaga dopasowanego enkodera tekstu i tokenizera; pobierz go z wbudowanej karty MOSS-Image w sekcji Modele → Lokalne</string>
     <string name="curated_minimax_h3_unsloth">Generowanie wideo+audio MiniMax-H3 Pruned z pi-H3 (2/4 kroki) i strumieniowaniem z dysku</string>
     <string name="curated_minimax_h3_abiray">Kwantyzacje GGUF MiniMax-H3 17B Pruned (Q3_K_M / Q4_K_M)</string>
     <string name="bench_str_minimax_h3">Natywne wideo+audio w 2–4 krokach z pi-H3; strumieniowanie z dysku dla telefonów 12 GB+ (~18 GB pamięci)</string>

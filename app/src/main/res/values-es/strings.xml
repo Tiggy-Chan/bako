@@ -536,6 +536,7 @@
     <string name="common_hide_token">Ocultar token</string>
     <string name="hub_comp_minimax_h3">Incluye codificador Qwen3-VL compartido, VAEs de vídeo/audio MiniMax-H3 y adaptadores pi-H3 de 2/4 pasos (streaming en disco)</string>
     <string name="hub_minimax_h3_unpruned">MiniMax-H3 31B sin podar es demasiado grande para móviles; elige una versión Pruned (17B) Q2_K / Q3_K</string>
+    <string name="hub_moss_image_requires_bundle">MOSS-Image requiere su codificador de texto y tokenizador; descárgalo desde la tarjeta integrada MOSS-Image en Modelos → Local</string>
     <string name="curated_minimax_h3_unsloth">Generación de vídeo y audio MiniMax-H3 Pruned con pi-H3 de 2/4 pasos y streaming en disco</string>
     <string name="curated_minimax_h3_abiray">Cuantizaciones GGUF MiniMax-H3 17B Pruned (Q3_K_M / Q4_K_M)</string>
     <string name="bench_str_minimax_h3">Vídeo+audio conjunto nativo en 2–4 pasos con pi-H3; streaming en disco para teléfonos de 12 GB+ (~18 GB de almacenamiento)</string>

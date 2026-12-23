@@ -536,6 +536,7 @@
     <string name="common_hide_token">トークンを隠す</string>
     <string name="hub_comp_minimax_h3">共有 Qwen3-VL テキストエンコーダ、MiniMax-H3 映像/音声 VAE、pi-H3 2/4 ステップアダプタを自動同梱（ディスクストリーミング対応）</string>
     <string name="hub_minimax_h3_unpruned">未剪定 MiniMax-H3 31B はスマホには大きすぎます。Pruned（17B）の Q2_K / Q3_K を選択してください</string>
+    <string name="hub_moss_image_requires_bundle">MOSS-Image には専用のテキストエンコーダーとトークナイザーが必要です。「モデル → ローカル」の内蔵 MOSS-Image カードからダウンロードしてください</string>
     <string name="curated_minimax_h3_unsloth">MiniMax-H3 剪定版 映像＋音声同時生成（pi-H3 2/4 ステップ・ディスクストリーミング対応）</string>
     <string name="curated_minimax_h3_abiray">MiniMax-H3 17B 剪定版 GGUF 量子化セット（Q3_K_M / Q4_K_M）</string>
     <string name="bench_str_minimax_h3">pi-H3 で 2〜4 ステップの映像・音声同時生成。ディスク分割ストリーミングにより 12 GB+ スマホで動作（約 18 GB の空き容量が必要）</string>

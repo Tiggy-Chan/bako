@@ -536,6 +536,7 @@
     <string name="common_hide_token">Belirteci gizle</string>
     <string name="hub_comp_minimax_h3">Paylaşılan Qwen3-VL metin kodlayıcı, MiniMax-H3 video/ses VAE ve pi-H3 2/4 adım adaptörleri dahildir (disk akışı)</string>
     <string name="hub_minimax_h3_unpruned">Budanmamış MiniMax-H3 31B telefonlar için çok büyüktür; lütfen Pruned (17B) Q2_K / Q3_K sürümünü seçin</string>
+    <string name="hub_moss_image_requires_bundle">MOSS-Image eşleşen metin kodlayıcı ve tokenizer gerektirir; Modeller → Yerel altındaki yerleşik MOSS-Image kartından indirin</string>
     <string name="curated_minimax_h3_unsloth">pi-H3 2/4 adım ve disk akışıyla MiniMax-H3 Pruned sesli video üretimi</string>
     <string name="curated_minimax_h3_abiray">MiniMax-H3 17B Pruned GGUF nicemlemeleri (Q3_K_M / Q4_K_M)</string>
     <string name="bench_str_minimax_h3">pi-H3 ile 2–4 adımda yerel video+ses üretimi; 12 GB+ telefonlar için disk akışı (~18 GB depolama)</string>

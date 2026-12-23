@@ -23,7 +23,7 @@ enum class HubSearchSort(val apiValue: String) { Downloads("downloads"), Likes("
 
 enum class HfFileFormat { Gguf, Safetensors, Ckpt, MnnBundle }
 
-enum class HubSplitWarning { SplitGguf, WanMoE14B, MiniMaxH3Unpruned }
+enum class HubSplitWarning { SplitGguf, WanMoE14B, MiniMaxH3Unpruned, MossImageRequiresBundle }
 
 enum class HubCompanionNote {
     ZImageShared,
@@ -418,7 +418,7 @@ object HuggingFaceHubClient {
                 splitWarning = warningText,
                 companionSummary = companionNote,
                 metadata = meta,
-                splitWarningKey = if (isSplit) HubSplitWarning.SplitGguf else null,
+                splitWarningKey = when { isSplit -> HubSplitWarning.SplitGguf; isMossImage -> HubSplitWarning.MossImageRequiresBundle; else -> null },
                 companionNoteKey = when {
                     modularFlux3Klein -> HubCompanionNote.Flux3KleinShared; modularErnieImage -> HubCompanionNote.ErnieImageShared; modularZImage -> HubCompanionNote.ZImageShared
                     modularFlux2Klein9B -> HubCompanionNote.Flux2Klein9BShared; modularFlux2Klein4B -> HubCompanionNote.Flux2Shared; else -> null

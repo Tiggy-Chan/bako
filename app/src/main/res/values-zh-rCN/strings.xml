@@ -546,6 +546,7 @@
     <string name="common_hide_token">隐藏令牌</string>
     <string name="hub_comp_minimax_h3">自动附带共享 Qwen3-VL 文本编码器、MiniMax-H3 音视频 VAE 及 pi-H3 2/4 步适配器（磁盘分段流式运行）</string>
     <string name="hub_minimax_h3_unpruned">未剪枝 MiniMax-H3 31B 体积过大，手机端请选择 Pruned（17B）剪枝版 Q2_K / Q3_K</string>
+    <string name="hub_moss_image_requires_bundle">MOSS-Image 需配套文本编码器与分词器，请在「模型 → 本地模型」的内置 MOSS-Image 卡片中下载</string>
     <string name="curated_minimax_h3_unsloth">MiniMax-H3 剪枝版音画同步视频（配 pi-H3 2/4 步加速与磁盘流式加载）</string>
     <string name="curated_minimax_h3_abiray">MiniMax-H3 17B 剪枝版多量化合集（含 Q3_K_M / Q4_K_M）</string>
     <string name="bench_str_minimax_h3">原生音画同步视频生成，搭配 pi-H3 仅需 2–4 步去噪，通过磁盘分段流式加载可在 12 GB+ 手机运行（需约 18 GB 存储空间）</string>
