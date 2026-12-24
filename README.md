@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.9-3A6FE0?style=flat-square" alt="Releases" /></a>
+  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.10-3A6FE0?style=flat-square" alt="Releases" /></a>
   <img src="https://img.shields.io/badge/Paradigm-Agent--First%20Multimodal-2E64DC?style=flat-square" alt="Agent-First Multimodal" />
   <a href="https://bako.run"><img src="https://img.shields.io/badge/Website-bako.run-111318?style=flat-square" alt="Website" /></a>
   <a href="https://logs.bako.run"><img src="https://img.shields.io/badge/Public%20Logs%20%26%20Wishes-logs.bako.run-2E7D32?style=flat-square" alt="Public Transparency Hub" /></a>
@@ -100,13 +100,14 @@ Consistent character proportions and colors (#F5F7FC, #E2EAF8, #366ADE) across a
 
 ---
 
-## What's New in v0.2.9 & Recent Highlights
+## What's New in v0.2.10 & Recent Highlights
 
-- **All-Modality Qualcomm Hexagon HTP NPU Acceleration**: extended Hexagon HTP0 offload beyond Chat (**Nanbeige4.3-3B** & 100%-HTP-native **Qwen4-35B-A3B**) to **Document OCR** (`PaddleOCR-VL 1.5`, 9.0s / 77.8 tok/s), **Video** (`Wan2.2-5B` DiT on HTP0 without stalling display GPU), **Image Generation** (`Qwen-Image 2.1 Turbo GGUF` + disk streaming), and **Embeddings / Decision GGUFs**, alongside Mali / XRing OpenCL stability fixes.
-- **Agent-First Workbench with Inline HTML/SVG Preview & Library Sync**: Agent mode is enabled by default with progressive tool routing, inline strictly-offline HTML/SVG WebView rendering, native audio/video players inside chat bubbles, automatic chat-to-Library media sync for multi-turn refinement (e.g. `upscale_image` / cutout), and unified Local + External Cloud API model switching.
-- **Warm Real-Time Streaming TTS & Uncapped Local Capabilities**: upgraded `audio.cpp` with persistent warm session caching and live `AudioTrack` PCM streaming; lifted conservative software caps (such as the old 60s music cutoff) so true boundaries belong to the underlying model, runtime, and device silicon.
-- **Radical Transparency Hub (`logs.bako.run`) & In-App Wish Wall**: optional diagnostics are redacted strictly on-device (stripping chats, prompts, API keys, LAN IPs, and serials), published verbatim at [`https://logs.bako.run`](https://logs.bako.run) with severity grading and developer replies, and synced back privately per device via `receipt_token` inside **Settings → My Feedback & Wish Progress**.
-- **Website Launch (`bako.run`)**: full bilingual product showcase and live transparency bridge at [`https://bako.run`](https://bako.run).
+- **Winter & Holiday Edition Bako-chan, Instant Theme-Matched Splash & Cleaner Chat UI**: Added three official winter/Christmas outfits (`bako-christmas-santa` default, `bako-christmas-elf`, and `bako-christmas-snow`) with matching Santa launcher/avatar artwork; removed duplicate logo chrome from the sidebar and empty chat; enlarged the static full-body launch splash and deferred heavy ViewModel/native-library loading past Frame 1 while syncing `ThemeMode` with Android 12+ `UiModeManager.setApplicationNightMode` (no dark/light flash mismatch and >2× faster cold launch); defaulted the bottom-right pet to `160%`, tightened the top-left model pill to hug content (`12.5sp`), moved GitHub Star and the 4 starter prompt chips onto empty chats, and refined chat/Markdown typography (`14.5sp` body, full-width shaded tables).
+- **Community GUI Automation & Coding Agent Toolkit**: Introduced opt-in community-only Accessibility GUI automation with explicit on-device-only approval per screen read/action, sensitive-screen blocking and a latched emergency stop (isolated from `playStore`); wired the L1 workspace Coding Agent toolkit and L3 remote coding bridge.
+- **Smoother Streaming TTS, LFM3-Audio Offline TTS & Default Voice Picker**: Decoupled `StreamingPcmPlayer` with adaptive prebuffering to smooth `Ming-3.0-tts` playback; added `LFM3-Audio 2B` offline TTS support, a default TTS selector in Settings, and automatic fallback when the active voice model is removed. Playback errors before the first PCM write fall back to the saved WAV; partial playback does not auto-replay.
+- **Unified Download Queue, Live Telemetry & Runtime Stability**: Routed all built-in model downloads through `ModelDownloadManager` with a unified queue sheet; moved hardware probing off the main thread; added the real-time performance telemetry capsule; introduced lossless `PUP_T2` Pack-of-Pups kernel & 4× Hexagon sessions, Muse Glimmer chat handling, ARMv8.0 lazy-loading guards for `libomni_decision.so`, `MINIMAX_H3_VIDEO_VAE` fp16 default, R8 keep rules for `TtsStreamCallback`, and `ServiceCompat.startForeground` compliance across all foreground services.
+- **Official QQ Community in About**: Join the project group directly, copy its group ID, or view the official QR code.
+- **Website (`bako.run`) & Transparency Hub (`logs.bako.run`) Winter Refresh**: Simplified bilingual product pages, surfaced issue tracking and wishes with expanded search, refreshed both sites with winter snow Bako-chan artwork and headshot logo, and kept all public logs strictly redacted on-device.
 
 ### Core Platform Architecture (v0.2.6+)
 
@@ -321,10 +322,10 @@ If Bako helps you run AI freely on your own device, please give this repository 
 Join the Bako QQ community for release updates, on-device testing, model compatibility notes, and user discussion.
 
 <p align="center">
-  <img src="docs/assets/community-qr.jpg" width="280" alt="Bako QQ group QR code — Tiggy_Chan的小窝, group 1128661823" />
+  <img src="docs/assets/community-qr.jpg" width="280" alt="Bako QQ group QR code — Bako酱的小盒子, group 1128661823" />
 </p>
 
 <p align="center">
-  <strong>QQ group: Tiggy_Chan的小窝 · 1128661823</strong><br />
+  <strong><a href="https://qm.qq.com/q/NdwB1f1muq">QQ group: Bako酱的小盒子 · 1128661823</a></strong><br />
   Scan the QR code to join the discussion.
 </p>
