@@ -1045,10 +1045,11 @@ function renderMetrics() {
 function renderSamples(issueIndex) {
   const samples = DATA.issues[issueIndex].samples;
   if (!Array.isArray(samples) || !samples.length) return "";
+  const triggers = { manual: "手动提交", auto_exit: "异常退出", auto_runtime: "运行报错" };
   return '<div class="samples-wrap">' + samples.map((smp, idx) => `<details class="sample-item" data-issue="${issueIndex}" data-sample="${idx}">
     <summary>
       <span class="smp-main">脱敏日志 #${idx + 1}</span>
-      <span>${esc(smp.device || "Android")} · v${esc(smp.app_version || "?")} · ${smp.trigger === "manual" ? "手动提交" : esc(smp.trigger || "未知")}</span>
+      <span>${esc(smp.device || "Android")} · v${esc(smp.app_version || "?")} · ${esc(triggers[smp.trigger] || smp.trigger || "未知")}</span>
       <span class="smp-sub">${esc(fmtDate(smp.received_at))}</span>
     </summary>
   </details>`).join("") + "</div>";
@@ -1106,8 +1107,10 @@ function renderLogs() {
     if (q) {
       const hay = [
         i.fingerprint, "#" + i.fingerprint, i.title, i.error, i.reply, safeCat(i.category, ""), i.category,
-        ...(i.versions || []),
-        ...(i.devices || []).map(d => d.name)
+        ...(i.versions || []).map(v => "v" + v),
+        ...(i.devices || []).map(d => d.name),
+        // The feed lists only the most frequent devices. Recent samples can include others.
+        ...(i.samples || []).flatMap(s => [s.device, s.error, "v" + (s.app_version || "")])
       ].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
