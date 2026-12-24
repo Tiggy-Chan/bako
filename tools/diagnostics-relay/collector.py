@@ -1393,7 +1393,7 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
         <p>相同问题按指纹合并。许愿经审核后公开。这个页面仅供查看，你可以在 Bako 的设置里提交反馈，在「我的反馈进度」查看本机的记录和回复。</p>
       </details>
     </div>
-    <img class="guard-portrait" src="/assets/bako-chan/bako-steward.webp" alt="拿着记录板的 Bako 酱" width="1000" height="1333" onerror="this.hidden=true" />
+    <img class="guard-portrait" src="/assets/bako-chan/bako-steward.webp?v=20261225-winter" alt="拿着记录板的 Bako 酱" width="1000" height="1333" onerror="this.hidden=true" />
   </section>
 
   <section class="metrics" id="metrics" aria-label="统计概览">
@@ -1477,7 +1477,7 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
 
   <section id="wishes-panel" role="tabpanel" aria-labelledby="wishes-tab" class="hidden">
     <div class="callout">
-      <img class="callout-sprite" src="/assets/bako-chan/happy.webp" alt="Bako 酱" onerror="this.style.display='none'" />
+      <img class="callout-sprite" src="/assets/bako-chan/happy.webp?v=20261225-winter" alt="Bako 酱" onerror="this.style.display='none'" />
       <div>
         <div class="callout-title">有想加的功能？</div>
         <div class="callout-desc">打开 Bako 设置里的反馈页面，点「提交许愿」。审核通过后，愿望会出现在这里。</div>
@@ -1661,8 +1661,8 @@ function renderLogs() {
   const el = document.getElementById("logs-list");
   if (!list.length) {
     el.innerHTML = filtered
-      ? `<div class="empty"><img class="empty-sprite" src="/assets/bako-chan/sleepy.webp" alt="" onerror="this.style.display='none'" /><div class="empty-title">没找到匹配的问题</div><div class="empty-sub">试试其他关键词，或清除筛选。</div></div>`
-      : `<div class="empty"><img class="empty-sprite" src="/assets/bako-chan/idle.webp" alt="" onerror="this.style.display='none'" /><div class="empty-title">暂无公开日志</div><div class="empty-sub">新的脱敏日志会显示在这里。</div></div>`;
+      ? `<div class="empty"><img class="empty-sprite" src="/assets/bako-chan/sleepy.webp?v=20261225-winter" alt="" onerror="this.style.display='none'" /><div class="empty-title">没找到匹配的问题</div><div class="empty-sub">试试其他关键词，或清除筛选。</div></div>`
+      : `<div class="empty"><img class="empty-sprite" src="/assets/bako-chan/idle.webp?v=20261225-winter" alt="" onerror="this.style.display='none'" /><div class="empty-title">暂无公开日志</div><div class="empty-sub">新的脱敏日志会显示在这里。</div></div>`;
     return;
   }
 
@@ -1715,7 +1715,7 @@ function renderWishes() {
   const el = document.getElementById("wishes-list");
   if (!list.length) {
     el.innerHTML = `<div class="empty">
-      <img class="empty-sprite" src="/assets/bako-chan/happy.webp" alt="" onerror="this.style.display='none'" />
+      <img class="empty-sprite" src="/assets/bako-chan/happy.webp?v=20261225-winter" alt="" onerror="this.style.display='none'" />
       <div class="empty-title">暂无公开的愿望</div>
     </div>`;
     return;
