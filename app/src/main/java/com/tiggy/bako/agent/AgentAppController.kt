@@ -42,7 +42,6 @@ class AndroidAgentAppController(
 ) : AgentAppController {
     private val appContext = context.applicationContext
     private val llmPrefs = appContext.getSharedPreferences("llm-settings", Context.MODE_PRIVATE)
-    private val qwenPrefs = appContext.getSharedPreferences("qwen-pocket", Context.MODE_PRIVATE)
     private val ocrPrefs = appContext.getSharedPreferences("omni_ocr_prefs", Context.MODE_PRIVATE)
     private val speechPrefs = appContext.getSharedPreferences("omni_speech_settings", Context.MODE_PRIVATE)
 
@@ -53,7 +52,7 @@ class AndroidAgentAppController(
         val caps = if (com.tiggy.bako.engine.ArmCpuCapabilities.current().supportsArmv82DotprodFp16) {
             runCatching { LocalLlamaChatEngine.probeBackends() }.getOrNull()
         } else null
-        val theme = qwenPrefs.getString("themeMode", ThemeMode.System.name) ?: ThemeMode.System.name
+        val theme = AppThemeManager.current(appContext).name
         val ggufBackend = GgufComputeBackend.fromPref(llmPrefs.getString("ggufBackend", null), llmPrefs.getBoolean("ggufUseVulkanGpu", false)).prefKey
         val kvPrec = llmPrefs.getString("ggufKvPrecision", KvCachePrecision.Q8_0.name) ?: KvCachePrecision.Q8_0.name
         val ocrBackend = ocrPrefs.getString("ocr_backend", "auto") ?: "auto"
@@ -86,15 +85,15 @@ class AndroidAgentAppController(
     override fun updateSettings(args: JSONObject): AgentToolOutcome {
         val applied = mutableListOf<String>()
         val llmEd = llmPrefs.edit()
-        val qwenEd = qwenPrefs.edit()
         val ocrEd = ocrPrefs.edit()
         val speechEd = speechPrefs.edit()
-        var touchedLlm = false; var touchedQwen = false; var touchedOcr = false; var touchedSpeech = false
+        var touchedLlm = false; var touchedOcr = false; var touchedSpeech = false
+        var updatedThemeMode: ThemeMode? = null
 
         args.optString("theme_mode").trim().takeIf { it.isNotEmpty() }?.let { raw ->
             val mode = ThemeMode.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
                 ?: return AgentToolOutcome("Invalid theme_mode '$raw'. Allowed: system, light, dark.", isError = true)
-            qwenEd.putString("themeMode", mode.name); touchedQwen = true; applied += "theme_mode=${mode.name}"
+            updatedThemeMode = mode; applied += "theme_mode=${mode.name}"
         }
         args.optString("gguf_backend").trim().takeIf { it.isNotEmpty() }?.let { raw ->
             val backend = GgufComputeBackend.entries.firstOrNull { it.prefKey.equals(raw, true) || it.name.equals(raw, true) }
@@ -157,7 +156,7 @@ class AndroidAgentAppController(
             return AgentToolOutcome("No recognized setting keys provided. Call inspect_app_settings to see available keys.", isError = true)
         }
         if (touchedLlm) llmEd.apply()
-        if (touchedQwen) qwenEd.apply()
+        updatedThemeMode?.let { AppThemeManager.setThemeMode(appContext, it) }
         if (touchedOcr) ocrEd.apply()
         if (touchedSpeech) speechEd.apply()
         runCatching { onSettingsMutated() }

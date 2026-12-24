@@ -28,8 +28,11 @@ object FloatingPetController {
         }
     }
     fun setAppInForeground(context: Context, inForeground: Boolean) {
-        ensureInitialized(context); _appInForeground.value = inForeground
-        if (!inForeground) { syncServiceState(context) }
+        _appInForeground.value = inForeground
+        if (!inForeground) {
+            ensureInitialized(context)
+            syncServiceState(context)
+        }
     }
     fun updateConfig(context: Context, transform: (FloatingPetConfig) -> FloatingPetConfig) {
         ensureInitialized(context); val ctx = context.applicationContext; val next = transform(_config.value); _config.value = next

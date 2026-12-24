@@ -7,11 +7,10 @@ import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.view.View
-import android.view.ViewTreeObserver
 import com.tiggy.bako.api.LocalApiServerController
 import com.tiggy.bako.data.AppDomain
 import com.tiggy.bako.data.AppLanguageManager
+import com.tiggy.bako.data.AppThemeManager
 import com.tiggy.bako.peer.ComputeTargetManager
 import com.tiggy.bako.pets.PetRepository
 import com.tiggy.bako.pets.overlay.FloatingPetController
@@ -61,49 +60,52 @@ class MainActivity : ComponentActivity() {
     private val transcribeViewModel: TranscribeViewModel by viewModels { appFactory { TranscribeViewModel(application) } }
     private val ocrViewModel: OcrViewModel by viewModels { appFactory { OcrViewModel(application) } }
     private val imageEnhanceViewModel: ImageEnhanceViewModel by viewModels { appFactory { ImageEnhanceViewModel(application) } }
-    private var pendingInsetsListener: ViewTreeObserver.OnPreDrawListener? = null
+    private var appMounted by mutableStateOf(false)
+    private var pendingConnectIntent: Intent? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val contentRoot = findViewById<View>(android.R.id.content)
-        val startElapsedMs = SystemClock.elapsedRealtime()
-        val listener = object : ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                val hasInsets = window.decorView.rootWindowInsets != null
-                val timedOut = SystemClock.elapsedRealtime() - startElapsedMs >= 120L
-                return if (hasInsets || timedOut) {
-                    if (contentRoot.viewTreeObserver.isAlive) {
-                        contentRoot.viewTreeObserver.removeOnPreDrawListener(this)
-                    }
-                    pendingInsetsListener = null
-                    true
-                } else {
-                    false
-                }
-            }
-        }
-        pendingInsetsListener = listener
-        contentRoot.viewTreeObserver.addOnPreDrawListener(listener)
+        val initialThemeMode = AppThemeManager.current(this)
+        AppThemeManager.syncSystemNightMode(this, initialThemeMode)
         com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.installCrashHandler(applicationContext)
         com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.record(applicationContext, "app", "onCreate v${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})")
-        com.tiggy.bako.engine.NativeProcessEnv.ensureWritableTempEnv(applicationContext); AppLanguageManager.current(this); LocalApiServerController.ensureInitialized(this)
-        ComputeTargetManager.ensureInitialized(this, LocalApiServerController::localServerId); PetRepository.ensureInitialized(this); CompanionRoomStore.ensureInitialized(this)
-        FloatingPetController.ensureInitialized(this); com.tiggy.bako.telemetry.PerformanceTelemetryHub.ensureInitialized(this); dispatchConnectIntent(intent)
+        com.tiggy.bako.engine.NativeProcessEnv.ensureWritableTempEnv(applicationContext)
+        AppLanguageManager.current(this)
+        val warmReady = savedInstanceState != null && viewModelStore.keys().isNotEmpty() && llmViewModel.state.value.ready
+        if (warmReady) {
+            appMounted = true
+            ensureDeferredAppInit()
+        }
+        pendingConnectIntent = if (savedInstanceState == null) intent else null
         setContent {
-            val appState by viewModel.state.collectAsStateWithLifecycle(); val appLanguage by AppLanguageManager.language.collectAsStateWithLifecycle()
+            val themeMode by AppThemeManager.themeMode.collectAsStateWithLifecycle()
+            val appLanguage by AppLanguageManager.language.collectAsStateWithLifecycle()
             ProvideOmniLocalization(appLanguage) {
-                OmniTheme(appState.themeMode) {
+                OmniTheme(themeMode) {
                     val dark = LocalOmniPalette.current.dark; SideEffect { WindowInsetsControllerCompat(window, window.decorView).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
                     Surface(modifier = Modifier.fillMaxSize(), color = OmniColors.Background) {
-                        var splashDismissed by remember { mutableStateOf(llmViewModel.state.value.ready) }
-                        val splashAlpha = remember { Animatable(if (splashDismissed) 0f else 1f) }
+                        var splashDismissed by remember { mutableStateOf(warmReady) }
+                        val splashAlpha = remember { Animatable(if (warmReady) 0f else 1f) }
                         if (!splashDismissed) {
                             LaunchedEffect(Unit) {
+                                // Two frame ticks guarantee Frame 1 of BakoLaunchSplash finishes traversal/draw
+                                // before ViewModels and native libraries initialize on the main thread.
+                                withFrameNanos { }
+                                withFrameNanos { }
+                                ensureDeferredAppInit()
+                                appMounted = true
+                                val intentToDispatch = pendingConnectIntent
+                                pendingConnectIntent = null
+                                dispatchConnectIntent(intentToDispatch)
                                 val readyInTime = withTimeoutOrNull(2500L) {
                                     llmViewModel.state.first { it.ready }
                                     true
                                 } ?: false
                                 if (readyInTime) {
+                                    val insetsDeadline = SystemClock.elapsedRealtime() + 120L
+                                    while (window.decorView.rootWindowInsets == null && SystemClock.elapsedRealtime() < insetsDeadline) {
+                                        withFrameNanos { }
+                                    }
                                     withFrameNanos { }
                                     withFrameNanos { }
                                 }
@@ -112,9 +114,11 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         Box(Modifier.fillMaxSize()) {
-                            Box(Modifier.fillMaxSize().then(if (!splashDismissed) Modifier.clearAndSetSemantics {} else Modifier)) {
-                                QwenApp(viewModel = viewModel, llmViewModel = llmViewModel, decisionViewModel = decisionViewModel, hubViewModel = hubViewModel, kbViewModel = kbViewModel,
-                                    speechViewModel = speechViewModel, transcribeViewModel = transcribeViewModel, ocrViewModel = ocrViewModel, imageEnhanceViewModel = imageEnhanceViewModel)
+                            if (appMounted) {
+                                Box(Modifier.fillMaxSize().then(if (!splashDismissed) Modifier.clearAndSetSemantics {} else Modifier)) {
+                                    QwenApp(viewModel = viewModel, llmViewModel = llmViewModel, decisionViewModel = decisionViewModel, hubViewModel = hubViewModel, kbViewModel = kbViewModel,
+                                        speechViewModel = speechViewModel, transcribeViewModel = transcribeViewModel, ocrViewModel = ocrViewModel, imageEnhanceViewModel = imageEnhanceViewModel)
+                                }
                             }
                             if (!splashDismissed) {
                                 BakoLaunchSplash(alpha = splashAlpha.value)
@@ -125,16 +129,21 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    override fun onDestroy() {
-        pendingInsetsListener?.let { listener ->
-            findViewById<View>(android.R.id.content)?.viewTreeObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
-        }
-        pendingInsetsListener = null
-        super.onDestroy()
+    private fun ensureDeferredAppInit() {
+        LocalApiServerController.ensureInitialized(this)
+        ComputeTargetManager.ensureInitialized(this, LocalApiServerController::localServerId)
+        PetRepository.ensureInitialized(this)
+        CompanionRoomStore.ensureInitialized(this)
+        FloatingPetController.ensureInitialized(this)
+        com.tiggy.bako.telemetry.PerformanceTelemetryHub.ensureInitialized(this)
     }
     override fun onStart() { super.onStart(); FloatingPetController.setAppInForeground(this, true); com.tiggy.bako.telemetry.PerformanceTelemetryHub.setAppForeground(true) }
     override fun onStop() { super.onStop(); FloatingPetController.setAppInForeground(this, false); com.tiggy.bako.telemetry.PerformanceTelemetryHub.setAppForeground(false) }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); dispatchConnectIntent(intent) }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (appMounted) { dispatchConnectIntent(intent) } else { pendingConnectIntent = intent }
+    }
     private fun dispatchConnectIntent(intent: Intent?) {
         if (intent == null) return
         val requestedDomain = intent.getStringExtra(EXTRA_OPEN_DOMAIN)
