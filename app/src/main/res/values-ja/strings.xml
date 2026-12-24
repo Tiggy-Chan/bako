@@ -720,4 +720,7 @@
     <string name="island_remote_peer">リモート端末</string>
     <string name="island_open_models">モデル</string>
     <string name="island_open_chat">開く</string>
+    <string name="settings_default_voice_model">既定の音声モデル</string>
+    <string name="voice_lfm3_builtin_ready">内蔵 LFM3-Audio 2B 準備完了（CPU）</string>
+    <string name="voice_lfm3_builtin_hint">未ダウンロード · 「モデル」でインストール（約 1.31 GB）</string>
 </resources>

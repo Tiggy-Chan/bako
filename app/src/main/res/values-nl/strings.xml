@@ -720,4 +720,7 @@
     <string name="island_remote_peer">Extern apparaat</string>
     <string name="island_open_models">Modellen</string>
     <string name="island_open_chat">Openen</string>
+    <string name="settings_default_voice_model">Standaard spraakmodel</string>
+    <string name="voice_lfm3_builtin_ready">Ingebouwde LFM3-Audio 2B gereed (CPU)</string>
+    <string name="voice_lfm3_builtin_hint">Nog niet gedownload · installeren in Modellen (~1,31 GB)</string>
 </resources>

@@ -776,7 +776,10 @@
     <string name="voice_vulkan_desc">預設關閉；多數手機使用 CPU OpenMP 更穩更快</string>
     <string name="chat_read_aloud">本機朗讀</string>
     <string name="chat_stop_read_aloud">停止朗讀</string>
-    <string name="chat_read_aloud_need_model">請先在「模型」頁下載內建語音模型 Ming-3.0-tts</string>
+    <string name="chat_read_aloud_need_model">請先在「模型」頁下載語音模型（如 Ming-3.0-tts 或 LFM3-Audio）</string>
+    <string name="settings_default_voice_model">預設語音模型</string>
+    <string name="voice_lfm3_builtin_ready">內建 LFM3-Audio 2B 已就緒（CPU）</string>
+    <string name="voice_lfm3_builtin_hint">尚未下載 · 請前往「模型」頁下載（約 1.31 GB）</string>
     <string name="library_no_voice">還沒有產生的語音紀錄</string>
     <string name="bench_str_ming3_tts">手機端全能首選：單檔 1.62 GB 涵蓋朗讀、零樣本複製、文字設計音色、14 副語言標籤、情緒與方言，MIT 授權</string>
     <string name="bench_str_breeze_tts2">中英雙語自然度與指令設計音色居開源第一梯隊，支援零樣本複製（非商用研究授權）</string>

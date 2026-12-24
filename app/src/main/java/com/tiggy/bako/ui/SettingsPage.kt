@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -94,7 +95,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
             else -> Unit
         }
     }
-    var showMirrorSheet by remember { mutableStateOf(false) }; var showStorageSheet by remember { mutableStateOf(false) }; var showLanguageSheet by remember { mutableStateOf(false) }
+    var showMirrorSheet by remember { mutableStateOf(false) }; var showStorageSheet by remember { mutableStateOf(false) }; var showLanguageSheet by remember { mutableStateOf(false) }; var showSpeechModelSheet by remember { mutableStateOf(false) }
     var contextInput by remember { mutableStateOf(llmState.contextTokens.toString()) }; var contextInputError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(llmState.contextTokens) { if (contextInput.toIntOrNull() != llmState.contextTokens) { contextInput = llmState.contextTokens.toString(); contextInputError = null } }
     var maxOutInput by remember { mutableStateOf(llmState.maxNewTokens.toString()) }; var maxOutInputError by remember { mutableStateOf<String?>(null) }
@@ -508,7 +509,18 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                         SettingsTab.Voice -> {
                             settingsGroup("voice-settings", { tr(R.string.nav_voice) }) {
                                 val sp = speechState.settings
+                                val selectedTtsName = when {
+                                    sp.modelId.isBlank() -> "Ming-3.0-tts 0.5B (Q8_0)"
+                                    sp.modelId == AsrSettings.BUILTIN_LFM3_AUDIO_ID -> "LFM3-Audio 2B (Q4_K_M)"
+                                    else -> speechState.customModels.firstOrNull { it.id == sp.modelId }?.name ?: speechState.activeFamily.displayName
+                                }
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SettingRow(
+                                        title = tr(R.string.settings_default_voice_model),
+                                        detail = selectedTtsName,
+                                        onClick = { speechViewModel.refreshBuiltInStatus(); showSpeechModelSheet = true },
+                                        trailing = { Icon(Icons.Outlined.ChevronRight, null, tint = OmniColors.Dim) }
+                                    )
                                     SettingRow(title = tr(R.string.settings_music_threads), detail = tr(R.string.settings_music_threads_detail, sp.threads))
                                     Slider(value = sp.threads.toFloat(), onValueChange = { speechViewModel.setThreads(it.roundToInt()) }, valueRange = 2f..8f, steps = 5)
                                     SettingRow(title = tr(R.string.voice_guidance_scale), detail = String.format(Locale.US, "%.1f", sp.guidanceScale))
@@ -535,6 +547,14 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
     if (showPetSettings) { PetSettingsSheet(speechViewModel = speechViewModel, onDismiss = { showPetSettings = false }, onOpenPicker = { showPetPicker = true }) }
     if (showFeedbackDialog) { DiagnosticsFeedbackDialog(errorSummary = "", category = "settings", onDismiss = { showFeedbackDialog = false }) }
     if (showTrackingSheet) { DiagnosticsTrackingSheet(initialTabWish = false, onDismiss = { showTrackingSheet = false }) }
+    if (showSpeechModelSheet) {
+        SpeechModelSheet(
+            state = speechState,
+            onSelect = { id -> speechViewModel.selectModel(id); showSpeechModelSheet = false },
+            onModels = null,
+            onDismiss = { showSpeechModelSheet = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -542,7 +542,7 @@ object HuggingFaceHubClient {
                 !name.startsWith("codec") && !name.contains("audio_tokenizer") && !name.contains("audio-tokenizer") && file.size >= 50_000_000L
         }.forEach { file ->
             val lower = file.path.lowercase(Locale.ROOT); val fileName = file.path.substringAfterLast('/')
-            val family = SpeechFamily.detectFromName("$repo/${file.path}") ?: return@forEach; val quant = extractQuantTag(fileName)
+            val family = SpeechFamily.detectFromName("$repo/${file.path}") ?: return@forEach; if (family == SpeechFamily.Lfm3Audio) return@forEach; val quant = extractQuantTag(fileName)
             val isSplit = SPLIT_GGUF_REGEX.containsMatchIn(fileName); val dirPrefix = file.path.substringBeforeLast('/', "")
             val hasSiblingConfig = byPath.keys.any { k ->
                 val kl = k.lowercase(Locale.ROOT)
@@ -580,6 +580,7 @@ object HuggingFaceHubClient {
                     }
                     "PocketTTS ($lang) · ${quant ?: "GGUF"}" to mapOf("family" to family.wire, "defaultLang" to lang.lowercase(Locale.ROOT))
                 }
+                SpeechFamily.Lfm3Audio -> return@forEach
             }
             val warningText = when {
                 isSplit -> "分片 GGUF 文件暂不支持单文件直接加载"

@@ -720,4 +720,7 @@
     <string name="island_remote_peer">Pair distant</string>
     <string name="island_open_models">Modèles</string>
     <string name="island_open_chat">Ouvrir</string>
+    <string name="settings_default_voice_model">Modèle vocal par défaut</string>
+    <string name="voice_lfm3_builtin_ready">LFM3-Audio 2B intégré prêt (CPU)</string>
+    <string name="voice_lfm3_builtin_hint">Pas encore téléchargé · installer dans Modèles (~1,31 Go)</string>
 </resources>

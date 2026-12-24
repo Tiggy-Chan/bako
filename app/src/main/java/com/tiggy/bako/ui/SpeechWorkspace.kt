@@ -59,8 +59,13 @@ private sealed interface SpeechBlock {
 
 @Composable fun SpeechWorkspace(viewModel: SpeechViewModel, transcribeViewModel: TranscribeViewModel? = null, onMenu: (() -> Unit)?, onModels: () -> Unit, onSwitchMode: (() -> Unit)? = null) {
     val context = LocalContext.current; val state by viewModel.state.collectAsStateWithLifecycle(); val settings = state.settings; val family = state.activeFamily
-    val activeCustomModel = state.customModels.firstOrNull { it.id == settings.modelId }; val modelLabel = activeCustomModel?.name ?: "Ming-3.0-tts 0.5B"
-    val missing = remember(state.running, state.builtInModelStatus, settings.modelId, state.customModels) { viewModel.missingComponents() }
+    val activeCustomModel = state.customModels.firstOrNull { it.id == settings.modelId }
+    val modelLabel = when {
+        settings.modelId == AsrSettings.BUILTIN_LFM3_AUDIO_ID -> "LFM3-Audio 2B"
+        activeCustomModel != null -> activeCustomModel.name
+        else -> "Ming-3.0-tts 0.5B"
+    }
+    val missing = remember(state.running, state.builtInModelStatus, state.builtInLfm3Status, settings.modelId, state.customModels) { viewModel.missingComponents() }
     val ready = missing.isEmpty(); var sheet by remember { mutableStateOf<SpeechSheet?>(null) }; var pendingDelete by remember { mutableStateOf<SpeechClip?>(null) }; val listState = rememberLazyListState()
     val refAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.importReferenceAudio(uri) }
     val micDeniedMsg = tr(R.string.asr_mic_permission_denied)
@@ -484,16 +489,21 @@ private sealed interface SpeechBlock {
     }
 }
 
-@Composable private fun SpeechModelSheet(state: SpeechUiState, onSelect: (String) -> Unit, onModels: () -> Unit, onDismiss: () -> Unit) {
+@Composable internal fun SpeechModelSheet(state: SpeechUiState, onSelect: (String) -> Unit, onModels: (() -> Unit)?, onDismiss: () -> Unit) {
     OmniSheet(tr(R.string.voice_select_model), onDismiss) {
         Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val builtInReady = state.builtInModelStatus?.ready == true; val builtInDetail = if (builtInReady) { tr(R.string.voice_ming_builtin_ready) } else { tr(R.string.voice_ming_builtin_hint) }
             SpeechModelOptionRow(title = "Ming-3.0-tts 0.5B (Q8_0)", detail = builtInDetail, selected = state.settings.modelId.isBlank(), onClick = { onSelect("") })
+            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+            val lfm3Ready = state.builtInLfm3Status?.ready == true; val lfm3Detail = if (lfm3Ready) { tr(R.string.voice_lfm3_builtin_ready) } else { tr(R.string.voice_lfm3_builtin_hint) }
+            SpeechModelOptionRow(title = "LFM3-Audio 2B (Q4_K_M)", detail = lfm3Detail, selected = state.settings.modelId == AsrSettings.BUILTIN_LFM3_AUDIO_ID, onClick = { onSelect(AsrSettings.BUILTIN_LFM3_AUDIO_ID) })
             state.customModels.forEach { model ->
                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                 SpeechModelOptionRow(title = model.name, detail = "${formatBytesCompact(model.totalBytes)} · ${model.repo}", selected = state.settings.modelId == model.id, onClick = { onSelect(model.id) })
             }
-            Spacer(Modifier.height(8.dp)); TextButton(onClick = onModels, modifier = Modifier.align(Alignment.End)) { Text(tr(R.string.voice_discover_more_models)) }
+            if (onModels != null) {
+                Spacer(Modifier.height(8.dp)); TextButton(onClick = onModels, modifier = Modifier.align(Alignment.End)) { Text(tr(R.string.voice_discover_more_models)) }
+            }
         }
     }
 }

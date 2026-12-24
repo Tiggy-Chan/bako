@@ -720,4 +720,7 @@
     <string name="island_remote_peer">Zdalny węzeł</string>
     <string name="island_open_models">Modele</string>
     <string name="island_open_chat">Otwórz</string>
+    <string name="settings_default_voice_model">Domyślny model głosowy</string>
+    <string name="voice_lfm3_builtin_ready">Wbudowany LFM3-Audio 2B gotowy (CPU)</string>
+    <string name="voice_lfm3_builtin_hint">Nie pobrano · zainstaluj w Modelach (~1,31 GB)</string>
 </resources>

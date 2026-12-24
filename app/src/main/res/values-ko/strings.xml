@@ -720,4 +720,7 @@
     <string name="island_remote_peer">원격 기기</string>
     <string name="island_open_models">모델</string>
     <string name="island_open_chat">열기</string>
+    <string name="settings_default_voice_model">기본 음성 모델</string>
+    <string name="voice_lfm3_builtin_ready">내장 LFM3-Audio 2B 준비됨 (CPU)</string>
+    <string name="voice_lfm3_builtin_hint">아직 다운로드되지 않음 · 모델에서 설치 (~1.31 GB)</string>
 </resources>

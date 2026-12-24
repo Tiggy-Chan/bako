@@ -7,6 +7,42 @@ import java.util.Locale
 
 internal const val MING3_BUILT_IN_MODEL_FILE = "ming-3.0-tts-0.5b-q8_0.gguf"
 internal const val MING3_BUILT_IN_MODEL_BYTES = 1_742_280_896L
+internal const val LFM3_BUILT_IN_MODEL_FILE = "LFM3-Audio-2B-Q4_K_M.gguf"
+internal const val LFM3_BUILT_IN_MMPROJ_FILE = "mmproj-LFM3-Audio-2B-Q8_0.gguf"
+internal const val LFM3_BUILT_IN_MODEL_BYTES = 1_099_626_016L
+internal const val LFM3_BUILT_IN_MMPROJ_BYTES = 303_811_840L
+
+internal val LFM3_SUPPORTED_TTS_LANGUAGES = setOf(
+    "ar", "da", "de", "el", "en", "es", "fi", "fr", "he", "it", "ja", "ko", "nl", "pl", "pt", "sv", "tr", "zh"
+)
+
+/**
+ * Adaptive prebuffer decision for streaming TTS playback.
+ * Starts early only after at least [minChunks] chunks confirm steady-state decode (excluding chunk 1
+ * cold-start prefill) is comfortably ahead of real-time (`steadyRtf <= fastRtfThreshold`);
+ * otherwise buffers cleanly until [finished] so slow CPUs never stutter every couple of characters.
+ */
+internal class StreamingPrebufferPolicy(
+    private val minChunks: Int = 3,
+    private val minEvalAudioMs: Long = 1_000L,
+    private val fastRtfThreshold: Double = 0.80,
+    private val fastStartBufferMs: Long = 1_200L
+) {
+    fun shouldStartPlayback(
+        chunkCount: Int,
+        bufferedAudioMs: Long,
+        steadyAudioMs: Long,
+        decodeElapsedMs: Long,
+        finished: Boolean
+    ): Boolean {
+        if (bufferedAudioMs <= 0L) return false
+        if (finished) return true
+        if (chunkCount < minChunks || bufferedAudioMs < minEvalAudioMs || steadyAudioMs <= 0L) return false
+        if (decodeElapsedMs <= 0L) return bufferedAudioMs >= fastStartBufferMs
+        val rtf = decodeElapsedMs.toDouble() / steadyAudioMs.toDouble()
+        return rtf <= fastRtfThreshold && bufferedAudioMs >= fastStartBufferMs
+    }
+}
 
 internal data class AudioCppTtsOptions(
     val family: SpeechFamily,
@@ -228,6 +264,21 @@ internal fun buildAudioCppTtsCommand(options: AudioCppTtsOptions): List<String> 
                     addAll(listOf("--voice-ref", refFile!!.absolutePath))
                 } else if (voiceId.isNotEmpty()) {
                     addAll(listOf("--voice-id", voiceId))
+                }
+                addAll(listOf("--request-option", "seed=${options.seed}"))
+            }
+            SpeechFamily.Lfm3Audio -> {
+                // LFM3-Audio upstream validates CPU/CUDA/Metal only; Adreno Vulkan can abort on custom conv ops.
+                addAll(listOf("--task", "tts", "--family", options.family.wire, "--backend", "cpu"))
+                addAll(listOf("--model", options.modelPath.absolutePath))
+                addAll(listOf("--threads", options.threads.toString()))
+                addAll(listOf("--text", cleanText))
+                val validVoice = voiceId.takeIf { it in SpeechFamily.Lfm3Audio.builtInVoices }
+                if (validVoice != null) {
+                    addAll(listOf("--voice-id", validVoice))
+                } else {
+                    val lfmLang = if (resolvedLang in LFM3_SUPPORTED_TTS_LANGUAGES) resolvedLang else "en"
+                    addAll(listOf("--request-option", "language=$lfmLang"))
                 }
                 addAll(listOf("--request-option", "seed=${options.seed}"))
             }

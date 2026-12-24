@@ -720,4 +720,7 @@
     <string name="island_remote_peer">Remote-Gerät</string>
     <string name="island_open_models">Modelle</string>
     <string name="island_open_chat">Öffnen</string>
+    <string name="settings_default_voice_model">Standard-Sprachmodell</string>
+    <string name="voice_lfm3_builtin_ready">Integriertes LFM3-Audio 2B bereit (CPU)</string>
+    <string name="voice_lfm3_builtin_hint">Noch nicht heruntergeladen · in Modelle installieren (~1,31 GB)</string>
 </resources>

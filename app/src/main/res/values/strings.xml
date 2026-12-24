@@ -776,7 +776,10 @@
     <string name="voice_vulkan_desc">Off by default; CPU OpenMP is recommended on most mobile GPUs</string>
     <string name="chat_read_aloud">Read aloud locally</string>
     <string name="chat_stop_read_aloud">Stop reading</string>
-    <string name="chat_read_aloud_need_model">Download a local voice model (Ming-3.0-tts) in Models first</string>
+    <string name="chat_read_aloud_need_model">Download a local voice model (Ming-3.0-tts or LFM3-Audio) in Models first</string>
+    <string name="settings_default_voice_model">Default voice model</string>
+    <string name="voice_lfm3_builtin_ready">Built-in LFM3-Audio 2B ready (CPU)</string>
+    <string name="voice_lfm3_builtin_hint">Not downloaded yet · install in Models (~1.31 GB)</string>
     <string name="library_no_voice">No generated speech clips yet</string>
     <string name="bench_str_ming3_tts">Top all-around mobile TTS: 1.62 GB single file covers speech, zero-shot cloning, voice design, 14 vocal tags, emotion &amp; dialects (MIT)</string>
     <string name="bench_str_breeze_tts2">Top open bilingual ZH/EN naturalness with instruction voice design and cloning (non-commercial research license)</string>

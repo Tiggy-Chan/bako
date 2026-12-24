@@ -720,4 +720,7 @@
     <string name="island_remote_peer">Удалённый узел</string>
     <string name="island_open_models">Модели</string>
     <string name="island_open_chat">Открыть</string>
+    <string name="settings_default_voice_model">Голосовая модель по умолчанию</string>
+    <string name="voice_lfm3_builtin_ready">Встроенная LFM3-Audio 2B готова (CPU)</string>
+    <string name="voice_lfm3_builtin_hint">Ещё не загружена · установите в разделе «Модели» (~1,31 ГБ)</string>
 </resources>

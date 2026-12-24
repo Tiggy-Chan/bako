@@ -720,4 +720,7 @@
     <string name="island_remote_peer">Uzak cihaz</string>
     <string name="island_open_models">Modeller</string>
     <string name="island_open_chat">Aç</string>
+    <string name="settings_default_voice_model">Varsayılan ses modeli</string>
+    <string name="voice_lfm3_builtin_ready">Yerleşik LFM3-Audio 2B hazır (CPU)</string>
+    <string name="voice_lfm3_builtin_hint">Henüz indirilmedi · Modeller bölümünden yükleyin (~1,31 GB)</string>
 </resources>
