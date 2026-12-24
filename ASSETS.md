@@ -10,9 +10,13 @@ and remain **Copyright (c) 2026 Tiggy-Chan. All rights reserved.**:
 | Asset | Locations |
 | :--- | :--- |
 | **Bako** name and legacy **Omni Pocket** brand name | Repository metadata, app display names, store listings |
-| **Bako Logo & Emblem** (folded blue glass B) | `docs/assets/logo.svg`, `docs/assets/logo-dark.svg`, `docs/assets/logo-mark.svg`, `docs/assets/logo.png`, `docs/assets/logo-dark.png`, and Android launcher icons under `app/src/main/res/mipmap-*/` and `app/src/main/res/drawable/` |
+| **Bako Logo & Emblem** (transparent ice crystal with a blue orb) | `docs/assets/logo.svg`, `docs/assets/logo-dark.svg`, `docs/assets/logo-mark.svg`, `docs/assets/logo.png`, `docs/assets/logo-dark.png`, and Android launcher icons under `app/src/main/res/mipmap-*/` and `app/src/main/res/drawable/` |
 | **Bako-chan Official Mascot & Sprites** (full-body portrait + 6-state chibi sprites) | `app/src/main/assets/pets/bako-chan/` (`portrait.webp`, `idle.webp`, `thinking.webp`, `working.webp`, `happy.webp`, `approval.webp`, `sleepy.webp`, `pet.json`) |
 | **Showcase Media & Community QR Assets** | `docs/assets/showcase/*`, `docs/assets/community-qr.jpg` |
+
+## Bako emblem
+
+The Bako mark is a transparent ice cube enclosing a single blue sphere. Preserve both shapes in every theme, launcher icon, and animation. The Android launcher, startup animation, and empty conversation share the vector in `app/src/main/res/drawable/ic_bako_mark.xml`.
 
 ## Community Flavor Non-Commercial Character Packs
 

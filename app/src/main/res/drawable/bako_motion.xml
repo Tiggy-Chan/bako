@@ -1,62 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt" android:drawable="@drawable/ic_bako_mark">
-    <!-- The folds flex around their common centre. The three highlights follow the actual contours. -->
-    <target android:name="bako">
+    <target android:name="ice">
         <aapt:attr name="android:animation">
             <set>
-                <objectAnimator android:propertyName="translateY" android:valueFrom="1.6" android:valueTo="-2"
-                    android:duration="2400" android:repeatMode="reverse" android:repeatCount="-1" />
-                <objectAnimator android:propertyName="rotation" android:valueFrom="-3" android:valueTo="3"
-                    android:duration="2400" android:repeatMode="reverse" android:repeatCount="-1" />
+                <objectAnimator android:propertyName="translateY" android:valueFrom="1.2" android:valueTo="-1.2"
+                    android:duration="2650" android:repeatCount="-1" android:repeatMode="reverse" />
+                <objectAnimator android:propertyName="rotation" android:valueFrom="-1.6" android:valueTo="1.6"
+                    android:duration="2650" android:repeatCount="-1" android:repeatMode="reverse" />
             </set>
         </aapt:attr>
     </target>
-    <target android:name="crown">
-        <aapt:attr name="android:animation">
-            <objectAnimator android:propertyName="translateY" android:valueFrom="0" android:valueTo="-1.4"
-                android:duration="2400" android:repeatMode="reverse" android:repeatCount="-1" />
-        </aapt:attr>
-    </target>
-    <target android:name="back">
-        <aapt:attr name="android:animation">
-            <objectAnimator android:propertyName="translateY" android:valueFrom="0" android:valueTo="1.4"
-                android:duration="2400" android:repeatMode="reverse" android:repeatCount="-1" />
-        </aapt:attr>
-    </target>
-    <target android:name="ribbon">
-        <aapt:attr name="android:animation">
-            <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="-5.4"
-                android:duration="2400" android:repeatMode="reverse" android:repeatCount="-1" />
-        </aapt:attr>
-    </target>
-    <target android:name="trace_top">
+    <target android:name="orb">
         <aapt:attr name="android:animation">
             <set>
-                <objectAnimator android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1"
-                    android:duration="2400" android:repeatCount="-1" />
-                <objectAnimator android:propertyName="trimPathStart" android:valueFrom="0" android:valueTo="1"
-                    android:duration="2400" android:startOffset="170" android:repeatCount="-1" />
+                <objectAnimator android:propertyName="translateY" android:valueFrom="-1.75" android:valueTo="1.75"
+                    android:duration="2650" android:repeatCount="-1" android:repeatMode="reverse" />
+                <objectAnimator android:propertyName="translateX" android:valueFrom="-1.15" android:valueTo="1.15"
+                    android:duration="2650" android:startOffset="1170" android:repeatCount="-1" android:repeatMode="reverse" />
             </set>
         </aapt:attr>
     </target>
-    <target android:name="trace_edge">
+    <target android:name="rim">
         <aapt:attr name="android:animation">
             <set>
                 <objectAnimator android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1"
-                    android:duration="2400" android:startOffset="740" android:repeatCount="-1" />
+                    android:duration="5300" android:repeatCount="-1" />
                 <objectAnimator android:propertyName="trimPathStart" android:valueFrom="0" android:valueTo="1"
-                    android:duration="2400" android:startOffset="1040" android:repeatCount="-1" />
+                    android:duration="5300" android:startOffset="245" android:repeatCount="-1" />
             </set>
         </aapt:attr>
     </target>
-    <target android:name="trace_base">
+    <target android:name="ridge">
         <aapt:attr name="android:animation">
             <set>
                 <objectAnimator android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1"
-                    android:duration="2400" android:startOffset="1480" android:repeatCount="-1" />
+                    android:duration="2650" android:startOffset="570" android:repeatCount="-1" />
                 <objectAnimator android:propertyName="trimPathStart" android:valueFrom="0" android:valueTo="1"
-                    android:duration="2400" android:startOffset="1680" android:repeatCount="-1" />
+                    android:duration="2650" android:startOffset="860" android:repeatCount="-1" />
             </set>
         </aapt:attr>
     </target>

@@ -22,6 +22,9 @@ class BakoBrandTest {
         val vector = resource("drawable/ic_bako_mark")
         val names = vector.descendants("*").map { it.getAttribute("android:name") }.filter { it.isNotBlank() }
         assertEquals(names.size, names.distinct().size)
+        val ice = vector.descendants("group").single { it.getAttribute("android:name") == "ice" }
+        val layers = ice.descendants("group").map { it.getAttribute("android:name") }
+        assertEquals(listOf("crystal", "orb", "faces"), layers)
         for (name in listOf("bako_launch", "bako_motion")) {
             val animation = resource("drawable/$name")
             assertEquals("@drawable/ic_bako_mark", animation.getAttribute("android:drawable"))
