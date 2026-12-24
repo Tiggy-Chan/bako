@@ -24,7 +24,11 @@ import java.util.UUID
  * installed Vision LLM with an `mmproj` projector — zero additional native libraries required.
  */
 class OcrEngine(private val context: Context) {
-    private val llama = LocalLlamaChatEngine()
+    private val llamaLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ArmCpuCapabilities.requireArmv82DotprodFp16("文档扫描 OCR")
+        LocalLlamaChatEngine()
+    }
+    private val llama: LocalLlamaChatEngine get() = llamaLazy.value
     private val runMutex = Mutex()
     private val rootDir: File get() = File(context.filesDir, "omni_ocr").apply { mkdirs() }
     private val historyFile: File get() = File(rootDir, "history.json")
@@ -46,8 +50,8 @@ class OcrEngine(private val context: Context) {
         }
     }
     fun newCameraImageFile(): File = File(rootDir, "scan_${System.currentTimeMillis()}.jpg")
-    fun cancelActive() { llama.cancel() }
-    suspend fun unload() { llama.unload() }
+    fun cancelActive() { if (llamaLazy.isInitialized()) llamaLazy.value.cancel() }
+    suspend fun unload() { if (llamaLazy.isInitialized()) llamaLazy.value.unload() }
     /** Copies and normalizes an image URI (downscaling extreme camera photos to <= 2048px) into private scan storage. */
     suspend fun prepareImageFromUri(uri: Uri): File = withContext(Dispatchers.IO) {
         val dest = File(rootDir, "doc_${System.currentTimeMillis()}.png"); val raw = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
@@ -113,6 +117,7 @@ class OcrEngine(private val context: Context) {
     suspend fun recognize(imageFile: File, title: String, mode: OcrTaskMode, modelFile: File, mmprojFile: File, modelId: String, modelName: String, flavor: OcrModelFlavor, threads: Int = 6,
         preferredBackend: GgufComputeBackend = GgufComputeBackend.Auto, onStreamText: (String) -> Unit, onUpdate: (EngineUpdate) -> Unit): OcrRecord = runMutex.withLock {
         withContext(Dispatchers.IO) {
+            ArmCpuCapabilities.requireArmv82DotprodFp16("文档扫描 OCR")
             check(modelFile.isFile && modelFile.length() > 1_000_000L) { "OCR 模型主权重缺失：${modelFile.name}" }
             check(mmprojFile.isFile && mmprojFile.length() > 1_000_000L) { "OCR 视觉投影权重缺失：${mmprojFile.name}" }; check(imageFile.isFile && imageFile.length() > 100L) { "待识别图片不存在" }
             val totalBytes = modelFile.length() + mmprojFile.length()
@@ -156,6 +161,13 @@ class OcrEngine(private val context: Context) {
             onUpdate(EngineUpdate(0.35f, "正在解析文档版面与文字（$backendTag）…", "视觉编码与解码")); val prompt = OcrPromptBuilder.buildPrompt(mode, flavor); val sb = StringBuilder(); var tokenCount = 0
             suspend fun runOnce(): NativeLlmResult {
                 sb.clear(); tokenCount = 0
+                val ocrBackend = llama.activeBackendLabel.ifBlank { backendTag }
+                val ocrTeleToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginStageWorkload(
+                    modality = "ocr",
+                    backendLabel = ocrBackend,
+                    phase = com.tiggy.bako.telemetry.InferencePhase.Vision,
+                    stageLabel = "识别"
+                )
                 return try {
                     llama.generate(
                         conversationId = "ocr_${UUID.randomUUID().toString().take(8)}",
@@ -174,13 +186,19 @@ class OcrEngine(private val context: Context) {
                                     if (chunk.isNotBlank() && tail.split(chunk).size >= 5) { return false }
                                 }
                                 onStreamText(sb.toString())
-                                if (tokenCount % 8 == 0) { val p = (0.4f + (tokenCount / 512f).coerceAtMost(0.55f)); onUpdate(EngineUpdate(p, "正在输出文档内容（$tokenCount tokens）…", "")) }
+                                if (tokenCount % 8 == 0) {
+                                    val p = (0.4f + (tokenCount / 512f).coerceAtMost(0.55f))
+                                    com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "${tokenCount}t", turnToken = ocrTeleToken)
+                                    onUpdate(EngineUpdate(p, "正在输出文档内容（$tokenCount tokens）…", ""))
+                                }
                                 return true
                             }
                         }
                     )
                 } catch (err: Throwable) {
                     NativeLlmResult(finish = 3, text = "", error = err.message ?: err.javaClass.simpleName, promptTokens = 0, generatedTokens = 0, droppedMessages = 0, prefillUs = 0L, decodeUs = 0L)
+                } finally {
+                    com.tiggy.bako.telemetry.PerformanceTelemetryHub.endStageWorkload(ocrTeleToken)
                 }
             }
             var result = try {

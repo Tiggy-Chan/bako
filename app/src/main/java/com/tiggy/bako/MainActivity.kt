@@ -6,9 +6,11 @@ import android.nfc.NdefMessage
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import com.tiggy.bako.api.LocalApiServerController
 import com.tiggy.bako.data.AppDomain
 import com.tiggy.bako.data.AppLanguageManager
+import com.tiggy.bako.data.AppThemeManager
 import com.tiggy.bako.peer.ComputeTargetManager
 import com.tiggy.bako.pets.PetRepository
 import com.tiggy.bako.pets.overlay.FloatingPetController
@@ -17,21 +19,33 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiggy.bako.engine.LocalInferenceCoordinator
+import com.tiggy.bako.ui.BakoLaunchSplash
 import com.tiggy.bako.ui.LocalOmniPalette
 import com.tiggy.bako.ui.OmniColors
 import com.tiggy.bako.ui.OmniTheme
 import com.tiggy.bako.ui.ProvideOmniLocalization
 import com.tiggy.bako.ui.QwenApp
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) { val selected = AppLanguageManager.current(newBase); super.attachBaseContext(AppLanguageManager.localizedContext(newBase, selected)) }
@@ -46,28 +60,99 @@ class MainActivity : ComponentActivity() {
     private val transcribeViewModel: TranscribeViewModel by viewModels { appFactory { TranscribeViewModel(application) } }
     private val ocrViewModel: OcrViewModel by viewModels { appFactory { OcrViewModel(application) } }
     private val imageEnhanceViewModel: ImageEnhanceViewModel by viewModels { appFactory { ImageEnhanceViewModel(application) } }
+    private var appMounted by mutableStateOf(false)
+    private var pendingConnectIntent: Intent? = null
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState); com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.installCrashHandler(applicationContext)
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val initialThemeMode = AppThemeManager.current(this)
+        AppThemeManager.syncSystemNightMode(this, initialThemeMode)
+        com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.installCrashHandler(applicationContext)
         com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.record(applicationContext, "app", "onCreate v${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})")
-        com.tiggy.bako.engine.NativeProcessEnv.ensureWritableTempEnv(applicationContext); AppLanguageManager.current(this); LocalApiServerController.ensureInitialized(this)
-        ComputeTargetManager.ensureInitialized(this, LocalApiServerController::localServerId); PetRepository.ensureInitialized(this); CompanionRoomStore.ensureInitialized(this)
-        FloatingPetController.ensureInitialized(this); dispatchConnectIntent(intent); enableEdgeToEdge()
+        com.tiggy.bako.engine.NativeProcessEnv.ensureWritableTempEnv(applicationContext)
+        AppLanguageManager.current(this)
+        // A saved Bundle can also come from process death. Only skip the splash
+        // for a previously mounted Activity with retained non-configuration state.
+        @Suppress("DEPRECATION")
+        val warmReady = savedInstanceState?.getBoolean(STATE_APP_MOUNTED, false) == true &&
+            lastNonConfigurationInstance != null && llmViewModel.state.value.ready
+        if (warmReady) {
+            appMounted = true
+            ensureDeferredAppInit()
+        }
+        pendingConnectIntent = if (savedInstanceState == null) intent else null
         setContent {
-            val appState by viewModel.state.collectAsStateWithLifecycle(); val appLanguage by AppLanguageManager.language.collectAsStateWithLifecycle()
+            val themeMode by AppThemeManager.themeMode.collectAsStateWithLifecycle()
+            val appLanguage by AppLanguageManager.language.collectAsStateWithLifecycle()
             ProvideOmniLocalization(appLanguage) {
-                OmniTheme(appState.themeMode) {
+                OmniTheme(themeMode) {
                     val dark = LocalOmniPalette.current.dark; SideEffect { WindowInsetsControllerCompat(window, window.decorView).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
                     Surface(modifier = Modifier.fillMaxSize(), color = OmniColors.Background) {
-                        QwenApp(viewModel = viewModel, llmViewModel = llmViewModel, decisionViewModel = decisionViewModel, hubViewModel = hubViewModel, kbViewModel = kbViewModel,
-                            speechViewModel = speechViewModel, transcribeViewModel = transcribeViewModel, ocrViewModel = ocrViewModel, imageEnhanceViewModel = imageEnhanceViewModel)
+                        var splashDismissed by remember { mutableStateOf(warmReady) }
+                        val splashAlpha = remember { Animatable(if (warmReady) 0f else 1f) }
+                        if (!splashDismissed) {
+                            LaunchedEffect(Unit) {
+                                // Two frame ticks guarantee Frame 1 of BakoLaunchSplash finishes traversal/draw
+                                // before ViewModels and native libraries initialize on the main thread.
+                                withFrameNanos { }
+                                withFrameNanos { }
+                                ensureDeferredAppInit()
+                                appMounted = true
+                                val intentToDispatch = pendingConnectIntent
+                                pendingConnectIntent = null
+                                dispatchConnectIntent(intentToDispatch)
+                                val readyInTime = withTimeoutOrNull(2500L) {
+                                    llmViewModel.state.first { it.ready }
+                                    true
+                                } ?: false
+                                if (readyInTime) {
+                                    val insetsDeadline = SystemClock.elapsedRealtime() + 120L
+                                    while (window.decorView.rootWindowInsets == null && SystemClock.elapsedRealtime() < insetsDeadline) {
+                                        withFrameNanos { }
+                                    }
+                                    withFrameNanos { }
+                                    withFrameNanos { }
+                                }
+                                splashAlpha.animateTo(0f, animationSpec = tween(durationMillis = 160))
+                                splashDismissed = true
+                            }
+                        }
+                        Box(Modifier.fillMaxSize()) {
+                            if (appMounted) {
+                                Box(Modifier.fillMaxSize().then(if (!splashDismissed) Modifier.clearAndSetSemantics {} else Modifier)) {
+                                    QwenApp(viewModel = viewModel, llmViewModel = llmViewModel, decisionViewModel = decisionViewModel, hubViewModel = hubViewModel, kbViewModel = kbViewModel,
+                                        speechViewModel = speechViewModel, transcribeViewModel = transcribeViewModel, ocrViewModel = ocrViewModel, imageEnhanceViewModel = imageEnhanceViewModel)
+                                }
+                            }
+                            if (!splashDismissed) {
+                                BakoLaunchSplash(alpha = splashAlpha.value)
+                            }
+                        }
                     }
                 }
             }
         }
     }
-    override fun onStart() { super.onStart(); FloatingPetController.setAppInForeground(this, true) }
-    override fun onStop() { super.onStop(); FloatingPetController.setAppInForeground(this, false) }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); dispatchConnectIntent(intent) }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(STATE_APP_MOUNTED, appMounted)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun ensureDeferredAppInit() {
+        LocalApiServerController.ensureInitialized(this)
+        ComputeTargetManager.ensureInitialized(this, LocalApiServerController::localServerId)
+        PetRepository.ensureInitialized(this)
+        CompanionRoomStore.ensureInitialized(this)
+        FloatingPetController.ensureInitialized(this)
+        com.tiggy.bako.telemetry.PerformanceTelemetryHub.ensureInitialized(this)
+    }
+    override fun onStart() { super.onStart(); FloatingPetController.setAppInForeground(this, true); com.tiggy.bako.telemetry.PerformanceTelemetryHub.setAppForeground(true) }
+    override fun onStop() { super.onStop(); FloatingPetController.setAppInForeground(this, false); com.tiggy.bako.telemetry.PerformanceTelemetryHub.setAppForeground(false) }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (appMounted) { dispatchConnectIntent(intent) } else { pendingConnectIntent = intent }
+    }
     private fun dispatchConnectIntent(intent: Intent?) {
         if (intent == null) return
         val requestedDomain = intent.getStringExtra(EXTRA_OPEN_DOMAIN)
@@ -104,6 +189,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     companion object {
+        private const val STATE_APP_MOUNTED = "bako.appMounted"
         const val EXTRA_OPEN_DOMAIN = "com.tiggy.bako.EXTRA_OPEN_DOMAIN"
         const val EXTRA_FOCUS_URGENT = "com.tiggy.bako.EXTRA_FOCUS_URGENT"
     }

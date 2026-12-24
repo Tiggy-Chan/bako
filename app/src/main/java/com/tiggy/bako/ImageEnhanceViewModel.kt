@@ -27,11 +27,37 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
     private val _state = MutableStateFlow(ImageEnhanceUiState())
     val state: StateFlow<ImageEnhanceUiState> = _state.asStateFlow()
     private var activeJob: Job? = null
-    private var upscalerDlJob: Job? = null
-    private var mattingDlJob: Job? = null
     init {
         refreshModels(); viewModelScope.launch { hubRepo.models.collect { refreshModels() } }
         viewModelScope.launch { ComputeTargetManager.state.collect { ct -> _state.update { it.copy(remoteUpscalerReady = ct.remoteHasModality("upscaler"), remoteMattingReady = ct.remoteHasModality("matting")) } } }
+        viewModelScope.launch {
+            var lastRev = ModelDownloadManager.state.value.revision
+            var lastErrTs = 0L
+            ModelDownloadManager.state.collect { dl ->
+                if (dl.revision != lastRev) { lastRev = dl.revision; viewModelScope.launch(Dispatchers.IO) { refreshModels() } }
+                val active = dl.active
+                val upPending = dl.isPendingOrActive(DL_ID_ESRGAN)
+                val upCurrent = active?.id == DL_ID_ESRGAN
+                val matPending = dl.isPendingOrActive(DL_ID_BIREFNET)
+                val matCurrent = active?.id == DL_ID_BIREFNET
+                val failed = dl.history.firstOrNull {
+                    (it.id == DL_ID_ESRGAN || it.id == DL_ID_BIREFNET) &&
+                        it.status == DownloadHistoryStatus.Failed && it.timestampMs > lastErrTs
+                }
+                if (failed != null) lastErrTs = failed.timestampMs
+                _state.update {
+                    it.copy(
+                        downloadingUpscaler = upPending,
+                        upscalerDownloadProgress = if (upCurrent) active.fraction else 0f,
+                        upscalerDownloadMessage = when { upCurrent -> active.file; upPending -> "排队等待下载…"; else -> "" },
+                        downloadingMatting = matPending,
+                        mattingDownloadProgress = if (matCurrent) active.fraction else 0f,
+                        mattingDownloadMessage = when { matCurrent -> active.file; matPending -> "排队等待下载…"; else -> "" },
+                        error = failed?.detail?.takeIf { msg -> msg.isNotBlank() } ?: it.error
+                    )
+                }
+            }
+        }
     }
     fun refreshModels() { val up = runCatching { upscalerRepo.status() }.getOrNull(); val mat = runCatching { mattingRepo.status() }.getOrNull(); _state.update { it.copy(upscalerStatus = up, mattingStatus = mat) } }
     fun clearError() = _state.update { it.copy(error = null) }
@@ -53,45 +79,25 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
             ?.takeIf { it.isFile }
     }
     fun downloadUpscaler() {
-        if (_state.value.downloadingUpscaler) return
-        upscalerDlJob?.cancel()
-        _state.update { it.copy(downloadingUpscaler = true, upscalerDownloadProgress = 0f, upscalerDownloadMessage = "准备下载 Real-ESRGAN 4×…", error = null) }
-        upscalerDlJob = viewModelScope.launch {
-            try {
-                upscalerRepo.download { file, done, total ->
-                    val frac = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
-                    _state.update { it.copy(upscalerDownloadProgress = frac, upscalerDownloadMessage = "$file · ${(frac * 100).toInt()}%") }
-                }
-                upscalerRepo.verify { msg -> _state.update { it.copy(upscalerDownloadMessage = msg) } }; refreshModels()
-                _state.update { it.copy(downloadingUpscaler = false, upscalerDownloadProgress = 1f, upscalerDownloadMessage = "下载完成") }
-            } catch (_: CancellationException) {
-                _state.update { it.copy(downloadingUpscaler = false, upscalerDownloadMessage = "已取消") }
-            } catch (t: Throwable) {
-                _state.update { it.copy(downloadingUpscaler = false, error = "Real-ESRGAN 下载失败：${t.message}") }
-            }
+        ModelDownloadManager.enqueue(context = getApplication(), id = DL_ID_ESRGAN, title = "Real-ESRGAN 4×", onSuccess = { refreshModels() }) { onProgress ->
+            upscalerRepo.download { file, done, total -> onProgress(file, done, total) }
         }
     }
-    fun deleteUpscaler() { viewModelScope.launch(Dispatchers.IO) { upscalerRepo.delete(); refreshModels() } }
+    fun cancelUpscalerDownload() { ModelDownloadManager.cancelQueued(DL_ID_ESRGAN) }
+    fun deleteUpscaler() {
+        ModelDownloadManager.cancelQueued(DL_ID_ESRGAN)
+        viewModelScope.launch(Dispatchers.IO) { upscalerRepo.delete(); refreshModels() }
+    }
     fun downloadMatting() {
-        if (_state.value.downloadingMatting) return
-        mattingDlJob?.cancel()
-        _state.update { it.copy(downloadingMatting = true, mattingDownloadProgress = 0f, mattingDownloadMessage = "准备下载 BiRefNet-lite…", error = null) }
-        mattingDlJob = viewModelScope.launch {
-            try {
-                mattingRepo.download { file, done, total ->
-                    val frac = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
-                    _state.update { it.copy(mattingDownloadProgress = frac, mattingDownloadMessage = "$file · ${(frac * 100).toInt()}%") }
-                }
-                mattingRepo.verify { msg -> _state.update { it.copy(mattingDownloadMessage = msg) } }; refreshModels()
-                _state.update { it.copy(downloadingMatting = false, mattingDownloadProgress = 1f, mattingDownloadMessage = "下载完成") }
-            } catch (_: CancellationException) {
-                _state.update { it.copy(downloadingMatting = false, mattingDownloadMessage = "已取消") }
-            } catch (t: Throwable) {
-                _state.update { it.copy(downloadingMatting = false, error = "BiRefNet-lite 下载失败：${t.message}") }
-            }
+        ModelDownloadManager.enqueue(context = getApplication(), id = DL_ID_BIREFNET, title = "BiRefNet-lite", onSuccess = { refreshModels() }) { onProgress ->
+            mattingRepo.download { file, done, total -> onProgress(file, done, total) }
         }
     }
-    fun deleteMatting() { viewModelScope.launch(Dispatchers.IO) { mattingRepo.delete(); refreshModels() } }
+    fun cancelMattingDownload() { ModelDownloadManager.cancelQueued(DL_ID_BIREFNET) }
+    fun deleteMatting() {
+        ModelDownloadManager.cancelQueued(DL_ID_BIREFNET)
+        viewModelScope.launch(Dispatchers.IO) { mattingRepo.delete(); refreshModels() }
+    }
     fun upscaleImageUri(uri: Uri, onResult: ((ImageEnhanceResult) -> Unit)? = null) {
         if (maybeRunRemoteEnhance(isCutout = false, uri = uri, file = null, onResult = onResult)) return
         runEnhance(
@@ -223,5 +229,9 @@ class ImageEnhanceViewModel(application: Application) : AndroidViewModel(applica
         engine.cancelActive(); ComputeTargetManager.activeClient(getApplication())?.cancelCurrent()
         activeJob?.cancel()
         _state.update { it.copy(processing = false, stage = "") }
+    }
+    companion object {
+        const val DL_ID_ESRGAN = "builtin:realesrgan_x4"
+        const val DL_ID_BIREFNET = "builtin:birefnet_lite"
     }
 }

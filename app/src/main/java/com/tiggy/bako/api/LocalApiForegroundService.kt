@@ -1,5 +1,6 @@
 package com.tiggy.bako.api
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,6 +12,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.tiggy.bako.MainActivity
 import com.tiggy.bako.R
@@ -147,6 +149,12 @@ object LocalApiServerController {
     }
 }
 
+internal fun localApiNotificationSignature(host: String, port: Int, totalRequests: Int): String =
+    "$host:$port|$totalRequests"
+
+internal fun shouldPostLocalApiNotificationUpdate(lastSignature: String?, nextSignature: String): Boolean =
+    lastSignature != nextSignature
+
 /**
  * Foreground service keeping the on-device Local API Server alive while backgrounded so external
  * clients (Claude Code, scripts, LAN devices) can reliably reach local phone inference.
@@ -165,24 +173,60 @@ class LocalApiForegroundService : Service() {
         }
     }
     override fun onBind(intent: Intent?): IBinder? = null
+    override fun onCreate() {
+        super.onCreate()
+        ensureChannel()
+    }
+    @SuppressLint("ForegroundServiceType") // Manifest declares dataSync; AGP 8.9 Lint false positive.
+    private fun promoteToForeground(note: Notification) {
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         LocalApiServerController.ensureInitialized(this)
-        if (intent?.action == ACTION_STOP) { LocalApiServerController.stopServerInternal(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
-        ensureChannel(); val initialNote = buildNotification(LocalApiServerController.status.value, LocalApiServerController.config.value)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, initialNote, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else { startForeground(NOTIFICATION_ID, initialNote) }
-        val startRes = LocalApiServerController.startServerInternal()
-        if (startRes.isFailure) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_STOP) {
+            notificationJob?.cancel()
+            LocalApiServerController.stopServerInternal()
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val initialStatus = LocalApiServerController.status.value
+        val initialConfig = LocalApiServerController.config.value
+        val initialHost = displayHostFor(initialConfig)
+        val initialNote = buildNotification(initialStatus, initialConfig)
+        val fgResult = runCatching {
+            promoteToForeground(initialNote)
+        }
+        if (fgResult.isFailure) {
+            android.util.Log.w("LocalApiFgs", "startForeground failed: ${fgResult.exceptionOrNull()?.javaClass?.simpleName}: ${fgResult.exceptionOrNull()?.message}")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        // Cancel any previous status collector before startServerInternal() stops and restarts the socket,
+        // preventing the transient running=false emission from tearing down the foreground service.
         notificationJob?.cancel()
+        val startRes = LocalApiServerController.startServerInternal()
+        if (startRes.isFailure) { runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }; stopSelf(); return START_NOT_STICKY }
+        var lastSignature: String? = localApiNotificationSignature(initialHost, initialStatus.port, initialStatus.totalRequests)
         notificationJob = serviceScope.launch {
             LocalApiServerController.status.collect { st ->
                 syncInferenceWakeLock(st.running && st.activeRequests > 0)
                 if (!st.running) {
-                    stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
+                    runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }; stopSelf()
                 } else {
-                    val nm = getSystemService(NotificationManager::class.java)
-                    nm?.notify(NOTIFICATION_ID, buildNotification(st, LocalApiServerController.config.value))
+                    val cfg = LocalApiServerController.config.value
+                    val nextSignature = localApiNotificationSignature(displayHostFor(cfg), st.port, st.totalRequests)
+                    if (shouldPostLocalApiNotificationUpdate(lastSignature, nextSignature)) {
+                        runCatching {
+                            val nm = getSystemService(NotificationManager::class.java)
+                            if (nm != null) {
+                                nm.notify(NOTIFICATION_ID, buildNotification(st, cfg))
+                                lastSignature = nextSignature
+                            }
+                        }.onFailure { err ->
+                            android.util.Log.w("LocalApiFgs", "notify failed: ${err.javaClass.simpleName}: ${err.message}")
+                        }
+                    }
                 }
             }
         }
@@ -208,10 +252,12 @@ class LocalApiForegroundService : Service() {
             nm.createNotificationChannel(channel)
         }
     }
+    private fun displayHostFor(config: LocalApiConfig): String =
+        if (config.allowLan) { LocalApiServerController.lanIps.value.firstOrNull() ?: "0.0.0.0" } else { "127.0.0.1" }
     private fun buildNotification(status: LocalApiServerStatus, config: LocalApiConfig): Notification {
         val openIntent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stopIntent = PendingIntent.getService(this, 1, Intent(this, LocalApiForegroundService::class.java).apply { action = ACTION_STOP }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val displayHost = if (config.allowLan) { LocalApiServerController.lanIps.value.firstOrNull() ?: "0.0.0.0" } else { "127.0.0.1" }
+        val displayHost = displayHostFor(config)
         val title = getString(R.string.local_api_notif_title); val detail = getString(R.string.local_api_notif_detail, "$displayHost:${status.port}", status.totalRequests)
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
@@ -219,7 +265,7 @@ class LocalApiForegroundService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
-        builder.setSmallIcon(R.mipmap.ic_launcher).setContentTitle(title).setContentText(detail).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(openIntent).addAction(
+        builder.setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle(title).setContentText(detail).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(openIntent).addAction(
             Notification.Action.Builder(null, getString(R.string.common_stop), stopIntent).build())
         XiaomiFocusHelper.applyToBuilder(builder = builder, title = title, content = detail, shortChipText = ":${status.port}", business = "bako_local_api"); return builder.build()
     }

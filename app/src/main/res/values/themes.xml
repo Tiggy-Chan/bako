@@ -1,4 +1,8 @@
 <resources>
+    <color name="bako_window">#ECEEF3</color>
+    <style name="Theme.Bako.Launch" parent="Theme.Bako">
+        <item name="android:windowBackground">@drawable/bako_window</item>
+    </style>
     <style name="Theme.Bako" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#7AA2FF</item>

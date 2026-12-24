@@ -38,11 +38,11 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Install pinned Android NDK
+      - name: Install pinned Android NDK and build tools
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" --install "ndk;28.2.13676358"
+          "$SDKMANAGER" --install "ndk;28.2.13676358" "build-tools;35.0.0"
 
       - name: Prepare llama.cpp (decision patch + Arm KleidiAI)
         run: bash scripts/prepare_llama.sh
@@ -119,19 +119,38 @@ jobs:
           if [[ "${{ steps.sign.outputs.signed }}" == "true" ]]; then
             apk="out/bako-${V}-arm64-v8a.apk"
             cp app/build/outputs/apk/community/release/app-community-release.apk "$apk"
-            APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
-            ZIPALIGN="$(ls "$ANDROID_HOME"/build-tools/*/zipalign | sort -V | tail -n 1)"
+            # Match the verified v0.2.9 tool: newer apksigner versions change
+            # signer labels and report only schemes used by the APK minSdk.
+            APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+            ZIPALIGN="$ANDROID_HOME/build-tools/35.0.0/zipalign"
             "$ZIPALIGN" -c -P 16 4 "$apk"
-            "$APKSIGNER" verify -v --print-certs "$apk"
-            VERIFY_OUT="$("$APKSIGNER" verify -v --min-sdk-version 21 "$apk")"
-            echo "$VERIFY_OUT"
-            grep -q "Verified using v1 scheme (JAR signing): true" <<<"$VERIFY_OUT"
-            grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" <<<"$VERIFY_OUT"
-            grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" <<<"$VERIFY_OUT"
+            CERT_OUT="$("$APKSIGNER" verify -v --print-certs --min-sdk-version 21 "$apk")"
+            echo "$CERT_OUT"
+            EXPECTED_CERT_SHA256="70dc0f4aa76df932dc9ae81378939fa2540ddc13ee41f7f71886216c6eb27f8a"
+            ACTUAL_CERT_SHA256="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<<"$CERT_OUT")"
+            if [[ "$ACTUAL_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
+              echo "::error::Release APK signer does not match the established Bako signing certificate."
+              exit 1
+            fi
+            grep -q "Verified using v1 scheme (JAR signing): true" <<<"$CERT_OUT"
+            grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" <<<"$CERT_OUT"
+            grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" <<<"$CERT_OUT"
           else
             apk="out/bako-${V}-${H}-debug.apk"
             cp app/build/outputs/apk/community/debug/app-community-debug.apk "$apk"
           fi
+          if [[ "${{ steps.sign.outputs.signed }}" == "true" ]]; then
+            play_artifact="app/build/outputs/bundle/playStoreRelease/app-playStore-release.aab"
+          else
+            play_artifact="app/build/outputs/apk/playStore/debug/app-playStore-debug.apk"
+          fi
+          for artifact in "$apk" "$play_artifact"; do
+            unzip -Z1 "$artifact" > "$RUNNER_TEMP/bako-artifact-entries.txt"
+            if grep -Eiq '(^|/)bako_chan_3d\.glb$' "$RUNNER_TEMP/bako-artifact-entries.txt"; then
+              echo "::error::Retired Bako 3D prototype was included in $artifact."
+              exit 1
+            fi
+          done
           (cd out && sha256sum "$(basename "$apk")" > SHA256SUMS.txt)
           cat out/SHA256SUMS.txt
           echo "apk=$apk" >> "$GITHUB_OUTPUT"

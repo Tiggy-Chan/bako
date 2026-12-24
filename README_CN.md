@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.9-3A6FE0?style=flat-square" alt="Releases" /></a>
+  <a href="https://github.com/Tiggy-Chan/bako/releases"><img src="https://img.shields.io/badge/release-v0.2.10-3A6FE0?style=flat-square" alt="Releases" /></a>
   <img src="https://img.shields.io/badge/核心范式-Agent--First%20全模态-2E64DC?style=flat-square" alt="Agent-First 全模态" />
   <a href="https://bako.run"><img src="https://img.shields.io/badge/官网-bako.run-111318?style=flat-square" alt="Bako 官网" /></a>
   <a href="https://logs.bako.run"><img src="https://img.shields.io/badge/公开日志与许愿墙-logs.bako.run-2E7D32?style=flat-square" alt="公开日志与许愿墙" /></a>
@@ -100,13 +100,14 @@ Consistent character proportions and colors (#F5F7FC, #E2EAF8, #366ADE) across a
 
 ---
 
-## v0.2.9 及近期核心进展
+## v0.2.10 及近期核心进展
 
-- **全模态高通 Hexagon HTP NPU 加速**：将 Hexagon HTP0 NPU 加速从对话（**Nanbeige4.3-3B** 融合版与 100% HTP 原生 **Qwen4-35B-A3B**）全面扩展至 **文档 OCR**（`PaddleOCR-VL 1.5`，实机 9.0s / 77.8 tok/s）、**视频生成**（`Wan2.2-5B` DiT 跑 HTP0，零显示 GPU 卡顿）、**生图**（`Qwen-Image 2.1 Turbo GGUF` + 磁盘流式）与 **Embedding / 决策 GGUF**，并彻底修复 Mali / 玄戒 O3 OpenCL 兼容。
-- **Agent-First 统一工作台、HTML/SVG 沙盒预览与目录同步**：默认直入 Agent 编排，支持离线 HTML/SVG 原生渲染、气泡内音视频直播、对话产物自动同步至「工作目录」并支持跨轮次超分/精修，以及统一本地与云端 API 模型选择器。
-- **实时热驻留流式语音 & 解除人为软件上限**：`audio.cpp` 升级热驻留缓存与 `AudioTrack` 实时 PCM 播报；确立「不设人为软件上限」准则（解除音乐 60 秒截断），将能力边界交由底层模型、引擎与硬件决定。
-- **完全公开透明的日志公示与许愿墙（[`logs.bako.run`](https://logs.bako.run)）**：可选脱敏报错日志在手机端剥离聊天记录、密钥、序列号与内网地址后原样实时公示，开发者逐条分级答复，用户可在 App「设置 → 我的反馈与许愿进度」凭本机独立回执精准同步仅属于自己的状态，并可在 App 内提交功能许愿。
-- **全新中英双语官网上线（[`bako.run`](https://bako.run)）**：完整呈现八大模态、真机演示、Bako 酱互动舞台与公开透明实时状态。
+- **冬日圣诞套装、主题同步快启开屏与对话界面精修**：新增三套官方冬日/圣诞套装（默认红圣诞 `bako-christmas-santa`，含 `elf` 与 `snow`），配套更新红圣诞大头照图标与关于页头像；去 Logo 化清理侧边栏与空白对话背景立绘；重构冷启动将 9 个 ViewModel 与原生库加载延后至首帧 `BakoLaunchSplash` 之后（实机冷启动提速超 2 倍），并同步 Android 12+ `UiModeManager.setApplicationNightMode` 消除深浅主题错配闪烁；右下角小 Bako 酱默认 `160%`、左上角模型卡贴合文字（`12.5sp`）、空对话居中展示 GitHub Star 与 4 个快捷词、微缩对话与 Markdown 字号（`14.5sp`）并修复表格底色铺满。
+- **社区版 GUI 自动化与 Coding Agent 工具集**：上线社区版可选无障碍 GUI 自动化（仅本机模型、逐次确认读屏/操作、敏感页面阻断与保持急停状态，`playStore` 物理隔离）；接入 L1 工作区 Coding Agent 工具集与 L3 远端编程桥接。
+- **流式 TTS 解耦优化、LFM3-Audio 离线 TTS 与默认语音选择**：解耦 `StreamingPcmPlayer` 并增加自适应预缓冲以改善 `Ming-3.0-tts` 朗读卡顿；新增 `LFM3-Audio 2B` 离线 TTS 支持、设置页默认语音模型选择与删模型自动回退，并在首次 PCM 写入前播放异常时回退到已生成 WAV，避免部分播放后重复朗读。
+- **统一下载队列、实时性能遥测与稳定性加固**：全部内置模型下载收归 `ModelDownloadManager` 队列弹窗；硬件探测移出主线程；上线实时性能遥测胶囊；合入无损 `PUP_T2` 内核、4× Hexagon 会话、Muse Glimmer 适配、ARMv8.0 `libomni_decision.so` 懒加载、`MINIMAX_H3_VIDEO_VAE` 默认 `fp16`、`TtsStreamCallback` R8 保活与 `ServiceCompat.startForeground` 前台服务规范修复。
+- **关于页官方 QQ 交流群**：支持一键打开入群链接、复制群号及查看官方二维码。
+- **官网（[`bako.run`](https://bako.run)）与透明公示台（[`logs.bako.run`](https://logs.bako.run)）冬日换装**：精简双语首页并前置问题追踪与许愿墙、拓展日志检索字段，全站同步冬日雪装 Bako 酱插画与冬装大头照 Logo。
 
 ### 核心平台架构（v0.2.6+）
 
@@ -321,10 +322,10 @@ bash scripts/test_decision_host.sh
 欢迎加入 Bako QQ 交流群，获取版本更新、手机端实测进展、模型适配信息并参与用户讨论。
 
 <p align="center">
-  <img src="docs/assets/community-qr.jpg" width="280" alt="Bako QQ 群二维码：Tiggy_Chan的小窝（群号 1128661823）" />
+  <img src="docs/assets/community-qr.jpg" width="280" alt="Bako QQ 群二维码：Bako酱的小盒子（群号 1128661823）" />
 </p>
 
 <p align="center">
-  <strong>QQ群：Tiggy_Chan的小窝 · 1128661823</strong><br />
+  <strong><a href="https://qm.qq.com/q/NdwB1f1muq">QQ群：Bako酱的小盒子 · 1128661823</a></strong><br />
   扫描上方二维码加入交流群。
 </p>

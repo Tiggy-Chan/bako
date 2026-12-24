@@ -22,7 +22,9 @@ constexpr size_t kMaxHexagonSessions = 4;
 constexpr uint64_t kHexagonSessionVmemSafeBytes = 3000ULL * kMiB;
 constexpr uint64_t kHexagonOverheadBytes = 200ULL * kMiB;       // KV + RS + MTP + fragmentation
 constexpr uint64_t kHexagonComputeUbatch128Bytes = 1080ULL * kMiB;
-constexpr uint64_t kHexagonComputeUbatch64Bytes = 180ULL * kMiB;
+// Empirically calibrated on Snapdragon 8 Gen 3 (HTP v75, offload_kqv=false, ubatch=64):
+// Qwen4/Pack-of-Pups=19.63 MiB, official Qwen4 HTP3=65.19 MiB, Muse Glimmer HTP3=50.95 MiB.
+constexpr uint64_t kHexagonComputeUbatch64Bytes = 80ULL * kMiB;
 // Exact ggml block-size KV cache footprint estimator (FP16=2 B, Q8_0=34/32 B, Q4_0=18/32 B per element).
 // CE-19: kMaxSafe leaves room for `+ 31ULL` so `(elems * 34ULL + 31ULL)` NEVER wraps to 0ULL.
 constexpr uint64_t EstimateKvCacheBytes(int32_t kvLayers, int32_t nHeadKv, int32_t headDimK, int32_t headDimV, int32_t ctxLen, int kvQuantMode) {
@@ -37,12 +39,17 @@ constexpr uint64_t EstimateKvCacheBytes(int32_t kvLayers, int32_t nHeadKv, int32
     if (kvQuantMode == 1) return (elems * 34ULL + 31ULL) / 32ULL;
     return elems * 2ULL;
 }
-// Formal Hexagon KV offload policy (INV-1b / CE-18):
-// Keeps KV on HTP NPU only when ctxLen <= 65536 AND per-session weights + compute + max(KV, overhead) <= 3000 MiB.
-// Prevents dense FP16 models (e.g. Qwen3-0.6B @ 40K = 4480 MiB KV on 1x HTP0) from overflowing HTP v75 IOVA.
+// Formal Hexagon KV offload policy (INV-1b / CE-18 / CE-20):
+// Keeps KV on HTP NPU only when ctxLen <= 65536, kvQuantMode != Q4_0 (mode 2 triggers HTP0
+// SET_ROWS aborts on quantized KV views; htp_kparams_solve_set_rows only supports F32/F16/Q8_0),
+// and per-session weights + compute + max(KV, overhead) stay within 3000 MiB.
+// Pre-v75 Hexagon SoCs (v66-v73: SM8250/8350/8450/8475/8550/8635/7675/7635) skip the
+// Snapdragon 8 Gen 3 (v75) fast-path so compute + KV headroom stays bounded and avoids fastrpc_mmap failures.
 constexpr bool ShouldOffloadKqvToHexagon(int32_t ctxLen, bool usingHexagon, uint64_t kvCacheBytes = 0ULL,
-        size_t sessions = 1, uint64_t weightsBytes = 0ULL, uint64_t computeBytes = 0ULL) {
+        size_t sessions = 1, uint64_t weightsBytes = 0ULL, uint64_t computeBytes = 0ULL,
+        int kvQuantMode = 0, bool isPreV75Hexagon = false) {
     if (!usingHexagon) return true;
+    if (kvQuantMode == 2) return false;
     if (ctxLen > 65536) return false;
     if (kvCacheBytes == 0ULL) return true;
     const uint64_t s = static_cast<uint64_t>(sessions > 0 ? sessions : 1);
@@ -51,7 +58,7 @@ constexpr bool ShouldOffloadKqvToHexagon(int32_t ctxLen, bool usingHexagon, uint
     // Empirically verified on Snapdragon 8 Gen 3 (HTP v75, 3192 MiB hardware window with dynamic mapping):
     // Compact single-session models (<= 2250 MiB HTP weights, e.g. Nanbeige4.3-3B-HEX-IQ4_NL at 2157 MiB)
     // run 4K F16 KV (704 MiB -> 935 tok/s prefill!) and 8K Q8_0 KV (748 MiB) 100% on HTP0 without OOM.
-    if (s == 1 && ctxLen <= 8192 && wPerSess <= 2250ULL * kMiB && kvPerSess <= 760ULL * kMiB) return true;
+    if (!isPreV75Hexagon && s == 1 && ctxLen <= 8192 && wPerSess <= 2250ULL * kMiB && kvPerSess <= 760ULL * kMiB) return true;
     const uint64_t kvOrOverhead = kvPerSess > kHexagonOverheadBytes ? kvPerSess : kHexagonOverheadBytes;
     if (wPerSess > kHexagonSessionVmemSafeBytes || computeBytes > kHexagonSessionVmemSafeBytes || kvOrOverhead > kHexagonSessionVmemSafeBytes) return false;
     const uint64_t used = wPerSess + computeBytes;
@@ -146,6 +153,7 @@ constexpr bool IsHexagonNativeTypeCode(int ggmlTypeCode) {
         case 40: // NVFP4
         case 41: // Q1_0
         case 42: // Q2_0
+        case 44: // PUP_T2 (Pack-of-Pups lossless ternary + 2-bit step)
             return true;
         default:
             return false;
@@ -159,6 +167,9 @@ struct HexagonPlanInput {
     int32_t expertCount = 0;
     bool hasOpenCl = false;
     bool allowOpenClOverflow = false;
+    // Non-repeating tail output tensors (e.g. output.weight, output_norm.weight, output_hc_*),
+    // which llama-model.cpp places on the LAST HTP session whenever nGpuLayers >= 1.
+    uint64_t outputWeightBytes = 0;
 };
 struct HexagonOffloadPlan {
     bool valid = false;
@@ -170,9 +181,45 @@ struct HexagonOffloadPlan {
     int32_t mtpUbatch = 32;
     bool noHost = true;
     bool spillDenseToOpenCl = false;
+    bool offloadOutputToCpu = false;
     float htpSplitWeight = 2.4f;
     float openClSplitWeight = 0.0f;
 };
+// Conservative upper bound on the heaviest HTP session when offloading all `blockCount` layers + output.
+constexpr uint64_t CeilDivU64(uint64_t num, uint64_t den) {
+    return (den == 0ULL) ? 0ULL : (num / den + ((num % den) != 0ULL ? 1ULL : 0ULL));
+}
+// Generates llama-model.cpp tensor_split weights that balance all `blockCount` repeating layers
+// evenly across `sessions` HTP devices while keeping the CPU-overridden output slot on the tail session.
+inline void FillEvenOutputCpuSplits(int32_t blockCount, size_t sessions, float* outSplits) {
+    if (!outSplits || sessions == 0 || blockCount <= 0) return;
+    const int32_t base = blockCount / static_cast<int32_t>(sessions);
+    const int32_t rem  = blockCount % static_cast<int32_t>(sessions);
+    for (size_t i = 0; i < sessions; ++i) {
+        const int32_t rep = base + (static_cast<int32_t>(i) < rem ? 1 : 0);
+        if (i + 1 == sessions) {
+            outSplits[i] = static_cast<float>(rep) + 1.0f;
+        } else {
+            outSplits[i] = rep > 0 ? (static_cast<float>(rep) - 0.001f) : 0.0f;
+        }
+    }
+}
+constexpr uint64_t EstimateWorstFullOffloadSessionBytes(uint64_t hexBytes, uint64_t outputWeightBytes, int32_t blockCount, size_t sessions) {
+    const uint64_t s = static_cast<uint64_t>(sessions > 0 ? sessions : 1);
+    const uint64_t outBytes = outputWeightBytes < hexBytes ? outputWeightBytes : hexBytes;
+    const uint64_t repBytes = hexBytes - outBytes;
+    if (s == 1ULL || outBytes == 0ULL) return CeilDivU64(hexBytes, s);
+    if (blockCount <= 0) return CeilDivU64(repBytes, s) + outBytes;
+    const uint64_t totalSlots = static_cast<uint64_t>(blockCount) + 1ULL;
+    const uint64_t maxSlots = CeilDivU64(totalSlots, s);
+    const uint64_t maxNonLastRepSlots = maxSlots;
+    const uint64_t lastRepSlots = maxSlots > 0ULL ? (maxSlots - 1ULL) : 0ULL;
+    const uint64_t bc = static_cast<uint64_t>(blockCount);
+    const uint64_t nonLastBytes = (repBytes / bc) * maxNonLastRepSlots + CeilDivU64((repBytes % bc) * maxNonLastRepSlots, bc);
+    const uint64_t lastRepBytes = (repBytes / bc) * lastRepSlots + CeilDivU64((repBytes % bc) * lastRepSlots, bc);
+    const uint64_t lastBytes = lastRepBytes + outBytes;
+    return nonLastBytes > lastBytes ? nonLastBytes : lastBytes;
+}
 // Formally enforces per-session IOVA invariant:
 //   weightsPerSession + computeScratch(nUbatch) + kHexagonOverheadBytes <= kHexagonSessionVmemSafeBytes
 inline HexagonOffloadPlan PlanHexagonOffload(const HexagonPlanInput& in) {
@@ -180,14 +227,23 @@ inline HexagonOffloadPlan PlanHexagonOffload(const HexagonPlanInput& in) {
     const size_t avail = std::min(in.availSessions, kMaxHexagonSessions);
     if (avail == 0) { plan.nGpuLayers = 0; return plan; }
     const uint64_t hexBytes = (in.hexagonSupportedBytes > 0) ? in.hexagonSupportedBytes : in.activeTrunkBytes;
+    const uint64_t outBytes = std::min(in.outputWeightBytes, hexBytes);
+    const uint64_t repBytes = hexBytes - outBytes;
     const bool isLargeModel = in.activeTrunkBytes > 3ULL * kGiB;
     const uint64_t maxW128PerSess = kHexagonSessionVmemSafeBytes - kHexagonComputeUbatch128Bytes - kHexagonOverheadBytes; // 1720 MiB
-    // Choose minimum sessions that keep ubatch=128 if possible, else scale to avail sessions & ubatch=64.
+    // Choose minimum sessions that keep ubatch=128 if possible (including tail output.weight load),
+    // else scale to avail sessions & ubatch=64.
     size_t sessions = 1;
     if (isLargeModel) {
-        if (hexBytes <= static_cast<uint64_t>(avail) * maxW128PerSess) {
-            sessions = static_cast<size_t>((hexBytes + maxW128PerSess - 1) / std::max<uint64_t>(maxW128PerSess, 1ULL)); sessions = std::clamp<size_t>(sessions, 1, avail);
-            plan.nBatch = 256; plan.nUbatch = 128;
+        size_t fit128 = 0;
+        for (size_t s = 1; s <= avail; ++s) {
+            if (EstimateWorstFullOffloadSessionBytes(hexBytes, outBytes, in.blockCount, s) <= maxW128PerSess) {
+                fit128 = s;
+                break;
+            }
+        }
+        if (fit128 > 0) {
+            sessions = fit128; plan.nBatch = 256; plan.nUbatch = 128;
         } else { sessions = avail; plan.nBatch = 128; plan.nUbatch = 64; }
         plan.mtpBatch = 64; plan.mtpUbatch = 32;
     } else {
@@ -204,16 +260,59 @@ inline HexagonOffloadPlan PlanHexagonOffload(const HexagonPlanInput& in) {
         : (plan.nUbatch >= 128 ? kHexagonComputeUbatch128Bytes : kHexagonComputeUbatch64Bytes);
     const uint64_t maxWeightPerSess = kHexagonSessionVmemSafeBytes - computeBytes - kHexagonOverheadBytes;
     const uint64_t totalSafeWeightBytes = static_cast<uint64_t>(sessions) * maxWeightPerSess;
+    const uint64_t worstFullBytes = EstimateWorstFullOffloadSessionBytes(hexBytes, outBytes, in.blockCount, sessions);
     plan.valid = true; plan.neededSessions = sessions; plan.noHost = true;
-    if (hexBytes > totalSafeWeightBytes) {
+    const bool exceedsSafe = (outBytes > 0ULL)
+        ? (worstFullBytes > maxWeightPerSess)
+        : (hexBytes > totalSafeWeightBytes);
+    if (exceedsSafe) {
         if (in.allowOpenClOverflow && in.hasOpenCl && in.expertCount == 0) {
             plan.spillDenseToOpenCl = true; plan.nGpuLayers = -1; plan.htpSplitWeight = static_cast<float>(maxWeightPerSess) / static_cast<float>(kGiB);
-            plan.openClSplitWeight = std::max(1.0f, static_cast<float>(hexBytes - totalSafeWeightBytes) / static_cast<float>(kGiB)); return plan;
+            const uint64_t overflowBytes = (hexBytes > totalSafeWeightBytes) ? (hexBytes - totalSafeWeightBytes) : kGiB;
+            plan.openClSplitWeight = std::max(1.0f, static_cast<float>(overflowBytes) / static_cast<float>(kGiB)); return plan;
+        }
+        // Prefer keeping output.weight on CPU so all repeating transformer layers remain on HTP
+        // rather than spilling blk.0 back to CPU (e.g. Pack-of-Pups on 4xHTP v75).
+        if (in.blockCount > 0 && outBytes > 0ULL && outBytes <= maxWeightPerSess &&
+            repBytes >= static_cast<uint64_t>(in.blockCount) * kMiB &&
+            EstimateWorstFullOffloadSessionBytes(repBytes, 0ULL, in.blockCount, sessions) <= maxWeightPerSess) {
+            plan.nGpuLayers = -1; plan.offloadOutputToCpu = true; return plan;
         }
         if (in.blockCount > 0) {
-            // 128-bit safe division via double ratio bounded to [0, 1].
-            const double ratio = static_cast<double>(totalSafeWeightBytes) / static_cast<double>(hexBytes);
-            const int32_t fitted = static_cast<int32_t>(std::floor(static_cast<double>(in.blockCount) * ratio));
+            if (outBytes > maxWeightPerSess) {
+                // output.weight alone exceeds one session's safe IOVA window; refuse unsafe HTP offload (INV-1).
+                plan.valid = false; plan.neededSessions = 0; plan.nGpuLayers = 0; return plan;
+            }
+            int32_t fitted = 0;
+            if (outBytes > 0ULL) {
+                if (repBytes == 0ULL) {
+                    // Unreachable when outBytes <= maxWeightPerSess, kept as defensive guard.
+                    plan.valid = false; plan.neededSessions = 0; plan.nGpuLayers = 0; return plan;
+                }
+                // llama-model.cpp assigns n_gpu_layers = k to the last (k - 1) repeating layers + output.weight on the tail session.
+                // Reserve outputWeightBytes on the tail session before computing how many repeating layers fit safely.
+                if (totalSafeWeightBytes <= outBytes) {
+                    plan.valid = false; plan.neededSessions = 0; plan.nGpuLayers = 0; return plan;
+                }
+                const uint64_t maxRepTotal = totalSafeWeightBytes - outBytes;
+                const double repRatio = std::clamp(static_cast<double>(maxRepTotal) / static_cast<double>(repBytes), 0.0, 1.0);
+                int32_t fittedRep = static_cast<int32_t>(std::floor(static_cast<double>(in.blockCount) * repRatio));
+                fittedRep = std::min<int32_t>(fittedRep, in.blockCount);
+                while (fittedRep >= 1) {
+                    const uint64_t repOffloaded = static_cast<uint64_t>(std::ceil(static_cast<double>(repBytes) * static_cast<double>(fittedRep) / static_cast<double>(in.blockCount)));
+                    const uint64_t worst = EstimateWorstFullOffloadSessionBytes(repOffloaded + outBytes, outBytes, fittedRep, sessions);
+                    if (worst <= maxWeightPerSess) break;
+                    --fittedRep;
+                }
+                if (fittedRep < 1) {
+                    plan.valid = false; plan.neededSessions = 0; plan.nGpuLayers = 0; return plan;
+                }
+                fitted = std::min<int32_t>(fittedRep + 1, in.blockCount);
+            } else {
+                // 128-bit safe division via double ratio clamped strictly to [0, 1].
+                const double ratio = std::clamp(static_cast<double>(totalSafeWeightBytes) / static_cast<double>(hexBytes), 0.0, 1.0);
+                fitted = static_cast<int32_t>(std::floor(static_cast<double>(in.blockCount) * ratio));
+            }
             if (fitted < 1) {
                 // Even 1 layer exceeds HTP safe IOVA ceiling; refuse unsafe HTP offload (INV-1).
                 plan.valid = false; plan.neededSessions = 0; plan.nGpuLayers = 0; return plan;
@@ -464,6 +563,201 @@ constexpr const char* InklingEffortString(ReasoningEffortLevel effort) {
     }
     return "0.0";
 }
+// Matches Muse Glimmer 1.5 official GGUF tokenizer.chat_template reasoning_effort_map:
+// {'low': 8, 'medium': 32, 'high': 256, 'xhigh': 512}
+constexpr const char* MuseGlimmerEffortString(ReasoningEffortLevel effort) {
+    switch (effort) {
+        case ReasoningEffortLevel::Off:    return "8";
+        case ReasoningEffortLevel::Low:    return "8";
+        case ReasoningEffortLevel::Medium: return "32";
+        case ReasoningEffortLevel::High:   return "256";
+        case ReasoningEffortLevel::XHigh:  return "512";
+    }
+    return "512";
+}
+inline bool IsMuseGlimmerTemplate(const std::string& t) {
+    return t.find("to=self<|message|>") != std::string::npos && t.find("<|eot|>") != std::string::npos;
+}
+inline std::string EscapeMuseGlimmerText(const std::string& value) {
+    std::string out;
+    out.reserve(value.size());
+    for (size_t i = 0; i < value.size(); ) {
+        if (value.compare(i, 2, "<|") == 0) { out += "< |"; i += 2; }
+        else if (value.compare(i, 7, "<image>") == 0) { out += "< image>"; i += 7; }
+        else if (value.compare(i, 7, "<video>") == 0) { out += "< video>"; i += 7; }
+        else { out.push_back(value[i++]); }
+    }
+    return out;
+}
+inline std::string ReplaceMuseReasoningEffortTerm(std::string s) {
+    const std::pair<const char*, const char*> pairs[] = {
+        {"Reasoning effort", "Reasoning strength"},
+        {"Reasoning Effort", "Reasoning Strength"},
+        {"reasoning effort", "reasoning strength"},
+        {"REASONING EFFORT", "REASONING STRENGTH"},
+    };
+    for (const auto& [from, to] : pairs) {
+        const size_t fromLen = std::strlen(from);
+        const size_t toLen = std::strlen(to);
+        for (size_t p = 0; (p = s.find(from, p)) != std::string::npos; p += toLen) {
+            s.replace(p, fromLen, to);
+        }
+    }
+    return s;
+}
+inline std::pair<std::string, bool> FormatMuseGlimmerPrompt(
+    const std::vector<std::pair<std::string, std::string>>& messages,
+    ReasoningEffortLevel effort) {
+    const bool enableThinking = (effort != ReasoningEffortLevel::Off);
+    size_t startIdx = 0;
+    std::string instructions;
+    if (!messages.empty() && (messages[0].first == "system" || messages[0].first == "developer")) {
+        instructions = ReplaceMuseReasoningEffortTerm(EscapeMuseGlimmerText(messages[0].second));
+        startIdx = 1;
+    }
+    std::string lowerInstr = instructions;
+    for (char& c : lowerInstr) { if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a'); }
+    std::ostringstream out;
+    out << "<|begin_of_text|><|start|>system<|message|>"
+        << "You are an open source large language model trained by Meta Superintelligence Labs\n\n"
+        << "Knowledge cutoff: 2026-02-28.";
+    if (!instructions.empty()) out << "\n\n" << instructions;
+    if (lowerInstr.find("reasoning strength:") == std::string::npos) {
+        out << "\n\nReasoning strength: " << MuseGlimmerEffortString(effort) << ".";
+    }
+    out << "\n\nUse the appropriate recipient for each message:\n\n"
+        << "- \"self\": private reasoning and tool planning.\n"
+        << "- \"commentary\": user-visible intermediate updates while the assistant will continue working, including messages sent to the user before or between tool calls.\n"
+        << "- \"user\": messages that end the assistant turn, such as a completed response or clarification question that waits for the user's reply; do not use for pre-tool updates or partial responses.\n\n"
+        << "# Valid recipients: \"self\", \"commentary\", \"user\".<|eot|>";
+    for (size_t i = startIdx; i < messages.size(); ++i) {
+        const auto& [role, content] = messages[i];
+        const std::string esc = EscapeMuseGlimmerText(content);
+        if (role == "system" || role == "developer") {
+            out << "<|start|>" << role << "<|message|>" << esc << "<|eot|>";
+        } else if (role == "user") {
+            out << "<|start|>user<|message|>" << esc << "<|eot|>";
+        } else if (role == "assistant") {
+            out << "<|start|>assistant to=user<|message|>" << StripLeadingThinkBlock(esc) << "<|eot|>";
+        } else if (role == "tool") {
+            out << "<|start|>tool tool<|message|><tool_output name=\"tool\">\n" << esc << "\n</tool_output><|eot|>";
+        } else {
+            out << "<|start|>" << role << "<|message|>" << esc << "<|eot|>";
+        }
+    }
+    if (enableThinking) out << "<|start|>assistant";
+    else out << "<|start|>assistant to=user<|message|>";
+    return {out.str(), false};
+}
+struct MuseGlimmerStreamParser {
+    enum class Channel { Header, Self, Commentary, User };
+    Channel channel = Channel::Header;
+    std::string headerBuf;
+    int emptyEoms = 0;
+    bool sawBody = false;
+
+    explicit MuseGlimmerStreamParser(ReasoningEffortLevel effort = ReasoningEffortLevel::High)
+        : channel(effort == ReasoningEffortLevel::Off ? Channel::User : Channel::Header) {}
+
+    static bool MatchRecipient(const std::string& hdr, const char* target) {
+        const size_t tLen = std::strlen(target);
+        size_t pos = 0;
+        while ((pos = hdr.find(target, pos)) != std::string::npos) {
+            const bool startOk = (pos == 0) || hdr[pos - 1] == ' ' || hdr[pos - 1] == '\n' ||
+                                 hdr[pos - 1] == '\r' || hdr[pos - 1] == '\t';
+            const size_t end = pos + tLen;
+            const bool endOk = (end == hdr.size()) || hdr[end] == ' ' || hdr[end] == '\n' ||
+                               hdr[end] == '\r' || hdr[end] == '\t';
+            if (startOk && endOk) return true;
+            pos += tLen;
+        }
+        return false;
+    }
+
+    std::string OnStop(bool& inStandardThink) {
+        if (channel == Channel::Self && inStandardThink) {
+            inStandardThink = false;
+            return "\n</think>\n\n";
+        }
+        return {};
+    }
+
+    void OnForceCloseThink() {
+        channel = Channel::User;
+        headerBuf.clear();
+        emptyEoms = 0;
+        sawBody = false;
+    }
+
+    template <typename TextFn>
+    std::string HandleToken(const std::string& special, TextFn&& getText, bool& inStandardThink,
+                            int& thinkTokens, bool& hitEog) {
+        std::string piece;
+        if (special == "<|start|>") {
+            if (channel == Channel::Self && inStandardThink) {
+                inStandardThink = false;
+                piece = "\n</think>\n\n";
+            }
+            channel = Channel::Header;
+            headerBuf.clear();
+            sawBody = false;
+        } else if (special == "<|eom|>") {
+            if (!sawBody && ++emptyEoms >= 8) {
+                if (channel == Channel::Self && inStandardThink) {
+                    inStandardThink = false;
+                    piece = "\n</think>\n\n";
+                }
+                hitEog = true;
+                return piece;
+            }
+            if (sawBody) emptyEoms = 0;
+            if (channel == Channel::Self && inStandardThink) {
+                inStandardThink = false;
+                piece = "\n</think>\n\n";
+            } else if (channel == Channel::Commentary && sawBody) {
+                piece = "\n\n";
+            }
+            channel = Channel::Header;
+            headerBuf.clear();
+            sawBody = false;
+        } else if (special == "<|message|>") {
+            if (channel == Channel::Header) {
+                if (MatchRecipient(headerBuf, "to=self")) {
+                    channel = Channel::Self;
+                    inStandardThink = true;
+                    piece = "<think>\n";
+                } else if (MatchRecipient(headerBuf, "to=commentary")) {
+                    channel = Channel::Commentary;
+                    inStandardThink = false;
+                } else {
+                    channel = Channel::User;
+                    inStandardThink = false;
+                }
+                headerBuf.clear();
+                sawBody = false;
+            } else {
+                const std::string txt = getText();
+                if (!txt.empty()) { sawBody = true; emptyEoms = 0; }
+                if (channel == Channel::Self) ++thinkTokens;
+                piece = txt;
+            }
+        } else if (channel == Channel::Header) {
+            headerBuf += getText();
+            if (headerBuf.size() > 64) {
+                // Fallback if a degenerate generation skips <|message|>.
+                channel = Channel::User;
+                piece.swap(headerBuf);
+                sawBody = true;
+            }
+        } else {
+            const std::string txt = getText();
+            if (!txt.empty()) { sawBody = true; emptyEoms = 0; }
+            if (channel == Channel::Self) ++thinkTokens;
+            piece = txt;
+        }
+        return piece;
+    }
+};
 inline std::pair<std::string, bool> FormatQwen4Prompt(
     const std::vector<std::pair<std::string, std::string>>& messages,
     ReasoningEffortLevel effort) {

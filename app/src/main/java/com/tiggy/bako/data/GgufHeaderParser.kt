@@ -224,15 +224,15 @@ object GgufHeaderParser {
         }
         if (listOf("ace-step", "acestep", "yue", "heartmula", "stable-audio", "stable_audio").any { it in lower }) { return mk(HubModelType.MusicAudio, conf = LocalImportConfidence.Medium) }
         if (ext == "gguf") {
+            if (listOf("lfm3-audio", "lfm3_audio", "ming-3.0-audio", "ming3_audio", "ming3-audio").any { it in lower }) {
+                val sf = if ("lfm3" in lower) AsrFamily.Lfm3Audio else AsrFamily.Ming3Audio; return mk(HubModelType.SpeechS2S, hint = sf.wire, meta = mapOf("family" to sf.wire))
+            }
             SpeechFamily.detectFromName(lower)?.let { sf ->
                 val meta = buildMap {
                     put("family", sf.wire)
                     if (sf == SpeechFamily.Qwen3Tts) put("qwenVariant", when { "customvoice" in lower || "custom_voice" in lower -> "customvoice"; "voicedesign" in lower || "voice_design" in lower -> "voicedesign"; else -> "base" })
                 }
                 return mk(HubModelType.SpeechTts, hint = sf.wire, meta = meta)
-            }
-            if (listOf("lfm3-audio", "lfm3_audio", "ming-3.0-audio", "ming3_audio", "ming3-audio").any { it in lower }) {
-                val sf = if ("lfm3" in lower) AsrFamily.Lfm3Audio else AsrFamily.Ming3Audio; return mk(HubModelType.SpeechS2S, hint = sf.wire, meta = mapOf("family" to sf.wire))
             }
             AsrFamily.detectFromName(lower)?.let { af -> return mk(HubModelType.SpeechAsr, hint = af.wire, meta = mapOf("family" to af.wire)) }
             if (listOf("paddleocr", "deepseek-ocr", "deepseek_ocr", "dotsocr", "dots.ocr").any { it in lower }) {

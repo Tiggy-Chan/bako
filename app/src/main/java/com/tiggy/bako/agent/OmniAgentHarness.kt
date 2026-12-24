@@ -1,9 +1,12 @@
 package com.tiggy.bako.agent
 
+import com.tiggy.bako.BuildConfig
 import com.tiggy.bako.api.*
 import com.tiggy.bako.data.*
 import com.tiggy.bako.engine.LocalApiBackend
 import com.tiggy.bako.engine.ReasoningEffort
+import com.tiggy.bako.gui.GuiAction
+import com.tiggy.bako.peer.RemoteBakoClient
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -89,7 +92,7 @@ data class AgentApprovalRequest(val id: String, val toolName: String, val argume
 
 data class AgentToolOutcome(val observationText: String, val artifact: AgentArtifact? = null, val isError: Boolean = false, val diff: String = "")
 
-enum class AgentToolCategory { Multimodal, Knowledge, Decision, Workspace, AppControl }
+enum class AgentToolCategory { Multimodal, Knowledge, Decision, Workspace, AppControl, GuiAutomation }
 
 /**
  * Unified Registry & local executor exposing all 8 Bako on-device modalities + RAG + Decision
@@ -141,7 +144,57 @@ object OmniAgentTools {
         "pattern" to prop("string", "Search string or regular expression"), "path" to prop("string", "Optional relative file or subdirectory to search"),
         "is_regex" to prop("boolean", "Treat pattern as regular expression (default false)"), "case_sensitive" to prop("boolean", "Case-sensitive search (default true)"),
         required = listOf("pattern"))), ParsedToolSpec(name = "delete_file", description = "Delete a file or directory inside the active sandboxed workspace (destructive).",
-        inputSchemaJson = schema("path" to prop("string", "Relative file or directory path inside workspace"), required = listOf("path"))))
+        inputSchemaJson = schema("path" to prop("string", "Relative file or directory path inside workspace"), required = listOf("path"))),
+        ParsedToolSpec(name = "workspace_plan", description = "Read, update, or clear the structured multi-step coding plan (.bako_plan.json) inside the active workspace.",
+            inputSchemaJson = schema(
+                "action" to prop("string", "read, set, or clear"),
+                "steps" to JSONObject().put("type", "array").put("description", "Ordered list of {title, status(pending|in_progress|done|blocked)} steps when action=set"),
+                required = listOf("action")
+            )),
+        ParsedToolSpec(name = "workspace_symbols", description = "Extract top-level classes, functions, methods, or Markdown headings from a workspace file without reading the entire file.",
+            inputSchemaJson = schema("path" to prop("string", "Relative file path inside workspace"), required = listOf("path"))),
+        ParsedToolSpec(name = "workspace_check", description = "Run deterministic static syntax and structural checks (JSON parsing, balanced braces/parens, XML/HTML/SVG tag balance) on a workspace file.",
+            inputSchemaJson = schema("path" to prop("string", "Relative file path inside workspace"), required = listOf("path"))),
+        ParsedToolSpec(name = "remote_coding_exec", description = "Delegate a heavy build/test/coding command to the user's configured workstation coding agent (dsh / codex app-server / pi RPC / MCP) over HTTPS, LAN, or Tailscale (requires user approval).",
+            inputSchemaJson = schema(
+                "prompt" to prop("string", "Clear coding or verification instruction for the remote workstation agent"),
+                "cwd" to prop("string", "Optional working directory override on the workstation"),
+                required = listOf("prompt")
+            )))
+    val GuiToolSpecs: List<ParsedToolSpec> = listOf(
+        ParsedToolSpec(
+            name = "gui_inspect_screen",
+            description = "Read a non-sensitive active Android screen after user approval (on-device only). Sensitive or unverified screens are blocked in full. Requires opt-in Accessibility Service and explicit resume.",
+            inputSchemaJson = schema("max_nodes" to prop("integer", "Maximum UI nodes to return (10..120, default 70)"))
+        ),
+        ParsedToolSpec(
+            name = "gui_tap",
+            description = "Tap a UI element by node_id from gui_inspect_screen or by screen coordinates (x, y). Always requires user confirmation.",
+            inputSchemaJson = schema(
+                "node_id" to prop("integer", "Optional node ID from the latest gui_inspect_screen snapshot"),
+                "x" to prop("integer", "Screen X coordinate in pixels when node_id is omitted"),
+                "y" to prop("integer", "Screen Y coordinate in pixels when node_id is omitted")
+            )
+        ),
+        ParsedToolSpec(
+            name = "gui_input_text",
+            description = "Type non-sensitive text into an editable field (by node_id or current focus). Password fields are strictly blocked. Requires user confirmation.",
+            inputSchemaJson = schema(
+                "text" to prop("string", "Text to enter"),
+                "node_id" to prop("integer", "Optional editable node ID from gui_inspect_screen"),
+                required = listOf("text")
+            )
+        ),
+        ParsedToolSpec(
+            name = "gui_navigate",
+            description = "Perform a global Android navigation action (back, home, recents), scroll gesture (scroll_up, scroll_down, scroll_left, scroll_right), or launch an installed app (launch_app). Requires user confirmation.",
+            inputSchemaJson = schema(
+                "action" to prop("string", "back, home, recents, scroll_up, scroll_down, scroll_left, scroll_right, or launch_app"),
+                "app" to prop("string", "App name or package name when action=launch_app"),
+                required = listOf("action")
+            )
+        )
+    )
     val AppControlToolSpecs: List<ParsedToolSpec> = listOf(
         ParsedToolSpec(
             name = "inspect_app_settings",
@@ -185,22 +238,34 @@ object OmniAgentTools {
         )
     )
     val AllToolSpecs: List<ParsedToolSpec> = MultimodalToolSpecs + WorkspaceToolSpecs
-    fun allToolSpecs(includeWorkspace: Boolean = true, includeAppControl: Boolean = false): List<ParsedToolSpec> = buildList {
+    fun allToolSpecs(
+        includeWorkspace: Boolean = true,
+        includeAppControl: Boolean = false,
+        includeGui: Boolean = BuildConfig.ENABLE_GUI_AUTOMATION
+    ): List<ParsedToolSpec> = buildList {
         addAll(MultimodalToolSpecs)
         if (includeWorkspace) addAll(WorkspaceToolSpecs)
         if (includeAppControl) addAll(AppControlToolSpecs)
+        if (includeGui && BuildConfig.ENABLE_GUI_AUTOMATION) addAll(GuiToolSpecs)
     }
-    val AllowedToolNames: Set<String> = (AllToolSpecs + AppControlToolSpecs).map { it.name }.toSet()
-    val ApprovalRequiredTools: Set<String> = setOf("delete_file", "generate_video", "compose_music", "download_model")
+    val AllowedToolNames: Set<String> = (AllToolSpecs + AppControlToolSpecs + if (BuildConfig.ENABLE_GUI_AUTOMATION) GuiToolSpecs else emptyList()).map { it.name }.toSet()
+    val ApprovalRequiredTools: Set<String> = setOf(
+        "delete_file", "generate_video", "compose_music", "download_model",
+        "remote_coding_exec", "gui_inspect_screen", "gui_tap", "gui_input_text", "gui_navigate"
+    )
     fun requiresApproval(toolName: String): Boolean = toolName in ApprovalRequiredTools
+    fun isGuiTool(toolName: String): Boolean = GuiToolSpecs.any { it.name == toolName }
     fun categoryOf(toolName: String): AgentToolCategory = when (toolName) {
         "search_knowledge_base" -> AgentToolCategory.Knowledge; "run_decision_analysis" -> AgentToolCategory.Decision
-        "list_files", "read_file", "write_file", "edit_file", "grep_search", "delete_file" -> AgentToolCategory.Workspace
+        "list_files", "read_file", "write_file", "edit_file", "grep_search", "delete_file",
+        "workspace_plan", "workspace_symbols", "workspace_check", "remote_coding_exec" -> AgentToolCategory.Workspace
         "inspect_app_settings", "update_app_settings", "list_downloadable_models", "download_model", "prepare_diagnostics_report" -> AgentToolCategory.AppControl
+        "gui_inspect_screen", "gui_tap", "gui_input_text", "gui_navigate" -> AgentToolCategory.GuiAutomation
         else -> AgentToolCategory.Multimodal
     }
     suspend fun execute(backend: LocalApiBackend, call: ParsedToolCall, contextImagePath: String?, onProgress: (String) -> Unit = {}, workspaceDir: File? = null,
-        restrictPathsToWorkspace: Boolean = false, appController: AgentAppController? = null): AgentToolOutcome {
+        restrictPathsToWorkspace: Boolean = false, appController: AgentAppController? = null, guiAuthorized: Boolean = false): AgentToolOutcome {
+        if (isGuiTool(call.name) && !guiAuthorized) return AgentToolOutcome("GUI automation requires an approved on-device session.", isError = true)
         val args = call.arguments
         return runCatching {
             when (call.name) {
@@ -316,6 +381,66 @@ object OmniAgentTools {
                     val root = requireWorkspaceDir(workspaceDir); val res = WorkspaceFileOps.deleteFile(workspaceRoot = root, relativePath = args.optString("path"))
                     AgentToolOutcome(res.text, res.artifact, res.isError, res.diff)
                 }
+                "workspace_plan" -> {
+                    val root = requireWorkspaceDir(workspaceDir)
+                    val out = CodingAgentToolkit.updateOrReadPlan(root, args.optString("action", "read"), args.optJSONArray("steps"))
+                    AgentToolOutcome(out)
+                }
+                "workspace_symbols" -> {
+                    val root = requireWorkspaceDir(workspaceDir)
+                    AgentToolOutcome(CodingAgentToolkit.extractSymbols(root, args.optString("path")))
+                }
+                "workspace_check" -> {
+                    val root = requireWorkspaceDir(workspaceDir)
+                    val report = CodingAgentToolkit.checkWorkspaceFile(root, args.optString("path"))
+                    AgentToolOutcome(report, isError = report.startsWith("[FAIL]") || report.startsWith("路径非法") || report.startsWith("文件不存在"))
+                }
+                "remote_coding_exec" -> {
+                    val ctrl = appController ?: return AgentToolOutcome("Remote coding bridge is not enabled for this session.", isError = true)
+                    val prompt = args.optString("prompt").trim(); require(prompt.isNotEmpty()) { "Missing prompt" }
+                    ctrl.invokeRemoteCodingTask(prompt = prompt, cwd = args.optString("cwd"))
+                }
+                "gui_inspect_screen" -> {
+                    if (!BuildConfig.ENABLE_GUI_AUTOMATION) return AgentToolOutcome("Phone GUI automation is disabled in this distribution flavor.", isError = true)
+                    val ctrl = appController ?: return AgentToolOutcome("GUI tools are not enabled for this session.", isError = true)
+                    ctrl.guiInspectScreen(args.optInt("max_nodes", 70))
+                }
+                "gui_tap" -> {
+                    if (!BuildConfig.ENABLE_GUI_AUTOMATION) return AgentToolOutcome("Phone GUI automation is disabled in this distribution flavor.", isError = true)
+                    val ctrl = appController ?: return AgentToolOutcome("GUI tools are not enabled for this session.", isError = true)
+                    val nodeId = args.optInt("node_id", -1)
+                    val action = if (nodeId > 0) GuiAction.ClickNode(nodeId) else {
+                        val x = args.optInt("x", -1); val y = args.optInt("y", -1)
+                        require(x >= 0 && y >= 0) { "Provide either node_id (>0) or screen coordinates (x, y)" }
+                        GuiAction.TapPoint(x, y)
+                    }
+                    ctrl.guiPerformAction(action)
+                }
+                "gui_input_text" -> {
+                    if (!BuildConfig.ENABLE_GUI_AUTOMATION) return AgentToolOutcome("Phone GUI automation is disabled in this distribution flavor.", isError = true)
+                    val ctrl = appController ?: return AgentToolOutcome("GUI tools are not enabled for this session.", isError = true)
+                    val text = args.optString("text"); require(text.isNotEmpty()) { "Missing text" }
+                    val nodeId = args.optInt("node_id", -1).takeIf { it > 0 }
+                    ctrl.guiPerformAction(GuiAction.InputText(nodeId, text))
+                }
+                "gui_navigate" -> {
+                    if (!BuildConfig.ENABLE_GUI_AUTOMATION) return AgentToolOutcome("Phone GUI automation is disabled in this distribution flavor.", isError = true)
+                    val ctrl = appController ?: return AgentToolOutcome("GUI tools are not enabled for this session.", isError = true)
+                    val rawAct = args.optString("action").trim().lowercase(Locale.ROOT)
+                    val action: GuiAction = when (rawAct) {
+                        "back", "home", "recents" -> GuiAction.GlobalNav(rawAct)
+                        "scroll_up" -> GuiAction.Scroll("up")
+                        "scroll_down" -> GuiAction.Scroll("down")
+                        "scroll_left" -> GuiAction.Scroll("left")
+                        "scroll_right" -> GuiAction.Scroll("right")
+                        "launch_app" -> {
+                            val app = args.optString("app").trim(); require(app.isNotEmpty()) { "Missing app name or package" }
+                            GuiAction.LaunchApp(app)
+                        }
+                        else -> throw IllegalArgumentException("Unsupported gui_navigate action: $rawAct")
+                    }
+                    ctrl.guiPerformAction(action)
+                }
                 "inspect_app_settings" -> {
                     val ctrl = appController ?: return AgentToolOutcome("App control tools are not enabled for this session.", isError = true)
                     AgentToolOutcome(ctrl.inspectSettings())
@@ -383,7 +508,7 @@ sealed interface AgentBrain {
 }
 
 data class AgentRunResult(val finalText: String, val traces: List<AgentToolTrace>, val artifacts: List<AgentArtifact>, val totalInputTokens: Int, val totalOutputTokens: Int, val reasoning: String = "",
-    val timeline: List<AgentTimelineEntry> = emptyList())
+    val timeline: List<AgentTimelineEntry> = emptyList(), val usage: LlmUsage? = null)
 
 /**
  * Multi-step Code + Multimodal Agent Harness orchestrating all 8 local Bako modalities,
@@ -396,7 +521,8 @@ class OmniAgentHarness(
         reasoningEffort: ReasoningEffort, onTextDelta: (String) -> Unit, onReasoningDelta: (String) -> Unit) -> AgentBrainTurnResult = { profile, apiKey, sys, hist, tools, maxTok, temp, effort, onTxt, onReason ->
         ExternalLlmClient.completeTurn(profile = profile, apiKey = apiKey, systemPrompt = sys, history = hist, tools = tools, maxTokens = maxTok, temperature = temp,
             reasoningEffort = effort, onTextDelta = onTxt, onReasoningDelta = onReason, stream = true)
-    }
+    },
+    private val mcpToolInvoker: suspend (ExternalMcpBoundTool, JSONObject) -> AgentToolOutcome = ExternalMcpClient::callTool
 ) {
     /** Secondary constructor preserving compatibility with existing 7-argument test fakes. */
     constructor(backend: LocalApiBackend, externalTurnInvoker: suspend (profile: ExternalLlmProfile, apiKey: String, systemPrompt: String, history: List<AgentBrainTurnMessage>, tools: List<ParsedToolSpec>,
@@ -405,15 +531,35 @@ class OmniAgentHarness(
     suspend fun run(brain: AgentBrain, systemPrompt: String, conversationTurns: List<Pair<String, String>>, attachedImagePath: String? = null, recentImageArtifactPath: String? = null, maxSteps: Int = MAX_STEPS, workspaceDir: File? = null,
         skills: List<AgentSkillSummary> = emptyList(), externalMcpTools: List<ExternalMcpBoundTool> = emptyList(), appController: AgentAppController? = null, sessionKey: String = "",
         onTracesUpdated: (List<AgentToolTrace>) -> Unit = {}, onArtifactsUpdated: (List<AgentArtifact>) -> Unit = {}, onStreamText: (String) -> Unit = {}, onStreamReasoning: (String) -> Unit = {},
-        onTimelineUpdated: (List<AgentTimelineEntry>) -> Unit = {}, onStatusMessage: (String?) -> Unit = {}, onApprovalRequired: (suspend (AgentApprovalRequest) -> Boolean)? = null
+        onTimelineUpdated: (List<AgentTimelineEntry>) -> Unit = {}, onStatusMessage: (String?) -> Unit = {}, onApprovalRequired: (suspend (AgentApprovalRequest) -> Boolean)? = null,
+        allowGuiTools: Boolean = false, guiLocalOnly: Boolean = false
         ): AgentRunResult {
-        val skillMap = skills.associateBy { it.name }; val mcpMap = externalMcpTools.associateBy { it.qualifiedName }
-        val skillToolSpec = if (skills.isNotEmpty()) {
+        // This flag is supplied only after the conversation has been locked to local compute.
+        val guiToolsEnabled = allowGuiTools && BuildConfig.ENABLE_GUI_AUTOMATION && appController != null &&
+            brain is AgentBrain.LocalModel && backend !is RemoteBakoClient && onApprovalRequired != null
+        val isolated = guiLocalOnly || guiToolsEnabled
+        require(!isolated || brain is AgentBrain.LocalModel && backend !is RemoteBakoClient) {
+            "本会话仅限本机模型，请新建对话后再使用外部或配对设备。"
+        }
+        val visibleSkills = if (isolated) emptyList() else skills
+        val visibleMcp = if (isolated) emptyList() else externalMcpTools
+        val skillMap = visibleSkills.associateBy { it.name }; val mcpMap = visibleMcp.associateBy { it.qualifiedName }
+        val skillToolSpec = if (visibleSkills.isNotEmpty()) {
             listOf(ParsedToolSpec(name = "read_skill", description = "Load the full instructions of a discovered SKILL.md workflow by name.", inputSchemaJson = JSONObject()
                 .put("type", "object") .put("properties", JSONObject().put("name", JSONObject().put("type", "string").put("description", "Exact skill name"))) .put("required", JSONArray().put("name"))))
         } else emptyList()
-        val allTools = OmniAgentTools.allToolSpecs(includeWorkspace = workspaceDir != null, includeAppControl = appController != null) + skillToolSpec + externalMcpTools.map { it.spec }
+        // Do not let a GUI-capable or previously GUI-tainted run write into shared workspaces
+        // or send GUI observations through a remote coding, external MCP, or app-control route.
+        val allTools = OmniAgentTools.allToolSpecs(
+            includeWorkspace = workspaceDir != null && !isolated,
+            includeAppControl = appController != null && !isolated,
+            includeGui = guiToolsEnabled
+        ) + skillToolSpec + visibleMcp.map { it.spec }
         val allowedNames = allTools.map { it.name }.toSet()
+        // Local parser can acknowledge attempted blocked routes, but only allowedNames grants
+        // execution. Disabled names are never advertised, and their arguments are not echoed.
+        val parseNames = if (isolated) allowedNames + OmniAgentTools.AllowedToolNames +
+            externalMcpTools.map { it.qualifiedName } + "read_skill" else allowedNames
         val lastUserText = conversationTurns.lastOrNull { it.first == "user" }?.second.orEmpty()
         val harnessSystem = buildString {
             when (brain) {
@@ -431,20 +577,24 @@ class OmniAgentHarness(
                 append("\nDrawing trigger rule: Whenever the user provides a visual scene/character description, drawing prompt, or asks to draw/paint/generate an image, immediately call generate_image with a clean visual prompt instead of long reasoning or text-only replies.")
             }
             append("\nOutput discipline: Be direct and concise. Never output raw <tool_call>/<function>/<parameter> tags outside actual tool calls. Never repeat internal file paths (/data/...) or add filler tips/outros. When a tool has already produced an image/audio/video card, keep your final reply under 20 characters (or simply confirm completion).")
-            if (appController != null) {
+            if (appController != null && !isolated) {
                 append("\nApp self-control tools are enabled: you can inspect/update Bako settings (inspect_app_settings, update_app_settings), inspect/queue verified model downloads (list_downloadable_models, download_model), and prepare privacy-safe redacted diagnostics (prepare_diagnostics_report) when troubleshooting errors.")
             }
-            if (workspaceDir != null) {
-                append("\nActive sandboxed code workspace: '${workspaceDir.name}'. Use list_files, read_file, write_file, edit_file, grep_search, and delete_file to build or edit code, HTML/SVG/JS previews, and notes strictly inside this workspace.")
+            if (workspaceDir != null && !isolated) {
+                append("\nActive sandboxed code workspace: '${workspaceDir.name}'. Use list_files, read_file, write_file, edit_file, grep_search, delete_file, workspace_plan, workspace_symbols, and workspace_check to plan, edit, and verify code/HTML/SVG/JS strictly inside this workspace; use remote_coding_exec when the user asks to run tasks on their paired workstation coding agent.")
             }
-            if (skills.isNotEmpty()) { append(AgentSkillLoader.buildPromptIndex(skills)) }
-            if (externalMcpTools.isNotEmpty()) { append("\nExternal MCP tools connected: ").append(externalMcpTools.joinToString(", ") { it.qualifiedName }).append('.') }
+            if (guiToolsEnabled) {
+                append("\nOptional Android GUI tools are available only on device after explicit service resume and user approval for each read or action. Inspect again before each action; sensitive and unverifiable screens are blocked entirely, even if requested. Respect emergency stop.")
+            }
+            if (visibleSkills.isNotEmpty()) { append(AgentSkillLoader.buildPromptIndex(visibleSkills)) }
+            if (visibleMcp.isNotEmpty()) { append("\nExternal MCP tools connected: ").append(visibleMcp.joinToString(", ") { it.qualifiedName }).append('.') }
             val effectiveContextImg = attachedImagePath?.takeIf { it.isNotBlank() } ?: recentImageArtifactPath?.takeIf { it.isNotBlank() }
             if (!effectiveContextImg.isNullOrBlank()) { append("\nNote: An active local image is available in this conversation context (${File(effectiveContextImg).name} at $effectiveContextImg); image tools (upscale_image, remove_background, scan_document_ocr, generate_video) can operate on it directly without needing a file path.") }
         }
         val filteredTurns = conversationTurns.filter { it.first == "user" || it.first == "assistant" }; val lastUserIdx = filteredTurns.indexOfLast { it.first == "user" }
         val history = filteredTurns.mapIndexed { idx, pair -> AgentBrainTurnMessage(role = pair.first, text = pair.second, imagePath = if (idx == lastUserIdx) attachedImagePath else null) }.toMutableList()
         val traces = mutableListOf<AgentToolTrace>(); val artifacts = mutableListOf<AgentArtifact>(); val timeline = mutableListOf<AgentTimelineEntry>()
+        var localUsage: LlmUsage? = null
         var latestImagePath = attachedImagePath?.takeIf { it.isNotBlank() } ?: recentImageArtifactPath?.takeIf { it.isNotBlank() }; var totalIn = 0; var totalOut = 0
         var finalText = ""; val allReasoning = StringBuilder(); var evictedLocalLlmLastStep = false
         for (step in 0 until maxSteps.coerceIn(1, MAX_STEPS)) {
@@ -532,7 +682,10 @@ class OmniAgentHarness(
                             true
                         }
                     )
-                    val (prose, calls) = LocalApiProtocol.extractToolCalls(out.text, allowedNames)
+                    val stepUsage = out.localUsage ?: LlmUsage(out.promptTokens, out.completionTokens,
+                        prefillUs = out.prefillMs * 1000L, decodeUs = out.decodeMs * 1000L, estimated = true)
+                    localUsage = localUsage?.plus(stepUsage) ?: stepUsage
+                    val (prose, calls) = LocalApiProtocol.extractToolCalls(out.text, parseNames)
                     AgentBrainTurnResult(text = prose, toolCalls = calls, inputTokens = out.promptTokens, outputTokens = out.completionTokens, reasoning = out.reasoning)
                 }
             }
@@ -562,7 +715,7 @@ class OmniAgentHarness(
             val stepMediaArtifacts = mutableListOf<AgentArtifact>()
             var stepHadToolError = false
             for (tc in turnRes.toolCalls) {
-                val argSummary = summarizeToolArgs(tc.name, tc.arguments); val traceIdx = traces.size
+                val argSummary = if (isolated && tc.name !in allowedNames) "" else summarizeToolArgs(tc.name, tc.arguments); val traceIdx = traces.size
                 val timelineEntryId = "step_${step}_tool_${traceIdx}_${tc.name}"
                 fun syncToolTrace(updated: AgentToolTrace, tlIdx: Int) {
                     traces[traceIdx] = updated
@@ -579,10 +732,29 @@ class OmniAgentHarness(
                 val tlIdx = timeline.size
                 timeline += AgentTimelineEntry(id = timelineEntryId, kind = AgentTimelineKind.ToolCall, trace = initialTrace)
                 onTracesUpdated(traces.toList()); onTimelineUpdated(timeline.toList())
+                if (isolated && tc.name !in allowedNames) {
+                    stepHadToolError = true
+                    syncToolTrace(traces[traceIdx].copy(status = "denied", resultSummary = "本机隐私会话已禁用该工具"), tlIdx)
+                    history += AgentBrainTurnMessage(role = "tool", text = "Tool denied in this local-only privacy session.",
+                        toolCallId = tc.id, toolName = tc.name, isError = true)
+                    continue
+                }
+                if (OmniAgentTools.isGuiTool(tc.name) && !guiToolsEnabled) {
+                    stepHadToolError = true
+                    syncToolTrace(traces[traceIdx].copy(status = "denied", resultSummary = "GUI 操控仅限经用户批准的本机模型会话"), tlIdx)
+                    history += AgentBrainTurnMessage(role = "tool", text = "GUI automation is unavailable: it requires a user-approved, on-device model session.",
+                        toolCallId = tc.id, toolName = tc.name, isError = true)
+                    continue
+                }
                 if (OmniAgentTools.requiresApproval(tc.name) && onApprovalRequired != null) {
                     val riskSummary = when (tc.name) {
                         "delete_file" -> "将删除工作区文件：${tc.arguments.optString("path")}"
                         "download_model" -> "将在后台下载并校验模型：${tc.arguments.optString("model_id")}"
+                        "remote_coding_exec" -> "将向远程编码工作站发送指令：${tc.arguments.optString("prompt").take(80)}"
+                        "gui_inspect_screen" -> "将读取当前非敏感界面的结构化内容，并仅交给本机模型；敏感或无法验证的界面不会被读取或操控"
+                        "gui_tap" -> "将执行手机屏幕点击操作（${if (tc.arguments.optInt("node_id", -1) > 0) "节点 #${tc.arguments.optInt("node_id")}" else "坐标 ${tc.arguments.optInt("x")},${tc.arguments.optInt("y")}"}）"
+                        "gui_input_text" -> "将向当前界面输入框写入文本（${tc.arguments.optString("text").take(40)}）"
+                        "gui_navigate" -> "将执行系统导航/滑动/启动应用：${tc.arguments.optString("action")} ${tc.arguments.optString("app")}".trim()
                         "generate_video" -> "本地 Wan2.2 视频生成耗时数分钟且占用较高内存"; "compose_music" -> "本地 YuE2 音乐生成耗时数分钟且占用较高内存"; else -> "高敏感/高耗时本地操作需要确认"
                     }
                     val approved = onApprovalRequired(AgentApprovalRequest(id = tc.id, toolName = tc.name, argumentsSummary = argSummary, riskSummary = riskSummary))
@@ -607,14 +779,15 @@ class OmniAgentHarness(
                             AgentToolOutcome("# SKILL: ${found.name}\n\n${found.body}")
                         } else { AgentToolOutcome("Skill '$skName' not found. Available: ${skillMap.keys.joinToString()}", isError = true) }
                     }
-                    mcpMap.containsKey(tc.name) -> ExternalMcpClient.callTool(mcpMap.getValue(tc.name), tc.arguments)
+                    mcpMap.containsKey(tc.name) -> mcpToolInvoker(mcpMap.getValue(tc.name), tc.arguments)
                     else -> OmniAgentTools.execute(
                         backend = backend,
                         call = tc,
                         contextImagePath = if (tc.name == "generate_video") attachedImagePath?.takeIf { it.isNotBlank() } else latestImagePath,
                         onProgress = { stage -> syncToolTrace(traces[traceIdx].copy(resultSummary = stage.take(120)), tlIdx) },
-                        workspaceDir = workspaceDir,
-                        appController = appController
+                        workspaceDir = workspaceDir.takeUnless { isolated },
+                        appController = appController,
+                        guiAuthorized = guiToolsEnabled && OmniAgentTools.isGuiTool(tc.name)
                     )
                 }
                 val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
@@ -658,10 +831,16 @@ class OmniAgentHarness(
         }
         onStatusMessage(null)
         return AgentRunResult(finalText = finalText, traces = traces.toList(), artifacts = artifacts.toList(), totalInputTokens = totalIn, totalOutputTokens = totalOut,
-            reasoning = allReasoning.toString().trim(), timeline = timeline.toList())
+            reasoning = allReasoning.toString().trim(), timeline = timeline.toList(), usage = localUsage)
     }
     private fun summarizeToolArgs(name: String, args: JSONObject): String = when (name) {
-        "read_file", "write_file", "edit_file", "delete_file", "list_files" -> args.optString("path").ifBlank { "." }
+        "read_file", "write_file", "edit_file", "delete_file", "list_files", "workspace_symbols", "workspace_check" -> args.optString("path").ifBlank { "." }
+        "workspace_plan" -> args.optString("action", "read")
+        "remote_coding_exec" -> args.optString("prompt").take(100)
+        "gui_inspect_screen" -> "max=${args.optInt("max_nodes", 70)}"
+        "gui_tap" -> if (args.optInt("node_id", -1) > 0) "node #${args.optInt("node_id")}" else "(${args.optInt("x")}, ${args.optInt("y")})"
+        "gui_input_text" -> args.optString("text").take(60)
+        "gui_navigate" -> listOf(args.optString("action"), args.optString("app")).filter { it.isNotBlank() }.joinToString(" ")
         "grep_search" -> args.optString("pattern").take(80); "generate_image", "generate_video" -> args.optString("prompt").take(100)
         "compose_music" -> args.optString("style").take(100); "synthesize_speech" -> args.optString("text").take(80)
         "download_model" -> args.optString("model_id").take(80); else -> args.toString().take(140)

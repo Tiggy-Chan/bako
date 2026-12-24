@@ -135,7 +135,7 @@ val LocalAppLanguage = staticCompositionLocalOf { AppLanguage.System }; val Loca
 }
 
 @Composable fun HfRepoOption.localizedSplitWarning(): String? = when (splitWarningKey) {
-    HubSplitWarning.SplitGguf -> tr(R.string.hub_split_gguf); HubSplitWarning.WanMoE14B -> tr(R.string.hub_wan_moe14b); HubSplitWarning.MiniMaxH3Unpruned -> tr(R.string.hub_minimax_h3_unpruned); null -> splitWarning
+    HubSplitWarning.SplitGguf -> tr(R.string.hub_split_gguf); HubSplitWarning.WanMoE14B -> tr(R.string.hub_wan_moe14b); HubSplitWarning.MiniMaxH3Unpruned -> tr(R.string.hub_minimax_h3_unpruned); HubSplitWarning.MossImageRequiresBundle -> tr(R.string.hub_moss_image_requires_bundle); null -> splitWarning
 }
 
 @Composable fun HfRepoSummary.localizedSummary(): String {

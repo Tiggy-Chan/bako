@@ -37,17 +37,17 @@ fun DiagnosticsConsentDialog(
     AlertDialog(
         onDismissRequest = onDecline,
         containerColor = OmniColors.Raised,
-        title = { Text("帮助改进 Bako 稳定性", color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
+        title = { Text("帮助改进 Bako", color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "是否允许在发生错误或崩溃时，将严格脱敏的诊断日志上传至诊断服务器（logs.bako.run），以帮助我们定位不同机型与 GPU/NPU 驱动问题？",
+                    "发生错误或崩溃时，是否允许自动上传脱敏诊断日志至 logs.bako.run？",
                     color = OmniColors.Ink,
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "隐私与透明承诺：\n• 仅含机型、SoC、内存、后端状态、异常堆栈与脱敏运行轨迹\n• 绝不包含聊天记录、提示词、API Key、个人路径与设备序列号\n• 所有脱敏日志与修复答复均在 logs.bako.run 公开透明展示，你也可在本机「设置 → 我的反馈与许愿进度」精准跟踪仅属于自己上传记录的处理结果\n• 选择「不同意」将完全本机离线运行，随时可在设置中调整",
+                        "• 仅含机型、芯片、内存、后端与报错摘要\n• 不含聊天记录、密钥、路径与序列号\n• 随时可在「设置」关闭，保持离线",
                         color = OmniColors.Muted,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(10.dp)
@@ -56,10 +56,10 @@ fun DiagnosticsConsentDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onAccept) { Text("同意上传脱敏错误日志", color = OmniColors.Accent, fontWeight = FontWeight.Medium) }
+            TextButton(onClick = onAccept) { Text("同意上传", color = OmniColors.Accent, fontWeight = FontWeight.Medium) }
         },
         dismissButton = {
-            TextButton(onClick = onDecline) { Text("不同意，仅本机离线", color = OmniColors.Muted) }
+            TextButton(onClick = onDecline) { Text("仅本机离线", color = OmniColors.Muted) }
         }
     )
 }
@@ -85,13 +85,22 @@ fun DiagnosticsFeedbackDialog(
     var uploadResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
     LaunchedEffect(errorSummary, category) {
-        loading = true; loadError = null; uploadResult = null
+        preview = null; userNote = ""; loading = true; loadError = null; uploadResult = null
         runCatching {
             withContext(Dispatchers.IO) { DiagnosticsExporter.buildFeedbackPreview(context, errorSummary, category) }
         }.onSuccess { built ->
             preview = built; loading = false
         }.onFailure { err ->
             loadError = err.message ?: "无法生成脱敏诊断预览"; loading = false
+        }
+    }
+    var alreadyUploaded by remember { mutableStateOf(false) }
+    LaunchedEffect(preview, userNote, uploadResult) {
+        val p = preview
+        alreadyUploaded = if (p == null || (p.redactedError.isBlank() && userNote.isBlank())) {
+            false
+        } else {
+            withContext(Dispatchers.IO) { DiagnosticsExporter.hasUploadedIdentical(context, p, userNote) }
         }
     }
 
@@ -106,7 +115,7 @@ fun DiagnosticsFeedbackDialog(
             ) {
                 Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "隐私说明：下方日志已自动剥离 API Key、Token、邮箱、个人路径、局域网 IP、设备序列号与聊天记录。仅在你点击确认后才会上传至 logs.bako.run 或导出本地 .zip。",
+                        "已自动剥离密钥、路径、IP 与聊天内容，确认后才会发送。",
                         color = OmniColors.Muted,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(10.dp)
@@ -114,8 +123,8 @@ fun DiagnosticsFeedbackDialog(
                 }
                 OmniTextField(
                     value = userNote,
-                    onValueChange = { userNote = it.take(400) },
-                    label = "补充复现步骤（可选，同样会自动脱敏）",
+                    onValueChange = { userNote = it.take(400); uploadResult = null },
+                    label = "补充备注（可选）",
                     minLines = 2,
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
@@ -166,8 +175,9 @@ fun DiagnosticsFeedbackDialog(
         },
         confirmButton = {
             preview?.let { p ->
+                val hasContent = p.redactedError.isNotBlank() || userNote.isNotBlank()
                 TextButton(
-                    enabled = !uploading,
+                    enabled = !uploading && hasContent && !alreadyUploaded,
                     onClick = {
                         uploading = true; uploadResult = null
                         scope.launch {
@@ -175,9 +185,13 @@ fun DiagnosticsFeedbackDialog(
                                 DiagnosticsExporter.submitToRelayEndpoint(endpointUrl, p, userNote = userNote, trigger = "manual", context = context)
                             }
                             uploading = false
-                            res.onSuccess {
-                                uploadResult = true to "已安全上传脱敏日志（指纹 ${p.fingerprint}），可在「设置 → 我的反馈与许愿进度」或 logs.bako.run 跟踪处理进展，感谢反馈！"
-                                Toast.makeText(context, "脱敏诊断日志已上传", Toast.LENGTH_SHORT).show()
+                            res.onSuccess { body ->
+                                if (body.startsWith("already_uploaded:")) {
+                                    uploadResult = true to "相同日志已上传（指纹 ${p.fingerprint}），无需重复提交"
+                                } else {
+                                    uploadResult = true to "已上传（指纹 ${p.fingerprint}），可在「反馈与许愿」查看进度"
+                                    Toast.makeText(context, "脱敏诊断日志已上传", Toast.LENGTH_SHORT).show()
+                                }
                             }.onFailure { err ->
                                 uploadResult = false to "${err.message ?: "上传失败"}（可改用「导出 .zip」或「去 GitHub」）"
                             }
@@ -188,7 +202,16 @@ fun DiagnosticsFeedbackDialog(
                         CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = OmniColors.Accent)
                         Spacer(Modifier.width(6.dp))
                     }
-                    Text(if (uploading) "上传中…" else "确认上传日志", color = OmniColors.Accent, fontWeight = FontWeight.Medium)
+                    Text(
+                        when {
+                            uploading -> "上传中…"
+                            alreadyUploaded -> "已上传"
+                            !hasContent -> "请填写备注"
+                            else -> "上传日志"
+                        },
+                        color = if (hasContent && !alreadyUploaded) OmniColors.Accent else OmniColors.Dim,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
         },

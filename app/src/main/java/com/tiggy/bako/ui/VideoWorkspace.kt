@@ -32,7 +32,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -129,11 +128,8 @@ private sealed interface VideoBlock {
         }
     ) { inner ->
         if (blocks.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(tr(R.string.video_empty_title), color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium)
-                    if (!ready) VideoModelNote(modelLabel, runtime.missingComponents, onModels)
-                }
+            StudioWelcome(inner, Icons.Outlined.Videocam, tr(R.string.video_empty_title)) {
+                if (!ready) VideoModelNote(modelLabel, runtime.missingComponents, onModels)
             }
         } else {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
@@ -201,13 +197,7 @@ private sealed interface VideoBlock {
 }
 
 @Composable private fun VideoModelNote(modelLabel: String, missing: List<String>, onModels: () -> Unit) {
-    Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(tr(R.string.common_model_not_ready_tag, modelLabel), color = OmniColors.Dim, style = MaterialTheme.typography.labelMedium)
-            TextButton(onClick = onModels, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr(R.string.common_go_download)) }
-        }
-        Text(tr(R.string.video_missing_hint, missing.joinToString(", ")), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
-    }
+    StudioModelNote(modelLabel, tr(R.string.video_missing_hint, missing.joinToString(", ")), onModels)
 }
 
 @Composable private fun VideoModelSheet(state: QwenUiState, onSelect: (String) -> Unit, onManage: () -> Unit, onDismiss: () -> Unit) {
@@ -384,8 +374,9 @@ private val MiniMaxH3ResOptions = listOf(VideoResOption(480, 288, R.string.res_h
                 IconButton(onClick = { viewModel.setVideoSeed(Random.nextLong(100_000, 100_000_000)) }, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Refresh, tr(R.string.common_seed), tint = OmniColors.Muted) }
             }
             OmniTextField(value = settings.negativePrompt, onValueChange = viewModel::setVideoNegativePrompt, label = tr(R.string.image_negative_prompt), minLines = 2, modifier = Modifier.fillMaxWidth())
-            SettingRow(title = tr(R.string.settings_video_opencl), detail = tr(R.string.settings_video_opencl_detail), onClick = { viewModel.setVideoUseOpenCl(!settings.useOpenCl) },
-                trailing = { Switch(checked = settings.useOpenCl, onCheckedChange = null) })
+            SettingRow(title = tr(R.string.settings_video_opencl), detail = tr(R.string.settings_video_opencl_detail), onClick = {
+                viewModel.setAllDiffusionOpenCl(!settings.useOpenCl)
+            }, trailing = { Switch(checked = settings.useOpenCl, onCheckedChange = null) })
             if (!isMiniMaxH3) {
                 SettingRow(title = tr(R.string.image_vae_tiling), onClick = { viewModel.setVideoVaeTiling(!settings.vaeTiling) }, trailing = { Switch(checked = settings.vaeTiling, onCheckedChange = null) })
             }

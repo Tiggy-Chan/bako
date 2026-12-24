@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gui_accessibility_service_desc">Bako Agent（コミュニティ版）の任意の端末内 GUI 自動化。画面の読み取りと操作には毎回ユーザーの承認が必要で、機密画面や検証できない画面はブロックされます。GUI の会話は端末内に保持されます。</string>
+</resources>

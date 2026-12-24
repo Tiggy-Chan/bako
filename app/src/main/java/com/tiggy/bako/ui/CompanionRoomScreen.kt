@@ -18,6 +18,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -77,13 +79,15 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
     val roomProfiles by CompanionRoomStore.profiles.collectAsStateWithLifecycle(); val llmState by llmViewModel.state.collectAsStateWithLifecycle()
     val speechState by speechViewModel.state.collectAsStateWithLifecycle(); val asrState by transcribeViewModel.state.collectAsStateWithLifecycle()
     val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle(); val openComputeSheet = LocalOpenComputeTargetSheet.current; val activePet = petState.activePet
-    val petId = activePet?.id ?: "bako-chan"; val profile = roomProfiles[petId] ?: CompanionRoomStore.profileFor(petId); val affinity = profile.affinityLevel()
+    val petId = activePet?.id ?: PetSettings.DEFAULT_PET_ID; val profile = roomProfiles[petId] ?: CompanionRoomStore.profileFor(petId); val affinity = profile.affinityLevel()
     val autoSpeak = petState.settings.autoSpeakInRoom; LaunchedEffect(Unit) { CompanionRoomStore.ensureInitialized(context); PetRepository.ensureInitialized(context) }
     var portraitBitmap by remember(petId) { mutableStateOf<ImageBitmap?>(null) }; LaunchedEffect(activePet?.id) { portraitBitmap = activePet?.let { PetBitmapCache.loadPortraitImage(context, it, maxSidePx = 1152) } }
+    var headphonesOn by remember { mutableStateOf(false) }
     val reducedMotion = remember(context) { runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
     val interactionEngine = remember(petId) { CompanionInteractionEngine() }; val scaleAnim = remember { Animatable(1f) }; val rotAnim = remember { Animatable(0f) }
     val offsetYAnim = remember { Animatable(0f) }; var stageDialogue by remember(petId) { mutableStateOf(activePet?.quotes?.idle?.firstOrNull() ?: "你好，欢迎回到 Bako。") }
     var drawerMode by remember { mutableStateOf(RoomDrawerMode.Collapsed) }; var showPicker by remember { mutableStateOf(false) }; var showSettings by remember { mutableStateOf(false) }
+    var showRoomActions by remember { mutableStateOf(false) }
     var showMemories by remember { mutableStateOf(false) }; var portraitSize by remember { mutableStateOf(IntSize.Zero) }
     var lastSpokenMessageId by remember { mutableStateOf<String?>(null) }; var dictatingBusy by remember { mutableStateOf(false) }
     fun interruptSpeechImmediately() {
@@ -142,7 +146,7 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
             stageDialogue = latestAssistant.content.trim().take(260)
             if (autoSpeak && llmState.phase == LlmPhase.Idle && latestAssistant.status == LlmMessageStatus.Complete && latestAssistant.id != lastSpokenMessageId) {
                 lastSpokenMessageId = latestAssistant.id; val binding = petState.effectiveVoiceBinding(activePet)
-                speechViewModel.speakWithPetVoice(messageId = latestAssistant.id, markdownContent = latestAssistant.content, voiceId = binding.voiceId, emotion = binding.emotion, voiceProfileId = binding.voiceProfileId)
+                speechViewModel.speakWithPetVoice(messageId = latestAssistant.id, markdownContent = latestAssistant.content, voiceId = binding.voiceId, emotion = binding.emotion, voiceProfileId = binding.voiceProfileId, forceLocal = llmState.conversation?.requiresLocalGuiIsolation == true)
             }
         }
     }
@@ -176,6 +180,8 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
             onMenu = onMenu,
             onTitleClick = onSwitchMode,
             titleDropdownCue = true,
+            hazeState = null,
+            showStatusCapsule = false,
             actions = {
                 IconButton(
                     onClick = {
@@ -187,9 +193,9 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
                     Icon(if (autoSpeak) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff, contentDescription = tr(R.string.room_auto_tts_toggle),
                         tint = if (autoSpeak) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(20.dp))
                 }
-                IconButton(onClick = { showMemories = true }) { Icon(Icons.Outlined.BookmarkBorder, tr(R.string.room_memories_title), tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
-                IconButton(onClick = { showPicker = true }) { Icon(Icons.Outlined.Face, tr(R.string.pet_menu_switch), tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
-                IconButton(onClick = { showSettings = true }) { Icon(Icons.Outlined.Tune, tr(R.string.pet_menu_settings), tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
+                IconButton(onClick = { showRoomActions = true }) {
+                    Icon(Icons.Outlined.MoreHoriz, tr(R.string.common_more_actions), tint = OmniColors.Ink)
+                }
             }
         )
         // Stage + Expandable Transcript Drawer
@@ -200,7 +206,7 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
                 Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(stageHeightFraction).align(Alignment.TopCenter), contentAlignment = Alignment.BottomCenter) {
                     // Subtle matte floor plane
                     Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter).background(OmniColors.Surface.copy(alpha = 0.65f)))
-                    // Interactive Full-Body Portrait
+                    // Interactive 2D character portrait
                     val bmp = portraitBitmap
                     if (bmp != null && activePet != null) {
                         Image(
@@ -216,14 +222,19 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
                                 }
                         )
                     }
-                    // Quiet Corner Props (left & right bottom corners)
+                    // Quiet Corner Props (left & right corners)
                     if (activePet != null && drawerMode == RoomDrawerMode.Collapsed) {
                         Column(modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             RoomPropChip(icon = Icons.Outlined.LocalCafe, label = tr(R.string.room_prop_tea), onClick = { triggerReaction(CompanionReactionKind.PropTea, activePet) })
+                            RoomPropChip(icon = Icons.Outlined.Headphones, label = if (headphonesOn) "摘下耳机" else "戴上耳机", onClick = {
+                                headphonesOn = !headphonesOn
+                                stageDialogue = if (headphonesOn) "戴上耳机啦，跟着节奏一起放松一会儿～" else "摘下耳机，随时听你吩咐。"
+                                if (headphonesOn) CompanionRoomStore.addAffinity(context, activePet.id, 1)
+                            })
                             RoomPropChip(icon = Icons.Outlined.BookmarkBorder, label = "${tr(R.string.room_memories_short)} (${profile.memories.size})", onClick = { showMemories = true })
                         }
-                        if (openComputeSheet != null) {
-                            Box(modifier = Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 12.dp)) {
+                        Column(modifier = Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 12.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (openComputeSheet != null) {
                                 RoomPropChip(icon = Icons.Outlined.Devices, label = computeState.activeRemotePeer?.deviceName?.take(10) ?: tr(R.string.peer_sidebar_local),
                                     onClick = { triggerReaction(CompanionReactionKind.PropCube, activePet); openComputeSheet() })
                             }
@@ -338,6 +349,21 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
     }
     val isZh = LocalLocalizedContext.current.resources.configuration.locales[0]?.language?.startsWith("zh") == true
     val activePetDisplayName = activePet?.localizedName(isZh) ?: PetPack.defaultBakoName(isZh)
+    if (showRoomActions) {
+        OmniSheet(tr(R.string.common_more_actions), onDismiss = { showRoomActions = false }) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SettingRow(tr(R.string.room_memories_title), onClick = { showRoomActions = false; showMemories = true }) {
+                    Icon(Icons.Outlined.BookmarkBorder, null, tint = OmniColors.Muted)
+                }
+                SettingRow(tr(R.string.pet_menu_switch), onClick = { showRoomActions = false; showPicker = true }) {
+                    Icon(Icons.Outlined.Face, null, tint = OmniColors.Muted)
+                }
+                SettingRow(tr(R.string.pet_menu_settings), onClick = { showRoomActions = false; showSettings = true }) {
+                    Icon(Icons.Outlined.Tune, null, tint = OmniColors.Muted)
+                }
+            }
+        }
+    }
     if (showPicker) { PetPickerSheet(onDismiss = { showPicker = false }, onOpenSettings = { showSettings = true }) }
     if (showSettings) { PetSettingsSheet(speechViewModel = speechViewModel, onDismiss = { showSettings = false }, onOpenPicker = { showPicker = true }) }
     if (showMemories) {

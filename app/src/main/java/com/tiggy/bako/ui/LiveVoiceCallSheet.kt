@@ -100,6 +100,13 @@ private data class LiveVoiceTurn(val id: String, val role: String, val text: Str
         scope.launch {
             busy = true; errorMsg = null
             try {
+                val chatState = llmViewModel.state.value
+                if (chatState.conversation?.requiresLocalGuiIsolation == true &&
+                    (chatState.activeExternalProvider != null || com.tiggy.bako.peer.ComputeTargetManager.state.value.isRemoteActive)) {
+                    errorMsg = "当前会话仅限本机，请切回本机或新建对话。"
+                    stageText = ""
+                    return@launch
+                }
                 if (mode == LiveCallBackendMode.NativeS2s) {
                     stageText = "端到端语音理解与生成中…"; val res = transcribeViewModel.runNativeS2sDirect(wavFile) { stage -> stageText = stage }
                     res.onSuccess { turn ->
@@ -129,7 +136,7 @@ private data class LiveVoiceTurn(val id: String, val role: String, val text: Str
                     }
                     turns += LiveVoiceTurn("a-${System.currentTimeMillis()}", "assistant", replyText)
                     if (speechViewModel.missingComponents().isEmpty()) {
-                        stageText = "正在离线合成语音回复…"; speechViewModel.speakChatMessage(replyMsg?.id ?: "live-${System.currentTimeMillis()}", replyText)
+                        stageText = "正在离线合成语音回复…"; speechViewModel.speakChatMessage(replyMsg?.id ?: "live-${System.currentTimeMillis()}", replyText, forceLocal = llmViewModel.state.value.conversation?.requiresLocalGuiIsolation == true)
                     } else { stageText = "已完成回复（下载语音模型可自动播报）" }
                 }
             } finally {

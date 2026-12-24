@@ -28,7 +28,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -117,11 +116,8 @@ private sealed interface MusicBlock {
         }
     ) { inner ->
         if (blocks.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(tr(R.string.music_empty_title), color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium)
-                    if (!ready) MusicModelNote(modelLabel, missing, onModels)
-                }
+            StudioWelcome(inner, Icons.Outlined.MusicNote, tr(R.string.music_empty_title)) {
+                if (!ready) MusicModelNote(modelLabel, missing, onModels)
             }
         } else {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
@@ -175,13 +171,7 @@ private sealed interface MusicBlock {
 }
 
 @Composable private fun MusicModelNote(modelLabel: String, missing: List<String>, onModels: () -> Unit) {
-    Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(tr(R.string.common_model_not_ready_tag, modelLabel), color = OmniColors.Dim, style = MaterialTheme.typography.labelMedium)
-            TextButton(onClick = onModels, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr(R.string.common_go_download)) }
-        }
-        Text(tr(R.string.music_missing_hint, missing.joinToString(", ")), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
-    }
+    StudioModelNote(modelLabel, tr(R.string.music_missing_hint, missing.joinToString(", ")), onModels)
 }
 
 @Composable private fun MusicModelSheet(state: QwenUiState, onSelect: (String) -> Unit, onManage: () -> Unit, onDismiss: () -> Unit) {
@@ -353,7 +343,7 @@ private sealed interface MusicBlock {
                             customDurText = digits
                             digits.toIntOrNull()?.takeIf { it >= 10 }?.let(viewModel::setMusicTargetDuration)
                         },
-                        label = "自定义时长（秒，无软件硬上限，受模型与内存约束）",
+                        label = "自定义时长（秒）",
                         modifier = Modifier.weight(1f)
                     )
                 }

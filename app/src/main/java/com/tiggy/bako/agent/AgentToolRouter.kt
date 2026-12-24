@@ -22,7 +22,11 @@ object AgentToolRouter {
         "read_skill"
     )
     private val IMAGE_EDIT_TOOLS = setOf("upscale_image", "remove_background", "scan_document_ocr")
-    private val WORKSPACE_TOOLS = setOf("list_files", "read_file", "write_file", "edit_file", "grep_search", "delete_file")
+    private val WORKSPACE_TOOLS = setOf(
+        "list_files", "read_file", "write_file", "edit_file", "grep_search", "delete_file",
+        "workspace_plan", "workspace_symbols", "workspace_check", "remote_coding_exec"
+    )
+    private val GUI_TOOLS = setOf("gui_inspect_screen", "gui_tap", "gui_input_text", "gui_navigate")
     private val MODEL_MGMT_TOOLS = setOf("list_downloadable_models", "download_model")
     private val DIAGNOSTIC_TOOLS = setOf("prepare_diagnostics_report")
 
@@ -49,6 +53,14 @@ object AgentToolRouter {
         "run_decision_analysis" -> "概率决策分析"
         "download_model" -> "后台模型下载"
         "prepare_diagnostics_report" -> "脱敏诊断打包"
+        "workspace_plan" -> "编码任务计划"
+        "workspace_symbols" -> "代码符号大纲"
+        "workspace_check" -> "静态语法校验"
+        "remote_coding_exec" -> "远程编码工作站"
+        "gui_inspect_screen" -> "读取屏幕节点"
+        "gui_tap" -> "点击屏幕元素"
+        "gui_input_text" -> "界面文本输入"
+        "gui_navigate" -> "系统导航/应用切换"
         else -> toolName
     }
 
@@ -80,8 +92,11 @@ object AgentToolRouter {
         if (containsAny(lower, "概率", "决策", "判断", "评估", "风险", "胜率", "decision", "probability", "elephant")) {
             wanted += "run_decision_analysis"
         }
-        if (containsAny(lower, "文件", "代码", "工作区", "项目", "脚本", "网页", "html", "svg", "css", "json", "markdown", "读取", "写入", "修改", "编辑", "搜索", "删除", "file", "code", "workspace", "write", "edit", "grep")) {
+        if (containsAny(lower, "文件", "代码", "工作区", "项目", "脚本", "网页", "html", "svg", "css", "json", "markdown", "读取", "写入", "修改", "编辑", "搜索", "删除", "计划", "符号", "大纲", "语法", "校验", "codex", "dsh", "pi", "远程编码", "工作站", "file", "code", "workspace", "write", "edit", "grep", "plan", "symbol", "check")) {
             wanted.addAll(WORKSPACE_TOOLS)
+        }
+        if (containsAny(lower, "点击", "打开应用", "屏幕", "手机", "滑动", "返回", "无障碍", "桌面", "帮我点", "帮我开", "gui", "tap", "click", "scroll", "open app", "screen")) {
+            wanted.addAll(GUI_TOOLS)
         }
         if (containsAny(lower, "下载", "模型", "安装", "推荐", "有哪些模型", "download", "model", "install")) {
             wanted.addAll(MODEL_MGMT_TOOLS)

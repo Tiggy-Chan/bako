@@ -58,44 +58,56 @@ data class PetPack(
     }
 }
 
-data class PetCustomization(val personaPromptOverride: String? = null, val voiceIdOverride: String? = null, val emotionOverride: String? = null, val voiceProfileId: String? = null) {
+data class PetCustomization(
+    val personaPromptOverride: String? = null,
+    val voiceIdOverride: String? = null,
+    val emotionOverride: String? = null,
+    val voiceProfileId: String? = null,
+    val model3dPath: String? = null
+) {
     fun toJson(): JSONObject = JSONObject().apply {
         if (personaPromptOverride != null) put("personaPromptOverride", personaPromptOverride)
         if (voiceIdOverride != null) put("voiceIdOverride", voiceIdOverride)
         if (emotionOverride != null) put("emotionOverride", emotionOverride)
         if (voiceProfileId != null) put("voiceProfileId", voiceProfileId)
+        if (model3dPath != null) put("model3dPath", model3dPath)
     }
     companion object {
         fun fromJson(o: JSONObject?): PetCustomization {
             if (o == null) return PetCustomization()
-            return PetCustomization(personaPromptOverride = if (o.has("personaPromptOverride") && !o.isNull("personaPromptOverride")) o.optString("personaPromptOverride") else null,
+            return PetCustomization(
+                personaPromptOverride = if (o.has("personaPromptOverride") && !o.isNull("personaPromptOverride")) o.optString("personaPromptOverride") else null,
                 voiceIdOverride = if (o.has("voiceIdOverride") && !o.isNull("voiceIdOverride")) o.optString("voiceIdOverride") else null,
                 emotionOverride = if (o.has("emotionOverride") && !o.isNull("emotionOverride")) o.optString("emotionOverride") else null,
-                voiceProfileId = if (o.has("voiceProfileId") && !o.isNull("voiceProfileId")) o.optString("voiceProfileId") else null)
+                voiceProfileId = if (o.has("voiceProfileId") && !o.isNull("voiceProfileId")) o.optString("voiceProfileId") else null,
+                model3dPath = if (o.has("model3dPath") && !o.isNull("model3dPath")) o.optString("model3dPath") else null
+            )
         }
     }
 }
 
 data class PetVoiceBinding(val voiceId: String, val emotion: String, val voiceProfileId: String)
 
-data class PetSettings(val enabledInApp: Boolean = true, val activePetId: String = DEFAULT_PET_ID, val scale: Float = 1.0f, val horizontalBias: Float = 0.84f, val quietMode: Boolean = false,
-    val personaPromptEnabled: Boolean = true, val snoozeUntilMs: Long = 0L, val autoSpeakInRoom: Boolean = false) {
+data class PetSettings(val enabledInApp: Boolean = true, val activePetId: String = DEFAULT_PET_ID, val scale: Float = DEFAULT_SCALE, val horizontalBias: Float = 0.84f, val quietMode: Boolean = false,
+    val personaPromptEnabled: Boolean = true, val snoozeUntilMs: Long = 0L, val autoSpeakInRoom: Boolean = false, val prefer3dStage: Boolean = false) {
     fun isSnoozed(nowMs: Long = System.currentTimeMillis()): Boolean = snoozeUntilMs > nowMs
     fun toJson(): JSONObject = JSONObject().apply {
         put("enabledInApp", enabledInApp); put("activePetId", activePetId); put("scale", scale.toDouble()); put("horizontalBias", horizontalBias.toDouble()); put("quietMode", quietMode)
-        put("personaPromptEnabled", personaPromptEnabled); put("snoozeUntilMs", snoozeUntilMs); put("autoSpeakInRoom", autoSpeakInRoom)
+        put("personaPromptEnabled", personaPromptEnabled); put("snoozeUntilMs", snoozeUntilMs); put("autoSpeakInRoom", autoSpeakInRoom); put("prefer3dStage", prefer3dStage)
     }
     companion object {
-        const val DEFAULT_PET_ID = "bako-chan"
+        const val CLASSIC_BAKO_ID = "bako-chan"
+        const val DEFAULT_PET_ID = "bako-christmas-santa"
+        const val DEFAULT_SCALE = 1.6f
         const val MIN_SCALE = 0.5f
         const val MAX_SCALE = 3.0f
         fun fromJson(raw: String?): PetSettings {
             if (raw.isNullOrBlank()) return PetSettings()
             val o = runCatching { JSONObject(raw) }.getOrNull() ?: return PetSettings()
             return PetSettings(enabledInApp = o.optBoolean("enabledInApp", true), activePetId = o.optString("activePetId", DEFAULT_PET_ID).ifBlank { DEFAULT_PET_ID },
-                scale = o.optDouble("scale", 1.0).toFloat().coerceIn(MIN_SCALE, MAX_SCALE), horizontalBias = o.optDouble("horizontalBias", 0.84).toFloat().coerceIn(0.02f, 0.98f),
+                scale = o.optDouble("scale", DEFAULT_SCALE.toDouble()).toFloat().let { if (it.isFinite()) it else DEFAULT_SCALE }.coerceIn(MIN_SCALE, MAX_SCALE), horizontalBias = o.optDouble("horizontalBias", 0.84).toFloat().coerceIn(0.02f, 0.98f),
                 quietMode = o.optBoolean("quietMode", false), personaPromptEnabled = o.optBoolean("personaPromptEnabled", true), snoozeUntilMs = o.optLong("snoozeUntilMs", 0L),
-                autoSpeakInRoom = o.optBoolean("autoSpeakInRoom", false))
+                autoSpeakInRoom = o.optBoolean("autoSpeakInRoom", false), prefer3dStage = o.optBoolean("prefer3dStage", false))
         }
     }
 }
@@ -114,7 +126,7 @@ object PetPackParser {
     private const val MAX_ZIP_TOTAL_BYTES = 25L * 1024L * 1024L
     private val ALLOWED_IMAGE_EXTS = setOf("webp", "png", "jpg", "jpeg")
     private val SANITIZE_ID_REGEX = Regex("[^a-z0-9\\-_]")
-    internal val RESERVED_PET_IDS = setOf(PetSettings.DEFAULT_PET_ID, "gemini-chan", "deepseek-chan", "claude-chan", "gpt-chan", "kimi-chan", "glm-chan", "minimax-chan", "qwen-chan", "jev-chan")
+    internal val RESERVED_PET_IDS = setOf(PetSettings.DEFAULT_PET_ID, PetSettings.CLASSIC_BAKO_ID, "bako-christmas-elf", "bako-christmas-snow", "gemini-chan", "deepseek-chan", "claude-chan", "gpt-chan", "kimi-chan", "glm-chan", "minimax-chan", "qwen-chan", "jev-chan")
     fun parseManifest(jsonText: String, isAssetBacked: Boolean, basePath: String, fallbackId: String): PetPack? {
         val o = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null; val id = sanitizeId(o.optString("id").ifBlank { fallbackId })
         if (id.isEmpty()) return null

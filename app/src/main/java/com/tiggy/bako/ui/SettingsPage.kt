@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -14,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,6 +44,26 @@ import kotlinx.coroutines.*
 import java.util.Locale
 import kotlin.math.roundToInt
 
+private fun LazyListScope.settingsGroup(
+    key: String,
+    title: @Composable () -> String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    item(key = key) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            SectionLabel(title())
+            LiquidGlassControl(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                radiusDp = 24.dp,
+                shadowElevation = 3.dp
+            ) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), content = content)
+            }
+        }
+    }
+}
+
 private enum class SettingsTab { General, LocalApi, Agent, Chat, Decision, Image, Video, Music, Voice }
 
 private val ContextWindowPresets = listOf(4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576)
@@ -69,11 +91,11 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
     LaunchedEffect(spotlightAnchorNow) {
         when (spotlightAnchorNow) {
             SpotlightAnchor.SettingsTabs -> { activeTab = SettingsTab.General; settingsListState.scrollToItem(0) }
-            SpotlightAnchor.SettingsGuideReplay -> { activeTab = SettingsTab.General; settingsListState.animateScrollToItem(2) }
+            SpotlightAnchor.SettingsGuideReplay -> { activeTab = SettingsTab.General; settingsListState.animateScrollToItem(5) }
             else -> Unit
         }
     }
-    var showMirrorSheet by remember { mutableStateOf(false) }; var showStorageSheet by remember { mutableStateOf(false) }; var showLanguageSheet by remember { mutableStateOf(false) }
+    var showMirrorSheet by remember { mutableStateOf(false) }; var showStorageSheet by remember { mutableStateOf(false) }; var showLanguageSheet by remember { mutableStateOf(false) }; var showSpeechModelSheet by remember { mutableStateOf(false) }
     var contextInput by remember { mutableStateOf(llmState.contextTokens.toString()) }; var contextInputError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(llmState.contextTokens) { if (contextInput.toIntOrNull() != llmState.contextTokens) { contextInput = llmState.contextTokens.toString(); contextInputError = null } }
     var maxOutInput by remember { mutableStateOf(llmState.maxNewTokens.toString()) }; var maxOutInputError by remember { mutableStateOf<String?>(null) }
@@ -92,7 +114,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
             maxOutInputError = outRangeErr
         } else { maxOutInputError = null; llmViewModel.setMaxNewTokens(parsed); focusManager.clearFocus() }
     }
-    val scope = rememberCoroutineScope(); var exportingDiagnostics by remember { mutableStateOf(false) }; var showFeedbackDialog by remember { mutableStateOf(false) }; var showTrackingSheet by remember { mutableStateOf<Boolean?>(null) }; var showOemSteps by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope(); var exportingDiagnostics by remember { mutableStateOf(false) }; var showFeedbackDialog by remember { mutableStateOf(false) }; var showTrackingSheet by remember { mutableStateOf(false) }; var showOemSteps by remember { mutableStateOf(false) }
     val diagnosticsConsent by com.tiggy.bako.diagnostics.DiagnosticsConsentStore.state.collectAsStateWithLifecycle()
     val trackedSubmissions by com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.items.collectAsStateWithLifecycle()
     val unreadFeedbackUpdates = remember(trackedSubmissions) { com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.unreadCount(trackedSubmissions) }
@@ -118,9 +140,14 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = padding.calculateBottomPadding() + 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(SettingsTab.entries) { tab ->
                             val selected = activeTab == tab
-                            Surface(onClick = { activeTab = tab }, shape = RoundedCornerShape(10.dp), color = if (selected) OmniColors.AccentSoft else androidx.compose.ui.graphics.Color.Transparent,
-                                modifier = Modifier.fillMaxWidth()) {
-                                Text(text = tabLabel(tab), color = if (selected) OmniColors.Accent else OmniColors.Ink, style = MaterialTheme.typography.bodyMedium,
+                            LiquidGlassControl(
+                                kind = if (selected) GlassSurfaceKind.Tinted else GlassSurfaceKind.Clear,
+                                shape = RoundedCornerShape(12.dp),
+                                radiusDp = 12.dp,
+                                tintColor = if (selected) OmniColors.AccentSoft.copy(alpha = if (LocalOmniPalette.current.dark) 0.85f else 0.92f) else androidx.compose.ui.graphics.Color.Transparent,
+                                modifier = Modifier.fillMaxWidth().liquidGlassInteractive(swellAmount = 0.025f).clickable { activeTab = tab }
+                            ) {
+                                Text(text = tabLabel(tab), color = if (selected) liquidGlassAccentInk(LocalOmniPalette.current) else OmniColors.Ink, style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
                             }
                         }
@@ -134,23 +161,33 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(SettingsTab.entries) { tab -> ComposerChip(label = tabLabel(tab), onClick = { activeTab = tab }, selected = activeTab == tab) }
                             }
-                            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                         }
                 LazyColumn(state = settingsListState, modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = padding.calculateBottomPadding() + 28.dp)) {
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = padding.calculateBottomPadding() + 28.dp)) {
                     when (activeTab) {
                         SettingsTab.General -> {
-                            item(key = "appearance") {
-                                SectionLabel(tr(R.string.settings_appearance))
+                            settingsGroup("appearance", { tr(R.string.settings_appearance) }) {
                                 Text(tr(R.string.settings_theme), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
                                 val themeLabels = mapOf(ThemeMode.System to ThemeMode.System.localizedLabel(), ThemeMode.Light to ThemeMode.Light.localizedLabel(), ThemeMode.Dark to ThemeMode.Dark.localizedLabel())
                                 OmniTabs(items = ThemeMode.entries, selected = state.themeMode, label = { themeLabels[it] ?: it.name }, onSelect = viewModel::setThemeMode); Spacer(Modifier.height(10.dp))
                                 SettingRow(title = tr(R.string.settings_language), detail = appLanguage.displayLabel(), onClick = { showLanguageSheet = true },
                                     trailing = { TextButton(onClick = { showLanguageSheet = true }) { Text(tr(R.string.common_change)) } })
+                                val perfDockState by com.tiggy.bako.telemetry.PerformanceTelemetryHub.state.collectAsStateWithLifecycle()
                                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                                SettingRow(
+                                    title = tr(R.string.settings_perf_dock_title),
+                                    detail = tr(R.string.settings_perf_dock_detail),
+                                    onClick = { com.tiggy.bako.telemetry.PerformanceTelemetryHub.setEnabled(context, !perfDockState.enabled) },
+                                    trailing = {
+                                        Switch(
+                                            checked = perfDockState.enabled,
+                                            colors = omniSwitchColors(),
+                                            onCheckedChange = { com.tiggy.bako.telemetry.PerformanceTelemetryHub.setEnabled(context, it) }
+                                        )
+                                    }
+                                )
                             }
-                            item(key = "hardware-source") {
-                                SectionLabel(tr(R.string.settings_device_source), Modifier.padding(top = 18.dp))
+                            settingsGroup("hardware-source", { tr(R.string.settings_device_source) }) {
                                 hubState.deviceHardware?.let { rawHw ->
                                     val caps = llmState.ggufCapabilities
                                     val hw = if (caps.hasVulkan || caps.hasOpenCl || caps.hasKleidiAi || caps.hasHexagonCompiled) {
@@ -175,10 +212,8 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                         }
                                     }
                                 )
-                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }
-                            item(key = "pet-companion-entry") {
-                                SectionLabel(tr(R.string.pet_settings_section), Modifier.padding(top = 18.dp))
+                            settingsGroup("pet-companion-entry", { tr(R.string.pet_settings_section) }) {
                                 val isZhPet = LocalLocalizedContext.current.resources.configuration.locales[0]?.language?.startsWith("zh") == true
                                 SettingRow(
                                     title = tr(R.string.pet_settings_title),
@@ -190,13 +225,11 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                         Row { TextButton(onClick = { showPetPicker = true }) { Text(tr(R.string.pet_menu_switch)) }; TextButton(onClick = { showPetSettings = true }) { Text(tr(R.string.nav_settings)) } }
                                     }
                                 )
-                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }
-                            item(key = "oem-background") {
-                                SectionLabel("后台保活与省电放行", Modifier.padding(top = 18.dp))
+                            settingsGroup("oem-background", { "后台保活与省电放行" }) {
                                 SettingRow(
-                                    title = "${oemGuidance.title(isZh = true)}（${if (ignoringBatteryOpt) "已放行电池优化" else "建议放行"}）",
-                                    detail = "避免长推理、模型下载或本机 API 在国产 ROM 后台被清理",
+                                    title = "${oemGuidance.title(isZh = true)}（${if (ignoringBatteryOpt) "已放行" else "待放行"}）",
+                                    detail = "避免长任务或本机 API 在后台被清理",
                                     onClick = { OemBackgroundGuide.openBatteryWhitelist(context); ignoringBatteryOpt = OemBackgroundGuide.isIgnoringBatteryOptimizations(context) },
                                     trailing = {
                                         TextButton(onClick = {
@@ -215,96 +248,69 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                         }
                                     }
                                 }
-                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }
-                            item(key = "diagnostics-export") {
-                                SectionLabel("排障与诊断", Modifier.padding(top = 18.dp))
+                            settingsGroup("diagnostics-export", { "排障与反馈" }) {
                                 SettingRow(
-                                    title = "允许自动上传脱敏错误日志",
-                                    detail = "仅在崩溃或报错时上传至 logs.bako.run（公开透明公示处理进展），绝不含聊天内容、密钥与序列号；关闭即纯本机离线",
+                                    title = "自动上传脱敏错误日志",
+                                    detail = "崩溃/报错时上报至 logs.bako.run",
                                     onClick = { com.tiggy.bako.diagnostics.DiagnosticsConsentStore.setAutoUploadEnabled(context, !diagnosticsConsent.autoUploadEnabled) },
                                     trailing = {
                                         Switch(
                                             checked = diagnosticsConsent.autoUploadEnabled,
+                                            colors = omniSwitchColors(),
                                             onCheckedChange = { com.tiggy.bako.diagnostics.DiagnosticsConsentStore.setAutoUploadEnabled(context, it) }
                                         )
                                     }
                                 )
                                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                                 SettingRow(
-                                    title = "导出脱敏诊断包 (.zip)",
-                                    detail = "打包 SoC/内存、引擎就绪态与近期日志，自动剥离 API Key、Token、对话内容与序列号",
-                                    onClick = {
-                                        if (!exportingDiagnostics) {
-                                            exportingDiagnostics = true
-                                            scope.launch {
-                                                runCatching {
-                                                    val zip = withContext(Dispatchers.IO) { DiagnosticsExporter.export(context) }
-                                                    context.startActivity(Intent.createChooser(DiagnosticsExporter.buildShareIntent(context, zip), zip.name))
-                                                }.onFailure { err ->
-                                                    Toast.makeText(context, err.message ?: "诊断包导出失败", Toast.LENGTH_SHORT).show()
-                                                }
-                                                exportingDiagnostics = false
-                                            }
-                                        }
-                                    },
-                                    trailing = {
-                                        if (exportingDiagnostics) {
-                                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = OmniColors.Accent)
-                                        } else {
-                                            TextButton(onClick = {
-                                                exportingDiagnostics = true
-                                                scope.launch {
-                                                    runCatching {
-                                                        val zip = withContext(Dispatchers.IO) { DiagnosticsExporter.export(context) }
-                                                        context.startActivity(Intent.createChooser(DiagnosticsExporter.buildShareIntent(context, zip), zip.name))
-                                                    }.onFailure { err ->
-                                                        Toast.makeText(context, err.message ?: "诊断包导出失败", Toast.LENGTH_SHORT).show()
-                                                    }
-                                                    exportingDiagnostics = false
-                                                }
-                                            }) {
-                                                Text("导出")
-                                            }
-                                        }
-                                    }
-                                )
-                                SettingRow(
-                                    title = "预览并主动上传脱敏日志",
-                                    detail = "审阅自动脱敏后的设备环境、异常退出记录与日志摘要，确认后一键上传至 logs.bako.run 或提交 GitHub",
+                                    title = "诊断日志",
+                                    detail = "预览、上传或导出 .zip",
                                     onClick = { showFeedbackDialog = true },
-                                    trailing = { TextButton(onClick = { showFeedbackDialog = true }) { Text("上传") } }
-                                )
-                                SettingRow(
-                                    title = if (unreadFeedbackUpdates > 0) "我的反馈与许愿进度（$unreadFeedbackUpdates 条更新）" else "我的反馈与许愿进度",
-                                    detail = "凭本机独立回执精准同步仅属于自己的 Bug 排查状态、开发者答复与许愿进展；全部日志透明公示见 logs.bako.run",
-                                    onClick = { showTrackingSheet = false },
                                     trailing = {
-                                        TextButton(onClick = { showTrackingSheet = false }) {
-                                            Text(if (trackedSubmissions.isNotEmpty()) "查看 (${trackedSubmissions.size})" else "查看")
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (exportingDiagnostics) {
+                                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = OmniColors.Accent)
+                                                Spacer(Modifier.width(6.dp))
+                                            } else {
+                                                TextButton(onClick = {
+                                                    exportingDiagnostics = true
+                                                    scope.launch {
+                                                        runCatching {
+                                                            val zip = withContext(Dispatchers.IO) { DiagnosticsExporter.export(context) }
+                                                            context.startActivity(Intent.createChooser(DiagnosticsExporter.buildShareIntent(context, zip), zip.name))
+                                                        }.onFailure { err ->
+                                                            Toast.makeText(context, err.message ?: "导出失败", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                        exportingDiagnostics = false
+                                                    }
+                                                }) { Text("导出") }
+                                            }
+                                            TextButton(onClick = { showFeedbackDialog = true }) { Text("上传") }
                                         }
                                     }
-                                )
-                                SettingRow(
-                                    title = "许愿墙（功能需求反馈）",
-                                    detail = "在真机 App 内提交新功能想法或改进建议，经筛选评估后精准回传审核结果与进度",
-                                    onClick = { showTrackingSheet = true },
-                                    trailing = { TextButton(onClick = { showTrackingSheet = true }) { Text("去许愿") } }
                                 )
                                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                                SettingRow(
+                                    title = if (unreadFeedbackUpdates > 0) "反馈与许愿（$unreadFeedbackUpdates 条更新）" else "反馈与许愿",
+                                    detail = "查看处理进度或提交建议",
+                                    onClick = { showTrackingSheet = true },
+                                    trailing = {
+                                        TextButton(onClick = { showTrackingSheet = true }) {
+                                            Text(if (trackedSubmissions.isNotEmpty()) "打开 (${trackedSubmissions.size})" else "打开")
+                                        }
+                                    }
+                                )
                             }
-                            item(key = "help-guide") {
-                                SectionLabel(tr(R.string.settings_help_section), Modifier.padding(top = 18.dp))
+                            settingsGroup("help-guide", { tr(R.string.settings_help_section) }) {
                                 SettingRow(title = tr(R.string.settings_onboarding_guide), detail = tr(R.string.settings_onboarding_guide_detail),
                                     modifier = Modifier.spotlightAnchor(SpotlightAnchor.SettingsGuideReplay), onClick = onOpenGuide, trailing = { TextButton(onClick = onOpenGuide) { Text(tr(R.string.common_open)) } })
-                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }
                         }
                         SettingsTab.LocalApi -> { item(key = "local-api-panel") { LocalApiSettingsContent() } }
                         SettingsTab.Agent -> { item(key = "agent-panel") { AgentSettingsContent(llmViewModel = llmViewModel) } }
                         SettingsTab.Chat -> {
-                            item(key = "chat-inference") {
-                                SectionLabel(tr(R.string.settings_chat_inference))
+                            settingsGroup("chat-inference", { tr(R.string.settings_chat_inference) }) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     val activeChatModel = llmState.selectedModelChoice ?: llmState.chatModels.firstOrNull { it.ready }; val nativeModelCtx = llmState.loadedTrainContext.takeIf { it > 0 }
                                         ?: activeChatModel?.capabilities?.nativeContextLength
@@ -335,7 +341,16 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                         }
                                         add(tr(R.string.settings_context_mnn_note))
                                     }.joinToString(" · ")
-                                    Text(trainHint, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall); Spacer(Modifier.height(2.dp))
+                                    Text(trainHint, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
+                                    val deviceTotalRamGb = remember(context) { runCatching { com.tiggy.bako.data.DeviceHardwareProbe.read(context).totalRamGb }.getOrDefault(12.0) }
+                                    if (llmState.contextTokens >= 65_536 && deviceTotalRamGb < 18.0) {
+                                        Text(
+                                            "上下文 ${formatTokenCount(llmState.contextTokens)}，本机约 ${deviceTotalRamGb.roundToInt()} GB 内存可能吃紧，建议开启 KV 量化或调至 8K–32K。",
+                                            color = OmniColors.Warning,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                    Spacer(Modifier.height(2.dp))
                                     Text(tr(R.string.settings_max_output), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge)
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(MaxNewTokenPresets) { tokens ->
@@ -382,7 +397,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                     OmniTabs(items = KvCachePrecision.entries, selected = llmState.ggufKvPrecision, label = { it.label }, onSelect = llmViewModel::setGgufKvPrecision)
                                     Text(llmState.ggufKvPrecision.localizedDetail(), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
                                     SettingRow(title = tr(R.string.settings_mnn_opencl), detail = tr(R.string.settings_mnn_opencl_detail), onClick = { llmViewModel.setMnnUseOpenCl(!llmState.mnnUseOpenCl) },
-                                        trailing = { Switch(checked = llmState.mnnUseOpenCl, onCheckedChange = null) })
+                                        trailing = { Switch(checked = llmState.mnnUseOpenCl, onCheckedChange = null, colors = omniSwitchColors()) })
                                     Text(tr(R.string.settings_gguf_backend), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge); val caps = llmState.ggufCapabilities
                                     val visibleBackends = if (com.tiggy.bako.BuildConfig.ENABLE_HEXAGON_NPU) {
                                         GgufComputeBackend.entries
@@ -415,8 +430,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                             }
                         }
                         SettingsTab.Decision -> {
-                            item(key = "decision-settings") {
-                                SectionLabel(tr(R.string.settings_decision_inference))
+                            settingsGroup("decision-settings", { tr(R.string.settings_decision_inference) }) {
                                 SettingRow(title = tr(R.string.settings_decision_threads), detail = tr(R.string.settings_decision_threads_detail, decisionState.threads))
                                 Slider(value = decisionState.threads.toFloat(), onValueChange = { decisionViewModel.setThreads(it.roundToInt()) }, valueRange = 2f..8f, steps = 5)
                                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line, modifier = Modifier.padding(vertical = 8.dp))
@@ -424,13 +438,12 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                             }
                         }
                         SettingsTab.Image -> {
-                            item(key = "image-settings") {
-                                SectionLabel(tr(R.string.settings_image_gen))
+                            settingsGroup("image-settings", { tr(R.string.settings_image_gen) }) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SettingRow(title = tr(R.string.settings_image_threads), detail = tr(R.string.settings_image_threads_detail, state.cpuThreads))
                                     Slider(value = state.cpuThreads.toFloat(), onValueChange = { viewModel.setCpuThreads(it.roundToInt()) }, valueRange = 2f..8f, steps = 5)
                                     SettingRow(title = tr(R.string.settings_keep_qwen_loaded), onClick = { viewModel.setKeepModelsLoaded(!state.keepModelsLoaded) },
-                                        trailing = { Switch(checked = state.keepModelsLoaded, onCheckedChange = null) })
+                                        trailing = { Switch(checked = state.keepModelsLoaded, onCheckedChange = null, colors = omniSwitchColors()) })
                                     Text(tr(R.string.settings_sd_sampler), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge)
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(SUPPORTED_SD_SAMPLERS) { sampler ->
@@ -439,17 +452,17 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                         }
                                     }
                                     SettingRow(title = tr(R.string.settings_sd_opencl), detail = tr(R.string.settings_sd_opencl_detail),
-                                        onClick = { viewModel.updateCustomSdSettings { it.copy(useOpenCl = !it.useOpenCl) } }, trailing = { Switch(checked = state.customSdSettings.useOpenCl, onCheckedChange = null) })
+                                        onClick = { viewModel.setAllDiffusionOpenCl(!state.customSdSettings.useOpenCl) }, trailing = { Switch(checked = state.customSdSettings.useOpenCl, onCheckedChange = null, colors = omniSwitchColors()) })
                                     SettingRow(title = tr(R.string.settings_sd_vae_tiling), detail = tr(R.string.settings_sd_vae_tiling_detail),
-                                        onClick = { viewModel.updateCustomSdSettings { it.copy(vaeTiling = !it.vaeTiling) } }, trailing = { Switch(checked = state.customSdSettings.vaeTiling, onCheckedChange = null) })
+                                        onClick = { viewModel.updateCustomSdSettings { it.copy(vaeTiling = !it.vaeTiling) } }, trailing = { Switch(checked = state.customSdSettings.vaeTiling, onCheckedChange = null, colors = omniSwitchColors()) })
                                 }
                             }
                         }
                         SettingsTab.Video -> {
-                            item(key = "video-settings") {
+                            settingsGroup("video-settings", { tr(R.string.settings_video_gen) }) {
                                 val v = state.videoSettings; val isMiniMaxH3 = state.customVideoModels.firstOrNull { it.id == v.modelId }?.metadata?.get("arch") == "minimax_h3"
                                 val resPresets = if (isMiniMaxH3) MiniMaxH3ResolutionPresets else VideoResolutionPresets
-                                val framePresets = if (isMiniMaxH3) MiniMaxH3FramePresets else VideoFramePresets; SectionLabel(tr(R.string.settings_video_gen))
+                                val framePresets = if (isMiniMaxH3) MiniMaxH3FramePresets else VideoFramePresets
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(tr(R.string.settings_video_res), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge)
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -467,20 +480,20 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                     SettingRow(title = tr(R.string.settings_video_threads), detail = tr(R.string.settings_video_threads_detail, v.threads))
                                     Slider(value = v.threads.toFloat(), onValueChange = { viewModel.setVideoThreads(it.roundToInt()) }, valueRange = 2f..8f, steps = 5)
                                     SettingRow(title = tr(R.string.settings_video_opencl), detail = tr(R.string.settings_video_opencl_detail),
-                                        onClick = { viewModel.setVideoUseOpenCl(!v.useOpenCl) }, trailing = { Switch(checked = v.useOpenCl, onCheckedChange = null) })
+                                        onClick = { viewModel.setAllDiffusionOpenCl(!v.useOpenCl) }, trailing = { Switch(checked = v.useOpenCl, onCheckedChange = null, colors = omniSwitchColors()) })
                                     SettingRow(title = tr(R.string.settings_video_vae_tiling), detail = tr(R.string.settings_video_vae_tiling_detail),
-                                        onClick = { viewModel.setVideoVaeTiling(!v.vaeTiling) }, trailing = { Switch(checked = v.vaeTiling, onCheckedChange = null) })
+                                        onClick = { viewModel.setVideoVaeTiling(!v.vaeTiling) }, trailing = { Switch(checked = v.vaeTiling, onCheckedChange = null, colors = omniSwitchColors()) })
                                     SettingRow(title = tr(R.string.settings_video_disk_stream), detail = tr(R.string.settings_video_disk_stream_detail),
-                                        onClick = { viewModel.setVideoDiskStreaming(!v.diskStreaming) }, trailing = { Switch(checked = v.diskStreaming, onCheckedChange = null) })
+                                        onClick = { viewModel.setVideoDiskStreaming(!v.diskStreaming) }, trailing = { Switch(checked = v.diskStreaming, onCheckedChange = null, colors = omniSwitchColors()) })
                                 }
                             }
                         }
                         SettingsTab.Music -> {
-                            item(key = "music-settings") {
-                                val m = state.musicSettings; SectionLabel(tr(R.string.settings_music_gen))
+                            settingsGroup("music-settings", { tr(R.string.settings_music_gen) }) {
+                                val m = state.musicSettings
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SettingRow(title = tr(R.string.settings_music_vulkan), detail = tr(R.string.settings_music_vulkan_detail),
-                                        onClick = { viewModel.setMusicUseVulkan(!m.useVulkan) }, trailing = { Switch(checked = m.useVulkan, onCheckedChange = null) })
+                                        onClick = { viewModel.setMusicUseVulkan(!m.useVulkan) }, trailing = { Switch(checked = m.useVulkan, onCheckedChange = null, colors = omniSwitchColors()) })
                                     SettingRow(title = tr(R.string.settings_music_threads), detail = tr(R.string.settings_music_threads_detail, m.threads))
                                     Slider(value = m.threads.toFloat(), onValueChange = { viewModel.setMusicThreads(it.roundToInt()) }, valueRange = 2f..8f, steps = 5)
                                     Text(tr(R.string.settings_music_duration), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge)
@@ -494,15 +507,26 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                             }
                         }
                         SettingsTab.Voice -> {
-                            item(key = "voice-settings") {
-                                val sp = speechState.settings; SectionLabel(tr(R.string.nav_voice))
+                            settingsGroup("voice-settings", { tr(R.string.nav_voice) }) {
+                                val sp = speechState.settings
+                                val selectedTtsName = when {
+                                    sp.modelId.isBlank() -> "Ming-3.0-tts 0.5B (Q8_0)"
+                                    sp.modelId == AsrSettings.BUILTIN_LFM3_AUDIO_ID -> "LFM3-Audio 2B (Q4_K_M)"
+                                    else -> speechState.customModels.firstOrNull { it.id == sp.modelId }?.name ?: speechState.activeFamily.displayName
+                                }
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SettingRow(
+                                        title = tr(R.string.settings_default_voice_model),
+                                        detail = selectedTtsName,
+                                        onClick = { speechViewModel.refreshBuiltInStatus(); showSpeechModelSheet = true },
+                                        trailing = { Icon(Icons.Outlined.ChevronRight, null, tint = OmniColors.Dim) }
+                                    )
                                     SettingRow(title = tr(R.string.settings_music_threads), detail = tr(R.string.settings_music_threads_detail, sp.threads))
                                     Slider(value = sp.threads.toFloat(), onValueChange = { speechViewModel.setThreads(it.roundToInt()) }, valueRange = 2f..8f, steps = 5)
                                     SettingRow(title = tr(R.string.voice_guidance_scale), detail = String.format(Locale.US, "%.1f", sp.guidanceScale))
                                     Slider(value = sp.guidanceScale, onValueChange = { speechViewModel.setGuidanceScale((it * 10f).roundToInt() / 10f) }, valueRange = 0.5f..4.0f)
                                     SettingRow(title = tr(R.string.voice_vulkan_title), detail = tr(R.string.voice_vulkan_desc),
-                                        trailing = { Switch(checked = sp.useVulkan, onCheckedChange = speechViewModel::setUseVulkan) })
+                                        trailing = { Switch(checked = sp.useVulkan, onCheckedChange = speechViewModel::setUseVulkan, colors = omniSwitchColors()) })
                                 }
                             }
                         }
@@ -522,33 +546,43 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
     if (showPetPicker) { PetPickerSheet(onDismiss = { showPetPicker = false }, onOpenSettings = { showPetSettings = true }) }
     if (showPetSettings) { PetSettingsSheet(speechViewModel = speechViewModel, onDismiss = { showPetSettings = false }, onOpenPicker = { showPetPicker = true }) }
     if (showFeedbackDialog) { DiagnosticsFeedbackDialog(errorSummary = "", category = "settings", onDismiss = { showFeedbackDialog = false }) }
-    showTrackingSheet?.let { openWish -> DiagnosticsTrackingSheet(initialTabWish = openWish, onDismiss = { showTrackingSheet = null }) }
+    if (showTrackingSheet) { DiagnosticsTrackingSheet(initialTabWish = false, onDismiss = { showTrackingSheet = false }) }
+    if (showSpeechModelSheet) {
+        SpeechModelSheet(
+            state = speechState,
+            onSelect = { id -> speechViewModel.selectModel(id); showSpeechModelSheet = false },
+            onModels = null,
+            onDismiss = { showSpeechModelSheet = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun LanguagePickerSheet(selected: AppLanguage, onSelect: (AppLanguage) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = OmniColors.Raised) {
-        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-            Text(text = tr(R.string.settings_language_picker_title), color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp))
-            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                item(key = AppLanguage.System.tag) {
-                    LanguageOptionRow(label = AppLanguage.System.displayLabel(), selected = selected == AppLanguage.System, onClick = { onSelect(AppLanguage.System) })
-                    HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line, modifier = Modifier.padding(vertical = 6.dp))
-                }
-                items(AppLanguage.EXPLICIT_LANGUAGES, key = { it.tag }) { lang -> LanguageOptionRow(label = lang.nativeName, selected = selected == lang, onClick = { onSelect(lang) }) }
+    OmniSheet(title = tr(R.string.settings_language_picker_title), onDismiss = onDismiss) {
+        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            item(key = AppLanguage.System.tag) {
+                LanguageOptionRow(label = AppLanguage.System.displayLabel(), selected = selected == AppLanguage.System, onClick = { onSelect(AppLanguage.System) })
+                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line, modifier = Modifier.padding(vertical = 6.dp))
             }
+            items(AppLanguage.EXPLICIT_LANGUAGES, key = { it.tag }) { lang -> LanguageOptionRow(label = lang.nativeName, selected = selected == lang, onClick = { onSelect(lang) }) }
         }
     }
 }
 
 @Composable private fun LanguageOptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(10.dp), color = if (selected) OmniColors.AccentSoft else androidx.compose.ui.graphics.Color.Transparent,
-        border = if (selected) BorderStroke(0.5.dp, OmniColors.Accent.copy(alpha = 0.35f)) else null, modifier = Modifier.fillMaxWidth()) {
+    LiquidGlassControl(
+        kind = if (selected) GlassSurfaceKind.Tinted else GlassSurfaceKind.Clear,
+        shape = RoundedCornerShape(12.dp),
+        radiusDp = 12.dp,
+        tintColor = if (selected) OmniColors.AccentSoft.copy(alpha = if (LocalOmniPalette.current.dark) 0.85f else 0.92f) else androidx.compose.ui.graphics.Color.Transparent,
+        alertRimColor = if (selected) OmniColors.Accent.copy(alpha = 0.35f) else androidx.compose.ui.graphics.Color.Unspecified,
+        modifier = Modifier.fillMaxWidth().liquidGlassInteractive(swellAmount = 0.018f).clickable(onClick = onClick)
+    ) {
         Row(modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(text = label, color = if (selected) OmniColors.Accent else OmniColors.Ink, style = MaterialTheme.typography.bodyMedium,
+            Text(text = label, color = if (selected) liquidGlassAccentInk(LocalOmniPalette.current) else OmniColors.Ink, style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal, modifier = Modifier.weight(1f))
-            if (selected) { Icon(Icons.Outlined.Check, contentDescription = tr(R.string.common_current), tint = OmniColors.Accent, modifier = Modifier.size(18.dp)) }
+            if (selected) { Icon(Icons.Outlined.Check, contentDescription = tr(R.string.common_current), tint = liquidGlassAccentInk(LocalOmniPalette.current), modifier = Modifier.size(18.dp)) }
         }
     }
 }

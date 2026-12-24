@@ -112,12 +112,14 @@ std::string gCachedSessionKey;
 std::unique_ptr<engine::runtime::IVoiceTaskSession> gCachedSession;
 
 void EmitLog(JNIEnv* env, jobject callback, jmethodID onLogMethod, const std::string& msg) {
-    if (env == nullptr || callback == nullptr || onLogMethod == nullptr || env->ExceptionCheck()) return;
+    if (!env || !callback || !onLogMethod || env->ExceptionCheck()) return;
     jstring js = env->NewStringUTF(msg.c_str());
     if (js != nullptr) {
         env->CallVoidMethod(callback, onLogMethod, js);
         env->DeleteLocalRef(js);
         if (env->ExceptionCheck()) env->ExceptionClear();
+    } else if (env->ExceptionCheck()) {
+        env->ExceptionClear();
     }
 }
 
@@ -137,6 +139,8 @@ void EmitPcmChunk(JNIEnv* env, jobject callback, jmethodID onPcmMethod, const st
         env->CallVoidMethod(callback, onPcmMethod, arr, static_cast<jint>(sampleRate));
         env->DeleteLocalRef(arr);
         if (env->ExceptionCheck()) env->ExceptionClear();
+    } else if (env->ExceptionCheck()) {
+        env->ExceptionClear();
     }
 }
 
@@ -172,7 +176,9 @@ JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunYu
     for (auto& s : storage) argv.push_back(s.data());
     argv.push_back(nullptr);
     JavaVM* vm = nullptr;
-    env->GetJavaVM(&vm);
+    if (env->GetJavaVM(&vm) != JNI_OK) {
+        vm = nullptr;
+    }
     jobject callbackGlobal = nullptr;
     jmethodID onBytesMethod = nullptr;
     if (callback != nullptr) {
@@ -213,20 +219,48 @@ JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunYu
 JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunTtsStream(
     JNIEnv* env, jclass, jobjectArray argsArray, jstring workDir, jstring outWavPath, jobject callback) {
     if (argsArray == nullptr) return 2;
-    gTtsCancelled.store(false);
     EnsureWritableWorkEnv(JStringToStd(env, workDir));
     const std::string wavPath = JStringToStd(env, outWavPath);
 
+    JavaVM* vm = nullptr;
+    if (env->GetJavaVM(&vm) != JNI_OK) {
+        vm = nullptr;
+    }
     jmethodID onPcmMethod = nullptr;
     jmethodID onLogMethod = nullptr;
+    jobject callbackGlobal = nullptr;
     if (callback != nullptr) {
         jclass cbCls = env->GetObjectClass(callback);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            cbCls = nullptr;
+        }
         if (cbCls != nullptr) {
             onPcmMethod = env->GetMethodID(cbCls, "onPcmChunk", "([SI)V");
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                onPcmMethod = nullptr;
+            }
             onLogMethod = env->GetMethodID(cbCls, "onLog", "(Ljava/lang/String;)V");
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                onLogMethod = nullptr;
+            }
             env->DeleteLocalRef(cbCls);
         }
+        if (onPcmMethod != nullptr || onLogMethod != nullptr) {
+            callbackGlobal = env->NewGlobalRef(callback);
+        }
     }
+    struct CallbackGlobalGuard {
+        JNIEnv* env;
+        jobject ref;
+        ~CallbackGlobalGuard() {
+            if (env != nullptr && ref != nullptr) {
+                env->DeleteGlobalRef(ref);
+            }
+        }
+    } callbackGuard{env, callbackGlobal};
 
     const jsize count = env->GetArrayLength(argsArray);
     std::vector<std::string> storage;
@@ -243,6 +277,7 @@ JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunTt
     const int argc = static_cast<int>(storage.size());
 
     std::lock_guard<std::mutex> lock(gTtsMutex);
+    gTtsCancelled.store(false);
     try {
         using namespace minitts::cli;
         if (!gTtsRegistry.has_value()) {
@@ -251,7 +286,7 @@ JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunTt
         const auto modelArg = find_arg(argc, argv.data(), "--model");
         const auto taskArg = find_arg(argc, argv.data(), "--task");
         if (!modelArg || !taskArg) {
-            EmitLog(env, callback, onLogMethod, "missing required --model or --task");
+            EmitLog(env, callbackGlobal, onLogMethod, "missing required --model or --task");
             return 2;
         }
         const auto familyArg = find_arg(argc, argv.data(), "--family");
@@ -263,7 +298,7 @@ JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunTt
 #endif
         const std::string modelKey = *modelArg + "|" + familyArg.value_or("");
         if (!gCachedModel || gCachedModelKey != modelKey) {
-            EmitLog(env, callback, onLogMethod, "stage:loading");
+            EmitLog(env, callbackGlobal, onLogMethod, "stage:loading");
             gCachedSession.reset();
             gCachedSessionKey.clear();
             gCachedModel.reset();
@@ -275,7 +310,7 @@ JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunTt
             gCachedModel = gTtsRegistry->load(loadReq);
             gCachedModelKey = modelKey;
         } else {
-            EmitLog(env, callback, onLogMethod, "stage:warm_hit");
+            EmitLog(env, callbackGlobal, onLogMethod, "stage:warm_hit");
         }
         if (gTtsCancelled.load()) return kRcCancelled;
 
@@ -307,7 +342,7 @@ JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunTt
 
         auto request = build_request_from_cli(argc, argv.data());
         gCachedSession->prepare(engine::runtime::build_preparation_request(request));
-        EmitLog(env, callback, onLogMethod, "stage:synthesizing");
+        EmitLog(env, callbackGlobal, onLogMethod, "stage:synthesizing");
 
         engine::runtime::TaskResult result;
         if (runMode == engine::runtime::RunMode::Streaming) {
@@ -321,8 +356,32 @@ JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunTt
             } guard{streaming};
             streaming->set_stream_event_sink([&](const engine::runtime::StreamEvent& ev) {
                 if (gTtsCancelled.load()) throw TtsCancelledException{};
-                if (ev.audio_output.has_value() && !ev.audio_output->samples.empty()) {
-                    EmitPcmChunk(env, callback, onPcmMethod, ev.audio_output->samples, ev.audio_output->sample_rate);
+                if (ev.audio_output.has_value() && !ev.audio_output->samples.empty() &&
+                    vm != nullptr && callbackGlobal != nullptr && onPcmMethod != nullptr) {
+                    JNIEnv* cbEnv = nullptr;
+                    bool attached = false;
+                    const jint envRc = vm->GetEnv(reinterpret_cast<void**>(&cbEnv), JNI_VERSION_1_6);
+                    if (envRc == JNI_EDETACHED) {
+                        if (vm->AttachCurrentThread(&cbEnv, nullptr) == JNI_OK) {
+                            attached = true;
+                        } else {
+                            cbEnv = nullptr;
+                        }
+                    } else if (envRc != JNI_OK) {
+                        cbEnv = nullptr;
+                    }
+                    if (cbEnv != nullptr) {
+                        struct DetachGuard {
+                            JavaVM* jvm;
+                            bool shouldDetach;
+                            ~DetachGuard() {
+                                if (shouldDetach && jvm != nullptr) {
+                                    jvm->DetachCurrentThread();
+                                }
+                            }
+                        } detachGuard{vm, attached};
+                        EmitPcmChunk(cbEnv, callbackGlobal, onPcmMethod, ev.audio_output->samples, ev.audio_output->sample_rate);
+                    }
                 }
             });
             streaming->start_stream(request);
@@ -335,13 +394,13 @@ JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunTt
             result = offline->run(request);
             if (gTtsCancelled.load()) return kRcCancelled;
             if (result.audio_output.has_value() && !result.audio_output->samples.empty()) {
-                EmitPcmChunk(env, callback, onPcmMethod, result.audio_output->samples, result.audio_output->sample_rate);
+                EmitPcmChunk(env, callbackGlobal, onPcmMethod, result.audio_output->samples, result.audio_output->sample_rate);
             }
         }
 
         if (gTtsCancelled.load()) return kRcCancelled;
         if (!result.audio_output.has_value() || result.audio_output->samples.empty()) {
-            EmitLog(env, callback, onLogMethod, "engine produced empty audio output");
+            EmitLog(env, callbackGlobal, onLogMethod, "engine produced empty audio output");
             return 1;
         }
         if (!wavPath.empty()) {
@@ -351,17 +410,17 @@ JNIEXPORT jint JNICALL Java_com_tiggy_bako_engine_NativeEngineBridge_nativeRunTt
                 result.audio_output->channels,
                 result.audio_output->samples);
         }
-        EmitLog(env, callback, onLogMethod, "stage:done");
+        EmitLog(env, callbackGlobal, onLogMethod, "stage:done");
         return 0;
     } catch (const TtsCancelledException&) {
         return kRcCancelled;
     } catch (const std::exception& e) {
         __android_log_print(ANDROID_LOG_ERROR, kTag, "tts stream exception: %s", e.what());
-        EmitLog(env, callback, onLogMethod, e.what());
+        EmitLog(env, callbackGlobal, onLogMethod, e.what());
         return 1;
     } catch (...) {
         __android_log_print(ANDROID_LOG_ERROR, kTag, "tts stream unknown exception");
-        EmitLog(env, callback, onLogMethod, "unknown native tts error");
+        EmitLog(env, callbackGlobal, onLogMethod, "unknown native tts error");
         return 1;
     }
 }

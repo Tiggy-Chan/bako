@@ -1,6 +1,7 @@
 package com.tiggy.bako.engine
 
 import com.tiggy.bako.data.ExtractedDocument
+import com.tiggy.bako.data.LlmUsage
 
 enum class DocumentQuickAction { Summarize, KeyPoints, Ask }
 
@@ -61,22 +62,29 @@ object DocumentSummaryPipeline {
         val budget = chunkBudgetChars(contextTokens, maxNewTokens); val chunks = splitIntoChunks(doc.text, budget)
         if (chunks.isEmpty()) { return NativeLlmResult(3, "", "Document has no readable text", 0, 0, 0, 0, 0) }
         if (chunks.size == 1) { onProgress(DocumentSummaryProgress(DocumentSummaryStage.SinglePass, 1, 1)); val prompt = buildSinglePassPrompt(doc, action, userQuestion); return runInference(prompt, maxNewTokens, true) }
-        val notes = ArrayList<String>(chunks.size); val mapMaxTokens = (maxNewTokens / 2).coerceIn(220, 512); var totalPromptTokens = 0; var totalGeneratedTokens = 0; var totalPrefillUs = 0L; var totalDecodeUs = 0L
+        val notes = ArrayList<String>(chunks.size); val mapMaxTokens = (maxNewTokens / 2).coerceIn(220, 512)
+        var usage: LlmUsage? = null
+        fun cancelledResult() = usage?.let {
+            NativeLlmResult(1, "", "", it.promptTokens, it.generatedTokens, it.droppedMessages, it.prefillUs,
+                it.decodeUs, it.prefilledTokens, it.decodedTokens)
+        } ?: NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
         for ((index, chunk) in chunks.withIndex()) {
-            if (isCancelled()) { return NativeLlmResult(1, "", "", totalPromptTokens, totalGeneratedTokens, 0, totalPrefillUs, totalDecodeUs) }
+            if (isCancelled()) return cancelledResult()
             onProgress(DocumentSummaryProgress(DocumentSummaryStage.MapChunk, index + 1, chunks.size))
             val mapPrompt = buildMapChunkPrompt(fileName = doc.fileName, chunkIndex = index + 1, totalChunks = chunks.size, chunkText = chunk, action = action, userQuestion = userQuestion)
-            val mapResult = runInference(mapPrompt, mapMaxTokens, false); totalPromptTokens += mapResult.promptTokens; totalGeneratedTokens += mapResult.generatedTokens
-            totalPrefillUs += mapResult.prefillUs; totalDecodeUs += mapResult.decodeUs
-            if (mapResult.finish == 1 || isCancelled()) { return NativeLlmResult(1, "", "", totalPromptTokens, totalGeneratedTokens, 0, totalPrefillUs, totalDecodeUs) }
+            val mapResult = runInference(mapPrompt, mapMaxTokens, false)
+            usage = usage?.plus(mapResult.usage()) ?: mapResult.usage()
+            if (mapResult.finish == 1 || isCancelled()) return cancelledResult()
             if (mapResult.finish == 3 && mapResult.text.isBlank()) { return mapResult }
             val cleaned = com.tiggy.bako.data.splitReasoning(mapResult.text, false).first.ifBlank { mapResult.text }
             if (cleaned.isNotBlank()) notes.add(cleaned)
         }
-        if (isCancelled()) { return NativeLlmResult(1, "", "", totalPromptTokens, totalGeneratedTokens, 0, totalPrefillUs, totalDecodeUs) }
+        if (isCancelled()) return cancelledResult()
         onProgress(DocumentSummaryProgress(DocumentSummaryStage.ReduceFinal, chunks.size, chunks.size)); val reducePrompt = buildReducePrompt(doc.fileName, notes, action, userQuestion)
         val finalResult = runInference(reducePrompt, maxNewTokens, true)
-        return finalResult.copy(promptTokens = totalPromptTokens + finalResult.promptTokens, generatedTokens = totalGeneratedTokens + finalResult.generatedTokens,
-            prefillUs = totalPrefillUs + finalResult.prefillUs, decodeUs = totalDecodeUs + finalResult.decodeUs)
+        val total = usage?.plus(finalResult.usage()) ?: return finalResult
+        return finalResult.copy(promptTokens = total.promptTokens, generatedTokens = total.generatedTokens,
+            droppedMessages = total.droppedMessages, prefilledTokens = total.prefilledTokens, decodedTokens = total.decodedTokens,
+            prefillUs = total.prefillUs, decodeUs = total.decodeUs)
     }
 }

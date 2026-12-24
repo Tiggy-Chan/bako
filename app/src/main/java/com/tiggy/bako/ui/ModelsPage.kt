@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.*
@@ -133,12 +132,11 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
     var speechTrack by rememberSaveable { mutableStateOf(LiveSpeechTrack.ControlledVoice) }; var openWeightsOnly by rememberSaveable { mutableStateOf(false) }
     var deleteChat by remember { mutableStateOf<LlmModelStatus?>(null) }; var deleteHubModel by remember { mutableStateOf<InstalledHubModel?>(null) }
     var deleteBuiltIn by remember { mutableStateOf<BuiltInDeleteTarget?>(null) }; var showMirrorSheet by remember { mutableStateOf(false) }
+    var showDownloadListSheet by remember { mutableStateOf(false) }
     var showStorageSheet by remember { mutableStateOf(false) }; var showLocalImportSheet by remember { mutableStateOf(false) }
-    var bindMmprojTargetModel by remember { mutableStateOf<InstalledHubModel?>(null) }; var sourceOpen by rememberSaveable { mutableStateOf(false) }; var elephantManualOpen by rememberSaveable { mutableStateOf(false) }
+    var bindMmprojTargetModel by remember { mutableStateOf<InstalledHubModel?>(null) }
     // Keep refSource valid when switching modalities.
     val validSources = remember(benchmarkModality) { availableReferenceSources(benchmarkModality) }; val activeRefSource = if (refSource in validSources) refSource else validSources.first()
-    val qwenFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) viewModel.importModels(uri) }
-    val mossFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) viewModel.importMossModels(uri) }
     val localFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) { showLocalImportSheet = true; hubViewModel.inspectLocalFile(uri) } }
     val localFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) { showLocalImportSheet = true; hubViewModel.inspectLocalFolder(uri) } }
     val pairedMmprojPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) hubViewModel.attachPairedMmprojToPreview(uri) }
@@ -172,8 +170,32 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
         onMenu = onMenu,
         actionsAnchor = SpotlightAnchor.ModelsMirrorAction,
         actions = {
-            TextButton(onClick = { showMirrorSheet = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Icon(Icons.Outlined.Language, null, tint = OmniColors.Accent, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr(R.string.models_switch_source), color = OmniColors.Accent)
+            IconButton(onClick = { hubViewModel.refreshResumableParts(); showDownloadListSheet = true }, modifier = Modifier.size(48.dp)) {
+                val downloadCd = if (downloads.pendingCount > 0) {
+                    "${tr(R.string.models_download_list_short)} (${downloads.pendingCount})"
+                } else {
+                    tr(R.string.models_download_list_short)
+                }
+                BadgedBox(
+                    badge = {
+                        if (downloads.pendingCount > 0) {
+                            Badge(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent) {
+                                val badgeText = if (downloads.pendingCount > 99) "99+" else downloads.pendingCount.toString()
+                                Text(badgeText, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                ) {
+                    Icon(
+                        Icons.Outlined.Download,
+                        contentDescription = downloadCd,
+                        tint = if (downloads.pendingCount > 0) OmniColors.Accent else OmniColors.Muted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            IconButton(onClick = { showMirrorSheet = true }) {
+                Icon(Icons.Outlined.Language, tr(R.string.models_switch_source), tint = OmniColors.Accent, modifier = Modifier.size(21.dp))
             }
         }
     ) { padding ->
@@ -183,23 +205,30 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                 item(key = "page-tabs") {
                     Column(modifier = Modifier.fillMaxWidth().spotlightAnchor(SpotlightAnchor.ModelsOverview), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OmniTabs(items = ModelsPageTab.entries, selected = tab, label = { localized.getString(it.labelRes) }, onSelect = { tab = it })
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (hubState.storage.availableBytes > 0L) {
-                                Text(tr(R.string.models_storage_line, formatBytesCompact(hubState.storage.modelsUsedBytes), formatBytesCompact(hubState.storage.availableBytes)),
-                                    color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
-                            } else { Spacer(Modifier.weight(1f)) }
-                            if (tab == ModelsPageTab.Installed) {
-                                OutlinedButton(onClick = { hubViewModel.refreshStoragePermission(); showStorageSheet = true }, modifier = Modifier.heightIn(min = 34.dp), shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(0.5.dp, OmniColors.Line), colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Muted),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                                    Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(4.dp))
-                                    Text(tr(R.string.models_storage_dir_short), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        if (hubState.storage.availableBytes > 0L) {
+                            Text(tr(R.string.models_storage_line, formatBytesCompact(hubState.storage.modelsUsedBytes),
+                                formatBytesCompact(hubState.storage.availableBytes)),
+                                color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 6.dp).align(Alignment.CenterHorizontally))
+                        }
+                        if (tab == ModelsPageTab.Installed) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LiquidGlassPill(
+                                    onClick = { hubViewModel.refreshStoragePermission(); showStorageSheet = true },
+                                    modifier = Modifier.weight(1f), minHeight = 44.dp
+                                ) {
+                                    Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.size(17.dp), tint = OmniColors.Muted)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr(R.string.models_storage_dir_short), color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
                                 }
-                                OutlinedButton(onClick = { hubViewModel.clearLocalImport(); showLocalImportSheet = true }, modifier = Modifier.heightIn(min = 34.dp), shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(0.5.dp, OmniColors.Line), colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                                    Icon(Icons.Outlined.FileOpen, null, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(5.dp))
-                                    Text(tr(R.string.models_import_local), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                LiquidGlassPill(
+                                    onClick = { hubViewModel.clearLocalImport(); showLocalImportSheet = true },
+                                    modifier = Modifier.weight(1f), minHeight = 44.dp
+                                ) {
+                                    val ink = liquidGlassAccentInk(LocalOmniPalette.current)
+                                    Icon(Icons.Outlined.FileOpen, null, modifier = Modifier.size(17.dp), tint = ink)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr(R.string.models_import_local), color = ink, style = MaterialTheme.typography.labelLarge)
                                 }
                             }
                         }
@@ -209,7 +238,7 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                     item(key = "active-download") {
                         Spacer(Modifier.height(10.dp))
                         DownloadStatusCard(active = downloads.active, queueSize = downloads.queue.size, error = downloads.lastError, onCancel = hubViewModel::cancelActiveDownload,
-                            onDismissError = hubViewModel::clearDownloadError)
+                            onDismissError = hubViewModel::clearDownloadError, onOpenQueue = { hubViewModel.refreshResumableParts(); showDownloadListSheet = true })
                     }
                 }
                 when (tab) {
@@ -223,7 +252,11 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                     else -> R.string.models_ram_guide_low
                                 }
                                 val starterPicks = remember(ramGb) { ModelBenchmarkCatalog.starterRecommendationsForRam(ramGb) }
-                                Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                                LiquidGlassControl(
+                                    shape = RoundedCornerShape(22.dp), radiusDp = 22.dp,
+                                    tintColor = OmniColors.AccentSoft.copy(alpha = 0.78f),
+                                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+                                ) {
                                     Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(tr(R.string.models_ram_guide_title, String.format(Locale.US, "%.0f", ramGb)), color = OmniColors.Ink,
                                             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
@@ -355,19 +388,6 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                                 )
                                             }
                                             decisionState.error?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp)) }
-                                            if (!model.ready) {
-                                                TextButton(onClick = { elephantManualOpen = !elephantManualOpen }) {
-                                                    Text(if (elephantManualOpen) tr(R.string.models_usb_hide) else tr(R.string.models_usb_import_hint), color = OmniColors.Dim,
-                                                        style = MaterialTheme.typography.labelMedium)
-                                                }
-                                                if (elephantManualOpen) {
-                                                    SelectionContainer(Modifier.padding(bottom = 8.dp)) {
-                                                        Text("scripts/prepare_elephant_model.sh\nscripts/push_llm_models.sh elephant-1", color = OmniColors.Ink,
-                                                            style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
-                                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)) .background(OmniColors.Field).padding(12.dp))
-                                                    }
-                                                }
-                                            }
                                         }
                                     )
                                 }
@@ -377,7 +397,6 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             item(key = "image-label") { SectionLabel(tr(R.string.models_sec_image_builtin), Modifier.padding(top = 16.dp)) }
                             item(key = "qwen") {
                                 val dlId = "builtin-image:qwen"; val queued = downloads.isPendingOrActive(dlId)
-                                val effectiveRepo = state.repo.ifBlank { ModelRepository.DEFAULT_SOURCE_REPO }
                                 ModelRow(
                                     name = "Qwen-Image 2.1",
                                     status = qwenStatus?.localizedStatus() ?: tr(R.string.common_not_downloaded),
@@ -391,32 +410,6 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                     },
                                     below = {
                                         if (showModelTask && qwenTaskActive) TaskLine(modelTask, modifier = Modifier.padding(bottom = 4.dp))
-                                        if (qwenStatus?.ready == true) { ModelButton(tr(R.string.models_check_engine), viewModel::checkRuntime, enabled = !modelBusy) }
-                                        SettingRow(
-                                            title = tr(R.string.models_source_repo),
-                                            detail = effectiveRepo,
-                                            onClick = { sourceOpen = !sourceOpen },
-                                            trailing = {
-                                                Icon(if (sourceOpen) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                                                    if (sourceOpen) tr(R.string.models_collapse_source) else tr(R.string.models_expand_source), tint = OmniColors.Dim)
-                                            }
-                                        )
-                                        if (sourceOpen) {
-                                            Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                OmniTextField(value = state.repo, onValueChange = viewModel::setRepo, label = tr(R.string.models_repo_label),
-                                                    placeholder = ModelRepository.DEFAULT_SOURCE_REPO, modifier = Modifier.fillMaxWidth())
-                                                OmniTextField(value = state.revision, onValueChange = viewModel::setRevision, label = tr(R.string.models_revision_label), modifier = Modifier.fillMaxWidth())
-                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    if (queued) {
-                                                        ModelButton(tr(R.string.models_cancel_download), { hubViewModel.cancelQueuedDownload(dlId) }, modifier = Modifier.weight(1f))
-                                                    } else {
-                                                        ModelButton(tr(R.string.common_download), { requestNotificationPermissionIfNeeded(); viewModel.downloadModels() },
-                                                            enabled = effectiveRepo.isNotBlank() && !modelBusy, modifier = Modifier.weight(1f))
-                                                    }
-                                                    ModelButton(tr(R.string.models_import_short), { qwenFolderPicker.launch(null) }, enabled = !modelBusy, modifier = Modifier.weight(1f))
-                                                }
-                                            }
-                                        }
                                     }
                                 )
                             }
@@ -435,15 +428,18 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             }
                             item(key = "realesrgan-x4") {
                                 val upStatus = enhanceState.upscalerStatus; val ready = upStatus?.ready == true
+                                val dlId = com.tiggy.bako.ImageEnhanceViewModel.DL_ID_ESRGAN; val queued = downloads.isPendingOrActive(dlId)
                                 ModelRow(
                                     name = "Real-ESRGAN 4× 超分",
                                     status = upStatus?.localizedStatus() ?: "~17 MB",
                                     ready = ready,
                                     trailing = {
                                         when {
-                                            enhanceState.downloadingUpscaler -> Text("${(enhanceState.upscalerDownloadProgress * 100).toInt()}%", color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall)
+                                            queued -> ModelButton(tr(R.string.common_cancel), { hubViewModel.cancelQueuedDownload(dlId) })
                                             ready -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Esrgan }, enabled = !enhanceState.processing, danger = true)
-                                            else -> ModelButton(tr(R.string.common_download), imageEnhanceViewModel::downloadUpscaler)
+                                            else -> ModelButton(tr(R.string.common_download), {
+                                                requestNotificationPermissionIfNeeded(); imageEnhanceViewModel.downloadUpscaler()
+                                            })
                                         }
                                     },
                                     below = { Text(tr(R.string.models_esrgan_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp)) }
@@ -451,15 +447,18 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             }
                             item(key = "birefnet-lite") {
                                 val matStatus = enhanceState.mattingStatus; val ready = matStatus?.ready == true
+                                val dlId = com.tiggy.bako.ImageEnhanceViewModel.DL_ID_BIREFNET; val queued = downloads.isPendingOrActive(dlId)
                                 ModelRow(
                                     name = "BiRefNet-lite 智能抠图 (MIT)",
                                     status = matStatus?.localizedStatus() ?: "~109 MB",
                                     ready = ready,
                                     trailing = {
                                         when {
-                                            enhanceState.downloadingMatting -> Text("${(enhanceState.mattingDownloadProgress * 100).toInt()}%", color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall)
+                                            queued -> ModelButton(tr(R.string.common_cancel), { hubViewModel.cancelQueuedDownload(dlId) })
                                             ready -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.BiRefNet }, enabled = !enhanceState.processing, danger = true)
-                                            else -> ModelButton(tr(R.string.common_download), imageEnhanceViewModel::downloadMatting)
+                                            else -> ModelButton(tr(R.string.common_download), {
+                                                requestNotificationPermissionIfNeeded(); imageEnhanceViewModel.downloadMatting()
+                                            })
                                         }
                                     },
                                     below = { Text(tr(R.string.models_birefnet_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp)) }
@@ -549,15 +548,18 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             }
                             item(key = "lfm3-audio") {
                                 val s2sStatus = transcribeState.builtInS2sStatus; val ready = s2sStatus?.ready == true
+                                val dlId = com.tiggy.bako.TranscribeViewModel.DL_ID_LFM3; val queued = downloads.isPendingOrActive(dlId)
                                 ModelRow(
                                     name = "LFM3-Audio 2B (端到端语音通话)",
                                     status = s2sStatus?.localizedStatus() ?: "~1.31 GB",
                                     ready = ready,
                                     trailing = {
                                         when {
-                                            transcribeState.downloadingS2s -> Text("${(transcribeState.s2sDownloadProgress * 100).toInt()}%", color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall)
-                                            ready -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Lfm3Audio }, danger = true)
-                                            else -> ModelButton(tr(R.string.common_download), transcribeViewModel::downloadBuiltInS2s)
+                                            queued -> ModelButton(tr(R.string.common_cancel), { hubViewModel.cancelQueuedDownload(dlId) })
+                                            ready -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Lfm3Audio }, enabled = transcribeState.activeJob == null, danger = true)
+                                            else -> ModelButton(tr(R.string.common_download), {
+                                                requestNotificationPermissionIfNeeded(); transcribeViewModel.downloadBuiltInS2s()
+                                            })
                                         }
                                     },
                                     below = { Text(tr(R.string.models_lfm3_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp)) }
@@ -568,15 +570,18 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             item(key = "asr-label") { SectionLabel(tr(R.string.models_sec_asr_builtin), Modifier.padding(top = 16.dp)) }
                             item(key = "sensevoice-asr") {
                                 val asrStatus = transcribeState.builtInAsrStatus; val ready = asrStatus?.ready == true
+                                val dlId = com.tiggy.bako.TranscribeViewModel.DL_ID_SENSEVOICE; val queued = downloads.isPendingOrActive(dlId)
                                 ModelRow(
                                     name = "SenseVoice-Small (Q8 · Apache-2.0)",
                                     status = asrStatus?.localizedStatus() ?: "~242 MB",
                                     ready = ready,
                                     trailing = {
                                         when {
-                                            transcribeState.downloadingAsr -> Text("${(transcribeState.asrDownloadProgress * 100).toInt()}%", color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall)
+                                            queued -> ModelButton(tr(R.string.common_cancel), { hubViewModel.cancelQueuedDownload(dlId) })
                                             ready -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.SenseVoice }, enabled = transcribeState.activeJob == null, danger = true)
-                                            else -> ModelButton(tr(R.string.common_download), transcribeViewModel::downloadBuiltInAsr)
+                                            else -> ModelButton(tr(R.string.common_download), {
+                                                requestNotificationPermissionIfNeeded(); transcribeViewModel.downloadBuiltInAsr()
+                                            })
                                         }
                                     },
                                     below = { Text(tr(R.string.models_sensevoice_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp)) }
@@ -587,15 +592,18 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             item(key = "ocr-label") { SectionLabel(tr(R.string.models_sec_ocr_builtin), Modifier.padding(top = 16.dp)) }
                             item(key = "paddleocr-vl") {
                                 val ocrStatus = ocrState.builtInStatus; val ready = ocrStatus?.ready == true
+                                val dlId = com.tiggy.bako.OcrViewModel.DL_ID_PADDLEOCR; val queued = downloads.isPendingOrActive(dlId)
                                 ModelRow(
                                     name = "PaddleOCR-VL 1.5 (Q8 + FP16 · Apache-2.0)",
                                     status = ocrStatus?.localizedStatus() ?: "~1.28 GB",
                                     ready = ready,
                                     trailing = {
                                         when {
-                                            ocrState.downloading -> Text("${(ocrState.downloadProgress * 100).toInt()}%", color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall)
+                                            queued -> ModelButton(tr(R.string.common_cancel), { hubViewModel.cancelQueuedDownload(dlId) })
                                             ready -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.PaddleOcr }, enabled = ocrState.activeJob == null, danger = true)
-                                            else -> ModelButton(tr(R.string.common_download), ocrViewModel::downloadBuiltInOcr)
+                                            else -> ModelButton(tr(R.string.common_download), {
+                                                requestNotificationPermissionIfNeeded(); ocrViewModel.downloadBuiltInOcr()
+                                            })
                                         }
                                     },
                                     below = { Text(tr(R.string.models_paddleocr_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp)) }
@@ -819,6 +827,18 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
         }
     }
     if (showMirrorSheet) { MirrorSourceSheet(hubState, hubViewModel) { showMirrorSheet = false } }
+    if (showDownloadListSheet) {
+        DownloadQueueSheet(
+            downloads = downloads,
+            resumableParts = hubState.resumableParts,
+            onCancelActive = hubViewModel::cancelActiveDownload,
+            onCancelQueued = hubViewModel::cancelQueuedDownload,
+            onCancelAll = hubViewModel::cancelAllDownloads,
+            onDeletePart = hubViewModel::deleteResumablePart,
+            onClearHistory = hubViewModel::clearDownloadHistory,
+            onDismiss = { showDownloadListSheet = false }
+        )
+    }
     if (showStorageSheet) {
         ModelStorageSheet(state = hubState, hubViewModel = hubViewModel,
             onModelsChanged = { viewModel.refreshAllModelStatuses(); llmViewModel.refreshModels(); decisionViewModel.refreshModel(); speechViewModel.refreshBuiltInStatus() }, onDismiss = { showStorageSheet = false })
@@ -944,14 +964,17 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
     }
 }
 
-@Composable private fun DownloadStatusCard(active: ActiveDownloadState?, queueSize: Int, error: String?, onCancel: () -> Unit, onDismissError: () -> Unit) {
+@Composable private fun DownloadStatusCard(active: ActiveDownloadState?, queueSize: Int, error: String?, onCancel: () -> Unit, onDismissError: () -> Unit, onOpenQueue: () -> Unit) {
     ContentCard(
         title = active?.let { tr(R.string.models_downloading_title, it.title) } ?: tr(R.string.models_download_notice),
         trailing = {
-            if (active != null) {
-                TextButton(onClick = onCancel) { Text(tr(R.string.common_cancel), color = OmniColors.Danger) }
-            } else if (error != null) {
-                IconButton(onClick = onDismissError, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.Close, tr(R.string.common_close), tint = OmniColors.Dim, modifier = Modifier.size(18.dp)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onOpenQueue) { Text(tr(R.string.models_download_view_queue), color = OmniColors.Accent) }
+                if (active != null) {
+                    TextButton(onClick = onCancel) { Text(tr(R.string.common_cancel), color = OmniColors.Danger) }
+                } else if (error != null) {
+                    IconButton(onClick = onDismissError, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.Close, tr(R.string.common_close), tint = OmniColors.Dim, modifier = Modifier.size(18.dp)) }
+                }
             }
         }
     ) {
@@ -965,6 +988,124 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
             Text("${formatBytesCompact(active.downloadedBytes)} / $totalLabel$speed$queueLabel", color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         error?.let { Text(it, color = OmniColors.Danger, style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+@Composable private fun DownloadQueueSheet(
+    downloads: DownloadManagerState,
+    resumableParts: List<ResumablePartFile>,
+    onCancelActive: () -> Unit,
+    onCancelQueued: (String) -> Unit,
+    onCancelAll: () -> Unit,
+    onDeletePart: (String) -> Unit,
+    onClearHistory: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val active = downloads.active
+    val isEmpty = active == null && downloads.queue.isEmpty() && resumableParts.isEmpty() && downloads.history.isEmpty()
+    OmniSheet(tr(R.string.models_download_list_title), onDismiss) {
+        Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (isEmpty) {
+                Text(tr(R.string.models_download_empty), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 12.dp))
+            }
+            if (active != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr(R.string.models_download_active_section), color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                        if (downloads.pendingCount > 1) {
+                            TextButton(onClick = onCancelAll) { Text(tr(R.string.models_download_cancel_all), color = OmniColors.Danger) }
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(active.title, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                TextButton(onClick = onCancelActive) { Text(tr(R.string.common_cancel), color = OmniColors.Danger) }
+                            }
+                            if (active.totalBytes > 0L) {
+                                LinearProgressIndicator(progress = { active.fraction }, modifier = Modifier.fillMaxWidth().height(3.dp), color = OmniColors.Accent, trackColor = OmniColors.Line, drawStopIndicator = {})
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp), color = OmniColors.Accent, trackColor = OmniColors.Line)
+                            }
+                            if (active.file.isNotBlank() && active.file != active.title) {
+                                Text(active.file, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            val speed = if (active.bytesPerSecond > 0L) " · ${formatBytesCompact(active.bytesPerSecond)}/s" else ""
+                            val totalLabel = if (active.totalBytes > 0L) formatBytesCompact(active.totalBytes) else tr(R.string.models_calculating)
+                            Text("${formatBytesCompact(active.downloadedBytes)} / $totalLabel$speed", color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+            if (downloads.queue.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(tr(R.string.models_download_queue_section, downloads.queue.size), color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium)
+                    downloads.queue.forEachIndexed { idx, item ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("#${idx + 1}", color = OmniColors.Dim, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(28.dp))
+                            Text(item.title, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { onCancelQueued(item.id) }, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Outlined.Close, tr(R.string.models_download_remove_queued), tint = OmniColors.Muted, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                    }
+                }
+            }
+            if (resumableParts.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(tr(R.string.models_download_resumable_section, resumableParts.size), color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium)
+                    Text(tr(R.string.models_download_resumable_hint), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
+                    resumableParts.forEach { part ->
+                        val isActivePart = isPartFileLockedByActiveDownload(part.path, active)
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(part.name, color = OmniColors.Ink, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(formatBytesCompact(part.bytes), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
+                            }
+                            IconButton(onClick = { onDeletePart(part.path) }, enabled = !isActivePart, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Outlined.DeleteOutline, tr(R.string.models_download_delete_part), tint = if (isActivePart) OmniColors.Dim else OmniColors.Danger, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                    }
+                }
+            }
+            if (downloads.history.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr(R.string.models_download_history_section), color = OmniColors.Muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = onClearHistory) { Text(tr(R.string.models_download_clear_history), color = OmniColors.Muted) }
+                    }
+                    downloads.history.forEach { entry ->
+                        val statusText = when (entry.status) {
+                            DownloadHistoryStatus.Completed -> tr(R.string.models_download_status_done)
+                            DownloadHistoryStatus.Cancelled -> tr(R.string.models_download_status_cancelled)
+                            DownloadHistoryStatus.Failed -> tr(R.string.models_download_status_failed)
+                        }
+                        val statusColor = when (entry.status) {
+                            DownloadHistoryStatus.Completed -> OmniColors.Success
+                            DownloadHistoryStatus.Cancelled -> OmniColors.Muted
+                            DownloadHistoryStatus.Failed -> OmniColors.Danger
+                        }
+                        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(entry.title, color = OmniColors.Ink, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Spacer(Modifier.width(8.dp))
+                                Text(statusText, color = statusColor, style = MaterialTheme.typography.labelSmall)
+                            }
+                            if (entry.detail.isNotBlank()) {
+                                Text(entry.detail, color = OmniColors.Danger, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            } else if (entry.completedBytes > 0L) {
+                                Text(formatBytesCompact(entry.completedBytes), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1303,29 +1444,68 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
 }
 
 @Composable private fun ModelRow(name: String, status: String, ready: Boolean, trailing: (@Composable RowScope.() -> Unit)? = null, below: (@Composable () -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = if (trailing != null) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(status, color = if (ready) OmniColors.Success else OmniColors.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    LiquidGlassControl(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = RoundedCornerShape(22.dp), radiusDp = 22.dp, shadowElevation = 2.dp
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+            val details = @Composable { modifier: Modifier ->
+                Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(name, color = OmniColors.Ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(status, color = if (ready) OmniColors.Success else OmniColors.Muted,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
-            if (trailing != null) { Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically, content = trailing) }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (trailing != null && ready && maxWidth < 440.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        details(Modifier.fillMaxWidth())
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically, content = trailing)
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                        details(Modifier.weight(1f).padding(end = 8.dp))
+                        if (trailing != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically, content = trailing)
+                        }
+                    }
+                }
+            }
+            below?.invoke()
         }
-        below?.invoke()
-        HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
     }
 }
 
 @Composable private fun ModelButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false) {
-    OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(12.dp), border = BorderStroke(0.5.dp, OmniColors.Line),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (danger) OmniColors.Danger else OmniColors.Accent, disabledContentColor = OmniColors.Dim),
-        contentPadding = PaddingValues(horizontal = 14.dp)) { Text(text, maxLines = 1) }
+    val palette = LocalOmniPalette.current
+    LiquidGlassPill(
+        modifier = modifier,
+        onClick = onClick,
+        enabled = enabled,
+        minHeight = 44.dp,
+        tintColor = if (danger) palette.danger.copy(alpha = 0.12f) else palette.accentSoft,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = if (!enabled) palette.dim else if (danger) liquidGlassDangerInk(palette) else liquidGlassAccentInk(palette),
+            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 @Composable private fun ConfirmModelDelete(name: String, text: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(tr(R.string.models_delete_confirm, name)) }, text = { Text(text) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(tr(R.string.common_delete), color = OmniColors.Danger) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(tr(R.string.common_cancel)) } }, containerColor = OmniColors.Raised)
+    OmniGlassDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr(R.string.models_delete_confirm, name)) },
+        text = { Text(text) },
+        confirmButton = {
+            LiquidGlassPill(tintColor = OmniColors.Danger.copy(alpha = 0.16f), onClick = onConfirm) {
+                Text(tr(R.string.common_delete), color = liquidGlassDangerInk(LocalOmniPalette.current), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr(R.string.common_cancel), color = OmniColors.Muted) } }
+    )
 }
 
 private fun formatCount(value: Long): String = when {

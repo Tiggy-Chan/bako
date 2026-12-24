@@ -11,7 +11,7 @@ class DiagnosticsV029UpgradeTest {
         assertEquals(3840, ChatEngineGuards.clampMaxNewTokens(4096, 4096))
         assertEquals(65280, ChatEngineGuards.clampMaxNewTokens(65536, 65536))
         assertEquals(2048, ChatEngineGuards.clampMaxNewTokens(2048, 8192))
-        assertEquals(255, ChatEngineGuards.clampMaxNewTokens(512, 256))
+        assertEquals(1, ChatEngineGuards.clampMaxNewTokens(512, 256))
         assertEquals(1, ChatEngineGuards.clampMaxNewTokens(0, 4096))
     }
 
@@ -171,5 +171,233 @@ class DiagnosticsV029UpgradeTest {
         assertEquals("p0", items[0].severity)
         assertEquals("fixed", items[0].status)
         assertEquals(1, DiagnosticsSubmissionStore.unreadCount(items))
+    }
+
+    @Test
+    fun fingerprintNormalizesDynamicRequestIdsAndMemoryMetrics() {
+        val fpA = DiagnosticsExporter.computeFingerprint(
+            "0.2.9",
+            "chat",
+            """外部 API 请求失败 (HTTP 401): {"error":{"message":"Authentication Fails, Your api key: ****abcd is invalid (request_id: 11111111-2222-3333-4444-555555555555)","type":"authentication_error"}}"""
+        )
+        val fpB = DiagnosticsExporter.computeFingerprint(
+            "0.2.9",
+            "chat",
+            """外部 API 请求失败 (HTTP 401): {"error":{"message":"Authentication Fails, Your api key: ****wxyz is invalid (request_id: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee)","type":"authentication_error"}}"""
+        )
+        assertEquals(fpA, fpB)
+
+        val vidA = DiagnosticsExporter.computeFingerprint("0.2.9", "video", "推理失败（退出码 1）（当前可用内存 5.5 / 15.9 GB）")
+        val vidB = DiagnosticsExporter.computeFingerprint("0.2.9", "video", "推理失败（退出码 1）（当前可用内存 7.7 / 15.9 GB）")
+        assertEquals(vidA, vidB)
+    }
+
+    @Test
+    fun autoRuntimeReportSkipsUserMisuseAndUpstreamAuthErrors() {
+        assertTrue(DiagnosticsExporter.shouldSkipAutoRuntimeReport("chat", "外部 API 请求失败 (HTTP 401): invalid api key"))
+        assertTrue(DiagnosticsExporter.shouldSkipAutoRuntimeReport("chat", "外部 API 请求失败 (HTTP 429): rate limit"))
+        assertTrue(DiagnosticsExporter.shouldSkipAutoRuntimeReport("kb", "图片文件不支持作为文档解析，请点击图片按钮上传图片"))
+        assertTrue(DiagnosticsExporter.shouldSkipAutoRuntimeReport("kb", "文档大小超过 24 MB 上限，请拆分或压缩后再上传"))
+        assertTrue(DiagnosticsExporter.shouldSkipAutoRuntimeReport("KB", "File exceeds 24 MB limit"))
+        assertTrue(DiagnosticsExporter.shouldSkipAutoRuntimeReport("settings", "   "))
+        assertFalse(DiagnosticsExporter.shouldSkipAutoRuntimeReport("image", "OpenCL GPU 驱动执行异常"))
+        assertFalse(DiagnosticsExporter.shouldSkipAutoRuntimeReport("music", "audiocpp_cli failed: vk::Queue::submit: ErrorDeviceLost"))
+    }
+
+    @Test
+    fun friendlyLoadErrorIdentifiesWrongModalityAndMissingMetadata() {
+        val asrErr = ChatEngineGuards.formatFriendlyGgufLoadError("llama_model_load: error loading model: unknown model architecture: 'qwen3_asr'")
+        assertTrue(asrErr.contains("语音识别（ASR）"))
+        val parakeetErr = ChatEngineGuards.formatFriendlyGgufLoadError("llama_model_load: error loading model: unknown model architecture: 'parakeet'")
+        assertTrue(parakeetErr.contains("语音识别（ASR）"))
+        val imgErr = ChatEngineGuards.formatFriendlyGgufLoadError("llama_model_load: error loading model: unknown model architecture: 'moss_image'")
+        assertTrue(imgErr.contains("非对话模态"))
+        val unrelatedErr = ChatEngineGuards.formatFriendlyGgufLoadError("llama_model_load: error loading model: unknown model architecture: 'sdwan_llm'")
+        assertTrue(unrelatedErr.contains("暂不支持该模型架构"))
+        val metaErr = ChatEngineGuards.formatFriendlyGgufLoadError("error loading model hyperparameters: key not found in model: qwen4exp.context_length")
+        assertTrue(metaErr.contains("缺少必需元数据字段"))
+    }
+
+    @Test
+    fun sdAccelFallbackGuardTriggersOnDriverErrorsAndAvoidsFalsePositives() {
+        val guard = com.tiggy.bako.engine.SdAccelFallbackGuard
+        guard.resetForTest()
+        assertFalse(guard.hasFailed(guard.BACKEND_SD_OPENCL))
+        assertTrue(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = true, exitCode = 1, outputValid = false))
+        assertFalse(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = true, workerCrashed = true, exitCode = 1, outputValid = false))
+        assertFalse(guard.shouldFallbackToCpu(usedAccelerator = false, isCancelled = false, workerCrashed = true, exitCode = 1, outputValid = false))
+        assertFalse(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 1, outputValid = false,
+            outputTail = "[E] VAE tensor 'first_stage_model.quant_conv.weight' not in model metadata"))
+        assertFalse(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 137, outputValid = false,
+            outputTail = "opencl"))
+        assertTrue(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 1, outputValid = false,
+            outputTail = "ggml-opencl error -54"))
+        assertTrue(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 1, outputValid = false,
+            outputTail = "ggml-hex: HTP0 synchronize failed : dsp-error VTCM-TOO-SMALL"))
+        assertTrue(guard.isVulkanDeviceLostError("audiocpp_cli failed: vk::Queue::submit: ErrorDeviceLost"))
+        assertFalse(guard.isVulkanDeviceLostError("ggml_vulkan: Found 1 Vulkan devices"))
+        assertFalse(guard.isVulkanDeviceLostError("invalid prompt"))
+        assertFalse(guard.hasFailed(guard.BACKEND_TTS_VULKAN))
+        guard.recordFailure(guard.BACKEND_TTS_VULKAN)
+        assertTrue(guard.hasFailed(guard.BACKEND_TTS_VULKAN))
+        assertTrue(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 1, outputValid = false,
+            outputTail = "audiocpp_cli failed: vk::Queue::submit: ErrorDeviceLost"))
+        guard.recordFailure(guard.BACKEND_SD_OPENCL)
+        assertTrue(guard.hasFailed(guard.BACKEND_SD_OPENCL))
+        guard.resetForTest()
+    }
+
+    @Test
+    fun clampMaxNewTokensReservesDynamicPromptHeadroom() {
+        val toolPrompt = listOf("system" to "You are Bako. " + "tool_schema ".repeat(120), "user" to "你好")
+        val est = ChatEngineGuards.estimatePromptTokens(toolPrompt)
+        assertTrue(est > 300)
+        // Even if user sets maxNewTokens == contextTokens (e.g. 64K/64K or 8K/8K), leave prompt headroom!
+        assertEquals(65_536 - (est + 128), ChatEngineGuards.clampMaxNewTokens(65_536, 65_536, est + 128))
+        assertEquals(8_192 - (est + 128), ChatEngineGuards.clampMaxNewTokens(8_192, 8_192, est + 128))
+        assertEquals(1_024 - (est + 128), ChatEngineGuards.clampMaxNewTokens(4_096, 1_024, est + 128))
+    }
+
+    @Test
+    fun manualUploadDedupKeyStableAndDistinguishesNotesAndExits() {
+        val p1 = DiagnosticsFeedbackPreview(
+            title = "t", category = "chat", redactedError = "err", markdownSummary = "md",
+            fingerprint = "abcd1234",
+            structuredPayloadJson = """{"exit_reasons":[{"reason":"CRASH_NATIVE","timestamp":"2026-12-19T00:00:00Z","status":11}]}"""
+        )
+        val pSame = p1.copy(markdownSummary = "different timestamps in md")
+        val pOtherExit = p1.copy(structuredPayloadJson = """{"exit_reasons":[{"reason":"CRASH_NATIVE","timestamp":"2026-12-19T01:00:00Z","status":11}]}""")
+        assertEquals(DiagnosticsExporter.computeUploadDedupKey(p1, "  hello   world "), DiagnosticsExporter.computeUploadDedupKey(pSame, "hello world"))
+        assertNotEquals(DiagnosticsExporter.computeUploadDedupKey(p1, ""), DiagnosticsExporter.computeUploadDedupKey(p1, "new note"))
+        assertNotEquals(DiagnosticsExporter.computeUploadDedupKey(p1, ""), DiagnosticsExporter.computeUploadDedupKey(pOtherExit, ""))
+    }
+
+    @Test
+    fun memoryGuardrailsClassifiesWanTaeMismatchAndConvrot() {
+        val wanMsg = com.tiggy.bako.engine.MemoryGuardrails.diagnoseNativeFailure(
+            1, "[E] VAE tensor 'first_stage_model.quant_conv.weight' not in model metadata"
+        )
+        assertTrue(wanMsg.contains("TAE/VAE"))
+        val convrotMsg = com.tiggy.bako.engine.MemoryGuardrails.diagnoseNativeFailure(
+            1, "INT8 tensorwise/convrot is not supported by this ggml build"
+        )
+        assertTrue(convrotMsg.contains("int8_convrot"))
+    }
+
+    @Test
+    fun proguardRulesKeepTtsStreamCallback() {
+        var dir = java.io.File(System.getProperty("user.dir") ?: ".").canonicalFile
+        repeat(4) {
+            if (java.io.File(dir, "app/proguard-rules.pro").isFile) return@repeat
+            dir = dir.parentFile ?: return@repeat
+        }
+        val rules = java.io.File(dir, "app/proguard-rules.pro").readText()
+        assertTrue(rules.contains("com.tiggy.bako.engine.TtsStreamCallback"))
+        assertTrue(rules.contains("void onPcmChunk(short[], int);"))
+        assertTrue(rules.contains("void onLog(java.lang.String);"))
+    }
+
+    @Test
+    fun openClKernelCompileErrorTriggersFallbackAndFriendlyMessage() {
+        val guard = com.tiggy.bako.engine.SdAccelFallbackGuard
+        guard.resetForTest()
+        val detail = "ggml_opencl: kernel compile error (err=-11): implicit declaration of function 'sub_group_shuffle_xor' is invalid in OpenCL"
+        assertTrue(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 1, outputValid = false, outputTail = detail))
+        assertFalse(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 1, outputValid = false, outputTail = "socket read failed: err=-11"))
+        assertFalse(guard.shouldFallbackToCpu(usedAccelerator = true, isCancelled = false, workerCrashed = false, exitCode = 1, outputValid = false, outputTail = "ggml_opencl: device Adreno 750 initialized\nfailed to open model file"))
+        val msg = com.tiggy.bako.engine.MemoryGuardrails.diagnoseNativeFailure(1, detail)
+        assertTrue(msg.contains("OpenCL"))
+        assertFalse(com.tiggy.bako.engine.MemoryGuardrails.diagnoseNativeFailure(1, "vulkan kernel compile error").contains("OpenCL"))
+        guard.resetForTest()
+    }
+
+    @Test
+    fun truncateUtf8HeadPreservesMainThreadHeaderAndValidUtf8() {
+        val trace = "\"main\" prio=5 tid=1 Runnable\n  at com.tiggy.bako.ModelHubViewModel.<init>(ModelHubViewModel.kt:58)\n" + "中文帧".repeat(80)
+        val head = DiagnosticsRedactor.truncateUtf8Head(trace, 140)
+        assertTrue(head.startsWith("\"main\" prio=5 tid=1 Runnable"))
+        assertTrue(head.contains("ModelHubViewModel"))
+        assertTrue(head.contains("[truncated to first 140 bytes]"))
+        assertTrue(head.toByteArray(Charsets.UTF_8).size <= 140)
+        assertFalse(head.contains('\uFFFD'))
+    }
+
+    @Test
+    fun extractRelevantTraceLinesPrioritizesMainThreadOverDaemons() {
+        val raw = buildString {
+            appendLine("\"Signal Catcher\" prio=10 tid=2 Waiting")
+            appendLine("  at art::SignalCatcher::Run()")
+            appendLine("\"main\" prio=5 tid=1 Native")
+            appendLine("  at java.lang.Runtime.nativeLoad(Native method)")
+            appendLine("  at com.tiggy.bako.engine.LocalLlamaChatEngine.probeBackends(LocalLlamaChatEngine.kt:105)")
+            appendLine("\"ReferenceQueueDaemon\" prio=5 tid=3 Waiting")
+            appendLine("  at java.lang.Object.wait(Native method)")
+            repeat(30) { appendLine("  at java.lang.Daemons\$ReferenceQueueDaemon.runInternal(Daemons.java:$it)") }
+            appendLine("Abort message: fatal native assertion")
+        }
+        val extracted = DiagnosticsExporter.extractRelevantTraceLines(raw)
+        assertTrue(extracted.contains("\"main\""))
+        assertTrue(extracted.contains("LocalLlamaChatEngine.probeBackends"))
+        assertTrue(extracted.contains("Abort message: fatal native assertion"))
+        assertFalse(extracted.contains("ReferenceQueueDaemon"))
+    }
+
+    @Test
+    fun fingerprintMergesDynamicExitSelfAnrAndNonCrashExitReasons() {
+        val exitA = DiagnosticsExporter.computeFingerprint("0.2.9", "crash_exit", "Previous process exit: SIGNALED (status=9) exit_self_18054_10628", "SIGNALED")
+        val exitB = DiagnosticsExporter.computeFingerprint("0.2.9", "crash_exit", "Previous process exit: SIGNALED (status=9) exit_self_30237_12478", "SIGNALED")
+        assertEquals(exitA, exitB)
+
+        val anrA = DiagnosticsExporter.computeFingerprint("0.2.9", "crash_exit", "Previous process exit: ANR (status=0) user request after error: Input dispatching timed out (a3af5ed com.tiggy.bako/com.tiggy.bako.MainActivity is not responding. Waited 5001ms for MotionEvent(action=DOWN)).", "ANR")
+        val anrB = DiagnosticsExporter.computeFingerprint("0.2.9", "crash_exit", "Previous process exit: ANR (status=0) user request after error: Input dispatching timed out (c1e9ace com.tiggy.bako/com.tiggy.bako.MainActivity is not responding. Waited 5000ms for MotionEvent(action=MOVE)).", "ANR")
+        assertEquals(anrA, anrB)
+
+        val baseData = DiagnosticsBundleData(
+            generatedAtIso = "2026-12-20T00:00:00Z", appVersionName = "0.2.9", appVersionCode = 11,
+            androidSdkInt = 36, androidRelease = "16", deviceBrand = "Test", deviceModel = "Phone",
+            socModel = "SM8550", primaryAbi = "arm64-v8a", totalRamMb = 12000, availRamMb = 6000,
+            storageRootType = "private", ignoringBatteryOptimizations = true, isHyperOs = false, oemFamily = "GENERIC",
+            readyModels = emptyList(), ggufCapabilities = com.tiggy.bako.engine.GgufBackendCapabilities(),
+            activeComputeBackend = "auto", localApiRunning = false, localApiPort = 8080, localApiAuthRequired = false,
+            apiRequestLogs = emptyList(), rawLogcat = ""
+        )
+        val pNoExit = DiagnosticsExporter.formatFeedbackPreview(baseData, "当前输入超过上下文预算，请缩短输入或新建会话", "chat")
+        val pWithExit = DiagnosticsExporter.formatFeedbackPreview(
+            baseData.copy(recentExitReasons = listOf(DiagnosticsExitReasonEntry("2026-12-20T00:00:00Z", "SIGNALED", 9, 100, 2000, "exit_self_1_2"))),
+            "当前输入超过上下文预算，请缩短输入或新建会话",
+            "chat"
+        )
+        assertEquals(pNoExit.fingerprint, pWithExit.fingerprint)
+
+        val crashSig = DiagnosticsExporter.formatFeedbackPreview(
+            baseData.copy(recentExitReasons = listOf(DiagnosticsExitReasonEntry("2026-12-20T00:00:00Z", "CRASH_NATIVE", 6, 100, 2000, "crash"))),
+            "Previous process exit: crash",
+            "crash_exit"
+        )
+        val crashSegv = DiagnosticsExporter.formatFeedbackPreview(
+            baseData.copy(recentExitReasons = listOf(DiagnosticsExitReasonEntry("2026-12-20T00:00:00Z", "CRASH_NATIVE", 11, 100, 2000, "crash"))),
+            "Previous process exit: crash",
+            "crash_exit"
+        )
+        assertEquals(crashSig.fingerprint, crashSegv.fingerprint)
+        val crashAnr = DiagnosticsExporter.formatFeedbackPreview(
+            baseData.copy(recentExitReasons = listOf(DiagnosticsExitReasonEntry("2026-12-20T00:00:00Z", "ANR", 0, 100, 2000, "anr"))),
+            "Previous process exit: crash",
+            "crash_exit"
+        )
+        assertNotEquals(crashSig.fingerprint, crashAnr.fingerprint)
+    }
+
+    @Test
+    fun localApiNotificationDedupAndBenignExitSelfFilter() {
+        val sig1 = com.tiggy.bako.api.localApiNotificationSignature("127.0.0.1", 8080, 0)
+        val sig2 = com.tiggy.bako.api.localApiNotificationSignature("127.0.0.1", 8080, 1)
+        assertFalse(com.tiggy.bako.api.shouldPostLocalApiNotificationUpdate(sig1, sig1))
+        assertTrue(com.tiggy.bako.api.shouldPostLocalApiNotificationUpdate(sig1, sig2))
+        assertTrue(com.tiggy.bako.api.shouldPostLocalApiNotificationUpdate(null, sig1))
+
+        assertTrue(DiagnosticsExporter.isBenignProcessExit(android.app.ApplicationExitInfo.REASON_SIGNALED, 9, 3_000_000L, "exit_self_18054_10628"))
+        assertFalse(DiagnosticsExporter.isBenignProcessExit(android.app.ApplicationExitInfo.REASON_SIGNALED, 9, 3_000_000L, "exit_self_corrupted_reason"))
+        assertFalse(DiagnosticsExporter.isBenignProcessExit(android.app.ApplicationExitInfo.REASON_CRASH_NATIVE, 6, 3_000_000L, "crash"))
     }
 }

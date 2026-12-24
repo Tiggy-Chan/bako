@@ -16,6 +16,7 @@
 
 #if defined(__ANDROID__)
 #include <dlfcn.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
 #elif defined(__APPLE__)
 #include <sys/sysctl.h>
@@ -42,7 +43,7 @@ static_assert(IsHexagonNativeTypeCode(GGML_TYPE_F32) && IsHexagonNativeTypeCode(
     IsHexagonNativeTypeCode(GGML_TYPE_Q4_1) && IsHexagonNativeTypeCode(GGML_TYPE_Q5_0) && IsHexagonNativeTypeCode(GGML_TYPE_Q5_1) && IsHexagonNativeTypeCode(GGML_TYPE_Q8_0) &&
     IsHexagonNativeTypeCode(GGML_TYPE_Q2_K) && IsHexagonNativeTypeCode(GGML_TYPE_Q3_K) && IsHexagonNativeTypeCode(GGML_TYPE_Q4_K) && IsHexagonNativeTypeCode(GGML_TYPE_Q5_K) &&
     IsHexagonNativeTypeCode(GGML_TYPE_Q6_K) && IsHexagonNativeTypeCode(GGML_TYPE_IQ2_XXS) && IsHexagonNativeTypeCode(GGML_TYPE_IQ4_NL) && IsHexagonNativeTypeCode(GGML_TYPE_MXFP4) &&
-    IsHexagonNativeTypeCode(GGML_TYPE_NVFP4) && IsHexagonNativeTypeCode(GGML_TYPE_Q1_0) && IsHexagonNativeTypeCode(GGML_TYPE_Q2_0) && !IsHexagonNativeTypeCode(GGML_TYPE_IQ2_XS) &&
+    IsHexagonNativeTypeCode(GGML_TYPE_NVFP4) && IsHexagonNativeTypeCode(GGML_TYPE_Q1_0) && IsHexagonNativeTypeCode(GGML_TYPE_Q2_0) && IsHexagonNativeTypeCode(GGML_TYPE_PUP_T2) && !IsHexagonNativeTypeCode(GGML_TYPE_IQ2_XS) &&
     !IsHexagonNativeTypeCode(GGML_TYPE_IQ2_S) && !IsHexagonNativeTypeCode(GGML_TYPE_IQ3_XXS) && !IsHexagonNativeTypeCode(GGML_TYPE_IQ1_S) && !IsHexagonNativeTypeCode(GGML_TYPE_IQ4_XS),
     "IsHexagonNativeTypeCode must stay in exact bijection with ggml_type / ggml-hexagon");
 constexpr char kLogTag[] = "OmniLlamaChat";
@@ -53,6 +54,7 @@ std::mutex gLastErrorMutex;
 std::string gLastNativeError;
 std::mutex gKvCacheDirMutex;
 std::string gKvCacheDir;
+std::mutex gProcessEnvMutex;
 void ClearLastNativeError() {
     std::lock_guard<std::mutex> lock(gLastErrorMutex);
     gLastNativeError.clear();
@@ -87,6 +89,19 @@ void LlamaCoreLog(ggml_log_level level, const char* text, void*) {
             }
         }
     }
+}
+bool IsPreV75HexagonSoc() {
+#if defined(__ANDROID__)
+    char soc[PROP_VALUE_MAX] = {};
+    if (__system_property_get("ro.soc.model", soc) > 0) {
+        return ContainsCaseInsensitive(soc, "SM8250") || ContainsCaseInsensitive(soc, "SM8350") ||
+               ContainsCaseInsensitive(soc, "SM8450") || ContainsCaseInsensitive(soc, "SM8475") ||
+               ContainsCaseInsensitive(soc, "SM8550") || ContainsCaseInsensitive(soc, "SM8635") ||
+               ContainsCaseInsensitive(soc, "SM7675") || ContainsCaseInsensitive(soc, "SM7635") ||
+               ContainsCaseInsensitive(soc, "SM7550") || ContainsCaseInsensitive(soc, "SM7475");
+    }
+#endif
+    return false;
 }
 std::string DeviceDisplayLabel(ggml_backend_dev_t dev, const char* fallback) {
     if (dev == nullptr) return fallback;
@@ -129,11 +144,15 @@ struct ModelPreloadInfo {
     uint64_t totalBytes = 0;
     uint64_t activeTrunkBytes = 0;
     uint64_t hexagonSupportedBytes = 0;
+    uint64_t outputWeightBytes = 0;
     int32_t blockCount = 0;
     int32_t expertCount = 0;
     int32_t headDimK = 0;
     int32_t headDimV = 0;
     int32_t fullAttnInterval = 0;
+    int32_t slidingWindow = 0;
+    int32_t swaLayerCount = 0;
+    int32_t nonSwaLayerCount = 0;
     bool hasLazyPleShard = false;
     std::string arch;
 };
@@ -152,15 +171,50 @@ int32_t ReadGgufIntMeta(const gguf_context* ctx, const char* key) {
         default: return 0;
     }
 }
-uint64_t SumHexagonSupportedBytes(const gguf_context* ctx) {
-    if (!ctx) return 0;
+bool IsOutputWeightTensorName(const char* name) {
+    return name != nullptr && (std::strcmp(name, "output.weight") == 0 || std::strcmp(name, "output.bias") == 0 ||
+        std::strcmp(name, "output_norm.weight") == 0 || std::strcmp(name, "output_norm.bias") == 0 ||
+        std::strcmp(name, "output_res_score.weight") == 0 || std::strncmp(name, "output_hc_", 10) == 0);
+}
+std::pair<uint64_t, uint64_t> SumHexagonSupportedBytes(const gguf_context* ctx) {
+    if (!ctx) return {0, 0};
     uint64_t sum = 0;
+    uint64_t outSum = 0;
     for (int64_t i = 0, n = gguf_get_n_tensors(ctx); i < n; ++i) {
         const char* name = gguf_get_tensor_name(ctx, i);
         if (!name || std::strcmp(name, "per_layer_token_embd.weight") == 0 || std::strcmp(name, "token_embd.weight") == 0) continue;
-        if (IsHexagonNativeTypeCode(static_cast<int>(gguf_get_tensor_type(ctx, i)))) { sum += static_cast<uint64_t>(gguf_get_tensor_size(ctx, i)); }
+        if (IsHexagonNativeTypeCode(static_cast<int>(gguf_get_tensor_type(ctx, i)))) {
+            const uint64_t sz = static_cast<uint64_t>(gguf_get_tensor_size(ctx, i));
+            sum += sz;
+            if (IsOutputWeightTensorName(name)) outSum += sz;
+        }
     }
-    return sum;
+    return {sum, outSum};
+}
+void ReadSlidingWindowCounts(const gguf_context* ctx, const std::string& arch, int32_t blockCount, int32_t& swaCount, int32_t& nonSwaCount) {
+    swaCount = 0;
+    nonSwaCount = 0;
+    if (!ctx || blockCount <= 0) return;
+    const std::string patKey = arch + ".attention.sliding_window_pattern";
+    const int64_t id = gguf_find_key(ctx, patKey.c_str());
+    if (id < 0 || gguf_get_kv_type(ctx, id) != GGUF_TYPE_ARRAY) return;
+    const size_t n = gguf_get_arr_n(ctx, id);
+    if (n == 0) return;
+    const auto arrType = gguf_get_arr_type(ctx, id);
+    const void* raw = gguf_get_arr_data(ctx, id);
+    if (!raw) return;
+    // Match llama-model-loader.cpp: no modulo wraparound; missing tail entries default to non-SWA (full attention).
+    const int32_t check = static_cast<int32_t>(std::min<size_t>(n, static_cast<size_t>(blockCount)));
+    for (int32_t i = 0; i < check; ++i) {
+        bool isSwa = false;
+        if (arrType == GGUF_TYPE_BOOL) isSwa = static_cast<const int8_t*>(raw)[i] != 0;
+        else if (arrType == GGUF_TYPE_UINT32) isSwa = static_cast<const uint32_t*>(raw)[i] != 0;
+        else if (arrType == GGUF_TYPE_INT32) isSwa = static_cast<const int32_t*>(raw)[i] != 0;
+        else return;
+        if (isSwa) ++swaCount;
+        else ++nonSwaCount;
+    }
+    if (check < blockCount) nonSwaCount += (blockCount - check);
 }
 bool IsDedicatedLazyPleShard(const gguf_context* ctx) { return ctx != nullptr && gguf_get_n_tensors(ctx) == 1 && std::strcmp(gguf_get_tensor_name(ctx, 0), "per_layer_token_embd.weight") == 0; }
 ModelPreloadInfo InspectModelPreloadInfo(const std::string& modelPath, std::error_code& ec) {
@@ -183,12 +237,19 @@ ModelPreloadInfo InspectModelPreloadInfo(const std::string& modelPath, std::erro
                     info.arch = s; info.blockCount = ReadGgufIntMeta(ctx, (info.arch + ".block_count").c_str()); info.expertCount = ReadGgufIntMeta(ctx, (info.arch + ".expert_count").c_str());
                     info.headDimK = ReadGgufIntMeta(ctx, (info.arch + ".attention.key_length").c_str()); info.headDimV = ReadGgufIntMeta(ctx, (info.arch + ".attention.value_length").c_str());
                     info.fullAttnInterval = ReadGgufIntMeta(ctx, (info.arch + ".full_attention_interval").c_str());
+                    info.slidingWindow = ReadGgufIntMeta(ctx, (info.arch + ".attention.sliding_window").c_str());
+                    if (info.slidingWindow > 0) ReadSlidingWindowCounts(ctx, info.arch, info.blockCount, info.swaLayerCount, info.nonSwaLayerCount);
                 }
             }
         }
         if (!readMeta && IsDedicatedLazyPleShard(ctx)) {
             info.hasLazyPleShard = true;
-        } else { info.activeTrunkBytes += sz; info.hexagonSupportedBytes += SumHexagonSupportedBytes(ctx); }
+        } else {
+            info.activeTrunkBytes += sz;
+            const auto [hexSz, outSz] = SumHexagonSupportedBytes(ctx);
+            info.hexagonSupportedBytes += hexSz;
+            info.outputWeightBytes += outSz;
+        }
         gguf_free(ctx);
     };
     const SplitGgufInfo split = ParseSplitGgufPath(modelPath);
@@ -254,6 +315,14 @@ ggml_backend_dev_t FindBackendDevice(GgufBackendPref pref) {
 void EnsureLlamaRuntimeInitialized() {
     static std::once_flag once;
     std::call_once(once, [] {
+#if defined(__ANDROID__)
+        // Must be set before ggml_backend_hexagon_reg() runs ggml_hexagon_init(),
+        // otherwise early ProbeBackends() callers lock opt_ndev to 1 (HTP0 only).
+        {
+            std::lock_guard<std::mutex> envLock(gProcessEnvMutex);
+            setenv("GGML_HEXAGON_DEVICES", "4", 0);
+        }
+#endif
         llama_log_set(LlamaCoreLog, nullptr); ggml_backend_load_all();
 #if defined(OMNI_LLAMA_HEXAGON_PREBUILT)
         try {
@@ -339,25 +408,27 @@ public:
     explicit Utf8Emitter(std::function<bool(const std::string&)> cb) : callback_(std::move(cb)) {}
     bool Feed(const char* data, size_t size) {
         pending_.append(data, size);
+        std::string complete;
         size_t offset = 0;
         while (offset < pending_.size()) {
             const int len = Utf8LeadLength(static_cast<unsigned char>(pending_[offset]));
             if (len == 0) {
-                if (!Emit(kReplacement)) return false;
+                complete += kReplacement;
                 ++offset;
                 continue;
             }
             const bool incomplete = offset + static_cast<size_t>(len) > pending_.size();
             if (!ValidUtf8Sequence(pending_, offset, len, /*prefixOnly=*/incomplete)) {
-                if (!Emit(kReplacement)) return false;
+                complete += kReplacement;
                 ++offset;
                 continue;
             }
             if (incomplete) break;
-            if (!Emit(pending_.substr(offset, static_cast<size_t>(len)))) return false;
+            complete.append(pending_, offset, static_cast<size_t>(len));
             offset += static_cast<size_t>(len);
         }
-        pending_.erase(0, offset); return true;
+        pending_.erase(0, offset);
+        return Emit(complete);
     }
     bool Finish(bool discardIncomplete) {
         if (pending_.empty()) return true;
@@ -476,6 +547,7 @@ struct LlamaChatSession::Impl {
     std::atomic<int> contextTokens{4096};
     std::atomic<int> trainContextTokens{0};
     int kvQuantMode = 0;
+    int32_t slidingWindow = 0;
     int32_t batchSize = kDefaultBatchSize;
     int32_t mtpEmbdDim = 0;
     bool mtpKvSynced = false;
@@ -494,11 +566,16 @@ struct LlamaChatSession::Impl {
         SafeRelease(context, [](llama_context* c) { llama_detach_threadpool(c); llama_free(c); }, "llama_free");
         if (batchThreadpool == decodeThreadpool) batchThreadpool = nullptr;
         SafeRelease(batchThreadpool, ggml_threadpool_free, "batch_tp_free"); SafeRelease(decodeThreadpool, ggml_threadpool_free, "decode_tp_free");
-        SafeRelease(model, llama_model_free, "model_free"); vocab = nullptr; mtpEmbdDim = 0; mtpKvSynced = false; mtpPendingH.clear(); modelArch.clear(); conversationId.clear(); kvTokens.clear();
+        SafeRelease(model, llama_model_free, "model_free"); vocab = nullptr; mtpEmbdDim = 0; slidingWindow = 0; mtpKvSynced = false; mtpPendingH.clear(); modelArch.clear(); conversationId.clear(); kvTokens.clear();
     }
     bool IsInklingModel() const {
         const char* raw = model ? llama_model_chat_template(model, nullptr) : nullptr;
         return raw != nullptr && IsInklingTemplate(raw);
+    }
+    bool IsMuseGlimmerModel() const {
+        if (modelArch == "muse-glimmer") return true;
+        const char* raw = model ? llama_model_chat_template(model, nullptr) : nullptr;
+        return raw != nullptr && IsMuseGlimmerTemplate(raw);
     }
     std::pair<std::string, bool> RenderPrompt(const LlamaChatMessages& messages, int rawEffort) const {
         const ReasoningEffortLevel effort = ClampReasoningEffort(rawEffort);
@@ -510,6 +587,7 @@ struct LlamaChatSession::Impl {
 #if defined(OMNI_LLAMA_HAS_MTMD)
         mediaMarker = mtmd_default_marker();
 #endif
+        if (modelArch == "muse-glimmer" || IsMuseGlimmerTemplate(tmplHint)) return FormatMuseGlimmerPrompt(messages, effort);
         if (IsInklingTemplate(tmplHint)) return {FormatInklingMessages(messages, effort, mediaMarker), false};
         if (IsPaddleOcrTemplate(tmplHint)) return {FormatPaddleOcrMessages(messages, mediaMarker), false};
         std::vector<llama_chat_message> chat;
@@ -641,6 +719,7 @@ void LlamaChatSession::SetKernelCacheDir(const std::string& cacheDir) {
     std::error_code ec;
     std::filesystem::create_directories(cacheDir, ec);
 #if !defined(_WIN32)
+    std::lock_guard<std::mutex> envLock(gProcessEnvMutex);
     setenv("GGML_OPENCL_KERNEL_CACHE_DIR", cacheDir.c_str(), 1);
 #endif
 }
@@ -656,6 +735,9 @@ void LlamaChatSession::ConfigureHexagon(const std::string& skelDir, const std::s
     if (!skelDir.empty()) {
         std::error_code ec;
         std::filesystem::create_directories(skelDir, ec);
+    }
+    std::lock_guard<std::mutex> envLock(gProcessEnvMutex);
+    if (!skelDir.empty()) {
         setenv("GGML_HEXAGON_LIBHTP_DIR", skelDir.c_str(), 1);
         const std::string dspPath = skelDir + ";/vendor/lib/rfsa/adsp;/vendor/dsp/cdsp;/system/lib/rfsa/adsp";
         setenv("ADSP_LIBRARY_PATH", dspPath.c_str(), 1); setenv("CDSP_LIBRARY_PATH", dspPath.c_str(), 1); setenv("DSP_LIBRARY_PATH", dspPath.c_str(), 1);
@@ -734,7 +816,8 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
         auto applyHexagonPlan = [&](const std::vector<ggml_backend_dev_t>& htpDevs, ggml_backend_dev_t openClDev, bool allowOverflow) {
             hexPlan = PlanHexagonOffload({
                 htpDevs.size(), preload.activeTrunkBytes, preload.hexagonSupportedBytes,
-                preload.blockCount, preload.expertCount, openClDev != nullptr, allowOverflow
+                preload.blockCount, preload.expertCount, openClDev != nullptr, allowOverflow,
+                preload.outputWeightBytes
             });
             if (!hexPlan.valid || hexPlan.neededSessions == 0) {
                 BAKO_LOGW(kLogTag, "Hexagon plan refused unsafe offload (trunk=%.2f GiB, blocks=%d); falling back safely",
@@ -753,16 +836,26 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
                 selectedDevs.push_back(openClDev); tensorSplits.assign(llama_max_devices(), 0.0f);
                 for (size_t i = 0; i < hexPlan.neededSessions; ++i) tensorSplits[i] = hexPlan.htpSplitWeight;
                 tensorSplits[hexPlan.neededSessions] = hexPlan.openClSplitWeight; modelParams.tensor_split = tensorSplits.data(); modelParams.split_mode = LLAMA_SPLIT_MODE_LAYER;
+            } else if (hexPlan.offloadOutputToCpu && hexPlan.neededSessions > 1) {
+                tensorSplits.assign(llama_max_devices(), 0.0f);
+                FillEvenOutputCpuSplits(preload.blockCount, hexPlan.neededSessions, tensorSplits.data());
+                modelParams.tensor_split = tensorSplits.data(); modelParams.split_mode = LLAMA_SPLIT_MODE_LAYER;
             } else { modelParams.split_mode = (hexPlan.neededSessions > 1) ? LLAMA_SPLIT_MODE_LAYER : LLAMA_SPLIT_MODE_NONE; }
             selectedDevs.push_back(nullptr); modelParams.devices = selectedDevs.data(); modelParams.n_gpu_layers = hexPlan.nGpuLayers; modelParams.no_host = hexPlan.noHost;
+            if (hexPlan.offloadOutputToCpu) {
+                ggml_backend_buffer_type_t cpuBuft = ggml_backend_cpu_buffer_type();
+                buftOverrides = {{"^(output\\.(weight|bias)|output_norm\\.(weight|bias)|output_hc_.*|output_res_score\\.weight)$", cpuBuft}, {nullptr, nullptr}};
+                modelParams.tensor_buft_overrides = buftOverrides.data();
+            }
             offloadActive = true; visionDev = openClDev ? openClDev : htpDevs.front();
             const std::string layerTag = (hexPlan.nGpuLayers > 0 && preload.blockCount > 0)
-                ? (" · " + std::to_string(hexPlan.nGpuLayers) + "/" + std::to_string(preload.blockCount) + "层") : "";
+                ? (" · " + std::to_string(hexPlan.nGpuLayers) + "/" + std::to_string(preload.blockCount) + "层")
+                : (hexPlan.offloadOutputToCpu ? " · output→CPU" : "");
             backendLabel = openClDev
                 ? ("三端协同 · HTP×" + std::to_string(hexPlan.neededSessions) + (hexPlan.spillDenseToOpenCl ? " + OpenCL" : " + OpenCL(视觉)") + " + CPU" + layerTag)
                 : ("Hexagon HTP · " + DeviceDisplayLabel(htpDevs.front(), "Hexagon") + (hexPlan.neededSessions > 1 ? (" (" + std::to_string(hexPlan.neededSessions) + "×会话)") : "") + layerTag);
-            BAKO_LOGI(kLogTag, "Hexagon plan: sessions=%zu ngl=%d batch=%d/%d hexBytes=%.2f GiB trunk=%.2f GiB pleLazy=%d",
-                hexPlan.neededSessions, hexPlan.nGpuLayers, hexPlan.nBatch, hexPlan.nUbatch, static_cast<double>(preload.hexagonSupportedBytes) / kGiB,
+            BAKO_LOGI(kLogTag, "Hexagon plan: sessions=%zu ngl=%d outCpu=%d batch=%d/%d hexBytes=%.2f GiB trunk=%.2f GiB pleLazy=%d",
+                hexPlan.neededSessions, hexPlan.nGpuLayers, hexPlan.offloadOutputToCpu ? 1 : 0, hexPlan.nBatch, hexPlan.nUbatch, static_cast<double>(preload.hexagonSupportedBytes) / kGiB,
                 static_cast<double>(preload.activeTrunkBytes) / kGiB, preload.hasLazyPleShard ? 1 : 0);
         };
         auto applyMetalDevice = [&](ggml_backend_dev_t mtlDev) {
@@ -873,10 +966,18 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
             const int32_t safeBat = std::max(bat, safeUbat);
             cp.n_ctx = static_cast<uint32_t>(ctxLen); cp.n_batch = static_cast<uint32_t>(safeBat); cp.n_ubatch = static_cast<uint32_t>(safeUbat);
             cp.n_rs_seq = isMtp ? 0u : (ShouldEnableMtpForContext(ctxLen, nMtpLayers) ? 6u : 2u); cp.n_threads = decThreads; cp.n_threads_batch = batThreads;
+            cp.swa_full = false; // Bound SWA layers to their sliding window so 1M ctx never wastes 10+ GiB on windowed layers.
             cp.flash_attn_type = (isQwen4 || hexPlan.valid) ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
             if (kvMode == 1) { cp.type_k = GGML_TYPE_Q8_0; cp.type_v = GGML_TYPE_Q8_0; } else if (kvMode == 2) { cp.type_k = GGML_TYPE_Q4_0; cp.type_v = GGML_TYPE_Q4_0; }
-            const uint64_t kvBytes = isMtp ? 0ULL : EstimateKvCacheBytes(kvLayers, nHeadKv, dimK, dimV, ctxLen, kvMode);
-            cp.offload_kqv = offloadActive && ShouldOffloadKqvToHexagon(ctxLen, hexPlan.valid, kvBytes, hexPlan.neededSessions, hexWeights, hexCompute); cp.op_offload = offloadActive;
+            const int64_t swaCells64 = static_cast<int64_t>(preload.slidingWindow) + static_cast<int64_t>(safeUbat) + 256LL;
+            const int32_t swaCells = static_cast<int32_t>(std::min<int64_t>(ctxLen, std::max<int64_t>(0LL, swaCells64)));
+            const uint64_t kvBytes = isMtp ? 0ULL
+                : (preload.slidingWindow > 0 && preload.swaLayerCount > 0)
+                    ? (EstimateKvCacheBytes(preload.nonSwaLayerCount, nHeadKv, dimK, dimV, ctxLen, kvMode) +
+                       EstimateKvCacheBytes(preload.swaLayerCount, nHeadKv, dimK, dimV, swaCells, kvMode))
+                    : EstimateKvCacheBytes(kvLayers, nHeadKv, dimK, dimV, ctxLen, kvMode);
+            static const bool kPreV75Hexagon = IsPreV75HexagonSoc();
+            cp.offload_kqv = offloadActive && ShouldOffloadKqvToHexagon(ctxLen, hexPlan.valid, kvBytes, hexPlan.neededSessions, hexWeights, hexCompute, kvMode, kPreV75Hexagon); cp.op_offload = offloadActive;
             cp.abort_callback = [](void* d) { return static_cast<std::atomic<bool>*>(d)->load(); };
             cp.abort_callback_data = &impl_->cancelled;
             return llama_init_from_model(impl_->model, cp);
@@ -957,6 +1058,7 @@ bool LlamaChatSession::Load(const std::string& modelPath, int threadCount, int c
         }
         impl_->contextTokens = effectiveCtx;
         impl_->kvQuantMode = actualKv;
+        impl_->slidingWindow = (preload.slidingWindow > 0 && preload.swaLayerCount > 0) ? preload.slidingWindow : 0;
         impl_->batchSize = actualBatch;
         impl_->loadedModelPath = modelPath;
         impl_->activeBackendLabel = backendLabel;
@@ -1002,7 +1104,8 @@ std::string LlamaChatSession::ActiveBackendLabel() const {
     return impl_->activeBackendLabel;
 }
 LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
-                                           const std::function<bool(const std::string&)>& onToken) {
+                                           const std::function<bool(const std::string&)>& onToken,
+                                    const std::function<void(int)>& onGenerated) {
     std::lock_guard<std::mutex> lock(impl_->executionMutex);
     impl_->cancelled.store(false);
     ClearLastNativeError();
@@ -1067,7 +1170,10 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
         }
         if (impl_->cancelled.load()) { result.finish = LlamaChatFinish::Cancelled; return result; }
         if (rc != 0) { result.finish = LlamaChatFinish::Error; result.error = "多模态视觉前向计算失败（状态码 " + std::to_string(rc) + "）"; return result; }
-        llama_set_causal_attn(impl_->context, true); result.prefillUs = std::max<int64_t>(0, NowUs() - t0); currentPos = static_cast<int32_t>(newPast);
+        llama_set_causal_attn(impl_->context, true);
+        llama_synchronize(impl_->context);
+        result.prefilledTokens = result.promptTokens;
+        result.prefillUs = std::max<int64_t>(0, NowUs() - t0); currentPos = static_cast<int32_t>(newPast);
 #else
         result.error = "当前构建未启用多模态视觉支持（mtmd）"; return result;
 #endif
@@ -1083,7 +1189,11 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             promptTokens = impl_->Tokenize(prompt);
         }
         if (promptTokens.empty()) { result.error = "对话输入分词失败"; return result; }
-        if (static_cast<int>(promptTokens.size()) + request.maxNewTokens > impl_->contextTokens) { result.error = "当前输入超过上下文预算，请缩短输入或新建会话"; return result; }
+        // Automatically clamp output budget below remaining context headroom so short first-turn
+        // messages (e.g. "你好") with Agent tool schemas never fail just because maxNewTokens is
+        // close to n_ctx (e.g. 64K/64K, 8K/8K, or 4K/1K).
+        const int maxAvail = impl_->contextTokens - static_cast<int>(promptTokens.size());
+        if (maxAvail < 1) { result.error = "当前输入超过上下文预算，请缩短输入或新建会话"; return result; }
         result.promptTokens = static_cast<int>(promptTokens.size());
         auto commonPrefix = [&]() {
             size_t n = 0;
@@ -1126,7 +1236,14 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             impl_->kvTokens.clear();
             resetMtp();
         } else if (common < impl_->kvTokens.size()) {
-            if (!llama_memory_seq_rm(memory, 0, static_cast<llama_pos>(common), -1)) {
+            const llama_pos minPos = llama_memory_seq_pos_min(memory, 0);
+            // Under swa_full=false, rolling back near or past an evicted SWA boundary leaves fewer than
+            // slidingWindow cells intact; clear and re-prefill cleanly instead of truncating local context.
+            const bool swaGap = (minPos > 0) && (
+                static_cast<llama_pos>(common) < minPos ||
+                (impl_->slidingWindow > 0 &&
+                 static_cast<int64_t>(common) - static_cast<int64_t>(minPos) < static_cast<int64_t>(impl_->slidingWindow)));
+            if (swaGap || !llama_memory_seq_rm(memory, 0, static_cast<llama_pos>(common), -1)) {
                 llama_memory_clear(memory, true);
                 impl_->kvTokens.clear();
                 common = 0; resetMtp();
@@ -1146,6 +1263,8 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             impl_->kvTokens.clear();
             return result;
         }
+        llama_synchronize(impl_->context);
+        result.prefilledTokens = static_cast<int>(promptTokens.size() - common);
         result.prefillUs = std::max<int64_t>(0, NowUs() - t0);
         const size_t newPrefillTok = promptTokens.size() - common;
         BAKO_LOGI(kLogTag, "Prefill %zu/%zu tok (reused=%zu) in %.2fs (%.1f tok/s) effort=%d maxNew=%d ctx=%d", newPrefillTok, promptTokens.size(), common,
@@ -1171,27 +1290,48 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
     if (promptOpenedThink) emitter.Feed("<think>\n", 8);
     bool stoppedByCb = false, hitEog = false, inInklingThink = false;
     const bool isInkling = impl_->IsInklingModel();
-    bool inStandardThink = promptOpenedThink && !isInkling;
+    const bool isMuseGlimmer = !isInkling && impl_->IsMuseGlimmerModel();
+    MuseGlimmerStreamParser museParser(ClampReasoningEffort(request.reasoningEffort));
+    bool inStandardThink = promptOpenedThink && !isInkling && !isMuseGlimmer;
     int thinkTokens = 0;
-    const int effectiveThinkBudget = ComputeEffectiveThinkingBudget(request.maxNewTokens, request.thinkingBudgetTokens, ClampReasoningEffort(request.reasoningEffort));
+    const int effectiveMaxOut = std::min(request.maxNewTokens, std::max(1, impl_->contextTokens - static_cast<int>(currentPos)));
+    const int effectiveThinkBudget = ComputeEffectiveThinkingBudget(effectiveMaxOut, request.thinkingBudgetTokens, ClampReasoningEffort(request.reasoningEffort));
     int generated = 0;
+    int injected = 0;
+    const int32_t decodePos = currentPos;
     const int64_t decodeStart = NowUs();
     std::string decodeError;
-    static constexpr const char* kStops[] = { "<|im_end|>", "<|eot_id|>", "<end_of_turn>", "<|endoftext|>", "<|end|>", "</s>", "<|content_model_end_sampling|>" };
+    static constexpr const char* kStops[] = { "<|im_end|>", "<|eot_id|>", "<|eot|>", "<end_of_turn>", "<|endoftext|>", "<|end|>", "</s>", "<|content_model_end_sampling|>" };
     auto isStopToken = [&](llama_token tok, std::string& specialOut) -> bool {
-        if (llama_vocab_is_eog(impl_->vocab, tok)) return true;
-        specialOut = impl_->TokenToPiece(tok, true);
+        if (isMuseGlimmer) {
+            specialOut = impl_->TokenToPiece(tok, true);
+            if (specialOut == "<|eom|>") return false; // Message boundary between to=self / to=commentary / to=user
+            if (llama_vocab_is_eog(impl_->vocab, tok)) return true;
+        } else {
+            if (llama_vocab_is_eog(impl_->vocab, tok)) return true;
+            specialOut = impl_->TokenToPiece(tok, true);
+        }
         for (const char* s : kStops) if (specialOut == s) return true;
         return false;
     };
     auto emitToken = [&](llama_token tok) -> bool {
         std::string sp;
-        if (isStopToken(tok, sp)) { hitEog = true; return false; }
+        if (isStopToken(tok, sp)) {
+            if (isMuseGlimmer) {
+                const std::string closeOut = museParser.OnStop(inStandardThink);
+                if (!closeOut.empty()) emitter.Feed(closeOut.data(), closeOut.size());
+            }
+            hitEog = true;
+            return false;
+        }
         std::string piece;
         if (isInkling) {
             if (sp == "<|content_thinking|>") { if (!inInklingThink) { inInklingThink = true; piece = "<think>\n"; } }
             else if (sp == "<|end_message|>") { if (inInklingThink) { inInklingThink = false; piece = "\n</think>\n\n"; } }
             else if (sp != "<|message_model|>" && sp != "<|content_text|>") piece = impl_->TokenToPiece(tok, false);
+        } else if (isMuseGlimmer) {
+            piece = museParser.HandleToken(sp, [&]() { return impl_->TokenToPiece(tok, false); }, inStandardThink, thinkTokens, hitEog);
+            if (hitEog) return false;
         } else {
             if (sp == "<think>") { inStandardThink = true; piece = sp; } else if (sp == "</think>") { inStandardThink = false; piece = sp; } else {
                 if (inStandardThink) ++thinkTokens;
@@ -1203,32 +1343,38 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             impl_->cancelled.store(true);
             return false;
         }
+        // One accepted model token, independent of UTF-8 boundaries and synthetic tags.
         ++generated;
-        return generated < request.maxNewTokens && currentPos < impl_->contextTokens;
+        if (onGenerated) onGenerated(generated - injected);
+        return generated < effectiveMaxOut && currentPos < impl_->contextTokens;
     };
     auto tryForceCloseThink = [&]() -> bool {
         if (!inStandardThink || effectiveThinkBudget <= 0 || thinkTokens < effectiveThinkBudget || impl_->cancelled.load()) { return false; }
-        inStandardThink = false;
         static constexpr const char kCloseThink[] = "\n</think>\n\n";
-        const auto closeToks = impl_->TokenizeFragment(kCloseThink);
+        static constexpr const char kMuseCloseThink[] = "<|eom|><|start|>assistant to=user<|message|>";
+        const char* nativeClose = isMuseGlimmer ? kMuseCloseThink : kCloseThink;
+        const auto closeToks = impl_->TokenizeFragment(nativeClose);
         if (closeToks.empty() || currentPos + static_cast<int32_t>(closeToks.size()) + 1 >= impl_->contextTokens) { return false; }
+        if (!impl_->DecodeTokens(closeToks.data(), closeToks.size(), currentPos, decodeError)) {
+            if (!impl_->cancelled.load()) result.error = decodeError;
+            return true;
+        }
+        inStandardThink = false;
+        if (isMuseGlimmer) { museParser.OnForceCloseThink(); }
         if (!emitter.Feed(kCloseThink, sizeof(kCloseThink) - 1)) {
             stoppedByCb = true;
             impl_->cancelled.store(true);
             return true;
         }
-        if (!impl_->DecodeTokens(closeToks.data(), closeToks.size(), currentPos, decodeError)) {
-            if (!impl_->cancelled.load()) result.error = decodeError;
-            return true;
-        }
         if (!isVisionTurn) { impl_->kvTokens.insert(impl_->kvTokens.end(), closeToks.begin(), closeToks.end()); }
         impl_->mtpKvSynced = false;
         currentPos += static_cast<int32_t>(closeToks.size()); generated += static_cast<int>(closeToks.size());
+        injected += static_cast<int>(closeToks.size());
         BAKO_LOGI(kLogTag, "Thinking budget reached (%d/%d tok), injected </think> cleanly at pos=%d", thinkTokens, effectiveThinkBudget, currentPos); return true;
     };
     const bool useMtpSpec = !isVisionTurn && impl_->mtpContext && impl_->mtpKvSynced && impl_->mtpEmbdDim > 0 && llama_n_rs_seq(impl_->context) >= 2;
     try {
-        if (useMtpSpec && !impl_->cancelled.load() && generated < request.maxNewTokens && currentPos < impl_->contextTokens) {
+        if (useMtpSpec && !impl_->cancelled.load() && generated < effectiveMaxOut && currentPos < impl_->contextTokens) {
             constexpr int kMaxDrafts = 4;
             constexpr float kDraftMinProb = 0.55f;
             const int32_t nVocab = llama_vocab_n_tokens(impl_->vocab);
@@ -1242,9 +1388,9 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             std::vector<llama_token> drafts, verifyTokens;
             std::vector<float> draftH(embdDim, 0.0f), verifyH, syncH;
             PromptNgramIndex ngramIndex;
-            while (keepGoing && !impl_->cancelled.load() && generated < request.maxNewTokens && currentPos + 1 < impl_->contextTokens) {
+            while (keepGoing && !impl_->cancelled.load() && generated < effectiveMaxOut && currentPos + 1 < impl_->contextTokens) {
                 drafts.clear();
-                const int maxStep = ComputeMtpMaxStepDrafts(kMaxDrafts, request.maxNewTokens, generated, impl_->contextTokens.load(), currentPos, nRsSeq);
+                const int maxStep = ComputeMtpMaxStepDrafts(kMaxDrafts, effectiveMaxOut, generated, impl_->contextTokens.load(), currentPos, nRsSeq);
                 if (mtpExt.ext && maxStep >= 1 && impl_->mtpKvSynced) {
                     for (int d = 0; d < maxStep; ++d) {
                         if (impl_->cancelled.load()) break;
@@ -1309,13 +1455,14 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
                     } else { impl_->mtpKvSynced = false; }
                 } else { impl_->mtpKvSynced = false; }
                 currentPos += static_cast<int32_t>(nCommitted);
+                if (!keepGoing || hitEog || stoppedByCb || generated >= effectiveMaxOut || currentPos + 1 >= impl_->contextTokens) break;
                 if (tryForceCloseThink()) {
-                    if (impl_->cancelled.load() || !result.error.empty() || generated >= request.maxNewTokens) break;
+                    if (impl_->cancelled.load() || !result.error.empty() || generated >= effectiveMaxOut || currentPos >= impl_->contextTokens) break;
                     curToken = llama_sampler_sample(sampler, impl_->context, -1); keepGoing = emitToken(curToken);
                     if (!keepGoing) break;
                     continue;
                 }
-                if (!keepGoing || nextTok == LLAMA_TOKEN_NULL) break;
+                if (nextTok == LLAMA_TOKEN_NULL) break;
                 curToken = nextTok;
             }
             if (passes > 0) {
@@ -1323,7 +1470,7 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
                     static_cast<float>(generated) / passes, passes);
             }
         } else if (!isVisionTurn && !llama_model_is_recurrent(impl_->model) && !llama_model_is_hybrid(impl_->model) &&
-                   impl_->activeBackendLabel.find("CPU") != 0 && !impl_->cancelled.load() && generated < request.maxNewTokens && currentPos < impl_->contextTokens) {
+                   impl_->activeBackendLabel.find("CPU") != 0 && !impl_->cancelled.load() && generated < effectiveMaxOut && currentPos < impl_->contextTokens) {
             // Zero-RAM lossless Prompt-Lookup N-gram speculative decoding for dense NPU/GPU models.
             // On Snapdragon 8 Gen 3 HTP v75, verifying k=4 tokens yields up to 15.04 tok/s (+68%)
             // on repetitive tool calls, JSON/XML schemas, HTML/SVG tags, and code with 0 extra RAM.
@@ -1332,8 +1479,8 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             llama_token curToken = llama_sampler_sample(sampler, impl_->context, -1);
             bool keepGoing = emitToken(curToken);
             int draftsTot = 0, accTot = 0, passes = 0;
-            while (keepGoing && !impl_->cancelled.load() && generated < request.maxNewTokens && currentPos + 1 < impl_->contextTokens) {
-                const int maxStep = std::min(3, std::min(request.maxNewTokens - generated, impl_->contextTokens.load() - currentPos - 1));
+            while (keepGoing && !impl_->cancelled.load() && generated < effectiveMaxOut && currentPos + 1 < impl_->contextTokens) {
+                const int maxStep = std::min(3, std::min(effectiveMaxOut - generated, impl_->contextTokens.load() - currentPos - 1));
                 std::vector<llama_token> drafts;
                 if (maxStep >= 1 && !impl_->kvTokens.empty()) {
                     for (int32_t t : ngramIndex.LookupWithNext(impl_->kvTokens, curToken, maxStep, 3)) {
@@ -1374,14 +1521,15 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
                 }
                 impl_->kvTokens.insert(impl_->kvTokens.end(), verifyTokens.begin(), verifyTokens.begin() + static_cast<ptrdiff_t>(nCommitted));
                 currentPos += static_cast<int32_t>(nCommitted);
+                if (!keepGoing || hitEog || stoppedByCb || generated >= effectiveMaxOut || currentPos + 1 >= impl_->contextTokens) break;
                 if (tryForceCloseThink()) {
-                    if (impl_->cancelled.load() || !result.error.empty() || generated >= request.maxNewTokens) break;
+                    if (impl_->cancelled.load() || !result.error.empty() || generated >= effectiveMaxOut || currentPos >= impl_->contextTokens) break;
                     curToken = llama_sampler_sample(sampler, impl_->context, -1);
                     keepGoing = emitToken(curToken);
                     if (!keepGoing) break;
                     continue;
                 }
-                if (!keepGoing || nextTok == LLAMA_TOKEN_NULL) break;
+                if (nextTok == LLAMA_TOKEN_NULL) break;
                 curToken = nextTok;
             }
             if (passes > 0 && draftsTot > 0) {
@@ -1389,14 +1537,14 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
                     accTot, draftsTot, 100.0f * accTot / draftsTot, static_cast<float>(generated) / passes, passes);
             }
         } else {
-            while (!impl_->cancelled.load() && generated < request.maxNewTokens && currentPos < impl_->contextTokens) {
+            while (!impl_->cancelled.load() && generated < effectiveMaxOut && currentPos < impl_->contextTokens) {
                 if (tryForceCloseThink()) {
-                    if (impl_->cancelled.load() || !result.error.empty() || generated >= request.maxNewTokens) break;
+                    if (impl_->cancelled.load() || !result.error.empty() || generated >= effectiveMaxOut) break;
                     continue;
                 }
                 const llama_token nextTok = llama_sampler_sample(sampler, impl_->context, -1);
                 if (!emitToken(nextTok)) break;
-                if (generated >= request.maxNewTokens || currentPos + 1 >= impl_->contextTokens) break;
+                if (generated >= effectiveMaxOut || currentPos + 1 >= impl_->contextTokens) break;
                 if (!impl_->DecodeTokens(&nextTok, 1, currentPos, decodeError)) {
                     if (!impl_->cancelled.load()) result.error = decodeError;
                     break;
@@ -1410,10 +1558,16 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
     } catch (...) {
         result.error = "GGUF 生成发生未知异常";
     }
+    if (result.error.empty() && !impl_->cancelled.load()) llama_synchronize(impl_->context);
     result.decodeUs = std::max<int64_t>(0, NowUs() - decodeStart);
-    BAKO_LOGI(kLogTag, "Decode %d tok in %.2fs (%.1f tok/s) finish=%s", generated, static_cast<double>(result.decodeUs) / 1e6,
-        result.decodeUs > 0 ? (static_cast<double>(generated) * 1e6 / static_cast<double>(result.decodeUs)) : 0.0, hitEog ? "eog" : (stoppedByCb ? "cancelled" : "max_tokens"));
-    emitter.Finish(impl_->cancelled.load() || stoppedByCb); result.text = emitter.text(); result.generatedTokens = generated;
+    // The first sample uses prefill logits. At the output limit the last sample may never
+    // enter a decode batch. Count committed positions only, excluding rejected drafts and
+    // forced delimiters, without changing the context/output budget.
+    result.generatedTokens = generated - injected;
+    result.decodedTokens = std::clamp(currentPos - decodePos - injected, 0, result.generatedTokens);
+    BAKO_LOGI(kLogTag, "Decode %d tok in %.2fs (%.1f tok/s) finish=%s", result.decodedTokens, static_cast<double>(result.decodeUs) / 1e6,
+        result.decodeUs > 0 ? (static_cast<double>(result.decodedTokens) * 1e6 / static_cast<double>(result.decodeUs)) : 0.0, hitEog ? "eog" : (stoppedByCb ? "cancelled" : "max_tokens"));
+    emitter.Finish(impl_->cancelled.load() || stoppedByCb); result.text = emitter.text();
     if (!result.error.empty()) { result.finish = LlamaChatFinish::Error; impl_->kvTokens.clear(); }
     else if (impl_->cancelled.load() || stoppedByCb) { result.finish = LlamaChatFinish::Cancelled; impl_->kvTokens.clear(); }
     else result.finish = hitEog ? LlamaChatFinish::Finished : LlamaChatFinish::MaxTokens;

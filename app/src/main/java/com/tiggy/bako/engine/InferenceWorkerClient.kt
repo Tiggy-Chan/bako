@@ -25,6 +25,7 @@ internal class InferenceWorkerClient(private val context: Context) {
     @Volatile private var cancelled = false
     @Volatile private var activeCompletion: CompletableDeferred<Int>? = null
     private class WorkerRecycleRaceException(message: String) : IOException(message)
+    internal class WorkerCrashedException(message: String) : IOException(message)
     suspend fun run(jobId: String, engine: String, args: List<String>, openClCacheDir: String = "", workDir: String = "", onOutputChunk: (String) -> Unit): Int {
         cancelled = false
         // Wait for the previous :engine process to finish its idle self-teardown and cgroup reap
@@ -40,7 +41,7 @@ internal class InferenceWorkerClient(private val context: Context) {
                 val suffix = if (attempt == 0) "" else "-r$attempt"; return runOnce("$jobId$suffix", engine, args, openClCacheDir, workDir, onOutputChunk)
             } catch (race: WorkerRecycleRaceException) {
                 if (cancelled) throw CancellationException("已取消生成")
-                if (attempt >= retryDelaysMs.size) throw race
+                if (attempt >= retryDelaysMs.size) throw WorkerCrashedException(race.message ?: "推理进程异常中止")
                 // Back-to-back jobs (e.g. TTS -> ASR or Agent tool chain) can race with the previous
                 // :engine process's teardown and ActivityManager's 1000ms service restart cooldown.
                 delay(retryDelaysMs[attempt])
@@ -99,14 +100,13 @@ internal class InferenceWorkerClient(private val context: Context) {
                 if (!completion.isCompleted) {
                     val earlyRecycle = !sawOutput.get() && (System.currentTimeMillis() - startedMs) < 2_500L
                     completion.completeExceptionally(
-                        when { cancelled -> CancellationException("已取消生成"); earlyRecycle -> WorkerRecycleRaceException("推理进程异常中止（可能因内存不足被系统回收）"); else -> IOException("推理进程异常中止（可能因内存不足被系统回收）") })
+                        when { cancelled -> CancellationException("已取消生成"); earlyRecycle -> WorkerRecycleRaceException("推理进程异常中止（可能因内存不足被系统回收）"); else -> WorkerCrashedException("推理进程异常中止（可能因内存不足或加速驱动异常）") })
                 }
             }
             override fun onBindingDied(name: ComponentName?) {
                 serviceMessenger = null
                 if (!completion.isCompleted) {
-                    val earlyRecycle = !sawOutput.get() && (System.currentTimeMillis() - startedMs) < 2_500L
-                    completion.completeExceptionally(when { cancelled -> CancellationException("已取消生成"); earlyRecycle -> WorkerRecycleRaceException("推理进程已退出"); else -> IOException("推理进程已退出") })
+                    completion.completeExceptionally(when { cancelled -> CancellationException("已取消生成"); else -> WorkerCrashedException("推理进程已异常退出") })
                 }
             }
             override fun onNullBinding(name: ComponentName?) {

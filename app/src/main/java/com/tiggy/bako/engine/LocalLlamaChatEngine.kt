@@ -32,7 +32,7 @@ class LocalLlamaChatEngine : AutoCloseable {
             withContext(Dispatchers.Default) {
                 val mmprojPath = mmprojFile?.takeIf { it.isFile }?.absolutePath.orEmpty(); val effectiveKey = "$modelKey:$mmprojPath:$threads:$contextTokens:${kvPrecision.nativeMode}:${backend.nativeCode}"
                 if (handle != 0L && loadedKey == effectiveKey) return@withContext null
-                replaceHandle(0L); val created = nativeCreate(); check(created != 0L) { "无法创建 GGUF 对话会话" }; replaceHandle(created)
+                replaceHandle(0L); ensureNativeLoaded(); val created = nativeCreate(); check(created != 0L) { "无法创建 GGUF 对话会话" }; replaceHandle(created)
                 val rawError = lifecycle.read { nativeLoad(created, modelFile.absolutePath, mmprojPath, threads, contextTokens, kvPrecision.nativeMode, backend.nativeCode) }
                 val error = rawError?.let { ChatEngineGuards.formatFriendlyGgufLoadError(it) }
                 if (error != null) {
@@ -48,17 +48,21 @@ class LocalLlamaChatEngine : AutoCloseable {
     private fun replaceHandle(next: Long) = lifecycle.write {
         val previous = handle; handle = next; loadedKey = null
         if (next == 0L) { effectiveContextTokens = 0; modelTrainContextTokens = 0; activeBackendLabel = ""; hasVisionLoaded = false }
-        if (previous != next) nativeDestroy(previous)
+        if (previous != 0L && previous != next) nativeDestroy(previous)
     }
     suspend fun generate(conversationId: String, messages: List<Pair<String, String>>, maxNewTokens: Int, thinking: Boolean, sampling: ChatSamplingParams = ChatSamplingParams(), imagePaths: List<String> = emptyList(),
-        reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking), thinkingBudgetTokens: Int = 0, callback: LlmStreamCallback): NativeLlmResult = execution.withLock {
+        reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking), thinkingBudgetTokens: Int = 0, onGenerated: ((Int) -> Unit)? = null, callback: LlmStreamCallback): NativeLlmResult = execution.withLock {
         withContext(Dispatchers.Default) {
             lifecycle.readLock().lock()
             try {
                 val current = handle; check(current != 0L) { "GGUF 模型尚未加载" }
-                val safeMaxNewTokens = ChatEngineGuards.clampMaxNewTokens(maxNewTokens, effectiveContextTokens)
+                val safeMaxNewTokens = ChatEngineGuards.clampMaxNewTokens(
+                    maxNewTokens,
+                    effectiveContextTokens,
+                    reservedPromptTokens = maxOf(256, ChatEngineGuards.estimatePromptTokens(messages) + 128)
+                )
                 nativeGenerate(current, conversationId, messages.map { it.first }.toTypedArray(), messages.map { it.second }.toTypedArray(), imagePaths.toTypedArray(), safeMaxNewTokens,
-                    reasoningEffort.nativeCode, thinkingBudgetTokens, sampling.temperature, sampling.topP, sampling.topK, sampling.repeatPenalty, callback)
+                    reasoningEffort.nativeCode, thinkingBudgetTokens, sampling.temperature, sampling.topP, sampling.topK, sampling.repeatPenalty, NativeLlmStream(callback, onGenerated))
             } finally {
                 lifecycle.readLock().unlock()
             }
@@ -75,7 +79,16 @@ class LocalLlamaChatEngine : AutoCloseable {
     suspend fun unload() = execution.withLock { withContext(Dispatchers.IO) { close() } }
     override fun close() = replaceHandle(0L)
     companion object {
-        init { System.loadLibrary("omni_decision") }
+        @Volatile private var nativeLoaded = false
+        private fun ensureNativeLoaded() {
+            if (nativeLoaded) return
+            synchronized(this) {
+                if (nativeLoaded) return
+                ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF")
+                System.loadLibrary("omni_decision")
+                nativeLoaded = true
+            }
+        }
         private val failedBackends: MutableSet<GgufComputeBackend> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
         /**
          * Remembers a GPU/NPU backend that failed at load or first-decode (e.g. Adreno Vulkan shader
@@ -84,8 +97,8 @@ class LocalLlamaChatEngine : AutoCloseable {
          */
         fun recordFailedBackend(backend: GgufComputeBackend) { if (backend != GgufComputeBackend.Cpu && backend != GgufComputeBackend.Auto) { failedBackends.add(backend) } }
         fun resolveEffectiveBackend(requested: GgufComputeBackend): GgufComputeBackend = if (requested in failedBackends) GgufComputeBackend.Cpu else requested
-        fun configureCacheDir(cacheDir: File) { runCatching { cacheDir.mkdirs(); nativeSetCacheDir(cacheDir.absolutePath) } }
-        fun configureKvCacheDir(cacheDir: File) { runCatching { cacheDir.mkdirs(); nativeSetKvCacheDir(cacheDir.absolutePath) } }
+        fun configureCacheDir(cacheDir: File) { runCatching { ensureNativeLoaded(); cacheDir.mkdirs(); nativeSetCacheDir(cacheDir.absolutePath) } }
+        fun configureKvCacheDir(cacheDir: File) { runCatching { ensureNativeLoaded(); cacheDir.mkdirs(); nativeSetKvCacheDir(cacheDir.absolutePath) } }
         /**
          * Extracts bundled Qualcomm Hexagon DSP skels (`assets/hexagon/libggml-htp-v*.so`) to a
          * private readable directory and sets `ADSP_LIBRARY_PATH` + `GGML_HEXAGON_POWER_MODE`
@@ -94,26 +107,14 @@ class LocalLlamaChatEngine : AutoCloseable {
         fun configureHexagonSkels(context: android.content.Context, powerMode: String = "balanced") {
             if (!com.tiggy.bako.BuildConfig.ENABLE_HEXAGON_NPU) return
             runCatching {
-                val assetManager = context.assets; val skelFiles = assetManager.list("hexagon").orEmpty().filter { it.startsWith("libggml-htp-") && it.endsWith(".so") }
-                if (skelFiles.isEmpty()) return
-                val outDir = File(context.filesDir, "hexagon-skels").apply { mkdirs() }
-                for (name in skelFiles) {
-                    val dest = File(outDir, name)
-                    assetManager.open("hexagon/$name").use { input ->
-                        val bytes = input.readBytes()
-                        if (!dest.isFile || dest.length() != bytes.size.toLong()) {
-                            val tmp = File(outDir, "$name.tmp"); tmp.writeBytes(bytes)
-                            if (dest.exists()) dest.delete()
-                            tmp.renameTo(dest)
-                        }
-                    }
-                }
+                val outDir = HexagonSkelInstaller.ensureInstalled(context) ?: return
+                ensureNativeLoaded()
                 nativeConfigureHexagon(outDir.absolutePath, powerMode)
             }
         }
-        fun probeBackends(): GgufBackendCapabilities = runCatching { nativeProbeBackends() }.getOrNull() ?: GgufBackendCapabilities()
-        fun hasGpuBackend(): Boolean = runCatching { nativeHasGpuBackend() }.getOrDefault(false)
-        fun gpuDeviceName(): String = runCatching { nativeGpuDeviceName().orEmpty() }.getOrDefault("")
+        fun probeBackends(): GgufBackendCapabilities = runCatching { ensureNativeLoaded(); nativeProbeBackends() }.getOrNull() ?: GgufBackendCapabilities()
+        fun hasGpuBackend(): Boolean = runCatching { ensureNativeLoaded(); nativeHasGpuBackend() }.getOrDefault(false)
+        fun gpuDeviceName(): String = runCatching { ensureNativeLoaded(); nativeGpuDeviceName().orEmpty() }.getOrDefault("")
         @JvmStatic private external fun nativeSetCacheDir(cacheDir: String)
         @JvmStatic private external fun nativeSetKvCacheDir(cacheDir: String)
         @JvmStatic private external fun nativeConfigureHexagon(skelDir: String, powerMode: String)
@@ -125,7 +126,7 @@ class LocalLlamaChatEngine : AutoCloseable {
         @JvmStatic private external fun nativeTrainContext(handle: Long): Int
         @JvmStatic private external fun nativeActiveBackendLabel(handle: Long): String?
         @JvmStatic private external fun nativeGenerate(handle: Long, conversationId: String, roles: Array<String>, contents: Array<String>,
-            imagePaths: Array<String>, maxNewTokens: Int, reasoningEffort: Int, thinkingBudgetTokens: Int, temperature: Float, topP: Float, topK: Int, repeatPenalty: Float, callback: LlmStreamCallback): NativeLlmResult
+            imagePaths: Array<String>, maxNewTokens: Int, reasoningEffort: Int, thinkingBudgetTokens: Int, temperature: Float, topP: Float, topK: Int, repeatPenalty: Float, callback: NativeLlmStream): NativeLlmResult
         @JvmStatic private external fun nativeCancel(handle: Long)
         @JvmStatic private external fun nativeDestroy(handle: Long)
     }

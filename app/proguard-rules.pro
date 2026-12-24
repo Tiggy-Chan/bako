@@ -20,6 +20,7 @@
 -keep class com.tiggy.bako.engine.LocalLlmEngine { *; }
 -keep class com.tiggy.bako.engine.NativeEngineBridge { *; }
 
+-keep class com.tiggy.bako.engine.NativeLlmStream { *; }
 -keep interface com.tiggy.bako.engine.LlmStreamCallback { *; }
 -keep class * implements com.tiggy.bako.engine.LlmStreamCallback {
     boolean onToken(java.lang.String);
@@ -33,6 +34,12 @@
 -keep interface com.tiggy.bako.engine.LogByteCallback { *; }
 -keep class * implements com.tiggy.bako.engine.LogByteCallback {
     void onBytes(byte[]);
+}
+
+-keep interface com.tiggy.bako.engine.TtsStreamCallback { *; }
+-keep class * implements com.tiggy.bako.engine.TtsStreamCallback {
+    void onPcmChunk(short[], int);
+    void onLog(java.lang.String);
 }
 
 # Qwen-Image 2.1 native library & JNI progress callback.

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gui_accessibility_service_desc">Automazione facoltativa dell’interfaccia sul dispositivo per Bako Agent (edizione community). Ogni lettura o azione richiede conferma; le schermate sensibili o non verificabili sono bloccate. Le conversazioni GUI restano sul dispositivo.</string>
+</resources>

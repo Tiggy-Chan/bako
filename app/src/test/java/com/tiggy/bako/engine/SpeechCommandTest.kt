@@ -282,4 +282,88 @@ class SpeechCommandTest {
         assertEquals("cantonese", roundTrip.dialect)
         assertEquals(42L, roundTrip.seed)
     }
+
+    @Test
+    fun lfm3AudioTtsCommandForcesCpuAndSupportsVoiceOrLanguageFallback() {
+        val model = tempFolder.newFile("LFM3-Audio-2B-Q4_K_M.gguf")
+        val out = File(tempFolder.root, "out_lfm3.wav")
+        assertEquals(SpeechFamily.Lfm3Audio, SpeechFamily.detectFromName(model.name))
+
+        val zhAuto = buildAudioCppTtsCommand(
+            AudioCppTtsOptions(
+                family = SpeechFamily.Lfm3Audio,
+                modelPath = model,
+                output = out,
+                text = "你好，这是一个测试。",
+                mode = SpeechTaskMode.Speak,
+                voiceId = "US_Emma", // incompatible Ming voice must be ignored
+                useVulkan = true // LFM3 must force CPU
+            )
+        )
+        assertEquals("lfm3_audio", zhAuto[zhAuto.indexOf("--family") + 1])
+        assertEquals("tts", zhAuto[zhAuto.indexOf("--task") + 1])
+        assertEquals("cpu", zhAuto[zhAuto.indexOf("--backend") + 1])
+        assertFalse(zhAuto.contains("--voice-id"))
+        assertTrue(zhAuto.contains("language=zh"))
+
+        val explicitVoice = buildAudioCppTtsCommand(
+            AudioCppTtsOptions(
+                family = SpeechFamily.Lfm3Audio,
+                modelPath = model,
+                output = out,
+                text = "Hello world",
+                voiceId = "chinese_female"
+            )
+        )
+        assertEquals("chinese_female", explicitVoice[explicitVoice.indexOf("--voice-id") + 1])
+    }
+
+    @Test
+    fun streamingPlaybackFallsBackWhenBuilderPlayOrFirstWriteFails() {
+        val outcome = StreamingPlaybackOutcome()
+        assertFalse(outcome.recordWrite(0))
+        assertFalse(outcome.recordWrite(-1))
+        outcome.recordFailure()
+        assertTrue(outcome.shouldFallbackToSavedFile)
+        assertFalse(outcome.didAcceptAudio)
+        assertFalse(outcome.failedAfterAcceptingAudio)
+    }
+
+    @Test
+    fun streamingPlaybackNeverReplaysPartialAudioAfterFailure() {
+        val outcome = StreamingPlaybackOutcome()
+        assertTrue(outcome.recordWrite(1))
+        assertFalse(outcome.recordWrite(2048)) // notify first write only
+        outcome.recordFailure()
+        assertFalse(outcome.shouldFallbackToSavedFile)
+        assertTrue(outcome.failedAfterAcceptingAudio)
+    }
+
+    @Test
+    fun stoppedStreamingPlaybackDoesNotReplaySavedFile() {
+        val stoppedBeforeStart = StreamingPlaybackOutcome()
+        stoppedBeforeStart.recordStop()
+        assertFalse(stoppedBeforeStart.shouldFallbackToSavedFile)
+        val stoppedAfterStart = StreamingPlaybackOutcome()
+        stoppedAfterStart.recordWrite(2048)
+        stoppedAfterStart.recordFailure()
+        stoppedAfterStart.recordStop()
+        assertFalse(stoppedAfterStart.shouldFallbackToSavedFile)
+        assertFalse(stoppedAfterStart.failedAfterAcceptingAudio)
+    }
+
+    @Test
+    fun streamingPrebufferPolicyWaitsOnSlowRtfAndStartsEarlyWhenFast() {
+        val policy = StreamingPrebufferPolicy()
+        assertFalse(policy.shouldStartPlayback(chunkCount = 2, bufferedAudioMs = 1_500L, steadyAudioMs = 750L, decodeElapsedMs = 300L, finished = false))
+        assertFalse(policy.shouldStartPlayback(chunkCount = 3, bufferedAudioMs = 900L, steadyAudioMs = 600L, decodeElapsedMs = 200L, finished = false))
+        // Bursty chunk 2 immediately after slow chunk 1 must NOT trigger early start (needs >= 3 chunks)
+        assertFalse(policy.shouldStartPlayback(chunkCount = 2, bufferedAudioMs = 2_400L, steadyAudioMs = 1_200L, decodeElapsedMs = 200L, finished = false))
+        // Fast steady-state decode (RTF 0.5 <= 0.8) across >= 3 chunks -> start streaming immediately
+        assertTrue(policy.shouldStartPlayback(chunkCount = 3, bufferedAudioMs = 1_800L, steadyAudioMs = 1_200L, decodeElapsedMs = 600L, finished = false))
+        // Slow decode (RTF 1.4 > 0.8) -> hold back to prevent stutter every two words
+        assertFalse(policy.shouldStartPlayback(chunkCount = 4, bufferedAudioMs = 2_400L, steadyAudioMs = 1_800L, decodeElapsedMs = 2_520L, finished = false))
+        // Finished -> always flush remaining audio
+        assertTrue(policy.shouldStartPlayback(chunkCount = 1, bufferedAudioMs = 400L, steadyAudioMs = 0L, decodeElapsedMs = 900L, finished = true))
+    }
 }

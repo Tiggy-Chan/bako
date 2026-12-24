@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gui_accessibility_service_desc">Optional on-device GUI automation for Bako Agent (community edition). Every screen read or action requires user approval; sensitive or unverified screens are blocked. GUI conversations stay on device.</string>
+</resources>

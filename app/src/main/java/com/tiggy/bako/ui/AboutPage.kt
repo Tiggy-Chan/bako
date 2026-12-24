@@ -16,13 +16,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -37,9 +37,11 @@ import com.tiggy.bako.R
 import com.tiggy.bako.data.AppUpdateManager
 import kotlinx.coroutines.*
 
+private const val BAKO_QQ_GROUP_NAME = "Bako酱的小盒子"
+private const val BAKO_QQ_GROUP_ID = "1128661823"
+private const val BAKO_QQ_JOIN_URL = "https://qm.qq.com/q/NdwB1f1muq"
 private const val AUTHOR_NAME = "Tiggy-Chan"
 private const val AUTHOR_GITHUB_URL = "https://github.com/Tiggy-Chan"
-private const val OMNI_REPO_URL = "https://github.com/Tiggy-Chan/bako"
 private const val POLYFORM_NC_URL = "https://polyformproject.org/licenses/noncommercial/1.0.0"
 private const val REQUIRED_NOTICE_LINE = "Required Notice: Copyright 2026 Tiggy-Chan (https://github.com/Tiggy-Chan/bako)"
 
@@ -68,9 +70,11 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
     name = "DeepSeek 鲸娘 & Community AI-Girls (community flavor only)", license = "CC BY-NC-SA 4.0 / Non-Commercial Attribution", copyright = "上善无形 (DeepSeek 鲸娘原设) & ZipZipPipe (插画)",
     role = "Non-commercial community companion packs (excluded from playStore)", url = "https://github.com/shuaizenge/ai-girls"))
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable fun AboutPage(onMenu: (() -> Unit)?) {
     val context = LocalContext.current; val clipboard = LocalClipboardManager.current; val updateState by AppUpdateManager.state.collectAsStateWithLifecycle()
     var copiedRepo by remember { mutableStateOf(false) }; var showThirdPartySheet by remember { mutableStateOf(false) }
+    var copiedGroup by remember { mutableStateOf(false) }; var showCommunityQr by rememberSaveable { mutableStateOf(false) }
     var activeLicenseDoc by remember { mutableStateOf<LicenseDocumentPreview?>(null) }; val version = remember(context) { AppUpdateManager.currentAppVersion(context) }
     val openUrl: (String) -> Unit = { url -> runCatching { val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); context.startActivity(intent) } }
     WorkspaceScaffold(title = tr(R.string.nav_about), onMenu = onMenu) { padding ->
@@ -121,7 +125,7 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                 // Author & Open Source Project
                 item(key = "project") {
                     SectionLabel(tr(R.string.about_section_project))
-                    Surface(shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                    LiquidGlassControl(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), radiusDp = 24.dp, shadowElevation = 3.dp) {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                             SettingRow(title = tr(R.string.about_author), detail = "$AUTHOR_NAME · github.com/$AUTHOR_NAME", onClick = { openUrl(AUTHOR_GITHUB_URL) },
                                 trailing = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, tint = OmniColors.Muted, modifier = Modifier.size(18.dp)) })
@@ -129,16 +133,47 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(text = tr(R.string.about_repo_title), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                                 Text(text = tr(R.string.about_star_prompt), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
-                                Row(modifier = Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Button(onClick = { openUrl(OMNI_REPO_URL) }, shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent), modifier = Modifier.heightIn(min = 40.dp)) {
-                                        Icon(Icons.Outlined.StarBorder, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)); Text(tr(R.string.about_star_button))
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    StarBakoLink()
+                                    LiquidGlassPill(
+                                        onClick = { clipboard.setText(AnnotatedString(BAKO_REPO_URL)); copiedRepo = true },
+                                        minHeight = 48.dp
+                                    ) {
+                                        Icon(Icons.Outlined.ContentCopy, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (copiedRepo) tr(R.string.common_copied) else tr(R.string.common_copy),
+                                            color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
                                     }
-                                    OutlinedButton(onClick = { clipboard.setText(AnnotatedString(OMNI_REPO_URL)); copiedRepo = true }, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.5.dp, OmniColors.Line),
-                                        modifier = Modifier.heightIn(min = 40.dp)) {
-                                        Icon(Icons.Outlined.ContentCopy, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
-                                        Text(if (copiedRepo) tr(R.string.common_copied) else tr(R.string.common_copy), color = OmniColors.Ink)
-                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Official project community: group ID, direct invite, and original QR.
+                item(key = "community") {
+                    SectionLabel(tr(R.string.about_community_title))
+                    LiquidGlassControl(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), radiusDp = 24.dp, shadowElevation = 3.dp) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(BAKO_QQ_GROUP_NAME, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text(tr(R.string.about_community_number_fmt, BAKO_QQ_GROUP_ID), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
+                            FlowRow(modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LiquidGlassPill(onClick = { openUrl(BAKO_QQ_JOIN_URL) }, minHeight = 48.dp) {
+                                    Text(tr(R.string.about_community_join), color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
+                                    Spacer(Modifier.width(6.dp))
+                                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp))
+                                }
+                                LiquidGlassPill(onClick = { clipboard.setText(AnnotatedString(BAKO_QQ_GROUP_ID)); copiedGroup = true }, minHeight = 48.dp) {
+                                    Icon(Icons.Outlined.ContentCopy, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (copiedGroup) tr(R.string.common_copied) else tr(R.string.common_copy), color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
+                                }
+                                LiquidGlassPill(onClick = { showCommunityQr = true }, minHeight = 48.dp) {
+                                    Text(tr(R.string.about_community_qr), color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
                                 }
                             }
                         }
@@ -147,7 +182,7 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                 // Licenses & Third-Party Notices
                 item(key = "licenses") {
                     val appLicenseTitle = tr(R.string.about_app_license); val appLicenseDetail = tr(R.string.about_app_license_detail); SectionLabel(tr(R.string.about_section_licenses))
-                    Surface(shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                    LiquidGlassControl(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), radiusDp = 24.dp, shadowElevation = 3.dp) {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                             SettingRow(
                                 title = appLicenseTitle,
@@ -170,6 +205,18 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                 item(key = "sponsor") { FlavorAboutSection() }
                 // Local-first privacy note
                 item(key = "local-note") { Text(text = tr(R.string.about_local_note), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp)) }
+            }
+        }
+    }
+    if (showCommunityQr) {
+        OmniSheet(title = tr(R.string.about_community_qr), onDismiss = { showCommunityQr = false }) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Image(painter = painterResource(R.drawable.bako_community_qr),
+                    contentDescription = tr(R.string.about_community_number_fmt, BAKO_QQ_GROUP_ID),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 470.dp).clip(RoundedCornerShape(16.dp)))
+                TextButton(onClick = { openUrl(BAKO_QQ_JOIN_URL) }) { Text(tr(R.string.about_community_join)) }
             }
         }
     }

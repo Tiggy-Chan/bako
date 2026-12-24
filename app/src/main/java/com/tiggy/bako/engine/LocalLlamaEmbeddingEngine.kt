@@ -22,6 +22,8 @@ class LocalLlamaEmbeddingEngine : AutoCloseable {
         private set
     suspend fun load(modelFile: File, modelKey: String, threads: Int = 4, contextTokens: Int = 1024): String? = execution.withLock {
         withContext(Dispatchers.Default) {
+            ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF 向量嵌入")
+            ensureNativeLoaded()
             val effectiveKey = "$modelKey:$threads:$contextTokens"
             if (handle != 0L && loadedKey == effectiveKey) return@withContext null
             replaceHandle(0L); val created = nativeCreate(); check(created != 0L) { "Failed to allocate native embedding session" }; replaceHandle(created)
@@ -45,10 +47,21 @@ class LocalLlamaEmbeddingEngine : AutoCloseable {
     private fun replaceHandle(next: Long) = lifecycle.write {
         val previous = handle; handle = next; loadedKey = null
         if (next == 0L) dimension = 0
-        if (previous != next) nativeDestroy(previous)
+        if (previous != next && previous != 0L) nativeDestroy(previous)
     }
     companion object {
-        init { System.loadLibrary("omni_decision") }
+        private val loadLock = Any()
+        @Volatile private var nativeLoaded = false
+        private fun ensureNativeLoaded() {
+            ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF 向量嵌入")
+            if (nativeLoaded) return
+            synchronized(loadLock) {
+                if (!nativeLoaded) {
+                    System.loadLibrary("omni_decision")
+                    nativeLoaded = true
+                }
+            }
+        }
         @JvmStatic private external fun nativeCreate(): Long
         @JvmStatic private external fun nativeLoad(handle: Long, modelPath: String, threads: Int, contextTokens: Int): String?
         @JvmStatic private external fun nativeDimension(handle: Long): Int

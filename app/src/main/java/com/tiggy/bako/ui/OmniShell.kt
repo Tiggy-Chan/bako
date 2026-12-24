@@ -4,6 +4,8 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,6 +55,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -72,7 +75,7 @@ enum class AppPage { Workspace, KnowledgeBase, Library, Models, Settings, About 
 /** What is running in each workspace, shown as an active indicator dot. */
 data class WorkspaceActivity(val running: Set<AppDomain> = emptySet())
 
-val SidebarWidth: Dp = 304.dp
+val SidebarWidth: Dp = 320.dp
 
 fun AppDomain.icon(): ImageVector = when (this) {
     AppDomain.Conversation -> Icons.AutoMirrored.Outlined.Chat; AppDomain.Decision -> Icons.AutoMirrored.Outlined.FactCheck; AppDomain.ImageStudio -> Icons.Outlined.Image
@@ -80,9 +83,23 @@ fun AppDomain.icon(): ImageVector = when (this) {
     AppDomain.TranscribeStudio -> Icons.Outlined.GraphicEq; AppDomain.OcrStudio -> Icons.Outlined.DocumentScanner; AppDomain.CompanionRoom -> Icons.Outlined.Face
 }
 
+@Composable
+private fun SidebarLayout(modifier: Modifier, expanded: Boolean, content: @Composable ColumnScope.(Modifier) -> Unit) {
+    BoxWithConstraints(modifier.fillMaxHeight().width(SidebarWidth).statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp)) {
+        // In a short window let the whole drawer scroll. The nested history still needs a finite
+        // viewport; a weighted LazyColumn under verticalScroll would receive infinite height.
+        val short = maxHeight < (if (expanded) 620.dp else 410.dp) * androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val viewport = maxHeight
+        val scroll = rememberScrollState()
+        Column(Modifier.fillMaxSize().then(if (short) Modifier.verticalScroll(scroll) else Modifier)) {
+            content(if (short) Modifier.height((viewport * 0.55f).coerceAtLeast(160.dp)) else Modifier.weight(1f))
+        }
+    }
+}
+
 /**
  * Compact primary navigation pane (modal drawer on phones, permanent pane on wide screens).
- * Keeps all 8 workspace modes folded into a single expandable switcher card and compresses utility
+ * Keeps all workspace modes folded into a single expandable switcher card and compresses utility
  * pages into a 5-slot bottom dock so conversation history owns the majority of the viewport.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -110,13 +127,12 @@ fun AppDomain.icon(): ImageVector = when (this) {
         }
     }
     LaunchedEffect(searchQuery, llmState.conversations.firstOrNull()?.id) { if (groups.isNotEmpty()) listState.scrollToItem(0) }
-    Column(modifier.fillMaxHeight().width(SidebarWidth).background(OmniColors.Sidebar).statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp)) {
+    SidebarLayout(modifier, modesExpanded) { historyHeight ->
         // Top controls zone: Brand + New Chat + Search/Selection slot
         Column(Modifier.fillMaxWidth().spotlightAnchor(SpotlightAnchor.SidebarTopControls)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                OmniBrandMark(modifier = Modifier.size(26.dp), cornerRadius = 7.dp); Spacer(Modifier.width(9.dp))
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 6.dp, end = 4.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Bako", color = OmniColors.Ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Bako", color = OmniColors.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (appVersion.isNotBlank()) {
                         Row(modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { onVersionClick(); onNavigated() }, verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -125,12 +141,16 @@ fun AppDomain.icon(): ImageVector = when (this) {
                         }
                     }
                 }
-                Surface(onClick = { searchQuery = ""; selecting = false; selectedIds = emptySet(); llmViewModel.createConversation(); onPage(AppPage.Workspace); onDomain(AppDomain.Conversation); onNavigated() },
-                    enabled = llmState.ready, shape = RoundedCornerShape(10.dp), color = OmniColors.Raised, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.heightIn(min = 34.dp)) {
-                    Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Outlined.Add, null, tint = OmniColors.Ink, modifier = Modifier.size(16.dp))
-                        Text(tr(R.string.sidebar_new_chat), color = OmniColors.Ink, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
-                    }
+                LiquidGlassPill(
+                    kind = GlassSurfaceKind.Tinted,
+                    tintColor = liquidGlassAccentInk(LocalOmniPalette.current),
+                    enabled = llmState.ready,
+                    onClick = { searchQuery = ""; selecting = false; selectedIds = emptySet(); llmViewModel.createConversation(); onPage(AppPage.Workspace); onDomain(AppDomain.Conversation); onNavigated() },
+                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 7.dp)
+                ) {
+                    Icon(Icons.Outlined.Add, null, tint = if (llmState.ready) OmniColors.OnAccent else OmniColors.Muted, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(tr(R.string.sidebar_new_chat), color = if (llmState.ready) OmniColors.OnAccent else OmniColors.Muted, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -154,13 +174,13 @@ fun AppDomain.icon(): ImageVector = when (this) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        // Unified compact Workspace Mode switcher (single row collapsed, 4x2 grid expanded)
+        // Unified compact Workspace Mode switcher (single row collapsed, grid expanded)
         CompactModeSwitcher(domain = domain, inWorkspace = page == AppPage.Workspace, activity = activity, expanded = modesExpanded, onToggleExpanded = { modesExpanded = !modesExpanded },
             onSelectDomain = { picked -> modesExpanded = false; selecting = false; selectedIds = emptySet(); onPage(AppPage.Workspace); onDomain(picked); onNavigated() },
             modifier = Modifier.spotlightAnchor(SpotlightAnchor.SidebarModeSwitcher))
         Spacer(Modifier.height(10.dp))
         // Conversation list section header + history viewport (~60-68% of sidebar height)
-        Column(Modifier.weight(1f).fillMaxWidth().spotlightAnchor(SpotlightAnchor.SidebarConversations)) {
+        Column(historyHeight.fillMaxWidth().spotlightAnchor(SpotlightAnchor.SidebarConversations)) {
             val matchedCount = visibleIds.size
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (searchQuery.isNotBlank()) tr(R.string.sidebar_search_count_fmt, matchedCount) else tr(R.string.sidebar_chats_count_fmt, llmState.conversations.size),
@@ -173,57 +193,62 @@ fun AppDomain.icon(): ImageVector = when (this) {
                 }
             }
             LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (groups.isEmpty() && searchQuery.isNotBlank()) {
-                item(key = "search-empty") {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(tr(R.string.sidebar_search_empty), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = { searchQuery = "" }) { Text(tr(R.string.common_clear), style = MaterialTheme.typography.labelMedium) }
+                if (groups.isEmpty() && searchQuery.isNotBlank()) {
+                    item(key = "search-empty") {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(tr(R.string.sidebar_search_empty), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { searchQuery = "" }) { Text(tr(R.string.common_clear), style = MaterialTheme.typography.labelMedium) }
+                        }
+                    }
+                } else {
+                    groups.forEach { group ->
+                        item(key = "bucket-${group.bucket.name}") {
+                            Text(group.bucket.localizedLabel(), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 3.dp))
+                        }
+                        items(group.entries, key = { it.conversation.id }) { entry ->
+                            val conversation = entry.conversation; val isActive = page == AppPage.Workspace && domain == AppDomain.Conversation && conversation.id == llmState.selectedId
+                            val isChecked = conversation.id in selectedIds
+                            val isRunning = llmState.phase == LlmPhase.Generating && llmState.workingModelId != null && conversation.messages.lastOrNull()?.status == LlmMessageStatus.Streaming
+                            ConversationSidebarRow(
+                                entry = entry,
+                                searchQuery = searchQuery,
+                                defaultNewChatTitle = defaultNewChatTitle,
+                                selected = isActive,
+                                running = isRunning,
+                                selecting = selecting,
+                                checked = isChecked,
+                                menuExpanded = menuFor == conversation.id,
+                                onClick = {
+                                    if (selecting) {
+                                        selectedIds = if (isChecked) selectedIds - conversation.id else selectedIds + conversation.id
+                                    } else { llmViewModel.selectConversation(conversation.id); onPage(AppPage.Workspace); onDomain(AppDomain.Conversation); onNavigated() }
+                                },
+                                onLongClick = { if (!selecting) { selecting = true; selectedIds = setOf(conversation.id) } },
+                                onOpenMenu = { menuFor = conversation.id },
+                                onDismissMenu = { menuFor = null },
+                                onTogglePin = { llmViewModel.togglePinConversation(conversation.id); menuFor = null },
+                                onRename = { renameFor = conversation; menuFor = null },
+                                onDelete = { deleteFor = conversation; menuFor = null }
+                            )
+                        }
                     }
                 }
-            } else {
-                groups.forEach { group ->
-                    item(key = "bucket-${group.bucket.name}") {
-                        Text(group.bucket.localizedLabel(), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 3.dp))
-                    }
-                    items(group.entries, key = { it.conversation.id }) { entry ->
-                        val conversation = entry.conversation; val isActive = page == AppPage.Workspace && domain == AppDomain.Conversation && conversation.id == llmState.selectedId
-                        val isChecked = conversation.id in selectedIds
-                        val isRunning = llmState.phase == LlmPhase.Generating && llmState.workingModelId != null && conversation.messages.lastOrNull()?.status == LlmMessageStatus.Streaming
-                        ConversationSidebarRow(
-                            entry = entry,
-                            searchQuery = searchQuery,
-                            defaultNewChatTitle = defaultNewChatTitle,
-                            selected = isActive,
-                            running = isRunning,
-                            selecting = selecting,
-                            checked = isChecked,
-                            menuExpanded = menuFor == conversation.id,
-                            onClick = {
-                                if (selecting) {
-                                    selectedIds = if (isChecked) selectedIds - conversation.id else selectedIds + conversation.id
-                                } else { llmViewModel.selectConversation(conversation.id); onPage(AppPage.Workspace); onDomain(AppDomain.Conversation); onNavigated() }
-                            },
-                            onLongClick = { if (!selecting) { selecting = true; selectedIds = setOf(conversation.id) } },
-                            onOpenMenu = { menuFor = conversation.id },
-                            onDismissMenu = { menuFor = null },
-                            onTogglePin = { llmViewModel.togglePinConversation(conversation.id); menuFor = null },
-                            onRename = { renameFor = conversation; menuFor = null },
-                            onDelete = { deleteFor = conversation; menuFor = null }
-                        )
-                    }
-                }
+                item(key = "list-bottom-pad") { Spacer(Modifier.height(6.dp)) }
             }
-            item(key = "list-bottom-pad") { Spacer(Modifier.height(6.dp)) }
         }
-        }
-        HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
         // Quiet Compute Device switcher row ("运行设备：本机 / 远端 <设备名>")
-        val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle(); val openComputeSheet = LocalOpenComputeTargetSheet.current
+        val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle()
+        val openComputeSheet = LocalOpenComputeTargetSheet.current
         if (!selecting && openComputeSheet != null) {
             val activePeer = computeState.activeRemotePeer
-            Surface(onClick = openComputeSheet, shape = RoundedCornerShape(10.dp), color = if (activePeer != null) OmniColors.Selected else OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LiquidGlassControl(
+                kind = if (activePeer != null) GlassSurfaceKind.Tinted else GlassSurfaceKind.Clear,
+                shape = RoundedCornerShape(14.dp),
+                radiusDp = 14.dp,
+                tintColor = if (activePeer != null) OmniColors.AccentSoft.copy(alpha = if (LocalOmniPalette.current.dark) 0.85f else 0.90f) else Color.Unspecified,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).liquidGlassInteractive(swellAmount = 0.02f).clickable(onClick = openComputeSheet)
+            ) {
+                Row(Modifier.padding(horizontal = 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Outlined.Devices, contentDescription = null, tint = if (activePeer != null) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(16.dp))
                     Text(tr(R.string.peer_sidebar_label), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall)
                     Text(if (activePeer != null) { tr(R.string.peer_sidebar_remote_fmt, activePeer.deviceName) } else { tr(R.string.peer_sidebar_local) }, color = OmniColors.Ink,
@@ -255,58 +280,79 @@ fun AppDomain.icon(): ImageVector = when (this) {
                 }
             }
         } else {
-            Row(Modifier.fillMaxWidth().spotlightAnchor(SpotlightAnchor.SidebarBottomDock).padding(top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                BottomDockItem(label = tr(R.string.nav_dock_kb), icon = Icons.AutoMirrored.Outlined.LibraryBooks, selected = page == AppPage.KnowledgeBase,
-                    onClick = { onPage(AppPage.KnowledgeBase); onNavigated() }, modifier = Modifier.weight(1f))
-                BottomDockItem(label = tr(R.string.nav_dock_library), icon = Icons.Outlined.FolderOpen, selected = page == AppPage.Library,
-                    onClick = { onPage(AppPage.Library); onNavigated() }, modifier = Modifier.weight(1f))
-                BottomDockItem(label = tr(R.string.nav_dock_models), icon = Icons.Outlined.Memory, selected = page == AppPage.Models, onClick = { onPage(AppPage.Models); onNavigated() }, modifier = Modifier.weight(1f))
-                val trackedFeedback by com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.items.collectAsStateWithLifecycle()
-                val hasUnreadFeedback = remember(trackedFeedback) { com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.unreadCount(trackedFeedback) > 0 }
-                BottomDockItem(label = tr(R.string.nav_dock_settings), icon = Icons.Outlined.Settings, selected = page == AppPage.Settings, badgeDot = hasUnreadFeedback,
-                    onClick = { onPage(AppPage.Settings); onNavigated() }, modifier = Modifier.weight(1f))
-                BottomDockItem(label = tr(R.string.nav_dock_about), icon = Icons.Outlined.Info, selected = page == AppPage.About, badgeDot = hasAppUpdate,
-                    onClick = { onPage(AppPage.About); onNavigated() }, modifier = Modifier.weight(1f))
+            val palette = LocalOmniPalette.current
+            LiquidGlassControl(
+                kind = GlassSurfaceKind.Hybrid,
+                shape = RoundedCornerShape(26.dp),
+                radiusDp = 26.dp,
+                tintColor = if (palette.dark) palette.raised.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.58f),
+                shadowElevation = if (palette.dark) 6.dp else 8.dp,
+                modifier = Modifier.fillMaxWidth().spotlightAnchor(SpotlightAnchor.SidebarBottomDock).padding(top = 4.dp, bottom = 8.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    BottomDockItem(label = tr(R.string.nav_dock_kb), icon = Icons.AutoMirrored.Outlined.LibraryBooks, selected = page == AppPage.KnowledgeBase,
+                        onClick = { onPage(AppPage.KnowledgeBase); onNavigated() }, modifier = Modifier.weight(1f))
+                    BottomDockItem(label = tr(R.string.nav_dock_library), icon = Icons.Outlined.FolderOpen, selected = page == AppPage.Library,
+                        onClick = { onPage(AppPage.Library); onNavigated() }, modifier = Modifier.weight(1f))
+                    BottomDockItem(label = tr(R.string.nav_dock_models), icon = Icons.Outlined.Memory, selected = page == AppPage.Models, onClick = { onPage(AppPage.Models); onNavigated() }, modifier = Modifier.weight(1f))
+                    val trackedFeedback by com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.items.collectAsStateWithLifecycle()
+                    val hasUnreadFeedback = remember(trackedFeedback) { com.tiggy.bako.diagnostics.DiagnosticsSubmissionStore.unreadCount(trackedFeedback) > 0 }
+                    BottomDockItem(label = tr(R.string.nav_dock_settings), icon = Icons.Outlined.Settings, selected = page == AppPage.Settings, badgeDot = hasUnreadFeedback,
+                        onClick = { onPage(AppPage.Settings); onNavigated() }, modifier = Modifier.weight(1f))
+                    BottomDockItem(label = tr(R.string.nav_dock_about), icon = Icons.Outlined.Info, selected = page == AppPage.About, badgeDot = hasAppUpdate,
+                        onClick = { onPage(AppPage.About); onNavigated() }, modifier = Modifier.weight(1f))
+                }
             }
         }
     }
     renameFor?.let { conversation ->
         val initialTitle = if (conversation.title == "新对话") defaultNewChatTitle else conversation.title; var title by remember(conversation.id) { mutableStateOf(initialTitle) }
-        AlertDialog(onDismissRequest = { renameFor = null }, containerColor = OmniColors.Raised, title = { Text(tr(R.string.sidebar_rename_title)) },
-            text = { OutlinedTextField(value = title, onValueChange = { title = it.take(60) }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { llmViewModel.renameConversation(conversation.id, title); renameFor = null }) { Text(tr(R.string.common_save)) } },
-            dismissButton = { TextButton(onClick = { renameFor = null }) { Text(tr(R.string.common_cancel)) } })
+        OmniGlassDialog(
+            onDismissRequest = { renameFor = null },
+            title = { Text(tr(R.string.sidebar_rename_title)) },
+            text = { OutlinedTextField(value = title, onValueChange = { title = it.take(60) }, singleLine = true, shape = RoundedCornerShape(14.dp)) },
+            confirmButton = { LiquidGlassPill(selected = true, onClick = { llmViewModel.renameConversation(conversation.id, title); renameFor = null }) { Text(tr(R.string.common_save), color = liquidGlassAccentInk(LocalOmniPalette.current), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) } },
+            dismissButton = { TextButton(onClick = { renameFor = null }) { Text(tr(R.string.common_cancel), color = OmniColors.Muted) } }
+        )
     }
     deleteFor?.let { conversation ->
         val displayTitle = if (conversation.title == "新对话") defaultNewChatTitle else conversation.title
-        AlertDialog(onDismissRequest = { deleteFor = null }, containerColor = OmniColors.Raised, title = { Text(tr(R.string.sidebar_delete_chat_title)) },
+        OmniGlassDialog(
+            onDismissRequest = { deleteFor = null },
+            title = { Text(tr(R.string.sidebar_delete_chat_title)) },
             text = { Text(displayTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            confirmButton = { TextButton(onClick = { llmViewModel.deleteConversation(conversation.id); deleteFor = null }) { Text(tr(R.string.common_delete), color = OmniColors.Danger) } },
-            dismissButton = { TextButton(onClick = { deleteFor = null }) { Text(tr(R.string.common_cancel)) } })
+            confirmButton = { LiquidGlassPill(tintColor = OmniColors.Danger.copy(alpha = 0.16f), onClick = { llmViewModel.deleteConversation(conversation.id); deleteFor = null }) { Text(tr(R.string.common_delete), color = liquidGlassDangerInk(LocalOmniPalette.current), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) } },
+            dismissButton = { TextButton(onClick = { deleteFor = null }) { Text(tr(R.string.common_cancel), color = OmniColors.Muted) } }
+        )
     }
     if (confirmBatchDelete && selectedIds.isNotEmpty()) {
-        AlertDialog(
+        OmniGlassDialog(
             onDismissRequest = { confirmBatchDelete = false },
-            containerColor = OmniColors.Raised,
             title = { Text(tr(R.string.sidebar_delete_selected_title, selectedIds.size)) },
             text = { Text(tr(R.string.sidebar_delete_selected_detail), color = OmniColors.Muted) },
             confirmButton = {
-                TextButton(onClick = {
+                LiquidGlassPill(tintColor = OmniColors.Danger.copy(alpha = 0.16f), onClick = {
                     llmViewModel.deleteConversations(selectedIds); confirmBatchDelete = false; selecting = false; selectedIds = emptySet()
                 }) {
-                    Text(tr(R.string.common_delete), color = OmniColors.Danger)
+                    Text(tr(R.string.common_delete), color = liquidGlassDangerInk(LocalOmniPalette.current), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 }
             },
-            dismissButton = { TextButton(onClick = { confirmBatchDelete = false }) { Text(tr(R.string.common_cancel)) } }
+            dismissButton = { TextButton(onClick = { confirmBatchDelete = false }) { Text(tr(R.string.common_cancel), color = OmniColors.Muted) } }
         )
     }
 }
 
 @Composable private fun SidebarSearchField(query: String, onQueryChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
     val palette = LocalOmniPalette.current
-    Surface(shape = RoundedCornerShape(10.dp), color = if (palette.dark) OmniColors.Field else OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = modifier) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    LiquidGlassControl(
+        kind = GlassSurfaceKind.Frosted,
+        shape = CircleShape,
+        radiusDp = 999.dp,
+        tintColor = if (palette.dark) Color(0x78081222) else Color(0x8ED0DEF2),
+        modifier = modifier
+    ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 15.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Search, null, tint = OmniColors.Dim, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(7.dp))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (query.isEmpty()) { Text(placeholder, color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -323,7 +369,15 @@ fun AppDomain.icon(): ImageVector = when (this) {
 @Composable private fun CompactModeSwitcher(domain: AppDomain, inWorkspace: Boolean, activity: WorkspaceActivity, expanded: Boolean, onToggleExpanded: () -> Unit, onSelectDomain: (AppDomain) -> Unit,
     modifier: Modifier = Modifier) {
     val activeRunningCount = activity.running.size
-    Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Raised, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = modifier.fillMaxWidth()) {
+    val palette = LocalOmniPalette.current
+    LiquidGlassControl(
+        kind = GlassSurfaceKind.Frosted,
+        shape = RoundedCornerShape(16.dp),
+        radiusDp = 16.dp,
+        tintColor = if (palette.dark) palette.raised.copy(alpha = 0.76f) else Color.White.copy(alpha = 0.56f),
+        shadowElevation = if (palette.dark) 3.dp else 4.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).clickable(onClick = onToggleExpanded).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(if (inWorkspace) OmniColors.AccentSoft else OmniColors.Field), contentAlignment = Alignment.Center) {
@@ -349,27 +403,36 @@ fun AppDomain.icon(): ImageVector = when (this) {
                 Column(Modifier.fillMaxWidth()) {
                     HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                     Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AppDomain.entries.chunked(4).forEach { rowItems ->
+                        AppDomain.entries.chunked(3).forEach { rowItems ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 rowItems.forEach { item ->
-                                    val selected = inWorkspace && domain == item; val lastUsed = !inWorkspace && domain == item; val running = item in activity.running; val darkTheme = LocalOmniPalette.current.dark
-                                    val tileColor = when { selected -> OmniColors.AccentSoft; darkTheme -> OmniColors.Surface; else -> OmniColors.Field.copy(alpha = 0.72f) }
-                                    val tileBorder = when {
-                                        selected -> BorderStroke(0.75.dp, OmniColors.Accent.copy(alpha = 0.45f)); lastUsed -> BorderStroke(0.75.dp, OmniColors.Dim.copy(alpha = 0.5f))
-                                        darkTheme -> BorderStroke(0.5.dp, OmniColors.Line); else -> BorderStroke(0.5.dp, OmniColors.Line.copy(alpha = 0.7f))
-                                    }
-                                    Surface(onClick = { onSelectDomain(item) }, shape = RoundedCornerShape(10.dp), color = tileColor, border = tileBorder, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                                    val selected = inWorkspace && domain == item
+                                    val lastUsed = !inWorkspace && domain == item
+                                    val running = item in activity.running
+                                    LiquidGlassControl(
+                                        kind = if (selected) GlassSurfaceKind.Tinted else GlassSurfaceKind.Clear,
+                                        shape = RoundedCornerShape(17.dp),
+                                        radiusDp = 17.dp,
+                                        tintColor = if (selected) palette.accentSoft else Color.Unspecified,
+                                        alertRimColor = when {
+                                            selected -> palette.accent.copy(alpha = 0.6f)
+                                            lastUsed -> palette.muted.copy(alpha = 0.36f)
+                                            else -> Color.Unspecified
+                                        },
+                                        modifier = Modifier.weight(1f).heightIn(min = 56.dp).liquidGlassInteractive(),
+                                        onClick = { onSelectDomain(item) }
+                                    ) {
                                         Box(Modifier.fillMaxWidth()) {
                                             Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                                Icon(item.icon(), contentDescription = null, tint = if (selected) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(19.dp)); Spacer(Modifier.height(3.dp))
-                                                Text(item.localizedTitle(), color = if (selected) OmniColors.Accent else OmniColors.Ink, style = MaterialTheme.typography.labelSmall,
+                                                Icon(item.icon(), contentDescription = null, tint = if (selected) liquidGlassAccentInk(palette) else OmniColors.Muted, modifier = Modifier.size(19.dp)); Spacer(Modifier.height(3.dp))
+                                                Text(item.localizedTitle(), color = if (selected) liquidGlassAccentInk(palette) else OmniColors.Ink, style = MaterialTheme.typography.labelSmall,
                                                     fontSize = 11.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             if (running) { Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(5.dp).clip(CircleShape).background(OmniColors.Accent)) }
                                         }
                                     }
                                 }
-                                repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                                repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }
@@ -388,7 +451,9 @@ fun AppDomain.icon(): ImageVector = when (this) {
         !selecting && selected -> OmniColors.Selected
         else -> Color.Transparent
     }
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(bgColor).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+    val highlight by animateColorAsState(bgColor, label = "conversation-highlight")
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(highlight)
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 10.dp, end = if (selecting) 10.dp else 2.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             if (selecting) {
                 Icon(if (checked) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked, contentDescription = null, tint = if (checked) OmniColors.Accent else OmniColors.Dim, modifier = Modifier.size(18.dp))
@@ -421,32 +486,55 @@ fun AppDomain.icon(): ImageVector = when (this) {
 }
 
 @Composable private fun BottomDockItem(label: String, icon: ImageVector, selected: Boolean, badgeDot: Boolean = false, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(10.dp), color = if (selected) OmniColors.Selected else Color.Transparent, modifier = modifier.heightIn(min = 54.dp)) {
+    val palette = LocalOmniPalette.current
+    val itemMod = modifier.heightIn(min = 52.dp).liquidGlassInteractive(swellAmount = 0.04f)
+    val content: @Composable BoxScope.() -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Box {
-                Icon(icon, contentDescription = label, tint = if (selected) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(19.dp))
+                Icon(icon, contentDescription = label, tint = if (selected) liquidGlassAccentInk(palette) else OmniColors.Muted, modifier = Modifier.size(19.dp))
                 if (badgeDot) { Box(Modifier.align(Alignment.TopEnd).size(6.dp).clip(CircleShape).background(OmniColors.Danger)) }
             }
             Spacer(Modifier.height(3.dp))
-            Text(label, color = if (selected) OmniColors.Accent else OmniColors.Muted, style = MaterialTheme.typography.labelSmall, fontSize = 11.sp,
-                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, color = if (selected) liquidGlassAccentInk(palette) else OmniColors.Muted, style = MaterialTheme.typography.labelSmall, fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+    if (selected) {
+        LiquidGlassControl(
+            kind = GlassSurfaceKind.Clear,
+            shape = RoundedCornerShape(20.dp),
+            radiusDp = 20.dp,
+            tintColor = if (palette.dark) Color.White.copy(alpha = 0.12f) else palette.accentSoft.copy(alpha = 0.88f),
+            shadowElevation = if (palette.dark) 2.dp else 3.dp,
+            onClick = onClick,
+            modifier = itemMod,
+            content = content
+        )
+    } else {
+        Box(modifier = itemMod.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick), contentAlignment = Alignment.Center, content = content)
     }
 }
 
 /**
- * Clean bottom sheet allowing 1-tap switching across all 8 on-device workspaces from any top bar.
+ * Clean bottom sheet allowing 1-tap switching across all on-device workspaces from any top bar.
  */
 @Composable fun WorkspaceModeSheet(currentDomain: AppDomain, activity: WorkspaceActivity, onSelect: (AppDomain) -> Unit, onDismiss: () -> Unit) {
     OmniSheet(title = tr(R.string.mode_switcher_title), onDismiss = onDismiss) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AppDomain.entries.chunked(2).forEach { rowItems ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowItems.forEach { item ->
                         val selected = item == currentDomain; val running = item in activity.running
-                        Surface(onClick = { onSelect(item) }, shape = RoundedCornerShape(14.dp), color = if (selected) OmniColors.AccentSoft else OmniColors.Raised,
-                            border = BorderStroke(width = if (selected) 1.dp else 0.5.dp, color = if (selected) OmniColors.Accent.copy(alpha = 0.45f) else OmniColors.Line), modifier = Modifier.weight(1f).fillMaxHeight()
-                            ) {
+                        val palette = LocalOmniPalette.current
+                        LiquidGlassControl(
+                            kind = if (selected) GlassSurfaceKind.Tinted else GlassSurfaceKind.Frosted,
+                            shape = RoundedCornerShape(16.dp),
+                            radiusDp = 16.dp,
+                            tintColor = if (selected) palette.accentSoft.copy(alpha = if (palette.dark) 0.85f else 0.92f) else Color.Unspecified,
+                            alertRimColor = if (selected) palette.accent.copy(alpha = 0.45f) else Color.Unspecified,
+                            shadowElevation = if (selected) 4.dp else 2.dp,
+                            modifier = Modifier.weight(1f).fillMaxHeight().liquidGlassInteractive(swellAmount = 0.024f).clickable { onSelect(item) }
+                        ) {
                             Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(if (selected) OmniColors.Surface else OmniColors.Field), contentAlignment = Alignment.Center) {
@@ -475,12 +563,13 @@ fun AppDomain.icon(): ImageVector = when (this) {
 }
 
 @Composable internal fun OmniBrandMark(modifier: Modifier = Modifier, cornerRadius: Dp = 7.dp) {
-    val dark = LocalOmniPalette.current.dark; val bgRes = if (dark) R.drawable.ic_brand_dark_bg else R.drawable.ic_brand_light_bg
-    val fgRes = if (dark) R.drawable.ic_brand_dark_fg else R.drawable.ic_brand_light_fg; val shape = RoundedCornerShape(cornerRadius)
-    Box(modifier = modifier.clip(shape).border(0.5.dp, OmniColors.Line, shape)) {
-        Image(painter = painterResource(bgRes), contentDescription = null, modifier = Modifier.fillMaxSize().scale(1.5f))
-        Image(painter = painterResource(fgRes), contentDescription = null, modifier = Modifier.fillMaxSize().scale(1.5f))
-    }
+    val shape = RoundedCornerShape(cornerRadius)
+    Image(
+        painter = painterResource(R.drawable.bako_logo_avatar),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.clip(shape).border(0.5.dp, OmniColors.Line, shape)
+    )
 }
 
 @Composable private fun RunningDot() { Box(Modifier.padding(horizontal = 6.dp).size(6.dp).clip(CircleShape).background(OmniColors.Accent)) }

@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Bako.Launch" parent="Theme.Bako">
+        <item name="android:windowBackground">@color/bako_window</item>
+        <item name="android:windowSplashScreenBackground">@color/bako_window</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/bako_splash_empty</item>
+    </style>
+</resources>

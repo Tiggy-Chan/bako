@@ -138,19 +138,66 @@ class MusicEngine(private val context: Context, private val hubModels: Installed
         val outputFile = File(musicDir, "$trackId.wav"); val partialFile = File(musicDir, "$trackId.part.wav"); val workDir = File(context.cacheDir, "music-$trackId"); val worker = InferenceWorkerClient(context)
         try {
             if (!workDir.mkdirs()) throw IOException("无法创建音乐临时目录")
-            val command = buildAudioCppMusicCommand(AudioCppMusicOptions(family = resolved.family, modelPath = resolved.modelPath, output = partialFile, outputDir = workDir,
+            val effectiveUseVulkan = settings.useVulkan && !SdAccelFallbackGuard.hasFailed(SdAccelFallbackGuard.BACKEND_MUSIC_VULKAN)
+            val baseOptions = AudioCppMusicOptions(family = resolved.family, modelPath = resolved.modelPath, output = partialFile, outputDir = workDir,
                 style = settings.style, bpm = settings.bpm, lyrics = settings.lyrics, cot = settings.cotMode, seed = settings.seed, durationSec = settings.targetDurationSec,
-                odeSteps = settings.odeSteps, guidanceScale = settings.guidanceScale.takeIf { it != DEFAULT_GUIDANCE }, threads = settings.threads, useVulkan = settings.useVulkan,
-                yueModelFile = resolved.yueModelFile, yueVaeFile = resolved.yueVaeFile, aceStepDitVariant = resolved.aceStepDitVariant))
-            val accelLabel = if (settings.useVulkan) "Vulkan GPU" else "CPU"
+                odeSteps = settings.odeSteps, guidanceScale = settings.guidanceScale.takeIf { it != DEFAULT_GUIDANCE }, threads = settings.threads, useVulkan = effectiveUseVulkan,
+                yueModelFile = resolved.yueModelFile, yueVaeFile = resolved.yueVaeFile, aceStepDitVariant = resolved.aceStepDitVariant)
+            val accelLabel = if (effectiveUseVulkan) "Vulkan GPU" else "CPU"
             onUpdate(EngineUpdate(0f, "正在加载 ${resolved.label}", "${resolved.label} · $accelLabel · seed=${settings.seed} · ${settings.targetDurationSec} 秒 · ${settings.odeSteps} 步")); activeWorker = worker
             if (cancelRequested) throw CancellationException("已取消音乐生成")
-            val parser = Yue2ProgressParser(); val tailLock = Any(); var outputTail = ""
-            val exitCode = worker.run(jobId = trackId, engine = InferenceWorkerProtocol.ENGINE_YUE2, args = command, workDir = workDir.absolutePath) { chunk ->
-                synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); parser.feed(chunk).forEach { dispatchYue2Event(it, settings.cotMode, onUpdate) } }
+            val musicTeleToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginStageWorkload(
+                modality = "music",
+                backendLabel = accelLabel,
+                phase = com.tiggy.bako.telemetry.InferencePhase.Audio,
+                stageLabel = "准备"
+            )
+            suspend fun runOnce(cmdOptions: AudioCppMusicOptions): Pair<Int, String> {
+                val parser = Yue2ProgressParser(); val tailLock = Any(); var tail = ""
+                val code = worker.run(jobId = trackId, engine = InferenceWorkerProtocol.ENGINE_YUE2, args = buildAudioCppMusicCommand(cmdOptions), workDir = workDir.absolutePath) { chunk ->
+                    synchronized(tailLock) { tail = (tail + chunk).takeLast(4_000); parser.feed(chunk).forEach { dispatchYue2Event(it, settings.cotMode, musicTeleToken, onUpdate) } }
+                }
+                synchronized(tailLock) { parser.finish().forEach { dispatchYue2Event(it, settings.cotMode, musicTeleToken, onUpdate) } }
+                return code to tail
             }
-            synchronized(tailLock) { parser.finish().forEach { dispatchYue2Event(it, settings.cotMode, onUpdate) } }; currentCoroutineContext().ensureActive()
-            if (cancelRequested) throw CancellationException("已取消音乐生成")
+            var workerCrashed = false
+            var crashError: InferenceWorkerClient.WorkerCrashedException? = null
+            var exitCode = 1
+            var outputTail = ""
+            try {
+                try {
+                    val res = runOnce(baseOptions)
+                    exitCode = res.first; outputTail = res.second
+                } catch (crashed: InferenceWorkerClient.WorkerCrashedException) {
+                    workerCrashed = true; crashError = crashed
+                }
+                currentCoroutineContext().ensureActive()
+                if (cancelRequested) throw CancellationException("已取消音乐生成")
+                val shouldFallbackCpu = SdAccelFallbackGuard.shouldFallbackToCpu(
+                    usedAccelerator = effectiveUseVulkan,
+                    isCancelled = cancelRequested,
+                    workerCrashed = workerCrashed,
+                    exitCode = exitCode,
+                    outputValid = partialFile.length() >= 1024L,
+                    outputTail = outputTail
+                )
+                if (shouldFallbackCpu) {
+                    if (SdAccelFallbackGuard.isVulkanDeviceLostError(outputTail)) {
+                        SdAccelFallbackGuard.recordFailure(SdAccelFallbackGuard.BACKEND_MUSIC_VULKAN)
+                    }
+                    partialFile.delete(); workDir.listFiles()?.forEach { it.deleteRecursively() }
+                    onUpdate(EngineUpdate(0.02f, "Vulkan GPU 异常，自动回退 CPU 稳定模式重试…", "切换 CPU 后端重试"))
+                    com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "回退 CPU", backendLabel = "CPU", turnToken = musicTeleToken)
+                    val retry = runOnce(baseOptions.copy(useVulkan = false))
+                    exitCode = retry.first; outputTail = retry.second; workerCrashed = false; crashError = null
+                    currentCoroutineContext().ensureActive()
+                    if (cancelRequested) throw CancellationException("已取消音乐生成")
+                } else if (workerCrashed && crashError != null) {
+                    throw crashError
+                }
+            } finally {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.endStageWorkload(musicTeleToken)
+            }
             if (exitCode != 0 || partialFile.length() < 1024L) {
                 val detail = outputTail.lines().filterNot { it.startsWith("[TRACE") || it.startsWith("[TIMING") }
                     .joinToString("\n").trim().takeLast(600)
@@ -178,12 +225,31 @@ class MusicEngine(private val context: Context, private val hubModels: Installed
         return ResolvedMusicTarget(family = family, modelPath = path, label = hubModel.name, yueModelFile = hubModel.metadata["modelGguf"] ?: hubModel.entryFile,
             yueVaeFile = hubModel.metadata["vaeGguf"] ?: YUE2_VAE_FILE, aceStepDitVariant = hubModel.metadata["ditVariant"])
     }
-    private fun dispatchYue2Event(event: Yue2Event, cot: CoTMode, onUpdate: (EngineUpdate) -> Unit) {
+    private fun dispatchYue2Event(event: Yue2Event, cot: CoTMode, teleToken: Long, onUpdate: (EngineUpdate) -> Unit) {
         val seconds = event.seconds?.let { " · ${String.format(Locale.US, "%.1f", it)} 秒" }.orEmpty()
         when (event.stage) {
-            Yue2Stage.Loading -> Unit; Yue2Stage.Planning -> onUpdate(EngineUpdate(0.05f, if (cot == CoTMode.Off) "正在生成语义" else "正在规划乐谱", "模型已加载$seconds")); Yue2Stage.Semantic -> onUpdate(EngineUpdate(0.1f, "正在生成语义"))
-            Yue2Stage.Acoustic -> onUpdate(EngineUpdate(0.45f, "正在合成声学", "语义 ${event.tokens ?: 0} 帧 · 约 ${(event.tokens ?: 0) / YUE2_FRAMES_PER_SECOND} 秒"))
-            Yue2Stage.Decoding -> onUpdate(EngineUpdate(0.85f, "正在解码音频", "声学合成完成$seconds")); Yue2Stage.Done -> onUpdate(EngineUpdate(0.97f, "正在保存音频", "解码完成$seconds"))
+            Yue2Stage.Loading -> com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "加载", turnToken = teleToken)
+            Yue2Stage.Planning -> {
+                val label = if (cot == CoTMode.Off) "语义" else "规划"
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = label, turnToken = teleToken)
+                onUpdate(EngineUpdate(0.05f, if (cot == CoTMode.Off) "正在生成语义" else "正在规划乐谱", "模型已加载$seconds"))
+            }
+            Yue2Stage.Semantic -> {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "语义", turnToken = teleToken)
+                onUpdate(EngineUpdate(0.1f, "正在生成语义"))
+            }
+            Yue2Stage.Acoustic -> {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "声学", turnToken = teleToken)
+                onUpdate(EngineUpdate(0.45f, "正在合成声学", "语义 ${event.tokens ?: 0} 帧 · 约 ${(event.tokens ?: 0) / YUE2_FRAMES_PER_SECOND} 秒"))
+            }
+            Yue2Stage.Decoding -> {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "解码", turnToken = teleToken)
+                onUpdate(EngineUpdate(0.85f, "正在解码音频", "声学合成完成$seconds"))
+            }
+            Yue2Stage.Done -> {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "保存", turnToken = teleToken)
+                onUpdate(EngineUpdate(0.97f, "正在保存音频", "解码完成$seconds"))
+            }
         }
     }
     private fun readAudioInfo(file: File): AudioInfo = runCatching {

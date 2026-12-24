@@ -30,6 +30,7 @@ class FlavorContractTest {
                 assertTrue(BuildConfig.ENABLE_SELF_UPDATER)
                 assertTrue(BuildConfig.ENABLE_HEXAGON_NPU)
                 assertTrue(BuildConfig.ENABLE_COMMUNITY_PETS)
+                assertTrue(BuildConfig.ENABLE_GUI_AUTOMATION)
                 assertFalse(BuildConfig.ENABLE_PLAY_BILLING_CONTRACT)
                 assertEquals(BillingAvailability.NotApplicableCommunity, snapshot.availability)
                 assertFalse(BillingRegistry.active.supportsStoreBilling())
@@ -39,6 +40,7 @@ class FlavorContractTest {
                 assertFalse(BuildConfig.ENABLE_SELF_UPDATER)
                 assertFalse(BuildConfig.ENABLE_HEXAGON_NPU)
                 assertFalse(BuildConfig.ENABLE_COMMUNITY_PETS)
+                assertFalse(BuildConfig.ENABLE_GUI_AUTOMATION)
                 assertTrue(BuildConfig.ENABLE_PLAY_BILLING_CONTRACT)
                 assertEquals(BillingAvailability.PendingPlayBillingIntegration, snapshot.availability)
                 assertTrue(BillingRegistry.active.supportsStoreBilling())
@@ -50,8 +52,16 @@ class FlavorContractTest {
     @Test
     fun mainAndPlayStoreAssetTreesContainZeroThirdPartyCommunityAiGirls() {
         val root = repoRoot()
-        val mainPets = File(root, "app/src/main/assets/pets").listFiles()?.map { it.name }?.sorted().orEmpty()
-        assertEquals(listOf("bako-chan"), mainPets)
+        val mainPetsDir = File(root, "app/src/main/assets/pets")
+        val mainPets = mainPetsDir.listFiles()?.map { it.name }?.sorted().orEmpty()
+        assertEquals(listOf("bako-chan", "bako-christmas-elf", "bako-christmas-santa", "bako-christmas-snow"), mainPets)
+        for (id in mainPets) {
+            val manifest = File(mainPetsDir, "$id/pet.json").readText()
+            val pack = com.tiggy.bako.pets.PetPackParser.parseManifest(manifest, isAssetBacked = true, basePath = "pets/$id", fallbackId = id)
+            assertTrue("Official main pet $id must parse", pack != null)
+            assertEquals("official", pack!!.packSource)
+            assertFalse("$id must not be nonCommercialOnly", pack.nonCommercialOnly)
+        }
         val playStorePetsDir = File(root, "app/src/playStore/assets/pets")
         assertFalse("playStore source set must never bundle third-party NC AI-girls", playStorePetsDir.exists())
         val communityPets = File(root, "app/src/community/assets/pets").listFiles()?.map { it.name }?.sorted().orEmpty()

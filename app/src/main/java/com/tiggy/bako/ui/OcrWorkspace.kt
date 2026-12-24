@@ -83,24 +83,20 @@ import java.util.Locale
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OcrTaskMode.entries.forEach { mode ->
                         val selected = state.mode == mode
-                        Surface(shape = RoundedCornerShape(10.dp), color = if (selected) OmniColors.AccentSoft else OmniColors.Field, border = BorderStroke(0.6.dp, if (selected) OmniColors.Accent else OmniColors.Line),
-                            modifier = Modifier.clickable { viewModel.setMode(mode) }) {
-                            Text(ocrModeLabel(mode), style = MaterialTheme.typography.labelSmall, color = if (selected) OmniColors.Accent else OmniColors.Ink,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-                        }
+                        ComposerChip(label = ocrModeLabel(mode), selected = selected, onClick = { viewModel.setMode(mode) })
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { launchCameraScan() }, enabled = ready && state.activeJob == null, modifier = Modifier.weight(1f).height(44.dp), shape = RoundedCornerShape(13.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent), contentPadding = PaddingValues(horizontal = 10.dp)) {
+                    LiquidGlassButton(onClick = { launchCameraScan() }, enabled = ready && state.activeJob == null, modifier = Modifier.weight(1f).heightIn(min = 46.dp), shape = RoundedCornerShape(24.dp),
+                        radiusDp = 24.dp, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)) {
                         Icon(Icons.Outlined.PhotoCamera, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(5.dp)); Text(tr(R.string.ocr_camera_scan), maxLines = 1)
                     }
-                    OutlinedButton(onClick = { imagePicker.launch(arrayOf("image/*")) }, enabled = ready && state.activeJob == null, modifier = Modifier.height(44.dp), shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(0.8.dp, OmniColors.Line), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    LiquidGlassPill(onClick = { imagePicker.launch(arrayOf("image/*")) }, enabled = ready && state.activeJob == null, minHeight = 46.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
                         Icon(Icons.Outlined.PhotoLibrary, null, tint = OmniColors.Ink, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(5.dp)); Text(tr(R.string.ocr_pick_image), color = OmniColors.Ink)
                     }
-                    OutlinedButton(onClick = { pdfPicker.launch(arrayOf("application/pdf")) }, enabled = ready && state.activeJob == null, modifier = Modifier.height(44.dp), shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(0.8.dp, OmniColors.Line), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    LiquidGlassPill(onClick = { pdfPicker.launch(arrayOf("application/pdf")) }, enabled = ready && state.activeJob == null, minHeight = 46.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
                         Icon(Icons.Outlined.PictureAsPdf, null, tint = OmniColors.Ink, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text("PDF", color = OmniColors.Ink)
                     }
                 }
@@ -120,7 +116,7 @@ import java.util.Locale
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!ready) {
                 item("ocr-not-ready") {
-                    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line)) {
+                    LiquidGlassControl(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), radiusDp = 22.dp, shadowElevation = 3.dp) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(tr(R.string.ocr_model_missing_title), style = MaterialTheme.typography.titleSmall, color = OmniColors.Ink)
                             Text(tr(R.string.ocr_model_missing_body), style = MaterialTheme.typography.bodySmall, color = OmniColors.Muted)
@@ -141,13 +137,13 @@ import java.util.Locale
             }
             state.activeJob?.let { job ->
                 item("ocr-job-${job.id}") {
-                    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line)) {
+                    LiquidGlassControl(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), radiusDp = 22.dp, shadowElevation = 3.dp) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(job.label, style = MaterialTheme.typography.titleSmall, color = OmniColors.Ink, modifier = Modifier.weight(1f))
                                 TextButton(onClick = viewModel::cancelActive) { Text(tr(R.string.common_cancel), color = OmniColors.Danger) }
                             }
-                            LinearProgressIndicator(progress = { job.progress.coerceIn(0.05f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                            LinearProgressIndicator(progress = { job.progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
                                 color = OmniColors.Accent, trackColor = OmniColors.Line)
                             Text(job.stage, style = MaterialTheme.typography.bodySmall, color = OmniColors.Muted)
                             if (state.streamingPreview.isNotBlank()) {
@@ -160,9 +156,8 @@ import java.util.Locale
             }
             if (state.records.isEmpty() && state.activeJob == null) {
                 item("ocr-empty") {
-                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 84.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(tr(R.string.ocr_empty_title), style = MaterialTheme.typography.titleMedium, color = OmniColors.Ink)
-                        Text(tr(R.string.ocr_empty_subtitle), style = MaterialTheme.typography.bodySmall, color = OmniColors.Muted)
+                    Box(Modifier.fillMaxWidth().padding(vertical = 46.dp)) {
+                        OmniEmptyState(Icons.Outlined.DocumentScanner, tr(R.string.ocr_empty_title), tr(R.string.ocr_empty_subtitle))
                     }
                 }
             }
@@ -236,7 +231,7 @@ import java.util.Locale
             } else null
         }.getOrNull()
     }
-    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line)) {
+    LiquidGlassControl(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), radiusDp = 22.dp, shadowElevation = 3.dp) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 thumb?.let { bmp ->

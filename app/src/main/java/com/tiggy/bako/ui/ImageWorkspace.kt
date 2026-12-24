@@ -259,17 +259,15 @@ private const val BAKO_CHAN_SPRITES_PROMPT =
     "Consistent character proportions and colors (#F5F7FC, #E2EAF8, #366ADE) across all 6 poses. No text, no watermarks."
 
 @Composable private fun ImageEmptyState(padding: PaddingValues, backendReady: Boolean, onModels: () -> Unit, onFillPrompt: (String) -> Unit) {
-    Box(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(tr(R.string.image_empty_title), color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            if (backendReady) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ComposerChip(label = "Bako 酱立绘提示词", onClick = { onFillPrompt(BAKO_CHAN_PORTRAIT_PROMPT) })
-                    ComposerChip(label = "Bako 酱 6 态 Q 版", onClick = { onFillPrompt(BAKO_CHAN_SPRITES_PROMPT) })
-                }
-            } else {
-                Text(tr(R.string.image_model_not_ready), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onModels, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr(R.string.common_open_models)) }
+    StudioWelcome(padding, Icons.Outlined.Image, tr(R.string.image_empty_title),
+        if (backendReady) "" else tr(R.string.image_model_not_ready)) {
+        if (backendReady) {
+            ComposerChip(label = "Bako 酱立绘提示词", onClick = { onFillPrompt(BAKO_CHAN_PORTRAIT_PROMPT) })
+            Spacer(Modifier.height(8.dp))
+            ComposerChip(label = "Bako 酱 6 态 Q 版", onClick = { onFillPrompt(BAKO_CHAN_SPRITES_PROMPT) })
+        } else {
+            LiquidGlassPill(onClick = onModels, minHeight = 48.dp) {
+                Text(tr(R.string.common_open_models), color = liquidGlassAccentInk(LocalOmniPalette.current))
             }
         }
     }
@@ -447,7 +445,7 @@ private fun decodeReference(context: Context, uri: Uri, maxDimension: Int): Bitm
     NumberField("CFG", local.cfg.toString()) { text -> text.toDoubleOrNull()?.let { cfg -> update { it.copy(local = it.local.copy(cfg = cfg)) } } }
     NumberField("Shift", moss.shift.toString()) { text -> text.toDoubleOrNull()?.let { shift -> update { it.copy(shift = shift) } } }
     OmniTextField(value = moss.negativePrompt, onValueChange = { value -> update { it.copy(negativePrompt = value) } }, label = tr(R.string.image_negative_prompt), minLines = 2, modifier = Modifier.fillMaxWidth())
-    SwitchRow(tr(R.string.image_opencl_gpu), local.useOpenCl) { enabled -> update { it.copy(local = it.local.copy(useOpenCl = enabled)) } }
+    SwitchRow(tr(R.string.image_opencl_gpu), local.useOpenCl) { enabled -> viewModel.setAllDiffusionOpenCl(enabled) }
     SwitchRow(tr(R.string.image_vae_tiling), local.vaeTiling) { enabled -> update { it.copy(local = it.local.copy(vaeTiling = enabled)) } }
 }
 
@@ -468,7 +466,7 @@ private fun decodeReference(context: Context, uri: Uri, maxDimension: Int): Bitm
         NumberField(tr(R.string.image_img2img_strength), String.format(java.util.Locale.US, "%.2f", sd.strength)) { text -> text.toDoubleOrNull()?.let { s -> update { it.copy(strength = s.coerceIn(0.05, 1.0)) } } }
     }
     OmniTextField(value = sd.negativePrompt, onValueChange = { value -> update { it.copy(negativePrompt = value) } }, label = tr(R.string.image_negative_prompt), minLines = 2, modifier = Modifier.fillMaxWidth())
-    SwitchRow(tr(R.string.image_opencl_gpu), sd.useOpenCl) { enabled -> update { it.copy(useOpenCl = enabled) } }
+    SwitchRow(tr(R.string.image_opencl_gpu), sd.useOpenCl) { enabled -> viewModel.setAllDiffusionOpenCl(enabled) }
     SwitchRow(tr(R.string.image_vae_tiling), sd.vaeTiling) { enabled -> update { it.copy(vaeTiling = enabled) } }
 }
 

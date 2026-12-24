@@ -13,8 +13,8 @@ android {
         applicationId 'com.tiggy.bako'
         minSdk 28
         targetSdk 35
-        versionCode 11
-        versionName '0.2.9'
+        versionCode 12
+        versionName '0.2.10'
         ndk {
             abiFilters 'arm64-v8a'
         }
@@ -39,6 +39,7 @@ android {
             buildConfigField 'boolean', 'ENABLE_HEXAGON_NPU', 'true'
             buildConfigField 'boolean', 'ENABLE_PLAY_BILLING_CONTRACT', 'false'
             buildConfigField 'boolean', 'ENABLE_COMMUNITY_PETS', 'true'
+            buildConfigField 'boolean', 'ENABLE_GUI_AUTOMATION', 'true'
             externalNativeBuild {
                 cmake {
                     arguments '-DANDROID_STL=c++_shared', '-DOMNI_ENABLE_HEXAGON=ON'
@@ -53,6 +54,7 @@ android {
             buildConfigField 'boolean', 'ENABLE_HEXAGON_NPU', 'false'
             buildConfigField 'boolean', 'ENABLE_PLAY_BILLING_CONTRACT', 'true'
             buildConfigField 'boolean', 'ENABLE_COMMUNITY_PETS', 'false'
+            buildConfigField 'boolean', 'ENABLE_GUI_AUTOMATION', 'false'
             externalNativeBuild {
                 cmake {
                     arguments '-DANDROID_STL=c++_shared', '-DOMNI_ENABLE_HEXAGON=OFF'

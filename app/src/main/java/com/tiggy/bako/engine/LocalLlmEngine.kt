@@ -1,5 +1,6 @@
 package com.tiggy.bako.engine
 
+import com.tiggy.bako.data.LlmUsage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -11,7 +12,16 @@ import kotlin.concurrent.write
 
 fun interface LlmStreamCallback { fun onToken(token: String): Boolean }
 
-data class NativeLlmResult(val finish: Int, val text: String, val error: String, val promptTokens: Int, val generatedTokens: Int, val droppedMessages: Int, val prefillUs: Long, val decodeUs: Long)
+/** Text chunks and native token counters intentionally have separate JNI entry points. */
+internal class NativeLlmStream(private val callback: LlmStreamCallback, private val counter: ((Int) -> Unit)?) {
+    fun onToken(text: String): Boolean = callback.onToken(text)
+    fun onGenerated(total: Int) { counter?.invoke(total) }
+}
+
+data class NativeLlmResult(val finish: Int, val text: String, val error: String, val promptTokens: Int, val generatedTokens: Int, val droppedMessages: Int, val prefillUs: Long, val decodeUs: Long,
+    val prefilledTokens: Int = promptTokens, val decodedTokens: Int = generatedTokens) {
+    fun usage() = LlmUsage(promptTokens, generatedTokens, droppedMessages, prefillUs, decodeUs, prefilledTokens, decodedTokens)
+}
 
 data class ChatSamplingParams(val temperature: Float = 0.7f, val topP: Float = 0.9f, val topK: Int = 40, val repeatPenalty: Float = 1.1f)
 
@@ -139,16 +149,20 @@ class LocalLlmEngine(private val cacheDirectory: File) : AutoCloseable {
         if (next == 0L) effectiveContextTokens = 0
         if (previous != next) nativeDestroy(previous)
     }
-    suspend fun generate(conversationId: String, messages: List<Pair<String, String>>, maxNewTokens: Int, thinking: Boolean, sampling: ChatSamplingParams = ChatSamplingParams(), callback: LlmStreamCallback
+    suspend fun generate(conversationId: String, messages: List<Pair<String, String>>, maxNewTokens: Int, thinking: Boolean, sampling: ChatSamplingParams = ChatSamplingParams(), onGenerated: ((Int) -> Unit)? = null, callback: LlmStreamCallback
         ): NativeLlmResult = execution.withLock {
         withContext(Dispatchers.Default) {
             lifecycle.readLock().lock()
             try {
                 val current = handle; check(current != 0L) { "模型尚未加载" }
                 val cleanMessages = ChatEngineGuards.normalizeAlternatingMessages(messages)
-                val safeMaxNewTokens = ChatEngineGuards.clampMaxNewTokens(maxNewTokens, effectiveContextTokens)
+                val safeMaxNewTokens = ChatEngineGuards.clampMaxNewTokens(
+                    maxNewTokens,
+                    effectiveContextTokens,
+                    reservedPromptTokens = maxOf(256, ChatEngineGuards.estimatePromptTokens(cleanMessages) + 128)
+                )
                 nativeGenerate(current, conversationId, cleanMessages.map { it.first }.toTypedArray(), cleanMessages.map { it.second }.toTypedArray(), safeMaxNewTokens, thinking,
-                    sampling.temperature, sampling.topP, sampling.repeatPenalty, callback)
+                    sampling.temperature, sampling.topP, sampling.repeatPenalty, NativeLlmStream(callback, onGenerated))
             } finally {
                 lifecycle.readLock().unlock()
             }
@@ -169,7 +183,7 @@ class LocalLlmEngine(private val cacheDirectory: File) : AutoCloseable {
         @JvmStatic private external fun nativeCreate(): Long
         @JvmStatic private external fun nativeLoad(handle: Long, config: String, cache: String, threads: Int, contextTokens: Int, useOpenCl: Boolean): String?
         @JvmStatic private external fun nativeGenerate(handle: Long, conversationId: String, roles: Array<String>, contents: Array<String>,
-            maxNewTokens: Int, thinking: Boolean, temperature: Float, topP: Float, repeatPenalty: Float, callback: LlmStreamCallback): NativeLlmResult
+            maxNewTokens: Int, thinking: Boolean, temperature: Float, topP: Float, repeatPenalty: Float, callback: NativeLlmStream): NativeLlmResult
         @JvmStatic private external fun nativeCancel(handle: Long)
         @JvmStatic private external fun nativeDestroy(handle: Long)
     }

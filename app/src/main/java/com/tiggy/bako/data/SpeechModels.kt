@@ -19,7 +19,24 @@ enum class SpeechFamily(val wire: String, val displayName: String, val supportsC
     Qwen3Tts(wire = "qwen3_tts", displayName = "Qwen3-TTS 12Hz", supportsClone = true, supportsDesign = true, defaultLanguages = listOf("auto", "zh", "en", "ja", "ko", "de", "fr", "ru", "pt", "es", "it"),
         builtInVoices = listOf("vivian", "serena", "ryan", "aiden", "dylan", "eric", "uncle_fu", "ono_anna", "sohee")),
     GradiumPhonon(wire = "gradium_phonon", displayName = "Phonon 31M", supportsClone = false, supportsDesign = false, defaultLanguages = listOf("en"), builtInVoices = listOf("default")),
-    PocketTts(wire = "pocket_tts", displayName = "PocketTTS", supportsClone = true, supportsDesign = false, defaultLanguages = listOf("en", "fr", "de", "it", "pt", "es"));
+    PocketTts(wire = "pocket_tts", displayName = "PocketTTS", supportsClone = true, supportsDesign = false, defaultLanguages = listOf("en", "fr", "de", "it", "pt", "es")),
+    Lfm3Audio(
+        wire = "lfm3_audio",
+        displayName = "LFM3-Audio 2B",
+        supportsClone = false,
+        supportsDesign = false,
+        defaultLanguages = listOf("auto", "zh", "en", "ja", "ko", "de", "fr", "es", "it", "pt", "nl", "pl", "sv", "tr", "ar", "da", "el", "fi", "he"),
+        builtInVoices = listOf(
+            "chinese_female", "chinese_male",
+            "american_english_female", "american_english_male",
+            "british_english_female", "british_english_male",
+            "japanese_female", "japanese_male",
+            "korean_female", "korean_male",
+            "german_female", "german_male",
+            "french_female", "french_male",
+            "spanish_female", "spanish_male"
+        )
+    );
     companion object {
         fun fromWire(value: String?): SpeechFamily = entries.firstOrNull { it.wire.equals(value, ignoreCase = true) } ?: Ming3Tts
         fun detectFromName(nameOrPath: String): SpeechFamily? {
@@ -33,6 +50,7 @@ enum class SpeechFamily(val wire: String, val displayName: String, val supportsC
                 lower.contains("qwen3-tts") || lower.contains("qwen3_tts") -> Qwen3Tts
                 lower.contains("phonon-31m") || lower.contains("phonon_31m") || lower.contains("gradium_phonon") -> GradiumPhonon
                 lower.contains("pocket-tts") || lower.contains("pocket_tts") -> PocketTts
+                lower.contains("lfm3-audio") || lower.contains("lfm3_audio") -> Lfm3Audio
                 else -> null
             }
         }

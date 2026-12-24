@@ -2,6 +2,7 @@ package com.tiggy.bako
 
 import android.app.Application
 import android.content.Context
+import com.tiggy.bako.telemetry.PerformanceTelemetryHub
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -16,6 +17,8 @@ import com.tiggy.bako.agent.*
 import com.tiggy.bako.data.*
 import com.tiggy.bako.engine.*
 import com.tiggy.bako.peer.ComputeTargetManager
+import com.tiggy.bako.peer.RemoteBakoClient
+import com.tiggy.bako.gui.FlavorGuiBridge
 import com.tiggy.bako.pets.PetMood
 import com.tiggy.bako.pets.PetRepository
 import kotlinx.coroutines.*
@@ -29,14 +32,13 @@ enum class ChatEngineBackend(val label: String) { Mnn("MNN"), LlamaGguf("GGUF") 
 data class ChatModelChoice(val id: String, val name: String, val backend: ChatEngineBackend, val totalBytes: Long, val ready: Boolean, val detail: String, val builtIn: Boolean,
     val supportsVision: Boolean = false, val capabilities: ModelCapabilityProfile = ModelCapabilityProfile.OFF_ONLY)
 
-data class LlmUsage(val promptTokens: Int, val generatedTokens: Int, val droppedMessages: Int, val prefillUs: Long, val decodeUs: Long)
 
 data class LlmUiState(val ready: Boolean = false, val conversations: List<LlmConversation> = emptyList(), val selectedId: String? = null, val drafts: Map<String, String> = emptyMap(),
     val models: List<LlmModelStatus> = emptyList(), val chatModels: List<ChatModelChoice> = emptyList(), val maxNewTokens: Int = 2048, val contextTokens: Int = 8192, val threads: Int = 4,
     val thermalProfile: ThermalPowerProfile = ThermalPowerProfile.Balanced, val temperature: Float = 0.7f, val topP: Float = 0.9f, val repeatPenalty: Float = 1.1f,
     val systemPrompt: String = LlmConversation.SYSTEM_PROMPT, val mnnUseOpenCl: Boolean = false, val ggufKvPrecision: KvCachePrecision = KvCachePrecision.Q8_0,
     val ggufBackend: GgufComputeBackend = GgufComputeBackend.Auto, val ggufCapabilities: GgufBackendCapabilities = GgufBackendCapabilities(), val loadedBackendLabel: String = "", val loadedEffectiveContext: Int = 0,
-    val loadedTrainContext: Int = 0, val phase: LlmPhase = LlmPhase.Idle, val workingModelId: String? = null, val download: LlmDownloadProgress? = null, val usage: LlmUsage? = null, val loadedModelId: String? = null,
+    val loadedTrainContext: Int = 0, val phase: LlmPhase = LlmPhase.Idle, val workingModelId: String? = null, val download: LlmDownloadProgress? = null, val loadedModelId: String? = null,
     val attachedDocument: ExtractedDocument? = null, val attachedImagePath: String? = null, val documentLoading: Boolean = false, val documentProgress: DocumentSummaryProgress? = null,
     val selectedKnowledgeBaseId: String? = null, val selectedKnowledgeBaseName: String? = null, val showModels: Boolean = false, val showConversations: Boolean = false, val agentModeEnabled: Boolean = true,
     val externalProviders: List<ExternalLlmProfile> = emptyList(), val activeExternalProviderId: String? = null, val activeWorkspaceName: String = AgentWorkspaceManager.DEFAULT_WORKSPACE,
@@ -56,7 +58,14 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
     private val store = LlmChatStore(application)
     private val prefs = application.getSharedPreferences("llm-settings", Context.MODE_PRIVATE)
     private val mnnEngine = LocalLlmEngine(File(application.cacheDir, "llm-runtime"))
-    private val llamaEngine = LocalLlamaChatEngine()
+    private val llamaEngineLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF 对话")
+        LocalLlamaChatEngine()
+    }
+    private val llamaEngine: LocalLlamaChatEngine get() = llamaEngineLazy.value
+    private suspend fun unloadLlamaIfInitialized() { if (llamaEngineLazy.isInitialized()) llamaEngineLazy.value.unload() }
+    private fun cancelLlamaIfInitialized() { if (llamaEngineLazy.isInitialized()) llamaEngineLazy.value.cancel() }
+    private fun closeLlamaIfInitialized() { if (llamaEngineLazy.isInitialized()) llamaEngineLazy.value.close() }
     private val _state = MutableStateFlow(LlmUiState(maxNewTokens = prefs.getInt("maxNewTokens", DEFAULT_MAX_NEW_TOKENS).coerceIn(MIN_MAX_NEW_TOKENS, MAX_MAX_NEW_TOKENS),
         contextTokens = prefs.getInt("contextTokens", DEFAULT_CONTEXT_TOKENS).coerceIn(MIN_CONTEXT_TOKENS, MAX_CONTEXT_TOKENS),
         threads = prefs.getInt("threads", DEFAULT_THREADS).coerceIn(2, 10), thermalProfile = ThermalPowerProfile.fromPref(prefs.getString("thermalProfile", null)),
@@ -78,7 +87,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
     private var persistenceEnabled = false
     private var storageErrorShown = false
     init {
-        coordinator.registerEvictor(evictionKey) { mnnEngine.unload(); llamaEngine.unload(); _state.update { it.copy(loadedModelId = null) } }; PetRepository.registerApprovalResolver(::resolvePendingApproval)
+        coordinator.registerEvictor(evictionKey) { mnnEngine.unload(); unloadLlamaIfInitialized(); _state.update { it.copy(loadedModelId = null) } }; PetRepository.registerApprovalResolver(::resolvePendingApproval)
         viewModelScope.launch {
             _state.collect { st ->
                 val lastMsg = st.conversation?.messages?.lastOrNull()
@@ -115,9 +124,15 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
+            refreshAgentWorkbench()
+            if (!ArmCpuCapabilities.current().supportsArmv82DotprodFp16) {
+                _state.update { current -> current.copy(ggufCapabilities = GgufBackendCapabilities(), ggufBackend = GgufComputeBackend.Cpu) }
+                return@launch
+            }
             LocalLlamaChatEngine.configureCacheDir(File(application.cacheDir, "llama-opencl-cache")); LocalLlamaChatEngine.configureKvCacheDir(File(application.cacheDir, "llama-kv-cache"))
             val hexPowerMode = when (_state.value.thermalProfile) { ThermalPowerProfile.Eco -> "power_saver"; ThermalPowerProfile.Balanced -> "sustained_high_performance"; ThermalPowerProfile.Performance -> "burst" }
             LocalLlamaChatEngine.configureHexagonSkels(application, hexPowerMode); refreshAgentWorkbench(); val caps = LocalLlamaChatEngine.probeBackends()
+            PerformanceTelemetryHub.updateHardwareCapabilities(caps)
             val shouldApplyAutoThreads = !prefs.contains("threads"); val tunedThreads = caps.recommendedThreads.coerceIn(2, 10)
             _state.update { current ->
                 val effectiveBackend = if (caps.isSelectable(current.ggufBackend)) { current.ggufBackend } else { GgufComputeBackend.Auto }
@@ -125,12 +140,15 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             }
         }
         viewModelScope.launch {
-            val restored = withContext(Dispatchers.IO) { runCatching { store.load() } }; val restoreFailed = restored.isFailure
-            val recovered = if (restoreFailed) {
-                withContext(Dispatchers.IO) { runCatching { store.preserveUnreadable() } }
-            } else Result.success(Unit)
+            val (restored, recovered, modelLists) = withContext(Dispatchers.IO) {
+                val res = runCatching { store.load() }
+                val rec = if (res.isFailure) runCatching { store.preserveUnreadable() } else Result.success(Unit)
+                val lists = buildModelLists()
+                Triple(res, rec, lists)
+            }
+            val restoreFailed = restored.isFailure
             persistenceEnabled = !restoreFailed || recovered.isSuccess; val snapshot = restored.getOrElse { LlmChatSnapshot(emptyList(), null) }
-            val (models, choices) = withContext(Dispatchers.IO) { buildModelLists() }; val preferredModel = choices.firstOrNull { it.ready }?.id ?: DEFAULT_MODEL
+            val (models, choices) = modelLists; val preferredModel = choices.firstOrNull { it.ready }?.id ?: DEFAULT_MODEL
             val knownIds = choices.map { it.id }.toSet()
             val needLegacyThinkingUpgrade = !prefs.getBoolean("migrated_default_max_thinking_v1", false)
             val conversations = snapshot.conversations
@@ -200,7 +218,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
     }
     fun selectConversation(id: String) {
         if (_state.value.conversations.none { it.id == id }) return
-        _state.update { it.copy(selectedId = id, showConversations = false, usage = null, error = null) }
+        _state.update { it.copy(selectedId = id, showConversations = false, error = null) }
     }
     fun createConversation() {
         if (!_state.value.ready) return
@@ -211,7 +229,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         val currentModel = _state.value.conversation?.modelId?.takeIf { id -> _state.value.chatModels.any { it.id == id } }
             ?: _state.value.chatModels.firstOrNull { it.ready }?.id ?: DEFAULT_MODEL
         val conversation = newConversation(currentModel)
-        _state.update { it.copy(conversations = listOf(conversation) + it.conversations, selectedId = conversation.id, showConversations = false, showModels = false, usage = null, error = null) }
+        _state.update { it.copy(conversations = listOf(conversation) + it.conversations, selectedId = conversation.id, showConversations = false, showModels = false, error = null) }
     }
     fun deleteConversation(id: String) {
         if (activeConversationId == id && _state.value.busy) {
@@ -221,7 +239,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         _state.update { state ->
             val remaining = state.conversations.filterNot { it.id == id }; val fallbackModel = state.chatModels.firstOrNull { it.ready }?.id ?: DEFAULT_MODEL
             val conversations = remaining.ifEmpty { listOf(newConversation(fallbackModel)) }
-            state.copy(conversations = conversations, selectedId = if (state.selectedId == id) conversations.first().id else state.selectedId, drafts = state.drafts - id, usage = null, error = null)
+            state.copy(conversations = conversations, selectedId = if (state.selectedId == id) conversations.first().id else state.selectedId, drafts = state.drafts - id, error = null)
         }
     }
     fun renameConversation(id: String, title: String) {
@@ -249,7 +267,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             val remaining = state.conversations.filterNot { it.id in deletable }; val fallbackModel = state.chatModels.firstOrNull { it.ready }?.id ?: DEFAULT_MODEL
             val conversations = remaining.ifEmpty { listOf(newConversation(fallbackModel)) }; val nextSelected = state.selectedId?.takeIf { id -> conversations.any { it.id == id } }
                 ?: conversations.first().id
-            state.copy(conversations = conversations, selectedId = nextSelected, drafts = state.drafts - deletable, usage = if (state.selectedId in deletable) null else state.usage,
+            state.copy(conversations = conversations, selectedId = nextSelected, drafts = state.drafts - deletable,
                 error = if (state.selectedId in deletable) null else state.error, alert = if (activeBusyId != null) "正在生成的会话已保留，其余选中会话已删除" else state.alert)
         }
     }
@@ -461,6 +479,23 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         return null
     }
     fun selectKnowledgeBase(kbId: String?, kbName: String?) { _state.update { it.copy(selectedKnowledgeBaseId = kbId, selectedKnowledgeBaseName = kbName) } }
+    private fun guiLocalOnly(conversationId: String): Boolean =
+        _state.value.conversations.firstOrNull { it.id == conversationId }?.requiresLocalGuiIsolation == true
+
+    private fun ensureGuiConversationRoute(conversation: LlmConversation, external: Boolean): Boolean {
+        val paired = ComputeTargetManager.state.value.isRemoteActive
+        if (conversation.permitsCompute(external || paired)) return true
+        _state.update { it.copy(alert = GUI_LOCAL_ONLY_MESSAGE) }
+        return false
+    }
+
+    private fun failGuiConversationRoute(conversationId: String, messageId: String) {
+        updateAgentMessage(conversationId, messageId, status = LlmMessageStatus.Failed)
+        _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null,
+            agentStatusMessage = null, alert = GUI_LOCAL_ONLY_MESSAGE) }
+        activeConversationId = null; activeMessageId = null; operation = null
+    }
+
     fun runDocumentAction(action: DocumentQuickAction, displayLabel: String) {
         val snapshot = _state.value
         if (!snapshot.ready || snapshot.busy) return
@@ -471,6 +506,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         }
         val conversation = snapshot.conversation ?: return
         val externalBrain = snapshot.activeExternalProvider
+        if (!ensureGuiConversationRoute(conversation, externalBrain != null)) return
         if (externalBrain != null) {
             val question = if (action == DocumentQuickAction.Ask) snapshot.draft.trim() else ""
             val prompt = when (action) {
@@ -502,12 +538,16 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         _state.update {
             it.copy(drafts = if (action == DocumentQuickAction.Ask) it.drafts + (conversation.id to "") else it.drafts,
                 attachedDocument = if (action == DocumentQuickAction.Ask) null else it.attachedDocument, phase = LlmPhase.Loading, workingModelId = conversation.modelId,
-                documentProgress = null, usage = null, error = null)
+                documentProgress = null, error = null)
         }
         activeConversationId = conversation.id; activeMessageId = assistant.id; operation = viewModelScope.launch { generateForDocument(conversation.id, assistant.id, doc, action, question) }
     }
     fun setAgentModeEnabled(enabled: Boolean) { ExternalProviderRepository.setAgentModeEnabled(getApplication(), true); _state.update { it.copy(agentModeEnabled = true) } }
     fun selectExternalProvider(id: String?) {
+        if (!id.isNullOrBlank() && _state.value.conversation?.requiresLocalGuiIsolation == true) {
+            _state.update { it.copy(alert = GUI_LOCAL_ONLY_MESSAGE) }
+            return
+        }
         ExternalProviderRepository.setActiveProviderId(getApplication(), id); val enabled = if (!id.isNullOrBlank()) true else _state.value.agentModeEnabled
         if (!id.isNullOrBlank()) {
             ExternalProviderRepository.setAgentModeEnabled(getApplication(), true)
@@ -593,6 +633,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         if (!snapshot.ready || snapshot.busy) return
         val attachedImage = snapshot.attachedImagePath; val attached = snapshot.attachedDocument; val conversation = snapshot.conversation ?: return
         val externalBrain = snapshot.activeExternalProvider; val useAgentHarness = snapshot.agentModeEnabled || externalBrain != null
+        if (!ensureGuiConversationRoute(conversation, externalBrain != null)) return
         if (useAgentHarness && (attached == null || externalBrain != null)) {
             if (attached != null && externalBrain != null) {
                 if (attached.text.isBlank()) {
@@ -623,7 +664,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             updateConversation(conversation.id) { current ->
                 current.copy(title = if (current.messages.isEmpty()) conversationTitle(text) else current.title, messages = current.messages + user + assistant, updatedAt = System.currentTimeMillis())
             }
-            _state.update { it.copy(drafts = it.drafts + (conversation.id to ""), attachedImagePath = null, phase = LlmPhase.Loading, workingModelId = conversation.modelId, usage = null, error = null) }
+            _state.update { it.copy(drafts = it.drafts + (conversation.id to ""), attachedImagePath = null, phase = LlmPhase.Loading, workingModelId = conversation.modelId, error = null) }
             activeConversationId = conversation.id; activeMessageId = assistant.id; operation = viewModelScope.launch { generate(conversation.id, assistant.id) }
             return
         }
@@ -639,7 +680,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         updateConversation(conversation.id) { current ->
             current.copy(title = if (current.messages.isEmpty()) conversationTitle(text) else current.title, messages = current.messages + user + assistant, updatedAt = System.currentTimeMillis())
         }
-        _state.update { it.copy(drafts = it.drafts + (conversation.id to ""), phase = LlmPhase.Loading, workingModelId = conversation.modelId, usage = null, error = null) }
+        _state.update { it.copy(drafts = it.drafts + (conversation.id to ""), phase = LlmPhase.Loading, workingModelId = conversation.modelId, error = null) }
         activeConversationId = conversation.id; activeMessageId = assistant.id; operation = viewModelScope.launch { generate(conversation.id, assistant.id) }
     }
     private fun sendViaAgentHarness(
@@ -650,6 +691,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         overrideText: String? = null,
         clearDocument: Boolean = false
     ) {
+        if (!ensureGuiConversationRoute(conversation, externalProvider != null)) return
         val choice = snapshot.chatModels.firstOrNull { it.id == conversation.modelId }
         val apiKey = if (externalProvider != null) {
             EncryptedSecretStore.getSecret(getApplication(), externalProvider.id)
@@ -675,7 +717,6 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                 attachedDocument = if (clearDocument) null else it.attachedDocument,
                 phase = LlmPhase.Generating,
                 workingModelId = externalProvider?.id ?: conversation.modelId,
-                usage = null,
                 error = null
             )
         }
@@ -684,6 +725,17 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
     private suspend fun runAgentHarnessTurn(conversationId: String, messageId: String, externalProvider: ExternalLlmProfile?, apiKey: String, attachedImage: String?) {
         val ctx = getApplication<Application>(); val runtime = ComputeTargetManager.backendFor(ctx); val harness = OmniAgentHarness(runtime); val snapshot = _state.value
         val conv = snapshot.conversations.firstOrNull { it.id == conversationId } ?: return; val remoteState = ComputeTargetManager.state.value
+        val offDevice = externalProvider != null || runtime is RemoteBakoClient || remoteState.isRemoteActive
+        if (!conv.permitsCompute(offDevice)) {
+            failGuiConversationRoute(conversationId, messageId)
+            return
+        }
+        // Mark the whole conversation BEFORE a GUI tool can be exposed; the persisted marker
+        // accompanies every subsequent assistant update, including cancelled/interrupted turns.
+        val guiAvailable = BuildConfig.ENABLE_GUI_AUTOMATION && !offDevice &&
+            FlavorGuiBridge.isServiceEnabled(ctx) && !FlavorGuiBridge.isEmergencyStopped()
+        val guiIsolated = conv.requiresLocalGuiIsolation || guiAvailable
+        if (guiIsolated) updateConversation(conversationId) { it.copy(guiLocalOnly = true) }
         val priorMessages = conv.messages.dropLast(1).filter { it.status != LlmMessageStatus.Failed }
         val turns = priorMessages.mapNotNull { msg ->
             val artifactNote = if (msg.artifacts.isNotEmpty()) {
@@ -706,14 +758,14 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         val brain: AgentBrain = if (externalProvider != null) {
             AgentBrain.ExternalHttps(profile = externalProvider, apiKey = apiKey, maxTokens = snapshot.maxNewTokens.coerceAtLeast(2048), temperature = snapshot.temperature, reasoningEffort = effectiveEffort)
         } else {
-            val effectiveModelId = if (remoteState.remoteHasModality("chat")) { remoteState.remoteModelsFor("chat").firstOrNull()?.id.orEmpty() } else { conv.modelId }
+            val effectiveModelId = if (!guiIsolated && remoteState.remoteHasModality("chat")) { remoteState.remoteModelsFor("chat").firstOrNull()?.id.orEmpty() } else { conv.modelId }
             AgentBrain.LocalModel(modelId = effectiveModelId, contextTokens = snapshot.contextTokens, maxTokens = snapshot.maxNewTokens, temperature = snapshot.temperature,
                 topP = snapshot.topP, thinking = effectiveEffort.isEnabled, reasoningEffort = effectiveEffort)
         }
         val wsMgr = AgentWorkspaceManager.get(ctx); val workspaceDir = withContext(Dispatchers.IO) { wsMgr.activeWorkspaceDir() }
         val sharedSkillsDir = File(wsMgr.workspacesBaseDir().parentFile ?: workspaceDir.parentFile, "skills")
         val skills = withContext(Dispatchers.IO) { AgentSkillLoader.mergeSkills(AgentSkillLoader.discoverSkills(workspaceDir, sharedSkillsDir), AgentSkillLoader.discoverBuiltInAssetSkills(ctx)) }
-        val externalMcpTools = withContext(Dispatchers.IO) {
+        val externalMcpTools = if (guiIsolated) emptyList() else withContext(Dispatchers.IO) {
             ExternalMcpRepository.listServers(ctx).filter { it.enabled }
                 .flatMap { srv -> val tok = ExternalMcpRepository.getBearerToken(ctx, srv.id); runCatching { ExternalMcpClient.discoverTools(srv, tok) }.getOrDefault(emptyList()) }
         }
@@ -731,6 +783,8 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     externalMcpTools = externalMcpTools,
                     appController = appController,
                     sessionKey = conversationId,
+                    allowGuiTools = guiAvailable,
+                    guiLocalOnly = guiIsolated,
                     onTracesUpdated = { traces -> updateAgentMessage(conversationId, messageId, traces = traces) },
                     onArtifactsUpdated = { arts -> updateAgentMessage(conversationId, messageId, artifacts = arts) },
                     onStreamText = { text -> updateAgentMessage(conversationId, messageId, text = text) },
@@ -749,8 +803,11 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                 )
             }
             updateAgentMessage(conversationId = conversationId, messageId = messageId, text = result.finalText, reasoning = result.reasoning.takeIf { it.isNotBlank() },
-                traces = result.traces, artifacts = result.artifacts, timeline = result.timeline, status = if (cancelRequested) LlmMessageStatus.Cancelled else LlmMessageStatus.Complete)
-            refreshAgentWorkbench(); _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null, agentStatusMessage = null, usage = LlmUsage(result.totalInputTokens, result.totalOutputTokens, 0, 0L, 0L)) }
+                traces = result.traces, artifacts = result.artifacts, timeline = result.timeline,
+                status = if (cancelRequested) LlmMessageStatus.Cancelled else LlmMessageStatus.Complete,
+                usage = if (cancelRequested) null else result.usage ?: LlmUsage(result.totalInputTokens, result.totalOutputTokens)
+                    .takeIf { it.promptTokens > 0 || it.generatedTokens > 0 })
+            refreshAgentWorkbench(); _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null, agentStatusMessage = null) }
         } catch (ce: CancellationException) {
             updateAgentMessage(conversationId, messageId, status = LlmMessageStatus.Cancelled); _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null, agentStatusMessage = null) }
             throw ce
@@ -758,19 +815,19 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             val errMsg = err.message ?: err.toString()
             updateAgentMessage(conversationId, messageId, status = LlmMessageStatus.Failed)
             _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null, agentStatusMessage = null, error = if (it.selectedId == conversationId) errMsg else it.error) }
-            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(ctx, errMsg, "chat") } }
+            if (!guiLocalOnly(conversationId)) viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(ctx, errMsg, "chat") } }
         } finally {
             pendingApprovalDeferred?.cancel()
             pendingApprovalDeferred = null; activeConversationId = null; activeMessageId = null; operation = null; dispatchQueuedFollowUpIfAny()
         }
     }
     private fun updateAgentMessage(conversationId: String, messageId: String, text: String? = null, reasoning: String? = null, traces: List<AgentToolTrace>? = null, artifacts: List<AgentArtifact>? = null,
-        timeline: List<AgentTimelineEntry>? = null, status: LlmMessageStatus? = null) {
+        timeline: List<AgentTimelineEntry>? = null, status: LlmMessageStatus? = null, usage: LlmUsage? = null) {
         updateConversation(conversationId) { conv ->
             conv.copy(messages = conv.messages.map { msg ->
                 if (msg.id == messageId) {
                     msg.copy(content = text ?: msg.content, reasoning = reasoning ?: msg.reasoning, toolTraces = traces ?: msg.toolTraces, artifacts = artifacts ?: msg.artifacts,
-                        timeline = timeline ?: msg.timeline, status = status ?: msg.status)
+                        timeline = timeline ?: msg.timeline, status = status ?: msg.status, usage = usage ?: msg.usage)
                 } else msg
             })
         }
@@ -781,6 +838,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         val conversation = snapshot.conversation ?: return; val messages = conversation.messages
         if (messages.size < 2 || messages.last().role != "assistant") return
         val externalBrain = snapshot.activeExternalProvider; val useAgentHarness = snapshot.agentModeEnabled || externalBrain != null
+        if (!ensureGuiConversationRoute(conversation, externalBrain != null)) return
         if (useAgentHarness) {
             val apiKey = if (externalBrain != null) EncryptedSecretStore.getSecret(getApplication(), externalBrain.id) else ""
             if (externalBrain != null && apiKey.isBlank()) {
@@ -795,7 +853,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             cancelRequested = false; val replacement = LlmMessage(UUID.randomUUID().toString(), "assistant", "", status = LlmMessageStatus.Streaming)
             val prevImg = messages.dropLast(1).lastOrNull { it.role == "user" }?.imagePath
             updateConversation(conversation.id) { current -> current.copy(messages = current.messages.dropLast(1) + replacement, updatedAt = System.currentTimeMillis()) }
-            _state.update { it.copy(phase = LlmPhase.Generating, workingModelId = externalBrain?.id ?: conversation.modelId, usage = null, error = null) }
+            _state.update { it.copy(phase = LlmPhase.Generating, workingModelId = externalBrain?.id ?: conversation.modelId, error = null) }
             activeConversationId = conversation.id; activeMessageId = replacement.id; operation = viewModelScope.launch { runAgentHarnessTurn(conversation.id, replacement.id, externalBrain, apiKey, prevImg) }
             return
         }
@@ -806,7 +864,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         }
         cancelRequested = false; val replacement = LlmMessage(UUID.randomUUID().toString(), "assistant", "", status = LlmMessageStatus.Streaming)
         updateConversation(conversation.id) { current -> current.copy(messages = current.messages.dropLast(1) + replacement, updatedAt = System.currentTimeMillis()) }
-        _state.update { it.copy(phase = LlmPhase.Loading, workingModelId = conversation.modelId, usage = null, error = null) }
+        _state.update { it.copy(phase = LlmPhase.Loading, workingModelId = conversation.modelId, error = null) }
         activeConversationId = conversation.id; activeMessageId = replacement.id; operation = viewModelScope.launch { generate(conversation.id, replacement.id) }
     }
     private suspend fun generate(conversationId: String, messageId: String) {
@@ -814,10 +872,11 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             val remoteState = ComputeTargetManager.state.value; val remoteClient = if (remoteState.remoteHasModality("chat")) ComputeTargetManager.activeClient(getApplication()) else null
             if (remoteClient != null) {
                 val snapshot = _state.value; val conversation = requireNotNull(snapshot.conversations.firstOrNull { it.id == conversationId })
+                check(conversation.permitsCompute(true)) { GUI_LOCAL_ONLY_MESSAGE }
                 val baseMessages = conversation.modelMessages(snapshot.systemPrompt + PetRepository.effectiveSystemPromptSuffix()); val kbId = snapshot.selectedKnowledgeBaseId
                 var ragCitations: List<LlmCitation> = emptyList()
                 val messages = if (!kbId.isNullOrBlank() && baseMessages.lastOrNull()?.first == "user") {
-                    val userQuery = baseMessages.last().second; val hits = retrieveKnowledgeHits(kbId, userQuery)
+                    val userQuery = baseMessages.last().second; val hits = retrieveKnowledgeHits(kbId, userQuery, allowRemote = !conversation.requiresLocalGuiIsolation)
                     if (hits.isNotEmpty()) {
                         ragCitations = hits.map { LlmCitation(it.docName, it.chunkIndex, it.text.trim().take(280), it.score) }; baseMessages.dropLast(1) + ("user" to KnowledgeBaseSearch.buildRagPrompt(hits, userQuery))
                     } else baseMessages
@@ -831,38 +890,42 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                 })?.id.orEmpty()
                 val peerName = remoteState.activeRemotePeer?.deviceName ?: "远端设备"; _state.update { it.copy(loadedBackendLabel = "远端 · $peerName", phase = LlmPhase.Generating) }
                 val contentBuf = StringBuilder(); val reasoningBuf = StringBuilder()
-                val out = remoteClient.chatCompletionStreaming(
-                    requestedModelId = remoteModelId,
-                    messages = messages,
-                    imagePaths = turnImagePaths,
-                    maxTokens = snapshot.maxNewTokens,
-                    temperature = snapshot.temperature,
-                    topP = snapshot.topP,
-                    reasoningEffort = conversation.reasoningEffort,
-                    onThinking = { chunk ->
-                        reasoningBuf.append(chunk)
-                        if (activeConversationId == conversationId && activeMessageId == messageId) { updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString()) }
-                    },
-                    onDelta = { chunk ->
-                        contentBuf.append(chunk)
-                        if (activeConversationId == conversationId && activeMessageId == messageId && !cancelRequested) {
-                            updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString())
-                            true
-                        } else false
-                    }
-                )
+                val teleToken = PerformanceTelemetryHub.beginLlmTurn(modality = "chat", backendLabel = "远端 · $peerName", isRemote = true)
+                var teleEnded = false
+                val out = try {
+                    val remoteOut = remoteClient.chatCompletionStreaming(
+                        requestedModelId = remoteModelId,
+                        messages = messages,
+                        imagePaths = turnImagePaths,
+                        maxTokens = snapshot.maxNewTokens,
+                        temperature = snapshot.temperature,
+                        topP = snapshot.topP,
+                        reasoningEffort = conversation.reasoningEffort,
+                        onThinking = { chunk ->
+                            PerformanceTelemetryHub.onRemoteText(chunk, teleToken)
+                            reasoningBuf.append(chunk)
+                            if (activeConversationId == conversationId && activeMessageId == messageId) { updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString()) }
+                        },
+                        onDelta = { chunk ->
+                            PerformanceTelemetryHub.onRemoteText(chunk, teleToken)
+                            contentBuf.append(chunk)
+                            if (activeConversationId == conversationId && activeMessageId == messageId && !cancelRequested) {
+                                updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString())
+                                true
+                            } else false
+                        }
+                    )
+                    PerformanceTelemetryHub.endLlmTurn(remoteOut.promptTokens, remoteOut.completionTokens, remoteOut.prefillMs * 1000L, remoteOut.decodeMs * 1000L, teleToken)
+                    teleEnded = true
+                    remoteOut
+                } finally {
+                    if (!teleEnded) PerformanceTelemetryHub.endLlmTurn(turnToken = teleToken, completed = false)
+                }
                 val status = if (cancelRequested) LlmMessageStatus.Cancelled else LlmMessageStatus.Complete
                 val (parsedContent, parsedReasoning) = if (out.reasoning.isNotBlank()) { out.text to out.reasoning } else { splitReasoning(out.text) }
-                updateAgentMessage(conversationId, messageId, text = parsedContent, reasoning = parsedReasoning, status = status)
-                _state.update {
-                    it.copy(
-                        phase = LlmPhase.Idle,
-                        workingModelId = null,
-                        usage = if (it.selectedId == conversationId) {
-                            LlmUsage(out.promptTokens, out.completionTokens, 0, out.prefillMs * 1000L, out.decodeMs * 1000L)
-                        } else it.usage
-                    )
-                }
+                updateAgentMessage(conversationId, messageId, text = parsedContent, reasoning = parsedReasoning, status = status,
+                    usage = if (cancelRequested) null else LlmUsage(out.promptTokens, out.completionTokens, estimated = true))
+                _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null) }
                 return
             }
             val owner = "llm:$conversationId"
@@ -873,7 +936,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                 val baseMessages = conversation.modelMessages(snapshot.systemPrompt + PetRepository.effectiveSystemPromptSuffix()); val kbId = snapshot.selectedKnowledgeBaseId
                 var ragCitations: List<LlmCitation> = emptyList()
                 val messages = if (!kbId.isNullOrBlank() && baseMessages.lastOrNull()?.first == "user") {
-                    val userQuery = baseMessages.last().second; val hits = retrieveKnowledgeHits(kbId, userQuery)
+                    val userQuery = baseMessages.last().second; val hits = retrieveKnowledgeHits(kbId, userQuery, allowRemote = !conversation.requiresLocalGuiIsolation)
                     if (hits.isNotEmpty()) {
                         ragCitations = hits.map { LlmCitation(docName = it.docName, chunkIndex = it.chunkIndex, snippet = it.text.trim().take(280), score = it.score) }
                         val augmented = KnowledgeBaseSearch.buildRagPrompt(hits, userQuery); baseMessages.dropLast(1) + ("user" to augmented)
@@ -906,6 +969,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     }
                     when {
                         ggufTarget != null -> {
+                            ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF 对话")
                             val (entry, modelKey, mmprojFile) = ggufTarget; mnnEngine.unload(); activeBackend = ChatEngineBackend.LlamaGguf
                             if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
                             val turnImagePaths = listOfNotNull(conversation.messages.lastOrNull { it.role == "user" }?.imagePath?.takeIf { File(it).isFile })
@@ -935,15 +999,24 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                                     } else it.alert
                                 )
                             }
-                            var raw = ""
-                            var nativeResult = llamaEngine.generate(conversationId = conversationId, messages = messages, maxNewTokens = maxNewTokens, thinking = conversation.reasoningEffort.isEnabled,
-                                sampling = sampling, imagePaths = turnImagePaths, reasoningEffort = conversation.reasoningEffort) { chunk ->
-                                raw += chunk
-                                if (activeConversationId == conversationId && activeMessageId == messageId) {
-                                    // GGUF emits explicit <think> tags when thinking is active; never implicitly treat plain replies as thinking.
-                                    updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, implicitThinking = false)
-                                    true
-                                } else false
+                            val raw = StringBuilder()
+                            val ggufTeleToken = PerformanceTelemetryHub.beginLlmTurn(modality = "chat", backendLabel = llamaEngine.activeBackendLabel.ifBlank { activeBackendPref.name })
+                            var ggufTeleEnded = false
+                            var nativeResult = try {
+                                val r = llamaEngine.generate(conversationId = conversationId, messages = messages, maxNewTokens = maxNewTokens, thinking = conversation.reasoningEffort.isEnabled,
+                                    sampling = sampling, imagePaths = turnImagePaths, reasoningEffort = conversation.reasoningEffort, onGenerated = PerformanceTelemetryHub.tokenCounter(ggufTeleToken)) { chunk ->
+                                    raw.append(chunk)
+                                    if (activeConversationId == conversationId && activeMessageId == messageId) {
+                                        // GGUF emits explicit <think> tags when thinking is active; never implicitly treat plain replies as thinking.
+                                        updateMessage(conversationId, messageId, raw.toString(), LlmMessageStatus.Streaming, implicitThinking = false)
+                                        true
+                                    } else false
+                                }
+                                PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, ggufTeleToken, completed = r.finish == 0 || r.finish == 2, prefilledTokens = r.prefilledTokens, decodedTokens = r.decodedTokens)
+                                ggufTeleEnded = true
+                                r
+                            } finally {
+                                if (!ggufTeleEnded) PerformanceTelemetryHub.endLlmTurn(turnToken = ggufTeleToken, completed = false)
                             }
                             // If GPU/NPU compute fails during first decode before emitting any text (e.g. Adreno Vulkan shader link error),
                             // reload cleanly on CPU and retry once so driver quirks never break chat.
@@ -959,38 +1032,57 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                                         it.copy(loadedBackendLabel = llamaEngine.activeBackendLabel, loadedEffectiveContext = cpuEffectiveCtx,
                                             loadedTrainContext = llamaEngine.modelTrainContextTokens, alert = "${requestedBackend.name} 后端推理失败，已自动回退到 CPU 运行")
                                     }
-                                    nativeResult = llamaEngine.generate(conversationId = conversationId, messages = messages, maxNewTokens = cpuMaxNewTokens, thinking = conversation.reasoningEffort.isEnabled,
-                                        sampling = sampling, imagePaths = turnImagePaths, reasoningEffort = conversation.reasoningEffort) { chunk ->
-                                        raw += chunk
-                                        if (activeConversationId == conversationId && activeMessageId == messageId) {
-                                            updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, implicitThinking = false)
-                                            true
-                                        } else false
+                                    val retryToken = PerformanceTelemetryHub.beginLlmTurn(modality = "chat", backendLabel = llamaEngine.activeBackendLabel.ifBlank { "CPU" })
+                                    var retryEnded = false
+                                    nativeResult = try {
+                                        val r = llamaEngine.generate(conversationId = conversationId, messages = messages, maxNewTokens = cpuMaxNewTokens, thinking = conversation.reasoningEffort.isEnabled,
+                                            sampling = sampling, imagePaths = turnImagePaths, reasoningEffort = conversation.reasoningEffort, onGenerated = PerformanceTelemetryHub.tokenCounter(retryToken)) { chunk ->
+                                            raw.append(chunk)
+                                            if (activeConversationId == conversationId && activeMessageId == messageId) {
+                                                updateMessage(conversationId, messageId, raw.toString(), LlmMessageStatus.Streaming, implicitThinking = false)
+                                                true
+                                            } else false
+                                        }
+                                        PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, retryToken, completed = r.finish == 0 || r.finish == 2, prefilledTokens = r.prefilledTokens, decodedTokens = r.decodedTokens)
+                                        retryEnded = true
+                                        r
+                                    } finally {
+                                        if (!retryEnded) PerformanceTelemetryHub.endLlmTurn(turnToken = retryToken, completed = false)
                                     }
                                 }
                             }
                             nativeResult
                         }
                         hubModel?.type == HubModelType.MnnChat -> {
-                            check(hubRepository.isPresent(hubModel)) { "模型文件缺失，请重新下载" }; val entry = hubRepository.entryFile(hubModel); llamaEngine.unload(); activeBackend = ChatEngineBackend.Mnn
+                            check(hubRepository.isPresent(hubModel)) { "模型文件缺失，请重新下载" }; val entry = hubRepository.entryFile(hubModel); unloadLlamaIfInitialized(); activeBackend = ChatEngineBackend.Mnn
                             if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
                             val mnnCtx = contextTokens.coerceAtMost(65536); val maxNewTokens = snapshot.maxNewTokens.coerceAtMost((mnnCtx - 256).coerceAtLeast(128))
                             com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.record(getApplication(), "chat", "mnn_load model=$modelId opencl=${snapshot.mnnUseOpenCl} ctx=$mnnCtx")
                             val error = mnnEngine.load(config = entry, modelKey = "${hubModel.id}:${hubModel.installedAt}", threads = threads, contextTokens = mnnCtx, useOpenCl = snapshot.mnnUseOpenCl)
                             if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
-                            check(error == null) { error.orEmpty() }; _state.update { it.copy(loadedModelId = modelId, loadedEffectiveContext = mnnCtx, loadedTrainContext = 0, phase = LlmPhase.Generating) }; var raw = ""
-                            mnnEngine.generate(conversationId, messages, maxNewTokens, conversation.thinking, sampling) { chunk ->
-                                raw += chunk
-                                if (activeConversationId == conversationId && activeMessageId == messageId) {
-                                    updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, conversation.thinking)
-                                    true
-                                } else false
+                            check(error == null) { error.orEmpty() }; _state.update { it.copy(loadedModelId = modelId, loadedEffectiveContext = mnnCtx, loadedTrainContext = 0, phase = LlmPhase.Generating) }; val raw = StringBuilder()
+                            val mnnLabel = if (snapshot.mnnUseOpenCl) "MNN · OpenCL" else "MNN · CPU"
+                            val mnnToken = PerformanceTelemetryHub.beginLlmTurn(modality = "chat", backendLabel = mnnLabel)
+                            var mnnEnded = false
+                            try {
+                                val r = mnnEngine.generate(conversationId, messages, maxNewTokens, conversation.thinking, sampling, onGenerated = PerformanceTelemetryHub.tokenCounter(mnnToken)) { chunk ->
+                                    raw.append(chunk)
+                                    if (activeConversationId == conversationId && activeMessageId == messageId) {
+                                        updateMessage(conversationId, messageId, raw.toString(), LlmMessageStatus.Streaming, conversation.thinking)
+                                        true
+                                    } else false
+                                }
+                                PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, mnnToken, completed = r.finish == 0 || r.finish == 2, prefilledTokens = r.prefilledTokens, decodedTokens = r.decodedTokens)
+                                mnnEnded = true
+                                r
+                            } finally {
+                                if (!mnnEnded) PerformanceTelemetryHub.endLlmTurn(turnToken = mnnToken, completed = false)
                             }
                         }
                         else -> error("Selected model type cannot be used for chat")
                     }
                 } else {
-                    llamaEngine.unload(); activeBackend = ChatEngineBackend.Mnn
+                    unloadLlamaIfInitialized(); activeBackend = ChatEngineBackend.Mnn
                     val status = withContext(Dispatchers.IO) {
                         var current = repository.status(modelId)
                         if (!current.ready && current.present == current.spec.artifacts.size) { runCatching { repository.verify(modelId) }; current = repository.status(modelId) }
@@ -1002,13 +1094,23 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.record(getApplication(), "chat", "mnn_builtin_load model=$modelId opencl=${snapshot.mnnUseOpenCl} ctx=$mnnCtx")
                     val error = mnnEngine.load(config = File(status.directory, "config.json"), modelKey = status.spec.revision, threads = threads, contextTokens = mnnCtx, useOpenCl = snapshot.mnnUseOpenCl)
                     if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
-                    check(error == null) { error.orEmpty() }; _state.update { it.copy(loadedModelId = modelId, loadedEffectiveContext = mnnCtx, loadedTrainContext = 0, phase = LlmPhase.Generating) }; var raw = ""
-                    mnnEngine.generate(conversationId, messages, maxNewTokens, conversation.thinking, sampling) { chunk ->
-                        raw += chunk
-                        if (activeConversationId == conversationId && activeMessageId == messageId) {
-                            updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, conversation.thinking)
-                            true
-                        } else false
+                    check(error == null) { error.orEmpty() }; _state.update { it.copy(loadedModelId = modelId, loadedEffectiveContext = mnnCtx, loadedTrainContext = 0, phase = LlmPhase.Generating) }; val raw = StringBuilder()
+                    val mnnLabel = if (snapshot.mnnUseOpenCl) "MNN · OpenCL" else "MNN · CPU"
+                    val mnnToken = PerformanceTelemetryHub.beginLlmTurn(modality = "chat", backendLabel = mnnLabel)
+                    var mnnEnded = false
+                    try {
+                        val r = mnnEngine.generate(conversationId, messages, maxNewTokens, conversation.thinking, sampling, onGenerated = PerformanceTelemetryHub.tokenCounter(mnnToken)) { chunk ->
+                            raw.append(chunk)
+                            if (activeConversationId == conversationId && activeMessageId == messageId) {
+                                updateMessage(conversationId, messageId, raw.toString(), LlmMessageStatus.Streaming, conversation.thinking)
+                                true
+                            } else false
+                        }
+                        PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, mnnToken, completed = r.finish == 0 || r.finish == 2, prefilledTokens = r.prefilledTokens, decodedTokens = r.decodedTokens)
+                        mnnEnded = true
+                        r
+                    } finally {
+                        if (!mnnEnded) PerformanceTelemetryHub.endLlmTurn(turnToken = mnnToken, completed = false)
                     }
                 }
             }
@@ -1020,7 +1122,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             val errMsg = error.message ?: error.toString()
             updateActiveMessage(LlmMessageStatus.Failed)
             _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, error = if (it.selectedId == conversationId) errMsg else it.error) }
-            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "chat") } }
+            if (!guiLocalOnly(conversationId)) viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "chat") } }
         } finally {
             activeConversationId = null; activeMessageId = null; activeBackend = null; operation = null; dispatchQueuedFollowUpIfAny()
         }
@@ -1030,6 +1132,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             val remoteState = ComputeTargetManager.state.value; val remoteClient = if (remoteState.remoteHasModality("chat")) ComputeTargetManager.activeClient(getApplication()) else null
             if (remoteClient != null) {
                 val snapshot = _state.value; val conversation = requireNotNull(snapshot.conversations.firstOrNull { it.id == conversationId })
+                check(conversation.permitsCompute(true)) { GUI_LOCAL_ONLY_MESSAGE }
                 val systemPrompt = conversation.effectiveSystemPrompt(snapshot.systemPrompt) + PetRepository.effectiveSystemPromptSuffix(); val docText = doc.text.take(48_000)
                 val prompt = when (action) {
                     DocumentQuickAction.Ask -> "文档《${doc.fileName}》内容如下：\n\n$docText\n\n请基于以上文档准确回答：$userQuestion"
@@ -1038,25 +1141,41 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     else -> "请按请求「${action.name}」分析文档《${doc.fileName}》并给出清晰结论：\n\n$docText"
                 }
                 val remoteModelId = remoteState.remoteModelsFor("chat").firstOrNull()?.id.orEmpty()
-                _state.update { it.copy(phase = LlmPhase.Generating, loadedBackendLabel = "远端 · ${remoteState.activeRemotePeer?.deviceName ?: "Bako"}") }
+                val docPeerName = remoteState.activeRemotePeer?.deviceName ?: "Bako"
+                _state.update { it.copy(phase = LlmPhase.Generating, loadedBackendLabel = "远端 · $docPeerName") }
                 val contentBuf = StringBuilder(); val reasoningBuf = StringBuilder()
-                val out = remoteClient.chatCompletionStreaming(
-                    requestedModelId = remoteModelId,
-                    messages = listOf("system" to systemPrompt, "user" to prompt),
-                    maxTokens = snapshot.maxNewTokens,
-                    temperature = snapshot.temperature.coerceAtMost(0.5f),
-                    topP = snapshot.topP,
-                    reasoningEffort = conversation.reasoningEffort,
-                    onThinking = { chunk -> reasoningBuf.append(chunk); updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString()) },
-                    onDelta = { chunk ->
-                        contentBuf.append(chunk)
-                        if (!cancelRequested) {
-                            updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString())
-                            true
-                        } else false
-                    }
-                )
-                updateAgentMessage(conversationId, messageId, text = out.text, reasoning = out.reasoning, status = if (cancelRequested) LlmMessageStatus.Cancelled else LlmMessageStatus.Complete)
+                val docRemoteToken = PerformanceTelemetryHub.beginLlmTurn(modality = "doc", backendLabel = "远端 · $docPeerName", isRemote = true)
+                var docRemoteEnded = false
+                val out = try {
+                    val remoteOut = remoteClient.chatCompletionStreaming(
+                        requestedModelId = remoteModelId,
+                        messages = listOf("system" to systemPrompt, "user" to prompt),
+                        maxTokens = snapshot.maxNewTokens,
+                        temperature = snapshot.temperature.coerceAtMost(0.5f),
+                        topP = snapshot.topP,
+                        reasoningEffort = conversation.reasoningEffort,
+                        onThinking = { chunk ->
+                            PerformanceTelemetryHub.onRemoteText(chunk, docRemoteToken)
+                            reasoningBuf.append(chunk); updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString())
+                        },
+                        onDelta = { chunk ->
+                            PerformanceTelemetryHub.onRemoteText(chunk, docRemoteToken)
+                            contentBuf.append(chunk)
+                            if (!cancelRequested) {
+                                updateAgentMessage(conversationId, messageId, text = contentBuf.toString(), reasoning = reasoningBuf.toString())
+                                true
+                            } else false
+                        }
+                    )
+                    PerformanceTelemetryHub.endLlmTurn(remoteOut.promptTokens, remoteOut.completionTokens, remoteOut.prefillMs * 1000L, remoteOut.decodeMs * 1000L, docRemoteToken)
+                    docRemoteEnded = true
+                    remoteOut
+                } finally {
+                    if (!docRemoteEnded) PerformanceTelemetryHub.endLlmTurn(turnToken = docRemoteToken, completed = false)
+                }
+                updateAgentMessage(conversationId, messageId, text = out.text, reasoning = out.reasoning,
+                    status = if (cancelRequested) LlmMessageStatus.Cancelled else LlmMessageStatus.Complete,
+                    usage = if (cancelRequested) null else LlmUsage(out.promptTokens, out.completionTokens, estimated = true))
                 _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, documentProgress = null) }
                 return
             }
@@ -1087,6 +1206,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     else -> null
                 }
                 if (docGguf != null) {
+                    ArmCpuCapabilities.requireArmv82DotprodFp16("GGUF 对话")
                     val (entry, modelKey) = docGguf; mnnEngine.unload(); activeBackend = ChatEngineBackend.LlamaGguf
                     if (cancelRequested) return@withInference NativeLlmResult(1, "", "", 0, 0, 0, 0, 0)
                     var activeBackendPref = LocalLlamaChatEngine.resolveEffectiveBackend(snapshot.ggufBackend)
@@ -1104,17 +1224,26 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     var stepCounter = 0
                     runner = { prompt, stepMaxTokens, streamToUser ->
                         stepCounter++
-                        val stepConvId = "doc-$conversationId-$messageId-$stepCounter"; val msgs = listOf("system" to systemPrompt, "user" to prompt); var raw = ""
-                        llamaEngine.generate(stepConvId, msgs, stepMaxTokens, false, sampling) { chunk ->
-                            raw += chunk
-                            if (streamToUser && activeConversationId == conversationId && activeMessageId == messageId) {
-                                updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, implicitThinking = false)
+                        val stepConvId = "doc-$conversationId-$messageId-$stepCounter"; val msgs = listOf("system" to systemPrompt, "user" to prompt); val raw = StringBuilder()
+                        val docToken = PerformanceTelemetryHub.beginLlmTurn(modality = "doc", backendLabel = llamaEngine.activeBackendLabel.ifBlank { activeBackendPref.name })
+                        var docEnded = false
+                        try {
+                            val r = llamaEngine.generate(stepConvId, msgs, stepMaxTokens, false, sampling, onGenerated = PerformanceTelemetryHub.tokenCounter(docToken)) { chunk ->
+                                raw.append(chunk)
+                                if (streamToUser && activeConversationId == conversationId && activeMessageId == messageId) {
+                                    updateMessage(conversationId, messageId, raw.toString(), LlmMessageStatus.Streaming, implicitThinking = false)
+                                }
+                                !cancelRequested && activeConversationId == conversationId && activeMessageId == messageId
                             }
-                            !cancelRequested && activeConversationId == conversationId && activeMessageId == messageId
+                            PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, docToken, completed = r.finish == 0 || r.finish == 2, prefilledTokens = r.prefilledTokens, decodedTokens = r.decodedTokens)
+                            docEnded = true
+                            r
+                        } finally {
+                            if (!docEnded) PerformanceTelemetryHub.endLlmTurn(turnToken = docToken, completed = false)
                         }
                     }
                 } else {
-                    llamaEngine.unload(); activeBackend = ChatEngineBackend.Mnn; val configFile: File; val modelKey: String
+                    unloadLlamaIfInitialized(); activeBackend = ChatEngineBackend.Mnn; val configFile: File; val modelKey: String
                     if (hubModel != null && hubModel.type == HubModelType.MnnChat) {
                         check(hubRepository.isPresent(hubModel)) { "模型文件缺失，请重新下载" }; configFile = hubRepository.entryFile(hubModel); modelKey = "${hubModel.id}:${hubModel.installedAt}"
                     } else {
@@ -1133,13 +1262,23 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     _state.update { it.copy(loadedModelId = modelId, loadedEffectiveContext = effectiveCtx, loadedTrainContext = 0, phase = LlmPhase.Generating) }; var stepCounter = 0
                     runner = { prompt, stepMaxTokens, streamToUser ->
                         stepCounter++
-                        val stepConvId = "doc-$conversationId-$messageId-$stepCounter"; val msgs = listOf("system" to systemPrompt, "user" to prompt); var raw = ""
-                        mnnEngine.generate(stepConvId, msgs, stepMaxTokens, false, sampling) { chunk ->
-                            raw += chunk
-                            if (streamToUser && activeConversationId == conversationId && activeMessageId == messageId) {
-                                updateMessage(conversationId, messageId, raw, LlmMessageStatus.Streaming, implicitThinking = false)
+                        val stepConvId = "doc-$conversationId-$messageId-$stepCounter"; val msgs = listOf("system" to systemPrompt, "user" to prompt); val raw = StringBuilder()
+                        val mnnLabel = if (snapshot.mnnUseOpenCl) "MNN · OpenCL" else "MNN · CPU"
+                        val docToken = PerformanceTelemetryHub.beginLlmTurn(modality = "doc", backendLabel = mnnLabel)
+                        var docEnded = false
+                        try {
+                            val r = mnnEngine.generate(stepConvId, msgs, stepMaxTokens, false, sampling, onGenerated = PerformanceTelemetryHub.tokenCounter(docToken)) { chunk ->
+                                raw.append(chunk)
+                                if (streamToUser && activeConversationId == conversationId && activeMessageId == messageId) {
+                                    updateMessage(conversationId, messageId, raw.toString(), LlmMessageStatus.Streaming, implicitThinking = false)
+                                }
+                                !cancelRequested && activeConversationId == conversationId && activeMessageId == messageId
                             }
-                            !cancelRequested && activeConversationId == conversationId && activeMessageId == messageId
+                            PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, docToken, completed = r.finish == 0 || r.finish == 2, prefilledTokens = r.prefilledTokens, decodedTokens = r.decodedTokens)
+                            docEnded = true
+                            r
+                        } finally {
+                            if (!docEnded) PerformanceTelemetryHub.endLlmTurn(turnToken = docToken, completed = false)
                         }
                     }
                 }
@@ -1155,7 +1294,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             val errMsg = error.message ?: error.toString()
             updateActiveMessage(LlmMessageStatus.Failed)
             _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, documentProgress = null, error = if (it.selectedId == conversationId) errMsg else it.error) }
-            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "chat") } }
+            if (!guiLocalOnly(conversationId)) viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "chat") } }
         } finally {
             _state.update { it.copy(documentProgress = null) }; activeConversationId = null; activeMessageId = null; activeBackend = null; operation = null
         }
@@ -1163,19 +1302,17 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
     private fun applyResult(conversationId: String, messageId: String, result: NativeLlmResult) {
         val status = when (result.finish) { 0 -> LlmMessageStatus.Complete; 1 -> LlmMessageStatus.Cancelled; 2 -> LlmMessageStatus.MaxTokens; else -> LlmMessageStatus.Failed }
         val thinking = _state.value.conversations.firstOrNull { it.id == conversationId }?.thinking == true; val implicitThinking = activeBackend == ChatEngineBackend.Mnn && thinking
-        updateMessage(conversationId, messageId, result.text, status, implicitThinking)
+        val usage = result.usage().takeIf { (result.finish == 0 || result.finish == 2) && (it.promptTokens > 0 || it.generatedTokens > 0) }
+        updateMessage(conversationId, messageId, result.text, status, implicitThinking, usage)
         _state.update {
             it.copy(
                 phase = LlmPhase.Idle,
                 workingModelId = null,
-                error = if (it.selectedId == conversationId) result.error.ifBlank { null } else it.error,
-                usage = if (it.selectedId == conversationId && (result.promptTokens > 0 || result.generatedTokens > 0)) {
-                    LlmUsage(result.promptTokens, result.generatedTokens, result.droppedMessages, result.prefillUs, result.decodeUs)
-                } else if (it.selectedId == conversationId) null else it.usage
+                error = if (it.selectedId == conversationId) result.error.ifBlank { null } else it.error
             )
         }
         if (result.error.isNotBlank() && result.finish != 1) {
-            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), result.error, "chat") } }
+            if (!guiLocalOnly(conversationId)) viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), result.error, "chat") } }
         }
     }
     fun cancel() {
@@ -1187,9 +1324,9 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             LlmPhase.Loading, LlmPhase.Generating -> {
                 ComputeTargetManager.activeClient(getApplication())?.cancelCurrent()
                 when (activeBackend) {
-                    ChatEngineBackend.LlamaGguf -> llamaEngine.cancel(); ChatEngineBackend.Mnn -> mnnEngine.cancel()
+                    ChatEngineBackend.LlamaGguf -> cancelLlamaIfInitialized(); ChatEngineBackend.Mnn -> mnnEngine.cancel()
                     null -> {
-                        mnnEngine.cancel(); llamaEngine.cancel(); LocalMultimodalRuntime.get(getApplication()).cancelCurrent()
+                        mnnEngine.cancel(); cancelLlamaIfInitialized(); LocalMultimodalRuntime.get(getApplication()).cancelCurrent()
                         operation?.cancel()
                     }
                 }
@@ -1229,7 +1366,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             _state.update { it.copy(phase = LlmPhase.Downloading, workingModelId = id) }
             try {
                 val deleted = coordinator.withInference("llm-delete:$id") {
-                    if (_state.value.loadedModelId == id) { mnnEngine.unload(); llamaEngine.unload(); _state.update { it.copy(loadedModelId = null) } }
+                    if (_state.value.loadedModelId == id) { mnnEngine.unload(); unloadLlamaIfInitialized(); _state.update { it.copy(loadedModelId = null) } }
                     withContext(Dispatchers.IO) { repository.delete(id) }
                 }
                 checkNotNull(deleted) { "另一个任务正在运行，请稍后重试" }; val (models, choices) = withContext(Dispatchers.IO) { buildModelLists() }
@@ -1243,7 +1380,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         }
     }
     suspend fun unloadIfLoadedSync(modelId: String) {
-        if (_state.value.loadedModelId == modelId) { mnnEngine.unload(); llamaEngine.unload(); _state.update { it.copy(loadedModelId = null, loadedEffectiveContext = 0, loadedTrainContext = 0) } }
+        if (_state.value.loadedModelId == modelId) { mnnEngine.unload(); unloadLlamaIfInitialized(); _state.update { it.copy(loadedModelId = null, loadedEffectiveContext = 0, loadedTrainContext = 0) } }
     }
     fun unloadIfLoaded(modelId: String) { if (_state.value.loadedModelId == modelId) { viewModelScope.launch { unloadIfLoadedSync(modelId) } } }
     private fun buildModelLists(): Pair<List<LlmModelStatus>, List<ChatModelChoice>> {
@@ -1274,9 +1411,9 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         }
         return builtIn to choices
     }
-    private suspend fun retrieveKnowledgeHits(kbId: String, query: String): List<com.tiggy.bako.data.KnowledgeHit> = withContext(Dispatchers.IO) {
+    private suspend fun retrieveKnowledgeHits(kbId: String, query: String, allowRemote: Boolean): List<com.tiggy.bako.data.KnowledgeHit> = withContext(Dispatchers.IO) {
         val kbStore = KnowledgeBaseStore.get(getApplication()); val chunks = kbStore.loadChunksForBase(kbId); val remoteState = ComputeTargetManager.state.value
-        val remoteClient = ComputeTargetManager.activeClient(getApplication())
+        val remoteClient = if (allowRemote) ComputeTargetManager.activeClient(getApplication()) else null
         if (chunks.isEmpty()) {
             if (remoteClient != null) { return@withContext runCatching { remoteClient.searchKnowledgeBases(query, knowledgeBaseId = null, topK = 4) }.getOrDefault(emptyList()) }
             return@withContext emptyList()
@@ -1312,11 +1449,11 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             })
         }
     }
-    private fun updateMessage(conversationId: String, messageId: String, raw: String, status: LlmMessageStatus, implicitThinking: Boolean = false) {
+    private fun updateMessage(conversationId: String, messageId: String, raw: String, status: LlmMessageStatus, implicitThinking: Boolean = false, usage: LlmUsage? = null) {
         val (content, reasoning) = splitReasoning(raw, implicitThinking)
         updateConversation(conversationId) { conversation ->
             conversation.copy(messages = conversation.messages.map { message ->
-                if (message.id == messageId) message.copy(content = content, reasoning = reasoning, status = status)
+                if (message.id == messageId) message.copy(content = content, reasoning = reasoning, status = status, usage = usage)
                 else message
             })
         }
@@ -1334,17 +1471,18 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         }
     }
     override fun onCleared() {
-        mnnEngine.cancel(); llamaEngine.cancel()
+        mnnEngine.cancel(); cancelLlamaIfInitialized()
         val snapshotToSave = if (_state.value.ready && persistenceEnabled) {
             LlmChatSnapshot(_state.value.conversations, _state.value.selectedId, _state.value.drafts)
         } else null
         Thread({
             if (snapshotToSave != null) { runCatching { store.save(snapshotToSave) } }
-            mnnEngine.close(); llamaEngine.close(); coordinator.unregisterEvictor(evictionKey)
+            mnnEngine.close(); closeLlamaIfInitialized(); coordinator.unregisterEvictor(evictionKey)
         }, "llm-engine-close").start()
         super.onCleared()
     }
     companion object {
+        private const val GUI_LOCAL_ONLY_MESSAGE = "本会话可能包含手机 GUI 内容，仅允许本机模型处理；如需外部模型或配对设备，请先新建对话。"
         const val MIN_CONTEXT_TOKENS = 512
         const val MAX_CONTEXT_TOKENS = 1_048_576
         const val MIN_MAX_NEW_TOKENS = 128

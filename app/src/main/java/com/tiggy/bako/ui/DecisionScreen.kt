@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -83,7 +84,9 @@ private val slotLabels: List<String> by lazy { decisionSlotLabels() }
                     }
                 }
             }
-            TextButton(onClick = viewModel::showExample, enabled = !state.busy) { Text(tr(R.string.decision_example)) }
+            IconButton(onClick = viewModel::showExample, enabled = !state.busy) {
+                Icon(Icons.AutoMirrored.Outlined.Article, tr(R.string.decision_example), tint = if (state.busy) OmniColors.Dim else OmniColors.Accent, modifier = Modifier.size(20.dp))
+            }
         },
         composer = { haze -> ActionArea(state = state, activeModelName = activeModelName, haze = haze, onPickModel = { pickingModel = true }, onRun = viewModel::run, onCancel = viewModel::cancel, onModels = onModels) }
     ) { padding ->
@@ -129,7 +132,12 @@ private val slotLabels: List<String> by lazy { decisionSlotLabels() }
         }
         itemsIndexed(state.questions, key = { _, question -> question.id }) { index, question ->
             ReadingColumn {
-                QuestionBlock(index = index, question = question, answer = state.result?.answers?.firstOrNull { it.questionId == question.id }, removable = state.questions.size > 1, busy = busy, viewModel = viewModel)
+                LiquidGlassControl(Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = RoundedCornerShape(24.dp), radiusDp = 24.dp, shadowElevation = 3.dp) {
+                    Box(Modifier.padding(horizontal = 14.dp)) {
+                        QuestionBlock(index = index, question = question, answer = state.result?.answers?.firstOrNull { it.questionId == question.id },
+                            removable = state.questions.size > 1, busy = busy, viewModel = viewModel)
+                    }
+                }
             }
         }
         item(key = "add") {
@@ -154,7 +162,6 @@ private val slotLabels: List<String> by lazy { decisionSlotLabels() }
 @Composable private fun QuestionBlock(index: Int, question: DecisionDraft, answer: DecisionAnswer?, removable: Boolean, busy: Boolean, viewModel: DecisionViewModel) {
     val choiceLabel = tr(R.string.decision_choice); val yesNoLabel = tr(R.string.decision_yesno); val scoreLabel = tr(R.string.decision_score)
     Column(Modifier.fillMaxWidth()) {
-        HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(tr(R.string.decision_question_n, index + 1), color = OmniColors.Dim, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
             if (removable) {

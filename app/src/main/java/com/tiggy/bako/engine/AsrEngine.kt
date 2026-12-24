@@ -64,32 +64,43 @@ class AsrEngine(private val context: Context) {
                 turnsOutFile = turnsOut, family = family, language = settings.language, backend = effBackend, threads = settings.threads, enableItn = settings.enableItn, chunkSeconds = settings.chunkSeconds))
             val parser = AsrProgressParser(); val tailLock = Any(); var outputTail = ""; val startedMs = System.currentTimeMillis()
             val effectiveWorkDir = (modelFile.parentFile ?: runTmp).absolutePath; onUpdate(EngineUpdate(0.08f, "正在加载 ${family.displayName}…", "启动离线转写引擎"))
-            val exitCode = runCatching {
-                workerClient.run(jobId = "asr-$runId", engine = InferenceWorkerProtocol.ENGINE_YUE2, args = args, workDir = effectiveWorkDir) { chunk ->
-                    synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); chunk.lineSequence().forEach { line -> parser.feed(line)?.let { (p, s) -> onUpdate(EngineUpdate(p, s, line)) } } }
+            val asrTeleToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginStageWorkload(
+                modality = "asr",
+                backendLabel = if (effBackend == SpeechComputeBackend.Vulkan) "Vulkan GPU" else "CPU",
+                phase = com.tiggy.bako.telemetry.InferencePhase.Audio,
+                stageLabel = "转写"
+            )
+            val finalExit = try {
+                val exitCode = runCatching {
+                    workerClient.run(jobId = "asr-$runId", engine = InferenceWorkerProtocol.ENGINE_YUE2, args = args, workDir = effectiveWorkDir) { chunk ->
+                        synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); chunk.lineSequence().forEach { line -> parser.feed(line)?.let { (p, s) -> onUpdate(EngineUpdate(p, s, line)) } } }
+                    }
+                }.getOrElse { err ->
+                    if (err is kotlinx.coroutines.CancellationException) {
+                        runTmp.deleteRecursively()
+                        throw err
+                    }
+                    if (effBackend == SpeechComputeBackend.Vulkan && settings.backend == SpeechComputeBackend.Auto) {
+                        -1
+                    } else {
+                        runTmp.deleteRecursively()
+                        throw err
+                    }
                 }
-            }.getOrElse { err ->
-                if (err is kotlinx.coroutines.CancellationException) {
-                    runTmp.deleteRecursively()
-                    throw err
-                }
-                if (effBackend == SpeechComputeBackend.Vulkan && settings.backend == SpeechComputeBackend.Auto) {
-                    -1
-                } else {
-                    runTmp.deleteRecursively()
-                    throw err
-                }
+                // If Vulkan failed on an incompatible mobile Adreno/Mali driver, auto-fallback to CPU cleanly.
+                if (exitCode != 0 && effBackend == SpeechComputeBackend.Vulkan && settings.backend == SpeechComputeBackend.Auto) {
+                    onUpdate(EngineUpdate(0.15f, "Vulkan 回退至 CPU 继续转写…", "切换 CPU 后端重试"))
+                    com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "回退 CPU", backendLabel = "CPU", turnToken = asrTeleToken)
+                    val cpuArgs = buildAudioCppAsrCommand(AudioCppAsrOptions(modelFile = modelFile, audioFile = normalizedAudio, textOutFile = textOut, segmentsOutFile = segmentsOut,
+                        turnsOutFile = turnsOut, family = family, language = settings.language, backend = SpeechComputeBackend.Cpu, threads = settings.threads,
+                        enableItn = settings.enableItn, chunkSeconds = settings.chunkSeconds))
+                    workerClient.run(jobId = "asr-$runId-cpu", engine = InferenceWorkerProtocol.ENGINE_YUE2, args = cpuArgs, workDir = effectiveWorkDir) { chunk ->
+                        synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); chunk.lineSequence().forEach { line -> parser.feed(line)?.let { (p, s) -> onUpdate(EngineUpdate(p, s, line)) } } }
+                    }
+                } else exitCode
+            } finally {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.endStageWorkload(asrTeleToken)
             }
-            // If Vulkan failed on an incompatible mobile Adreno/Mali driver, auto-fallback to CPU cleanly.
-            val finalExit = if (exitCode != 0 && effBackend == SpeechComputeBackend.Vulkan && settings.backend == SpeechComputeBackend.Auto) {
-                onUpdate(EngineUpdate(0.15f, "Vulkan 回退至 CPU 继续转写…", "切换 CPU 后端重试"))
-                val cpuArgs = buildAudioCppAsrCommand(AudioCppAsrOptions(modelFile = modelFile, audioFile = normalizedAudio, textOutFile = textOut, segmentsOutFile = segmentsOut,
-                    turnsOutFile = turnsOut, family = family, language = settings.language, backend = SpeechComputeBackend.Cpu, threads = settings.threads,
-                    enableItn = settings.enableItn, chunkSeconds = settings.chunkSeconds))
-                workerClient.run(jobId = "asr-$runId-cpu", engine = InferenceWorkerProtocol.ENGINE_YUE2, args = cpuArgs, workDir = effectiveWorkDir) { chunk ->
-                    synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000); chunk.lineSequence().forEach { line -> parser.feed(line)?.let { (p, s) -> onUpdate(EngineUpdate(p, s, line)) } } }
-                }
-            } else exitCode
             val elapsedSec = ((System.currentTimeMillis() - startedMs) / 1000f).coerceAtLeast(0.1f)
             if (finalExit != 0) {
                 val diag = outputTail.lines().filter { it.isNotBlank() }.takeLast(8).joinToString("\n").ifBlank { "退出码 $finalExit" }; runTmp.deleteRecursively()
@@ -120,22 +131,34 @@ class AsrEngine(private val context: Context) {
                 backend = effBackend, threads = threads, voiceId = voiceId))
             val startedMs = System.currentTimeMillis(); val tailLock = Any(); var outputTail = ""; val effectiveWorkDir = (modelFile.parentFile ?: workDir).absolutePath
             onUpdate(EngineUpdate(0.15f, "正在理解并生成语音回复…", "运行 ${family.displayName} S2S"))
-            var exitCode = runCatching {
-                workerClient.run(jobId = "s2s-$runId", engine = InferenceWorkerProtocol.ENGINE_YUE2, args = args, workDir = effectiveWorkDir) { chunk ->
-                    synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000) }
+            val s2sTeleToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginStageWorkload(
+                modality = "s2s",
+                backendLabel = if (effBackend == SpeechComputeBackend.Vulkan) "Vulkan GPU" else "CPU",
+                phase = com.tiggy.bako.telemetry.InferencePhase.Audio,
+                stageLabel = "通话"
+            )
+            val exitCode = try {
+                var code = runCatching {
+                    workerClient.run(jobId = "s2s-$runId", engine = InferenceWorkerProtocol.ENGINE_YUE2, args = args, workDir = effectiveWorkDir) { chunk ->
+                        synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000) }
+                    }
+                }.getOrElse { err ->
+                    if (err is kotlinx.coroutines.CancellationException) throw err
+                    if (effBackend == SpeechComputeBackend.Vulkan && backend == SpeechComputeBackend.Auto) -1
+                    else throw err
                 }
-            }.getOrElse { err ->
-                if (err is kotlinx.coroutines.CancellationException) throw err
-                if (effBackend == SpeechComputeBackend.Vulkan && backend == SpeechComputeBackend.Auto) -1
-                else throw err
-            }
-            if (exitCode != 0 && effBackend == SpeechComputeBackend.Vulkan && backend == SpeechComputeBackend.Auto) {
-                onUpdate(EngineUpdate(0.25f, "切换 CPU 继续生成回复…", "Vulkan 回退 CPU"))
-                val cpuArgs = buildAudioCppS2sCommand(AudioCppS2sOptions(modelFile = modelFile, audioFile = inputWav, replyWavFile = outWav, replyTextFile = outTxt, family = family,
-                    backend = SpeechComputeBackend.Cpu, threads = threads, voiceId = voiceId))
-                exitCode = workerClient.run(jobId = "s2s-$runId-cpu", engine = InferenceWorkerProtocol.ENGINE_YUE2, args = cpuArgs, workDir = effectiveWorkDir) { chunk ->
-                    synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000) }
+                if (code != 0 && effBackend == SpeechComputeBackend.Vulkan && backend == SpeechComputeBackend.Auto) {
+                    onUpdate(EngineUpdate(0.25f, "切换 CPU 继续生成回复…", "Vulkan 回退 CPU"))
+                    com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "回退 CPU", backendLabel = "CPU", turnToken = s2sTeleToken)
+                    val cpuArgs = buildAudioCppS2sCommand(AudioCppS2sOptions(modelFile = modelFile, audioFile = inputWav, replyWavFile = outWav, replyTextFile = outTxt, family = family,
+                        backend = SpeechComputeBackend.Cpu, threads = threads, voiceId = voiceId))
+                    code = workerClient.run(jobId = "s2s-$runId-cpu", engine = InferenceWorkerProtocol.ENGINE_YUE2, args = cpuArgs, workDir = effectiveWorkDir) { chunk ->
+                        synchronized(tailLock) { outputTail = (outputTail + chunk).takeLast(4_000) }
+                    }
                 }
+                code
+            } finally {
+                com.tiggy.bako.telemetry.PerformanceTelemetryHub.endStageWorkload(s2sTeleToken)
             }
             val elapsedSec = ((System.currentTimeMillis() - startedMs) / 1000f).coerceAtLeast(0.1f)
             if (exitCode != 0 || !outWav.isFile || outWav.length() < 100L) {

@@ -86,7 +86,7 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
         val restoredBackend = runCatching { ImageGenerationBackend.valueOf(preferences.getString("imageBackend", null).orEmpty()) }.getOrDefault(ImageGenerationBackend.QwenLocal)
         _state.update { state ->
             state.copy(domain = runCatching { AppDomain.valueOf(preferences.getString("domain", null).orEmpty()) } .getOrDefault(AppDomain.Conversation),
-                themeMode = runCatching { ThemeMode.valueOf(preferences.getString("themeMode", null).orEmpty()) } .getOrDefault(ThemeMode.System), cpuThreads = preferences.getInt("cpuThreads", 6).coerceIn(2, 8),
+                themeMode = AppThemeManager.current(application), cpuThreads = preferences.getInt("cpuThreads", 6).coerceIn(2, 8),
                 keepModelsLoaded = preferences.getBoolean("keepModelsLoaded", false), imageBackend = restoredBackend, mossSettings = restoredMossSettings.copy(prompt = ""),
                 customSdSettings = restoredCustomSd.copy(prompt = "", inputImageUri = null), videoSettings = restoredVideoSettings.copy(prompt = "", inputImageUri = null),
                 musicSettings = restoredMusicSettings.copy(title = "", style = "", lyrics = ""), settings = compatibleSettings(state.settings, initialStatus), modelStatus = initialStatus,
@@ -99,6 +99,7 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
             }
         }
         viewModelScope.launch(Dispatchers.IO) { MediaLibrarySync.events.collect { refreshLibraryFromDiskSync() } }
+        viewModelScope.launch { AppThemeManager.themeMode.collect { mode -> _state.update { if (it.themeMode == mode) it else it.copy(themeMode = mode) } } }
         viewModelScope.launch(Dispatchers.IO) { state.map { it.jobs }.distinctUntilChanged().debounce(250).collect { jobs -> persistJobs(jobs) } }
         viewModelScope.launch { musicEngine.isPlaying.collect { playing -> _state.update { it.copy(isMusicPlaying = playing) } } }
         viewModelScope.launch { musicEngine.currentPositionMs.collect { pos -> _state.update { it.copy(musicPositionMs = pos) } } }
@@ -234,7 +235,7 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
         if (domain != AppDomain.MusicStudio) musicEngine.pausePlayback()
         preferences.edit().putString("domain", domain.name).apply(); _state.update { it.copy(domain = domain) }
     }
-    fun setThemeMode(mode: ThemeMode) { preferences.edit().putString("themeMode", mode.name).apply(); _state.update { it.copy(themeMode = mode) } }
+    fun setThemeMode(mode: ThemeMode) { AppThemeManager.setThemeMode(getApplication(), mode); _state.update { it.copy(themeMode = mode) } }
     /** Opens the video workspace with a finished image as the first frame. */
     fun useImageAsVideoFirstFrame(path: String): Boolean {
         val file = File(path)
@@ -289,6 +290,12 @@ class QwenViewModel(application: Application, private val inferenceCoordinator: 
     fun setVideoShift(shift: Float) = updateVideoSettings { it.copy(shift = shift.coerceIn(1.0f, 20.0f)) }
     fun setVideoResolution(width: Int, height: Int) { if (width > 0 && height > 0 && width % 32 == 0 && height % 32 == 0) { updateVideoSettings { it.copy(width = width, height = height) } } }
     fun setVideoUseOpenCl(value: Boolean) = updateVideoSettings { it.copy(useOpenCl = value) }
+    /** Keeps all diffusion OpenCL switches (MOSS, CustomSD, Video) in sync so disabling GPU once affects every image/video path. */
+    fun setAllDiffusionOpenCl(value: Boolean) {
+        updateMossSettings { it.copy(local = it.local.copy(useOpenCl = value)) }
+        updateCustomSdSettings { it.copy(useOpenCl = value) }
+        setVideoUseOpenCl(value)
+    }
     fun setVideoVaeTiling(value: Boolean) = updateVideoSettings { it.copy(vaeTiling = value) }
     fun setVideoDiskStreaming(value: Boolean) = updateVideoSettings { it.copy(diskStreaming = value) }
     fun setVideoThreads(value: Int) = updateVideoSettings { it.copy(threads = value.coerceIn(2, 8)) }

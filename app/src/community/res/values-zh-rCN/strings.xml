@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gui_accessibility_service_desc">Bako 社区版可选手机 GUI 操控服务。每次读屏或操作均需用户确认，阻断敏感或无法验证的界面；GUI 对话仅保留在本机。</string>
+</resources>

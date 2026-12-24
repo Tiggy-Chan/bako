@@ -7,6 +7,8 @@ import com.tiggy.bako.engine.GgufComputeBackend
 import com.tiggy.bako.engine.KvCachePrecision
 import com.tiggy.bako.engine.LocalLlamaChatEngine
 import com.tiggy.bako.engine.ThermalPowerProfile
+import com.tiggy.bako.gui.FlavorGuiBridge
+import com.tiggy.bako.gui.GuiAction
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
@@ -22,6 +24,12 @@ interface AgentAppController {
     fun listDownloadableModels(): String
     fun startModelDownload(modelId: String): AgentToolOutcome
     fun prepareDiagnosticsReport(errorSummary: String, category: String): AgentToolOutcome
+    suspend fun invokeRemoteCodingTask(prompt: String, cwd: String): AgentToolOutcome =
+        AgentToolOutcome("Remote coding workstation bridge is not configured.", isError = true)
+    fun guiInspectScreen(maxNodes: Int = 70): AgentToolOutcome =
+        AgentToolOutcome("Phone GUI automation is not available in this build.", isError = true)
+    suspend fun guiPerformAction(action: GuiAction): AgentToolOutcome =
+        AgentToolOutcome("Phone GUI automation is not available in this build.", isError = true)
 }
 
 /**
@@ -34,7 +42,6 @@ class AndroidAgentAppController(
 ) : AgentAppController {
     private val appContext = context.applicationContext
     private val llmPrefs = appContext.getSharedPreferences("llm-settings", Context.MODE_PRIVATE)
-    private val qwenPrefs = appContext.getSharedPreferences("qwen-pocket", Context.MODE_PRIVATE)
     private val ocrPrefs = appContext.getSharedPreferences("omni_ocr_prefs", Context.MODE_PRIVATE)
     private val speechPrefs = appContext.getSharedPreferences("omni_speech_settings", Context.MODE_PRIVATE)
 
@@ -42,8 +49,10 @@ class AndroidAgentAppController(
         val hub = HubPreferences.get(appContext).current()
         val storage = ModelStorageConfig.get(appContext).current()
         val hw = runCatching { DeviceHardwareProbe.read(appContext) }.getOrNull()
-        val caps = runCatching { LocalLlamaChatEngine.probeBackends() }.getOrNull()
-        val theme = qwenPrefs.getString("themeMode", ThemeMode.System.name) ?: ThemeMode.System.name
+        val caps = if (com.tiggy.bako.engine.ArmCpuCapabilities.current().supportsArmv82DotprodFp16) {
+            runCatching { LocalLlamaChatEngine.probeBackends() }.getOrNull()
+        } else null
+        val theme = AppThemeManager.current(appContext).name
         val ggufBackend = GgufComputeBackend.fromPref(llmPrefs.getString("ggufBackend", null), llmPrefs.getBoolean("ggufUseVulkanGpu", false)).prefKey
         val kvPrec = llmPrefs.getString("ggufKvPrecision", KvCachePrecision.Q8_0.name) ?: KvCachePrecision.Q8_0.name
         val ocrBackend = ocrPrefs.getString("ocr_backend", "auto") ?: "auto"
@@ -76,15 +85,15 @@ class AndroidAgentAppController(
     override fun updateSettings(args: JSONObject): AgentToolOutcome {
         val applied = mutableListOf<String>()
         val llmEd = llmPrefs.edit()
-        val qwenEd = qwenPrefs.edit()
         val ocrEd = ocrPrefs.edit()
         val speechEd = speechPrefs.edit()
-        var touchedLlm = false; var touchedQwen = false; var touchedOcr = false; var touchedSpeech = false
+        var touchedLlm = false; var touchedOcr = false; var touchedSpeech = false
+        var updatedThemeMode: ThemeMode? = null
 
         args.optString("theme_mode").trim().takeIf { it.isNotEmpty() }?.let { raw ->
             val mode = ThemeMode.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
                 ?: return AgentToolOutcome("Invalid theme_mode '$raw'. Allowed: system, light, dark.", isError = true)
-            qwenEd.putString("themeMode", mode.name); touchedQwen = true; applied += "theme_mode=${mode.name}"
+            updatedThemeMode = mode; applied += "theme_mode=${mode.name}"
         }
         args.optString("gguf_backend").trim().takeIf { it.isNotEmpty() }?.let { raw ->
             val backend = GgufComputeBackend.entries.firstOrNull { it.prefKey.equals(raw, true) || it.name.equals(raw, true) }
@@ -147,7 +156,7 @@ class AndroidAgentAppController(
             return AgentToolOutcome("No recognized setting keys provided. Call inspect_app_settings to see available keys.", isError = true)
         }
         if (touchedLlm) llmEd.apply()
-        if (touchedQwen) qwenEd.apply()
+        updatedThemeMode?.let { AppThemeManager.setThemeMode(appContext, it) }
         if (touchedOcr) ocrEd.apply()
         if (touchedSpeech) speechEd.apply()
         runCatching { onSettingsMutated() }
@@ -210,18 +219,18 @@ class AndroidAgentAppController(
                 AgentToolOutcome("Queued background verified download for Qwen-Image 2.1 from $src.")
             }
             "ming3_tts", "sensevoice_asr", "paddleocr_vl", "realesrgan_x4", "birefnet_lite", "yue2_music", "wan22_video" -> {
-                val (asset, dir, label) = when (cleanId) {
-                    "ming3_tts" -> Triple("ming3_tts.json", "models/ming3_tts", "Ming-3.0-tts 0.5B")
-                    "sensevoice_asr" -> Triple("sensevoice_asr.json", "models/sensevoice_asr", "SenseVoice-Small")
-                    "paddleocr_vl" -> Triple("paddleocr_vl.json", "models/paddleocr_vl", "PaddleOCR-VL 1.5")
-                    "realesrgan_x4" -> Triple("realesrgan_x4.json", "models/realesrgan_x4", "Real-ESRGAN 4×")
-                    "birefnet_lite" -> Triple("birefnet_lite.json", "models/birefnet_lite", "BiRefNet-lite")
-                    "yue2_music" -> Triple("yue2_music.json", "models/yue2", "YuE2-3B")
-                    else -> Triple("wan_video.json", "models/wan22_turbo", "Wan2.2 5B Turbo")
+                val (dlId, asset, dir, label) = when (cleanId) {
+                    "ming3_tts" -> listOf("builtin:ming3_tts", "ming3_tts.json", "models/ming3_tts", "Ming-3.0-tts 0.5B")
+                    "sensevoice_asr" -> listOf("builtin:sensevoice_asr", "sensevoice_asr.json", "models/sensevoice_asr", "SenseVoice-Small")
+                    "paddleocr_vl" -> listOf("builtin:paddleocr_vl", "paddleocr_vl.json", "models/paddleocr_vl", "PaddleOCR-VL 1.5")
+                    "realesrgan_x4" -> listOf("builtin:realesrgan_x4", "realesrgan_x4.json", "models/realesrgan_x4", "Real-ESRGAN 4×")
+                    "birefnet_lite" -> listOf("builtin:birefnet_lite", "birefnet_lite.json", "models/birefnet_lite", "BiRefNet-lite")
+                    "yue2_music" -> listOf("builtin-music:yue2", "yue2_music.json", "models/yue2", "YuE2-3B")
+                    else -> listOf("builtin-video:wan22", "wan_video.json", "models/wan22_turbo", "Wan2.2 5B Turbo")
                 }
                 val repo = PackagedModelRepository(appContext, asset, dir, label)
                 if (repo.status().ready) return AgentToolOutcome("Model '$label' ($cleanId) is already installed and verified.")
-                ModelDownloadManager.enqueue(context = appContext, id = "agent-dl:$cleanId", title = label, onSuccess = onSettingsMutated) { onProgress ->
+                ModelDownloadManager.enqueue(context = appContext, id = dlId, title = label, onSuccess = onSettingsMutated) { onProgress ->
                     repo.download { f, done, total -> onProgress(f, done, total) }
                 }
                 AgentToolOutcome("Queued background verified download for $label.")
@@ -242,6 +251,30 @@ class AndroidAgentAppController(
             append("\n").append(preview.markdownSummary.take(1800))
         }
         return AgentToolOutcome(observationText = obs, artifact = artifact)
+    }
+
+    override suspend fun invokeRemoteCodingTask(prompt: String, cwd: String): AgentToolOutcome {
+        val res = RemoteCodingBridge.invokeRemoteTask(appContext, instruction = prompt, cwdOverride = cwd)
+        return res.fold(
+            onSuccess = { out -> AgentToolOutcome(out.ifBlank { "远程编码任务已完成（无标准输出）。" }) },
+            onFailure = { err -> AgentToolOutcome(err.message ?: "远程编码任务执行失败", isError = true) }
+        )
+    }
+
+    override fun guiInspectScreen(maxNodes: Int): AgentToolOutcome {
+        val res = FlavorGuiBridge.captureScreen(maxNodes)
+        return res.fold(
+            onSuccess = { snap -> AgentToolOutcome(snap.toCompactJson()) },
+            onFailure = { err -> AgentToolOutcome(err.message ?: "读取当前屏幕节点失败", isError = true) }
+        )
+    }
+
+    override suspend fun guiPerformAction(action: GuiAction): AgentToolOutcome {
+        val res = FlavorGuiBridge.performAction(appContext, action)
+        return res.fold(
+            onSuccess = { msg -> AgentToolOutcome(msg) },
+            onFailure = { err -> AgentToolOutcome(err.message ?: "执行手机界面操作失败", isError = true) }
+        )
     }
 
     private fun formatMb(bytes: Long): String = when {

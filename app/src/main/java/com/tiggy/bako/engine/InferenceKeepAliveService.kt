@@ -1,5 +1,6 @@
 package com.tiggy.bako.engine
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,6 +11,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import androidx.core.app.ServiceCompat
 import com.tiggy.bako.MainActivity
 import com.tiggy.bako.R
 import com.tiggy.bako.data.AppLanguageManager
@@ -80,11 +82,12 @@ class InferenceKeepAliveService : Service() {
         collector?.cancel()
         collector = null; super.onDestroy()
     }
+    // Manifest explicitly declares android:foregroundServiceType="dataSync"; AGP 8.9 Lint
+    // misattributes other non-FGS <service> declarations in the same manifest.
+    @SuppressLint("ForegroundServiceType")
     private fun promoteToForeground(active: ActiveInferenceNotification?) {
         val notif = buildNotification(active)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else { startForeground(NOTIFICATION_ID, notif) }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     }
     private fun ensureChannel() {
         val localized = AppLanguageManager.localizedContext(this); val nm = getSystemService(NotificationManager::class.java)

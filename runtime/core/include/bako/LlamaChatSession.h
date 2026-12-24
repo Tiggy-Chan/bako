@@ -40,6 +40,8 @@ struct LlamaChatResult {
     int droppedMessages = 0;
     int64_t prefillUs = 0;
     int64_t decodeUs = 0;
+    int decodedTokens = 0; // Committed model tokens processed during decode.
+    int prefilledTokens = 0; // Only tokens actually evaluated, excluding KV reuse.
 };
 enum class GgufBackendPref : int {
     Auto = 0,
@@ -84,7 +86,8 @@ public:
     int ModelTrainContextTokens() const;
     bool HasVisionLoaded() const;
     std::string ActiveBackendLabel() const;
-    LlamaChatResult Generate(const LlamaChatRequest& request, const std::function<bool(const std::string&)>& onToken);
+    LlamaChatResult Generate(const LlamaChatRequest& request, const std::function<bool(const std::string&)>& onToken,
+                            const std::function<void(int)>& onGenerated = {});
     void Cancel();
     void Reset();
 private:

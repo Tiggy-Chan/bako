@@ -18,7 +18,7 @@ data class AsrModelOption(val id: String, val name: String, val family: AsrFamil
 
 data class TranscribeUiState(val settings: AsrSettings = AsrSettings(), val builtInAsrStatus: PackagedModelStatus? = null, val builtInS2sStatus: PackagedModelStatus? = null,
     val availableModels: List<AsrModelOption> = emptyList(), val s2sModels: List<AsrModelOption> = emptyList(), val downloadingAsr: Boolean = false, val asrDownloadProgress: Float = 0f,
-    val asrDownloadMessage: String = "", val downloadingS2s: Boolean = false, val s2sDownloadProgress: Float = 0f, val s2sDownloadMessage: String = "", val isRecording: Boolean = false, val micAmplitude: Float = 0f,
+    val asrDownloadMessage: String = "", val downloadingS2s: Boolean = false, val s2sDownloadProgress: Float = 0f, val s2sDownloadMessage: String = "", val isRecording: Boolean = false, val isVoiceCallRecording: Boolean = false, val micAmplitude: Float = 0f,
     val recordingSec: Int = 0, val activeJob: AsrJob? = null, val records: List<AsrRecord> = emptyList(), val error: String? = null) {
     val activeModel: AsrModelOption? get() = availableModels.firstOrNull { it.id == settings.selectedModelId }
             ?: availableModels.firstOrNull { it.ready }
@@ -37,11 +37,37 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
     private val _state = MutableStateFlow(TranscribeUiState(settings = loadSettings(), records = engine.loadHistory()))
     val state: StateFlow<TranscribeUiState> = _state.asStateFlow()
     private var activeTranscribeJob: Job? = null
-    private var asrDownloadJob: Job? = null
-    private var s2sDownloadJob: Job? = null
     init {
         refreshModels(); viewModelScope.launch { hubRepo.models.collect { refreshModels() } }; viewModelScope.launch { ComputeTargetManager.state.collect { refreshModels() } }
-        viewModelScope.launch { recorder.isRecording.collect { rec -> _state.update { it.copy(isRecording = rec) } } }
+        viewModelScope.launch {
+            var lastRev = ModelDownloadManager.state.value.revision
+            var lastErrTs = 0L
+            ModelDownloadManager.state.collect { dl ->
+                if (dl.revision != lastRev) { lastRev = dl.revision; viewModelScope.launch(Dispatchers.IO) { refreshModels() } }
+                val active = dl.active
+                val asrPending = dl.isPendingOrActive(DL_ID_SENSEVOICE)
+                val asrActive = active?.id == DL_ID_SENSEVOICE
+                val s2sPending = dl.isPendingOrActive(DL_ID_LFM3)
+                val s2sActive = active?.id == DL_ID_LFM3
+                val failed = dl.history.firstOrNull {
+                    (it.id == DL_ID_SENSEVOICE || it.id == DL_ID_LFM3) &&
+                        it.status == DownloadHistoryStatus.Failed && it.timestampMs > lastErrTs
+                }
+                if (failed != null) lastErrTs = failed.timestampMs
+                _state.update {
+                    it.copy(
+                        downloadingAsr = asrPending,
+                        asrDownloadProgress = if (asrActive) active.fraction else 0f,
+                        asrDownloadMessage = when { asrActive -> active.file; asrPending -> "排队等待下载…"; else -> "" },
+                        downloadingS2s = s2sPending,
+                        s2sDownloadProgress = if (s2sActive) active.fraction else 0f,
+                        s2sDownloadMessage = when { s2sActive -> active.file; s2sPending -> "排队等待下载…"; else -> "" },
+                        error = failed?.detail?.takeIf { msg -> msg.isNotBlank() } ?: it.error
+                    )
+                }
+            }
+        }
+        viewModelScope.launch { recorder.isRecording.collect { rec -> _state.update { it.copy(isRecording = rec, isVoiceCallRecording = if (rec) it.isVoiceCallRecording else false) } } }
         viewModelScope.launch { recorder.amplitude.collect { amp -> _state.update { it.copy(micAmplitude = amp) } } }
         viewModelScope.launch { recorder.elapsedSec.collect { sec -> _state.update { it.copy(recordingSec = sec) } } }
     }
@@ -81,51 +107,34 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
     fun setEnableItn(enable: Boolean) = updateSettings { it.copy(enableItn = enable) }
     fun clearError() { _state.update { it.copy(error = null) } }
     fun downloadBuiltInAsr() {
-        if (_state.value.downloadingAsr) return
-        asrDownloadJob?.cancel()
-        _state.update { it.copy(downloadingAsr = true, asrDownloadProgress = 0f, asrDownloadMessage = "准备下载 SenseVoice-Small…", error = null) }
-        asrDownloadJob = viewModelScope.launch {
-            try {
-                builtInAsrRepo.download { file, done, total ->
-                    val frac = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f; _state.update { it.copy(asrDownloadProgress = frac, asrDownloadMessage = "$file · ${(frac * 100).toInt()}%") }
-                }
-                builtInAsrRepo.verify { msg -> _state.update { it.copy(asrDownloadMessage = msg) } }
-                refreshModels(); _state.update { it.copy(downloadingAsr = false, asrDownloadProgress = 1f, asrDownloadMessage = "下载完成") }
-            } catch (e: CancellationException) {
-                _state.update { it.copy(downloadingAsr = false, asrDownloadMessage = "已取消") }
-            } catch (t: Throwable) {
-                _state.update { it.copy(downloadingAsr = false, error = "SenseVoice-Small 下载失败：${t.message}") }
-            }
+        ModelDownloadManager.enqueue(context = getApplication(), id = DL_ID_SENSEVOICE, title = "SenseVoice-Small (242 MB)", onSuccess = { refreshModels() }) { onProgress ->
+            builtInAsrRepo.download { file, done, total -> onProgress(file, done, total) }
         }
     }
-    fun deleteBuiltInAsr() { viewModelScope.launch(Dispatchers.IO) { builtInAsrRepo.delete(); refreshModels() } }
+    fun deleteBuiltInAsr() {
+        ModelDownloadManager.cancelQueued(DL_ID_SENSEVOICE)
+        viewModelScope.launch(Dispatchers.IO) { builtInAsrRepo.delete(); refreshModels() }
+    }
     fun downloadBuiltInS2s() {
-        if (_state.value.downloadingS2s) return
-        s2sDownloadJob?.cancel()
-        _state.update { it.copy(downloadingS2s = true, s2sDownloadProgress = 0f, s2sDownloadMessage = "准备下载 LFM3-Audio 2B…", error = null) }
-        s2sDownloadJob = viewModelScope.launch {
-            try {
-                builtInS2sRepo.download { file, done, total ->
-                    val frac = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f; _state.update { it.copy(s2sDownloadProgress = frac, s2sDownloadMessage = "$file · ${(frac * 100).toInt()}%") }
-                }
-                builtInS2sRepo.verify { msg -> _state.update { it.copy(s2sDownloadMessage = msg) } }
-                refreshModels(); _state.update { it.copy(downloadingS2s = false, s2sDownloadProgress = 1f, s2sDownloadMessage = "下载完成") }
-            } catch (e: CancellationException) {
-                _state.update { it.copy(downloadingS2s = false, s2sDownloadMessage = "已取消") }
-            } catch (t: Throwable) {
-                _state.update { it.copy(downloadingS2s = false, error = "LFM3-Audio 2B 下载失败：${t.message}") }
-            }
+        ModelDownloadManager.enqueue(context = getApplication(), id = DL_ID_LFM3, title = "LFM3-Audio 2B", onSuccess = { refreshModels() }) { onProgress ->
+            builtInS2sRepo.download { file, done, total -> onProgress(file, done, total) }
         }
     }
-    fun deleteBuiltInS2s() { viewModelScope.launch(Dispatchers.IO) { builtInS2sRepo.delete(); refreshModels() } }
-    fun startRecording() { val out = engine.newRecordingFile(); val res = recorder.start(out); res.onFailure { err -> _state.update { it.copy(error = err.message ?: "无法启动录音") } } }
+    fun cancelBuiltInAsrDownload() { ModelDownloadManager.cancelQueued(DL_ID_SENSEVOICE) }
+    fun deleteBuiltInS2s() {
+        ModelDownloadManager.cancelQueued(DL_ID_LFM3)
+        viewModelScope.launch(Dispatchers.IO) { builtInS2sRepo.delete(); refreshModels() }
+    }
+    fun startRecording() { _state.update { it.copy(isVoiceCallRecording = false) }; val out = engine.newRecordingFile(); val res = recorder.start(out); res.onFailure { err -> _state.update { it.copy(error = err.message ?: "无法启动录音") } } }
     fun startVoiceCallRecording(onPcmChunk: (ShortArray, Int) -> Unit) {
+        _state.update { it.copy(isVoiceCallRecording = true) }
         val out = engine.newRecordingFile(); val res = recorder.start(outputWav = out, sampleRate = AudioRecorderHelper.SAMPLE_RATE, chunkSamples = 512, enableVoiceEffects = true, onPcmChunk = onPcmChunk)
-        res.onFailure { err -> _state.update { it.copy(error = err.message ?: "无法启动语音通话录音") } }
+        res.onFailure { err -> _state.update { it.copy(isVoiceCallRecording = false, error = err.message ?: "无法启动语音通话录音") } }
     }
     fun newTempVoiceWavFile(): File = engine.newRecordingFile()
-    fun cancelRecording() { viewModelScope.launch { recorder.cancel() } }
+    fun cancelRecording() { _state.update { it.copy(isVoiceCallRecording = false) }; viewModelScope.launch { recorder.cancel() } }
     fun stopRecordingAndTranscribe() {
+        _state.update { it.copy(isVoiceCallRecording = false) }
         viewModelScope.launch {
             val captured = recorder.stop()
             if (captured == null) {
@@ -237,4 +246,8 @@ class TranscribeViewModel(application: Application) : AndroidViewModel(applicati
         getApplication<Application>().contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }.getOrNull()
     private fun loadSettings(): AsrSettings = runCatching { prefs.getString("settings_json", null)?.let { AsrSettings.fromJson(JSONObject(it)) } }.getOrNull() ?: AsrSettings()
+    companion object {
+        const val DL_ID_SENSEVOICE = "builtin:sensevoice_asr"
+        const val DL_ID_LFM3 = "builtin:lfm3_audio"
+    }
 }

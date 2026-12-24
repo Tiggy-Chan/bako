@@ -95,11 +95,12 @@ data class LlmCitation(val docName: String, val chunkIndex: Int, val snippet: St
 
 data class LlmMessage(val id: String, val role: String, val content: String, val reasoning: String = "", val status: LlmMessageStatus = LlmMessageStatus.Complete, val createdAt: Long = System.currentTimeMillis(),
     val citations: List<LlmCitation> = emptyList(), val imagePath: String? = null, val toolTraces: List<AgentToolTrace> = emptyList(), val artifacts: List<AgentArtifact> = emptyList(),
-    val timeline: List<AgentTimelineEntry> = emptyList()) {
+    val timeline: List<AgentTimelineEntry> = emptyList(), val usage: LlmUsage? = null) {
     init { require(role == "user" || role == "assistant") { "不支持的对话角色" } }
     fun contextContent(): String = if (role == "assistant") content else content
     fun toJson() = JSONObject().apply {
         put("id", id); put("role", role); put("content", content); put("reasoning", reasoning); put("status", status.name); put("createdAt", createdAt)
+        if (role == "assistant" && usage != null) put("usage", usage.toJson())
         if (citations.isNotEmpty()) { put("citations", JSONArray().apply { citations.forEach { put(it.toJson()) } }) }
         if (!imagePath.isNullOrBlank()) { put("imagePath", imagePath) }
         if (toolTraces.isNotEmpty()) { put("toolTraces", JSONArray().apply { toolTraces.forEach { put(it.toJson()) } }) }
@@ -113,6 +114,7 @@ data class LlmMessage(val id: String, val role: String, val content: String, val
             imagePath = json.optString("imagePath").takeIf { it.isNotBlank() },
             toolTraces = json.optJSONArray("toolTraces")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentToolTrace::fromJson) } }.orEmpty(),
             artifacts = json.optJSONArray("artifacts")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentArtifact::fromJson) } }.orEmpty(),
+            usage = if (json.optString("role") == "assistant") json.optJSONObject("usage")?.let(LlmUsage::fromJson) else null,
             timeline = json.optJSONArray("timeline")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentTimelineEntry::fromJson) } }.orEmpty())
     }
 }
@@ -130,8 +132,12 @@ data class LlmConversation(
     /** Optional per-conversation system prompt overriding the global default in Settings. */
     val systemPrompt: String? = null,
     val pinned: Boolean = false,
-    val reasoningEffort: ReasoningEffort = if (thinking) ReasoningEffort.XHigh else ReasoningEffort.Off
+    val reasoningEffort: ReasoningEffort = if (thinking) ReasoningEffort.XHigh else ReasoningEffort.Off,
+    /** Sticky privacy boundary: a conversation that may contain GUI-derived data stays on device. */
+    val guiLocalOnly: Boolean = false
 ) {
+    val requiresLocalGuiIsolation: Boolean get() = guiLocalOnly || containsGuiTrace(messages)
+    fun permitsCompute(externalOrPaired: Boolean): Boolean = !requiresLocalGuiIsolation || !externalOrPaired
     init {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "会话 ID 无效" }; require(title.length <= 120 && modelId.matches(Regex("[A-Za-z0-9_.:-]{1,120}"))) { "会话信息无效" }
         require(systemPrompt == null || systemPrompt.length <= MAX_SYSTEM_PROMPT_CHARS) { "系统提示词过长" }
@@ -156,6 +162,7 @@ data class LlmConversation(
         put("id", id); put("title", title); put("modelId", modelId); put("thinking", reasoningEffort.isEnabled); put("reasoningEffort", reasoningEffort.apiValue); put("createdAt", createdAt); put("updatedAt", updatedAt)
         if (!systemPrompt.isNullOrBlank()) put("systemPrompt", systemPrompt)
         if (pinned) put("pinned", true)
+        if (requiresLocalGuiIsolation) put("guiLocalOnly", true)
         put("messages", JSONArray().apply { messages.forEach { put(it.toJson()) } })
     }
     companion object {
@@ -164,12 +171,18 @@ data class LlmConversation(
         val PRESETS: List<SystemPromptPreset> = listOf(SystemPromptPreset("default", SYSTEM_PROMPT), SystemPromptPreset("concise", "请用用户的语言直接给出结论和关键要点，避免客套话和冗余铺垫。"), SystemPromptPreset(
             "translator", "你是专业翻译与文字润色助手。请准确自然地在中文、英文及其他语言之间互译，保留原意、语气与专业术语，不要擅自扩写。"), SystemPromptPreset("coding", "你是严谨的软件工程助手。先简明说明思路，再给出清晰、可维护的代码实现，并指出关键边界条件或潜在风险。"),
             SystemPromptPreset("analyst", "请结构化拆解问题，清楚区分确定事实与推测假设，客观对比各方案的利弊与权衡。"))
+        private fun containsGuiTrace(messages: List<LlmMessage>): Boolean = messages.any { msg ->
+            msg.toolTraces.any { it.toolName.startsWith("gui_") } ||
+                msg.timeline.any { it.trace?.toolName?.startsWith("gui_") == true }
+        }
         fun fromJson(json: JSONObject): LlmConversation {
+            val messages = (json.optJSONArray("messages") ?: JSONArray()).let { array -> (0 until array.length()).map { LlmMessage.fromJson(array.getJSONObject(it)) } }
             val legacyThinking = json.optBoolean("thinking"); val effort = ReasoningEffort.fromRaw(json.optString("reasoningEffort").takeIf { it.isNotBlank() }, fallback = ReasoningEffort.fromLegacy(legacyThinking))
             return LlmConversation(id = json.getString("id"), title = json.optString("title", "新对话"), modelId = json.getString("modelId"), thinking = effort.isEnabled,
-                messages = (json.optJSONArray("messages") ?: JSONArray()).let { array -> (0 until array.length()).map { LlmMessage.fromJson(array.getJSONObject(it)) } },
+                messages = messages,
                 createdAt = json.optLong("createdAt"), updatedAt = json.optLong("updatedAt"), systemPrompt = json.optString("systemPrompt").takeIf { it.isNotBlank() }?.take(MAX_SYSTEM_PROMPT_CHARS),
-                pinned = json.optBoolean("pinned", false), reasoningEffort = effort)
+                pinned = json.optBoolean("pinned", false), reasoningEffort = effort,
+                guiLocalOnly = json.optBoolean("guiLocalOnly", false) || containsGuiTrace(messages))
         }
     }
 }

@@ -27,6 +27,7 @@
         android:required="false" />
 
     <application
+        android:name=".BakoApplication"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -37,6 +38,8 @@
         android:theme="@style/Theme.Bako">
         <activity
             android:name=".MainActivity"
+            android:theme="@style/Theme.Bako.Launch"
+            android:configChanges="uiMode"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
@@ -74,17 +77,17 @@
         </service>
 
         <service
-            android:name=".data.ModelDownloadService"
+            android:name="com.tiggy.bako.data.ModelDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <service
-            android:name=".engine.InferenceKeepAliveService"
+            android:name="com.tiggy.bako.engine.InferenceKeepAliveService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <service
-            android:name=".api.LocalApiForegroundService"
+            android:name="com.tiggy.bako.api.LocalApiForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

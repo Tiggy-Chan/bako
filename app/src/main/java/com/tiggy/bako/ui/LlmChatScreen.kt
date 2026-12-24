@@ -41,12 +41,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.io.File
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiggy.bako.KnowledgeBaseViewModel
 import com.tiggy.bako.LlmPhase
 import com.tiggy.bako.LlmUiState
-import com.tiggy.bako.LlmUsage
 import com.tiggy.bako.LlmViewModel
 import com.tiggy.bako.R
 import com.tiggy.bako.SpeechViewModel
@@ -71,6 +71,12 @@ import java.util.Locale
     val modelName = when {
         activeExternal != null -> "云端 · ${activeExternal.name} (${activeExternal.modelName})"
         state.agentModeEnabled -> tr(R.string.agent_local_header_fmt, localModelName); else -> localModelName
+    }
+    val headerModelTitle = when {
+        activeExternal != null -> compactChatModelTitle(
+            activeExternal.modelName.trim().substringAfterLast('/').ifBlank { activeExternal.name }
+        )
+        else -> compactChatModelTitle(localModelName)
     }
     val activeCaps = if (activeExternal != null) ModelCapabilityProfile.MULTI_TIER_THINKING else (selectedModel?.capabilities ?: ModelCapabilityProfile.BINARY_THINKING)
     val rawReasoningEffort = conversation?.reasoningEffort ?: ReasoningEffort.XHigh
@@ -133,8 +139,16 @@ import java.util.Locale
     }
     val summarizeActionLabel = tr(R.string.chat_doc_summarize); val keyPointsActionLabel = tr(R.string.chat_doc_keypoints)
     state.alert?.let { message ->
-        AlertDialog(onDismissRequest = viewModel::clearAlert, title = { Text(tr(R.string.common_action_needed)) }, text = { Text(message) },
-            confirmButton = { TextButton(onClick = viewModel::clearAlert) { Text(tr(R.string.common_got_it)) } }, containerColor = OmniColors.Raised)
+        OmniGlassDialog(
+            onDismissRequest = viewModel::clearAlert,
+            title = { Text(tr(R.string.common_action_needed)) },
+            text = { Text(message) },
+            confirmButton = {
+                LiquidGlassPill(selected = true, onClick = viewModel::clearAlert) {
+                    Text(tr(R.string.common_got_it), color = liquidGlassAccentInk(LocalOmniPalette.current), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
     }
     if (picking) {
         ModelPicker(
@@ -221,15 +235,25 @@ import java.util.Locale
             onDismiss = { showPlusSheet = false }
         )
     }
+    val emptyChat = state.ready && conversation?.messages.isNullOrEmpty()
     WorkspaceScaffold(
-        title = conversationTitle,
-        subtitle = modelName,
+        title = when {
+            !state.ready -> ""
+            !state.modelReady -> tr(R.string.common_open_models)
+            else -> headerModelTitle
+        },
+        subtitle = null,
+        titleFontSize = 12.5.sp,
         onMenu = onMenu,
-        onSubtitleClick = { if (!state.busy) picking = true },
-        subtitleDropdownCue = true,
+        onTitleClick = {
+            if (state.ready && !state.busy) {
+                if (!state.modelReady) onModels() else picking = true
+            }
+        },
+        titleDropdownCue = state.ready,
         menuAnchor = SpotlightAnchor.MenuButton,
         headerAnchor = SpotlightAnchor.ChatModelHeader,
-        actions = {},
+        blurContent = !emptyChat,
         composer = { haze ->
             val attachedDoc = state.attachedDocument; val attachedImg = state.attachedImagePath; val docProgress = state.documentProgress; val pendingApproval = state.pendingApproval
             val queuedFollowUp = state.queuedFollowUp; val showMidGenControls = state.busy && state.draft.isNotBlank(); val isRecording = asrState?.isRecording == true
@@ -238,7 +262,7 @@ import java.util.Locale
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (pendingApproval != null) { AgentApprovalInlineCard(request = pendingApproval, onApprove = { viewModel.resolvePendingApproval(true) }, onDecline = { viewModel.resolvePendingApproval(false) }) }
                     if (queuedFollowUp != null) {
-                        Surface(shape = RoundedCornerShape(10.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                        LiquidGlassControl(kind = GlassSurfaceKind.Frosted, shape = RoundedCornerShape(12.dp), radiusDp = 12.dp, modifier = Modifier.fillMaxWidth()) {
                             Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("已排队：${queuedFollowUp.take(36)}", color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 TextButton(onClick = { viewModel.steerNow(queuedFollowUp) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
@@ -262,7 +286,7 @@ import java.util.Locale
                         }
                     }
                     if (isRecording) {
-                        Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.AccentSoft, border = BorderStroke(0.5.dp, OmniColors.Accent.copy(alpha = 0.35f)), modifier = Modifier.fillMaxWidth()) {
+                        LiquidGlassControl(kind = GlassSurfaceKind.Tinted, shape = RoundedCornerShape(14.dp), radiusDp = 14.dp, tintColor = OmniColors.AccentSoft.copy(alpha = if (LocalOmniPalette.current.dark) 0.85f else 0.92f), alertRimColor = OmniColors.Accent.copy(alpha = 0.4f), modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Outlined.Mic, null, tint = OmniColors.Accent, modifier = Modifier.size(18.dp))
                                 Text("${tr(R.string.chat_voice_input)} · ${asrState?.recordingSec ?: 0}s", color = OmniColors.Accent, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
@@ -306,9 +330,15 @@ import java.util.Locale
                 }
             }) else null
             Column(Modifier.fillMaxWidth()) {
-                InAppPetBar(llmState = state, speechViewModel = speechViewModel, onOpenPicker = { showPetPicker = true }, onOpenSettings = { showPetSettings = true })
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    // Give the actual approval controls priority over the companion in short windows.
+                    if (maxHeight >= 350.dp && pendingApproval == null) {
+                        InAppPetBar(llmState = state, speechViewModel = speechViewModel,
+                            onOpenPicker = { showPetPicker = true }, onOpenSettings = { showPetSettings = true })
+                    }
+                }
                 OmniComposer(
-                    hazeState = haze,
+                    hazeState = haze.takeUnless { emptyChat },
                     value = state.draft,
                     onValueChange = viewModel::updateDraft,
                     placeholder = tr(R.string.chat_input_placeholder),
@@ -325,21 +355,22 @@ import java.util.Locale
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.horizontalScroll(rememberScrollState())
                         ) {
-                            Surface(
+                            LiquidGlassControl(
+                                kind = GlassSurfaceKind.Clear,
                                 onClick = { showPlusSheet = true },
                                 enabled = !state.busy,
                                 shape = androidx.compose.foundation.shape.CircleShape,
-                                color = OmniColors.Field,
-                                border = BorderStroke(0.5.dp, OmniColors.Line),
-                                modifier = Modifier.padding(start = 4.dp).size(36.dp).spotlightAnchor(SpotlightAnchor.ChatComposerTools)
+                                radiusDp = 999.dp,
+                                modifier = Modifier.size(40.dp).spotlightAnchor(SpotlightAnchor.ChatComposerTools)
+                                    .liquidGlassInteractive(enabled = !state.busy, swellAmount = 0.06f)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Outlined.Add, contentDescription = "+", tint = if (state.busy) OmniColors.Dim else OmniColors.Ink, modifier = Modifier.size(20.dp))
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Add, contentDescription = tr(R.string.common_more_actions), tint = if (state.busy) OmniColors.Dim else OmniColors.Ink, modifier = Modifier.size(22.dp))
                                 }
                             }
                             // Only surface compact active-mode pills when the user explicitly enabled a mode
                             if (thinking) {
-                                ComposerChip(label = activeEffortLabel, onClick = { showPlusSheet = true }, icon = Icons.Outlined.Psychology, enabled = !state.busy, selected = true,
+                                ComposerChip(label = if (activeEffortLabel == "on") tr(R.string.chat_deep_thinking) else activeEffortLabel, onClick = { showPlusSheet = true }, icon = Icons.Outlined.Psychology, enabled = !state.busy, selected = true,
                                     contentDescription = tr(R.string.chat_deep_thinking))
                             }
                             if (state.selectedKnowledgeBaseId != null) {
@@ -348,7 +379,11 @@ import java.util.Locale
                             }
                             if (state.agentModeEnabled || activeExternal != null) {
                                 ComposerChip(
-                                    label = if (activeExternal != null) activeExternal.name.take(10) else state.activeWorkspaceName.take(10),
+                                    label = when {
+                                        activeExternal != null -> activeExternal.name.take(10)
+                                        state.activeWorkspaceName == AgentWorkspaceManager.DEFAULT_WORKSPACE -> "Agent"
+                                        else -> state.activeWorkspaceName.take(10)
+                                    },
                                     onClick = { pickingAgent = true },
                                     icon = Icons.Outlined.Hub,
                                     enabled = !state.busy,
@@ -364,21 +399,21 @@ import java.util.Locale
     ) { padding ->
         val readAloudNeedModel = tr(R.string.chat_read_aloud_need_model); val isDarkCanvas = OmniColors.Surface.red < 0.5f
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val showAgentSidePane = maxWidth >= 840.dp && (state.agentModeEnabled || activeExternal != null)
+            val showAgentSidePane = !emptyChat && maxWidth >= 840.dp && (state.agentModeEnabled || activeExternal != null)
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     Transcript(
                         state = state,
                         padding = padding,
-                        onModels = onModels,
                         onRegenerate = viewModel::regenerateLast,
+                        onQuickPrompt = { prompt -> viewModel.updateDraft(prompt) },
                         activeReadAloudId = speechState?.chatReadAloudMessageId,
                         readAloudSynthesizing = speechState?.running == true,
                         readAloudPlaying = speechState?.isPlaying == true,
                         onReadAloud = if (speechViewModel != null) { msg ->
                             val voiceBinding = com.tiggy.bako.pets.PetRepository.state.value.effectiveVoiceBinding()
                             speechViewModel.speakWithPetVoice(messageId = msg.id, markdownContent = msg.content, voiceId = voiceBinding.voiceId, emotion = voiceBinding.emotion,
-                                voiceProfileId = voiceBinding.voiceProfileId) {
+                                voiceProfileId = voiceBinding.voiceProfileId, forceLocal = conversation?.requiresLocalGuiIsolation == true) {
                                 Toast.makeText(context, readAloudNeedModel, Toast.LENGTH_SHORT).show()
                             }
                         } else null,
@@ -396,7 +431,6 @@ import java.util.Locale
                         },
                         onPreviewImage = onPreviewImage,
                         onPreviewArtifact = { previewingArtifact = it },
-                        onQuickPrompt = { prompt -> viewModel.updateDraft(prompt) },
                         previewingAudioPath = speechState?.previewingRefPath,
                         onTogglePlayAudio = if (speechViewModel != null) ({ path -> speechViewModel.togglePreviewReferenceAudio(path) }) else null
                     )
@@ -428,7 +462,7 @@ import java.util.Locale
             TextButton(onClick = onOpenAgentSheet, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) { Text("切换", style = MaterialTheme.typography.labelSmall) }
         }
         if (files.isEmpty()) {
-            Text("当前工作区暂无文件，可让 Agent 创建 HTML / SVG / 代码文件并在此预览。", color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
+            Text("暂无文件，可让 Agent 生成 HTML / SVG / 代码并预览。", color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall)
         } else {
             LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(files, key = { it.absolutePath }) { f ->
@@ -452,60 +486,59 @@ import java.util.Locale
     }
 }
 
-@Composable private fun Transcript(state: LlmUiState, padding: PaddingValues, onModels: () -> Unit, onRegenerate: () -> Unit, activeReadAloudId: String? = null, readAloudSynthesizing: Boolean = false,
+@Composable private fun Transcript(state: LlmUiState, padding: PaddingValues, onRegenerate: () -> Unit, onQuickPrompt: (String) -> Unit = {}, activeReadAloudId: String? = null, readAloudSynthesizing: Boolean = false,
     readAloudPlaying: Boolean = false, onReadAloud: ((LlmMessage) -> Unit)? = null, onShareCard: ((LlmMessage, String?) -> Unit)? = null, onPreviewImage: (String) -> Unit = {},
-    onPreviewArtifact: (AgentArtifact) -> Unit = {}, onQuickPrompt: (String) -> Unit = {}, previewingAudioPath: String? = null, onTogglePlayAudio: ((String) -> Unit)? = null) {
-    val listState = rememberLazyListState(); val conversation = state.conversation; val messages = conversation?.messages.orEmpty()
+    onPreviewArtifact: (AgentArtifact) -> Unit = {}, previewingAudioPath: String? = null, onTogglePlayAudio: ((String) -> Unit)? = null) {
+    val conversation = state.conversation; val messages = conversation?.messages.orEmpty()
+    if (!state.ready) {
+        return
+    }
+    if (messages.isEmpty()) {
+        Box(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                StarBakoLink()
+                if (state.modelReady && (state.agentModeEnabled || state.activeExternalProvider != null)) {
+                    ChatShortcuts(onQuickPrompt = onQuickPrompt)
+                }
+            }
+        }
+        return
+    }
+    val listState = key(conversation?.id) {
+        rememberLazyListState(initialFirstVisibleItemIndex = (messages.size - 1).coerceAtLeast(0))
+    }
     val atBottom by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index == listState.layoutInfo.totalItemsCount - 1 } }
     LaunchedEffect(conversation?.id, messages.size) { if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex, 100_000) }
     val tail = messages.lastOrNull()?.let { it.content.length + it.reasoning.length + it.toolTraces.size * 100 + it.artifacts.size * 100 + it.timeline.sumOf { e -> e.text.length + (e.trace?.resultSummary?.length ?: 0) + 20 } }
-    LaunchedEffect(tail) { if (atBottom && messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex, 100_000) }
+    LaunchedEffect(tail, messages.lastOrNull()?.usage) { if (atBottom && messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex, 100_000) }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        if (messages.isEmpty()) {
-            item {
-                Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OmniBrandMark(modifier = Modifier.size(40.dp), cornerRadius = 11.dp); Text(tr(R.string.chat_start_title), color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium)
-                        if (state.ready && !state.modelReady) {
-                            Text(tr(R.string.chat_start_subtitle), color = OmniColors.Muted, style = MaterialTheme.typography.bodyMedium); TextButton(onClick = onModels) { Text(tr(R.string.common_open_models)) }
-                        } else if (state.ready && (state.agentModeEnabled || state.activeExternalProvider != null)) {
-                            Spacer(Modifier.height(6.dp))
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ComposerChip(label = "帮我画一张图", onClick = { onQuickPrompt("帮我画：$BAKO_CHAN_PORTRAIT_PROMPT") })
-                                    ComposerChip(label = "优化本机设置", onClick = { onQuickPrompt("检查我当前的设备硬件与设置，帮我优化本地推理配置") })
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ComposerChip(label = "看看推荐模型", onClick = { onQuickPrompt("查看当前本机已就绪与可下载的推荐模型") })
-                                    ComposerChip(label = "诊断排查报错", onClick = { onQuickPrompt("帮我检查最近是否有异常退出并准备一份脱敏诊断摘要") })
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            val lastId = messages.last().id
-            items(messages.size, key = { messages[it].id }) { idx ->
-                val message = messages[idx]
-                val prevUserPrompt = if (message.role == "assistant") {
-                    (idx - 1 downTo 0).firstOrNull { messages[it].role == "user" }?.let { messages[it].content }
-                } else null
-                ReadingColumn {
-                    val isLast = message.id == lastId
-                    MessageItem(message = message, usage = if (isLast && !state.busy) state.usage else null, canRegenerate = isLast && !state.busy && message.role == "assistant",
-                        onRegenerate = onRegenerate, readAloudBusy = activeReadAloudId == message.id && readAloudSynthesizing, readAloudPlaying = activeReadAloudId == message.id && readAloudPlaying,
-                        onReadAloud = if (onReadAloud != null && !state.busy && message.role == "assistant") ({ onReadAloud(message) }) else null,
-                        onShareCard = if (onShareCard != null && message.role == "assistant") ({ onShareCard(message, prevUserPrompt) }) else null, onPreviewImage = onPreviewImage,
-                        onPreviewArtifact = onPreviewArtifact, previewingAudioPath = previewingAudioPath, onTogglePlayAudio = onTogglePlayAudio)
-                }
+        val lastId = messages.last().id
+        items(messages.size, key = { messages[it].id }) { idx ->
+            val message = messages[idx]
+            val prevUserPrompt = if (message.role == "assistant") {
+                (idx - 1 downTo 0).firstOrNull { messages[it].role == "user" }?.let { messages[it].content }
+            } else null
+            ReadingColumn {
+                val isLast = message.id == lastId
+                MessageItem(message = message, canRegenerate = isLast && !state.busy && message.role == "assistant",
+                    onRegenerate = onRegenerate, readAloudBusy = activeReadAloudId == message.id && readAloudSynthesizing, readAloudPlaying = activeReadAloudId == message.id && readAloudPlaying,
+                    onReadAloud = if (onReadAloud != null && !state.busy && message.role == "assistant") ({ onReadAloud(message) }) else null,
+                    onShareCard = if (onShareCard != null && message.role == "assistant") ({ onShareCard(message, prevUserPrompt) }) else null, onPreviewImage = onPreviewImage,
+                    onPreviewArtifact = onPreviewArtifact, previewingAudioPath = previewingAudioPath, onTogglePlayAudio = onTogglePlayAudio)
             }
         }
     }
 }
 
-@Composable private fun MessageItem(message: LlmMessage, usage: LlmUsage?, canRegenerate: Boolean = false, onRegenerate: () -> Unit = {}, readAloudBusy: Boolean = false, readAloudPlaying: Boolean = false,
+@Composable private fun MessageItem(message: LlmMessage, canRegenerate: Boolean = false, onRegenerate: () -> Unit = {}, readAloudBusy: Boolean = false, readAloudPlaying: Boolean = false,
     onReadAloud: ((() -> Unit))? = null, onShareCard: (() -> Unit)? = null, onPreviewImage: (String) -> Unit = {}, onPreviewArtifact: (AgentArtifact) -> Unit = {}, previewingAudioPath: String? = null,
     onTogglePlayAudio: ((String) -> Unit)? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current; val copiedToast = tr(R.string.common_copied); val copyLabel = tr(R.string.chat_copy_reply)
@@ -549,7 +582,7 @@ import java.util.Locale
             LlmMessageStatus.Failed -> tr(R.string.chat_failed)
         }
         status?.let { Text(it, color = if (message.status == LlmMessageStatus.Failed) OmniColors.Danger else OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp)) }
-        usage?.let { Text(usageCaption(it), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp)) }
+        message.usage?.let { ReplyUsage(it) }
         if (message.status != LlmMessageStatus.Streaming && (message.content.isNotBlank() || canRegenerate)) {
             Row(Modifier.offset(x = (-10).dp), verticalAlignment = Alignment.CenterVertically) {
                 if (message.content.isNotBlank()) {
@@ -1113,11 +1146,64 @@ import java.util.Locale
     }
 }
 
-@Composable private fun usageCaption(usage: LlmUsage): String {
-    val rate = if (usage.decodeUs > 0) {
-        String.format(Locale.getDefault(), " · %.1f tok/s", usage.generatedTokens * 1_000_000.0 / usage.decodeUs)
-    } else ""
-    val dropped = if (usage.droppedMessages > 0) tr(R.string.chat_dropped_messages, usage.droppedMessages) else ""; return "$dropped${usage.promptTokens} → ${usage.generatedTokens} tokens$rate"
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReplyUsage(usage: LlmUsage) {
+    val locale = LocalLocalizedContext.current.resources.configuration.locales[0]
+    val dropped = if (usage.droppedMessages > 0) tr(R.string.chat_dropped_messages, usage.droppedMessages) else ""
+    val fields = remember(usage, locale) { usageFields(usage, locale) }
+    // Wrap a metric as a unit. Keep the two rates together if they fit on a second line.
+    val style = MaterialTheme.typography.labelSmall.copy(color = OmniColors.Dim, fontFeatureSettings = "tnum", letterSpacing = 0.sp)
+    FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(dropped + fields.first(), style = style)
+        if (fields.size > 1) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (index in 1 until fields.size) Text(fields[index], style = style)
+            }
+        }
+    }
+}
+
+internal fun usageFields(usage: LlmUsage, locale: Locale): List<String> = buildList {
+    val prefix = if (usage.estimated) "≈" else ""
+    add("$prefix${usage.promptTokens} → ${usage.generatedTokens} tokens")
+    if (!usage.estimated) {
+        usage.prefillRate?.let { add(String.format(locale, "Prefill %.2f tok/s", it)) }
+        usage.decodeRate?.let { add(String.format(locale, "Decode %.2f tok/s", it)) }
+    }
 }
 
 private fun modelSize(bytes: Long): String = String.format(Locale.getDefault(), "%.1f GB", bytes / 1_000_000_000.0)
+
+private val PARENS_META_REGEX = Regex("""\s*[(\uFF08][^()\uFF08\uFF09]*[)\uFF09]""")
+private val DOT_SUFFIX_REGEX = Regex("""\s+·.*$""")
+private val GGUF_EXT_REGEX = Regex("""\.gguf$""", RegexOption.IGNORE_CASE)
+private val SHARD_SUFFIX_REGEX = Regex("""-\d{5}-of-\d{5}$""", RegexOption.IGNORE_CASE)
+private val TRAILING_MODEL_META_REGEX = Regex(
+    """[-_.\s]+(?:HEX[-_]?I?Q\d[\w.]*|UD[-_]?I?Q\d[\w.]*|I?Q\d_[A-Z0-9_]+|BF16|FP16|F16|FP32|F32|FP8|INT4|INT8|W4A16|W8A8|AWQ|GPTQ|EXL2|GGUF|MNN|HEX|NPU|Instruct|IT)$""",
+    RegexOption.IGNORE_CASE
+)
+
+internal fun compactChatModelTitle(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return trimmed
+    var text = trimmed
+    while (true) {
+        val next = text.replace(PARENS_META_REGEX, "")
+        if (next == text) break
+        text = next
+    }
+    text = text
+        .replace(DOT_SUFFIX_REGEX, "")
+        .replace(GGUF_EXT_REGEX, "")
+        .replace(SHARD_SUFFIX_REGEX, "")
+        .trim()
+    while (true) {
+        val m = TRAILING_MODEL_META_REGEX.find(text) ?: break
+        val candidate = text.substring(0, m.range.first).trimEnd('-', '_', '·', '.', ' ')
+        if (candidate.count { !it.isWhitespace() } < 3) break
+        text = candidate
+    }
+    text = text.replace(Regex("""\s+"""), " ").trim().trimEnd('-', '_', '·', '.', ' ')
+    return text.ifEmpty { trimmed }
+}
