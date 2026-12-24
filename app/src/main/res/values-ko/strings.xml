@@ -154,6 +154,10 @@
     <string name="cot_off">직접 생성</string>
     <string name="about_tagline">온디바이스 멀티모달 Android AI</string>
     <string name="about_version">버전</string>
+    <string name="about_community_title">커뮤니티</string>
+    <string name="about_community_number_fmt">QQ 그룹 번호: %1$s</string>
+    <string name="about_community_join">QQ 그룹 가입</string>
+    <string name="about_community_qr">그룹 QR 코드</string>
     <string name="about_section_project">개발자 및 오픈소스</string>
     <string name="about_author">개발자</string>
     <string name="about_repo_title">Bako GitHub 저장소</string>

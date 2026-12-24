@@ -155,6 +155,10 @@
     <string name="cot_off">Direct</string>
     <string name="about_tagline">Offline multimodal AI on Android</string>
     <string name="about_version">Version</string>
+    <string name="about_community_title">Community</string>
+    <string name="about_community_number_fmt">QQ group ID: %1$s</string>
+    <string name="about_community_join">Join QQ group</string>
+    <string name="about_community_qr">Group QR code</string>
     <string name="about_section_project">Author &amp; Repository</string>
     <string name="about_author">Author</string>
     <string name="about_repo_title">Bako on GitHub</string>

@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -36,6 +37,9 @@ import com.tiggy.bako.R
 import com.tiggy.bako.data.AppUpdateManager
 import kotlinx.coroutines.*
 
+private const val BAKO_QQ_GROUP_NAME = "Bako酱的小盒子"
+private const val BAKO_QQ_GROUP_ID = "1128661823"
+private const val BAKO_QQ_JOIN_URL = "https://qm.qq.com/q/NdwB1f1muq"
 private const val AUTHOR_NAME = "Tiggy-Chan"
 private const val AUTHOR_GITHUB_URL = "https://github.com/Tiggy-Chan"
 private const val POLYFORM_NC_URL = "https://polyformproject.org/licenses/noncommercial/1.0.0"
@@ -70,6 +74,7 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
 @Composable fun AboutPage(onMenu: (() -> Unit)?) {
     val context = LocalContext.current; val clipboard = LocalClipboardManager.current; val updateState by AppUpdateManager.state.collectAsStateWithLifecycle()
     var copiedRepo by remember { mutableStateOf(false) }; var showThirdPartySheet by remember { mutableStateOf(false) }
+    var copiedGroup by remember { mutableStateOf(false) }; var showCommunityQr by rememberSaveable { mutableStateOf(false) }
     var activeLicenseDoc by remember { mutableStateOf<LicenseDocumentPreview?>(null) }; val version = remember(context) { AppUpdateManager.currentAppVersion(context) }
     val openUrl: (String) -> Unit = { url -> runCatching { val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); context.startActivity(intent) } }
     WorkspaceScaffold(title = tr(R.string.nav_about), onMenu = onMenu) { padding ->
@@ -148,6 +153,32 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                         }
                     }
                 }
+                // Official project community: group ID, direct invite, and original QR.
+                item(key = "community") {
+                    SectionLabel(tr(R.string.about_community_title))
+                    LiquidGlassControl(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), radiusDp = 24.dp, shadowElevation = 3.dp) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(BAKO_QQ_GROUP_NAME, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text(tr(R.string.about_community_number_fmt, BAKO_QQ_GROUP_ID), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
+                            FlowRow(modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LiquidGlassPill(onClick = { openUrl(BAKO_QQ_JOIN_URL) }, minHeight = 48.dp) {
+                                    Text(tr(R.string.about_community_join), color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
+                                    Spacer(Modifier.width(6.dp))
+                                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp))
+                                }
+                                LiquidGlassPill(onClick = { clipboard.setText(AnnotatedString(BAKO_QQ_GROUP_ID)); copiedGroup = true }, minHeight = 48.dp) {
+                                    Icon(Icons.Outlined.ContentCopy, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (copiedGroup) tr(R.string.common_copied) else tr(R.string.common_copy), color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
+                                }
+                                LiquidGlassPill(onClick = { showCommunityQr = true }, minHeight = 48.dp) {
+                                    Text(tr(R.string.about_community_qr), color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    }
+                }
                 // Licenses & Third-Party Notices
                 item(key = "licenses") {
                     val appLicenseTitle = tr(R.string.about_app_license); val appLicenseDetail = tr(R.string.about_app_license_detail); SectionLabel(tr(R.string.about_section_licenses))
@@ -174,6 +205,18 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                 item(key = "sponsor") { FlavorAboutSection() }
                 // Local-first privacy note
                 item(key = "local-note") { Text(text = tr(R.string.about_local_note), color = OmniColors.Dim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp)) }
+            }
+        }
+    }
+    if (showCommunityQr) {
+        OmniSheet(title = tr(R.string.about_community_qr), onDismiss = { showCommunityQr = false }) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Image(painter = painterResource(R.drawable.bako_community_qr),
+                    contentDescription = tr(R.string.about_community_number_fmt, BAKO_QQ_GROUP_ID),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 470.dp).clip(RoundedCornerShape(16.dp)))
+                TextButton(onClick = { openUrl(BAKO_QQ_JOIN_URL) }) { Text(tr(R.string.about_community_join)) }
             }
         }
     }

@@ -154,6 +154,10 @@
     <string name="cot_off">Doğrudan</string>
     <string name="about_tagline">Android için cihaz içi çok modlu yapay zeka</string>
     <string name="about_version">Sürüm</string>
+    <string name="about_community_title">Topluluk</string>
+    <string name="about_community_number_fmt">QQ grup numarası: %1$s</string>
+    <string name="about_community_join">QQ grubuna katıl</string>
+    <string name="about_community_qr">Grup QR kodu</string>
     <string name="about_section_project">Geliştirici ve Açık Kaynak</string>
     <string name="about_author">Geliştirici</string>
     <string name="about_repo_title">GitHub’da Bako</string>

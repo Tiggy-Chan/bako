@@ -154,6 +154,10 @@
     <string name="cot_off">Direkt</string>
     <string name="about_tagline">Lokale multimodale KI für Android</string>
     <string name="about_version">Version</string>
+    <string name="about_community_title">Community</string>
+    <string name="about_community_number_fmt">QQ-Gruppennummer: %1$s</string>
+    <string name="about_community_join">QQ-Gruppe beitreten</string>
+    <string name="about_community_qr">Gruppen-QR-Code</string>
     <string name="about_section_project">Autor &amp; Open Source</string>
     <string name="about_author">Autor</string>
     <string name="about_repo_title">Bako auf GitHub</string>

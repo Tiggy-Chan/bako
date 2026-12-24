@@ -154,6 +154,10 @@
     <string name="cot_off">Directo</string>
     <string name="about_tagline">IA multimodal local para Android</string>
     <string name="about_version">Versión</string>
+    <string name="about_community_title">Comunidad</string>
+    <string name="about_community_number_fmt">ID del grupo QQ: %1$s</string>
+    <string name="about_community_join">Unirse al grupo QQ</string>
+    <string name="about_community_qr">Código QR del grupo</string>
     <string name="about_section_project">Autor y código abierto</string>
     <string name="about_author">Autor</string>
     <string name="about_repo_title">Bako en GitHub</string>

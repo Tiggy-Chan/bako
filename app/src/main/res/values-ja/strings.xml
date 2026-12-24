@@ -154,6 +154,10 @@
     <string name="cot_off">直接生成</string>
     <string name="about_tagline">端末完結型 Android マルチモーダル AI</string>
     <string name="about_version">バージョン</string>
+    <string name="about_community_title">コミュニティ</string>
+    <string name="about_community_number_fmt">QQ グループ番号：%1$s</string>
+    <string name="about_community_join">QQ グループに参加</string>
+    <string name="about_community_qr">参加用 QR コード</string>
     <string name="about_section_project">作者とオープンソース</string>
     <string name="about_author">作者</string>
     <string name="about_repo_title">Bako GitHub リポジトリ</string>

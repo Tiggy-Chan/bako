@@ -154,6 +154,10 @@
     <string name="cot_off">Bezpośrednio</string>
     <string name="about_tagline">Lokalna multimodalna AI na Androida</string>
     <string name="about_version">Wersja</string>
+    <string name="about_community_title">Społeczność</string>
+    <string name="about_community_number_fmt">Numer grupy QQ: %1$s</string>
+    <string name="about_community_join">Dołącz do grupy QQ</string>
+    <string name="about_community_qr">Kod QR grupy</string>
     <string name="about_section_project">Autor i Open Source</string>
     <string name="about_author">Autor</string>
     <string name="about_repo_title">Bako na GitHubie</string>

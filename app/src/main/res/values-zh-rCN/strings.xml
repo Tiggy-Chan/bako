@@ -155,6 +155,10 @@
     <string name="cot_off">直接生成</string>
     <string name="about_tagline">Android 本地多模态 AI</string>
     <string name="about_version">版本</string>
+    <string name="about_community_title">交流与反馈</string>
+    <string name="about_community_number_fmt">QQ群号：%1$s</string>
+    <string name="about_community_join">加入 QQ 交流群</string>
+    <string name="about_community_qr">入群二维码</string>
     <string name="about_section_project">作者与项目仓库</string>
     <string name="about_author">作者</string>
     <string name="about_repo_title">Bako GitHub 仓库</string>

@@ -154,6 +154,10 @@
     <string name="cot_off">Напрямую</string>
     <string name="about_tagline">Локальный мультимодальный ИИ для Android</string>
     <string name="about_version">Версия</string>
+    <string name="about_community_title">Сообщество</string>
+    <string name="about_community_number_fmt">Номер группы QQ: %1$s</string>
+    <string name="about_community_join">Вступить в группу QQ</string>
+    <string name="about_community_qr">QR-код группы</string>
     <string name="about_section_project">Автор и Open Source</string>
     <string name="about_author">Автор</string>
     <string name="about_repo_title">Bako на GitHub</string>
