@@ -130,10 +130,9 @@ private fun SidebarLayout(modifier: Modifier, expanded: Boolean, content: @Compo
     SidebarLayout(modifier, modesExpanded) { historyHeight ->
         // Top controls zone: Brand + New Chat + Search/Selection slot
         Column(Modifier.fillMaxWidth().spotlightAnchor(SpotlightAnchor.SidebarTopControls)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                OmniBrandMark(modifier = Modifier.size(38.dp), cornerRadius = 11.dp); Spacer(Modifier.width(11.dp))
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 6.dp, end = 4.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Bako", color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Bako", color = OmniColors.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (appVersion.isNotBlank()) {
                         Row(modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { onVersionClick(); onNavigated() }, verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -1,5 +1,5 @@
 <resources>
-    <color name="bako_window">#EDF3FC</color>
+    <color name="bako_window">#ECEEF3</color>
     <style name="Theme.Bako.Launch" parent="Theme.Bako">
         <item name="android:windowBackground">@drawable/bako_window</item>
     </style>

@@ -484,11 +484,7 @@ import java.util.Locale
     readAloudPlaying: Boolean = false, onReadAloud: ((LlmMessage) -> Unit)? = null, onShareCard: ((LlmMessage, String?) -> Unit)? = null, onPreviewImage: (String) -> Unit = {},
     onPreviewArtifact: (AgentArtifact) -> Unit = {}, previewingAudioPath: String? = null, onTogglePlayAudio: ((String) -> Unit)? = null) {
     val conversation = state.conversation; val messages = conversation?.messages.orEmpty()
-    if (!state.ready) {
-        return
-    }
-    if (messages.isEmpty()) {
-        BakoWelcome(padding)
+    if (!state.ready || messages.isEmpty()) {
         return
     }
     val listState = key(conversation?.id) {

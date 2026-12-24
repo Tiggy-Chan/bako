@@ -83,7 +83,7 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
     val roomProfiles by CompanionRoomStore.profiles.collectAsStateWithLifecycle(); val llmState by llmViewModel.state.collectAsStateWithLifecycle()
     val speechState by speechViewModel.state.collectAsStateWithLifecycle(); val asrState by transcribeViewModel.state.collectAsStateWithLifecycle()
     val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle(); val openComputeSheet = LocalOpenComputeTargetSheet.current; val activePet = petState.activePet
-    val petId = activePet?.id ?: "bako-chan"; val profile = roomProfiles[petId] ?: CompanionRoomStore.profileFor(petId); val affinity = profile.affinityLevel()
+    val petId = activePet?.id ?: PetSettings.DEFAULT_PET_ID; val profile = roomProfiles[petId] ?: CompanionRoomStore.profileFor(petId); val affinity = profile.affinityLevel()
     val autoSpeak = petState.settings.autoSpeakInRoom; LaunchedEffect(Unit) { CompanionRoomStore.ensureInitialized(context); PetRepository.ensureInitialized(context) }
     val custom3dPath = petState.customizationFor(petId).model3dPath
     var portraitBitmap by remember(petId) { mutableStateOf<ImageBitmap?>(null) }; LaunchedEffect(activePet?.id) { portraitBitmap = activePet?.let { PetBitmapCache.loadPortraitImage(context, it, maxSidePx = 1152) } }

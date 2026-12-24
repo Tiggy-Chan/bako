@@ -3,6 +3,7 @@ package com.tiggy.bako.ui
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -12,8 +13,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -25,7 +31,6 @@ import androidx.core.net.toUri
 import com.tiggy.bako.R
 
 internal const val BAKO_REPO_URL = "https://github.com/Tiggy-Chan/bako"
-internal val LocalWelcomeVisible = compositionLocalOf { true }
 
 @Composable
 internal fun StarBakoLink(iconOnly: Boolean = false) {
@@ -67,18 +72,34 @@ internal fun StarBakoLink(iconOnly: Boolean = false) {
 }
 
 @Composable
-internal fun BakoWelcome(padding: PaddingValues) {
-    BoxWithConstraints(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-        val size = minOf(maxHeight * 0.72f, maxWidth * 0.72f, 320.dp)
-        // In a short window the keyboard can leave limited vertical space.
-        if (size >= 72.dp) {
-            Image(
-                painter = painterResource(R.drawable.bako_splash_fullbody),
-                contentDescription = "Bako 酱",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(size)
-            )
-        }
+internal fun BakoLaunchSplash(alpha: Float) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                this.alpha = alpha
+                compositingStrategy = CompositingStrategy.Auto
+            }
+            .background(OmniColors.Background)
+            .clearAndSetSemantics {}
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            }
+    ) {
+        Image(
+            painter = painterResource(R.drawable.bako_splash_fullbody),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .align(BiasAlignment(0f, -0.04f))
+                .fillMaxHeight(0.58f)
+                .fillMaxWidth(0.84f)
+        )
     }
 }
 

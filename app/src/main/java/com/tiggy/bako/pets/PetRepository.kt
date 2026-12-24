@@ -35,7 +35,8 @@ data class PetManagerState(val packs: List<PetPack> = emptyList(), val settings:
  * Application-wide clean-room PetPack repository & live companion status hub.
  *
  * Dual-flavor asset boundary:
- * - `app/src/main/assets/pets/bako-chan/` is shipped in BOTH `community` and `playStore`.
+ * - `app/src/main/assets/pets/` contains official Bako-chan packs (`bako-chan` and seasonal outfits
+ *   `bako-christmas-santa`, `bako-christmas-elf`, `bako-christmas-snow`) shipped in BOTH `community` and `playStore`.
  * - `app/src/community/assets/pets/` is shipped ONLY in `community` (and double-gated by
  *   `BuildConfig.ENABLE_COMMUNITY_PETS`).
  * - User `.zip` packs & DIY MOSS+BiRefNet generated pets live under `filesDir/custom_pets/` in both flavors.
@@ -97,13 +98,21 @@ object PetRepository {
                 loaded += parsed.copy(id = safeId, packSource = safeSource, nonCommercialOnly = false)
             }
         }
-        // Keep Bako-chan pinned first, then official/custom, then community alphabetical
+        // Keep default seasonal Bako-chan pinned first, then other official outfits, then custom, then community alphabetical
         val ordered = loaded.sortedWith(
             compareBy<PetPack> {
                 when {
                     it.id == PetSettings.DEFAULT_PET_ID -> 0
-                    it.packSource == "diy" || it.packSource == "imported" -> 1
-                    else -> 2
+                    it.packSource == "official" -> 1
+                    it.packSource == "diy" || it.packSource == "imported" -> 2
+                    else -> 3
+                }
+            }.thenBy {
+                when (it.id) {
+                    PetSettings.CLASSIC_BAKO_ID -> 0
+                    "bako-christmas-elf" -> 1
+                    "bako-christmas-snow" -> 2
+                    else -> 3
                 }
             }.thenBy { it.name }
         )
@@ -251,7 +260,7 @@ object PetRepository {
                 com.tiggy.bako.pets.stage3d.GlbVrmLoader.loadFromFile(f).getOrNull()?.let { return@withContext it }
             }
         }
-        val assetPath = if (pet == null || pet.id == PetSettings.DEFAULT_PET_ID) "pets/bako-chan/bako_chan_3d.glb" else null
+        val assetPath = if (pet?.id == PetSettings.CLASSIC_BAKO_ID) "pets/bako-chan/bako_chan_3d.glb" else null
         if (assetPath != null) {
             runCatching { ctx.assets.open(assetPath).use { com.tiggy.bako.pets.stage3d.GlbVrmLoader.loadFromStream(it).getOrNull() } }.getOrNull()
         } else null

@@ -10,13 +10,13 @@ and remain **Copyright (c) 2026 Tiggy-Chan. All rights reserved.**:
 | Asset | Locations |
 | :--- | :--- |
 | **Bako** name and legacy **Omni Pocket** brand name | Repository metadata, app display names, store listings |
-| **Bako Logo & Emblem** (transparent ice crystal with a blue orb) | `docs/assets/logo.svg`, `docs/assets/logo-dark.svg`, `docs/assets/logo-mark.svg`, `docs/assets/logo.png`, `docs/assets/logo-dark.png`, and Android launcher icons under `app/src/main/res/mipmap-*/` and `app/src/main/res/drawable/` |
-| **Bako-chan Official Mascot & Sprites** (full-body portrait + 6-state chibi sprites) | `app/src/main/assets/pets/bako-chan/` (`portrait.webp`, `idle.webp`, `thinking.webp`, `working.webp`, `happy.webp`, `approval.webp`, `sleepy.webp`, `pet.json`) |
+| **Bako Logo & Emblem** (transparent ice crystal with a blue orb) | `docs/assets/logo.svg`, `docs/assets/logo-dark.svg`, `docs/assets/logo-mark.svg`, `docs/assets/logo.png`, `docs/assets/logo-dark.png` |
+| **Bako-chan Official Mascot & Sprites** (full-body portrait + 6-state chibi sprites + seasonal outfits) | `app/src/main/assets/pets/bako-chan/`, `app/src/main/assets/pets/bako-christmas-santa/`, `app/src/main/assets/pets/bako-christmas-elf/`, `app/src/main/assets/pets/bako-christmas-snow/` (`portrait.webp`, `idle.webp`, `thinking.webp`, `working.webp`, `happy.webp`, `approval.webp`, `sleepy.webp`, `pet.json`), plus launcher/splash branding assets `app/src/main/res/drawable-nodpi/bako_splash_fullbody.webp`, `bako_logo_avatar.webp`, and `ic_bako_logo_fg.webp` |
 | **Showcase Media & Community QR Assets** | `docs/assets/showcase/*`, `docs/assets/community-qr.jpg` |
 
-## Bako emblem
+## Bako branding
 
-The Bako mark is a transparent ice cube enclosing a single blue sphere. Preserve both shapes in every theme, launcher icon, and animation. The Android launcher, startup animation, and empty conversation share the vector in `app/src/main/res/drawable/ic_bako_mark.xml`.
+On Android, Bako-chan herself serves directly as the app launcher icon (headshot) and launch splash character (static full-body portrait, defaulting to the Red Santa outfit in 0.2.10). Preserve the ice-cube emblem assets under `docs/assets/` where still referenced externally.
 
 ## Community Flavor Non-Commercial Character Packs
 

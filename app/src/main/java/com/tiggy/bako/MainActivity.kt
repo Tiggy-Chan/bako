@@ -20,21 +20,33 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiggy.bako.engine.LocalInferenceCoordinator
+import com.tiggy.bako.ui.BakoLaunchSplash
 import com.tiggy.bako.ui.LocalOmniPalette
 import com.tiggy.bako.ui.OmniColors
 import com.tiggy.bako.ui.OmniTheme
 import com.tiggy.bako.ui.ProvideOmniLocalization
 import com.tiggy.bako.ui.QwenApp
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) { val selected = AppLanguageManager.current(newBase); super.attachBaseContext(AppLanguageManager.localizedContext(newBase, selected)) }
@@ -58,9 +70,8 @@ class MainActivity : ComponentActivity() {
         val listener = object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 val hasInsets = window.decorView.rootWindowInsets != null
-                val dataReady = llmViewModel.state.value.ready
-                val timedOut = SystemClock.elapsedRealtime() - startElapsedMs >= 900L
-                return if ((hasInsets && dataReady) || timedOut) {
+                val timedOut = SystemClock.elapsedRealtime() - startElapsedMs >= 120L
+                return if (hasInsets || timedOut) {
                     if (contentRoot.viewTreeObserver.isAlive) {
                         contentRoot.viewTreeObserver.removeOnPreDrawListener(this)
                     }
@@ -84,8 +95,31 @@ class MainActivity : ComponentActivity() {
                 OmniTheme(appState.themeMode) {
                     val dark = LocalOmniPalette.current.dark; SideEffect { WindowInsetsControllerCompat(window, window.decorView).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
                     Surface(modifier = Modifier.fillMaxSize(), color = OmniColors.Background) {
-                        QwenApp(viewModel = viewModel, llmViewModel = llmViewModel, decisionViewModel = decisionViewModel, hubViewModel = hubViewModel, kbViewModel = kbViewModel,
-                            speechViewModel = speechViewModel, transcribeViewModel = transcribeViewModel, ocrViewModel = ocrViewModel, imageEnhanceViewModel = imageEnhanceViewModel)
+                        var splashDismissed by remember { mutableStateOf(llmViewModel.state.value.ready) }
+                        val splashAlpha = remember { Animatable(if (splashDismissed) 0f else 1f) }
+                        if (!splashDismissed) {
+                            LaunchedEffect(Unit) {
+                                val readyInTime = withTimeoutOrNull(2500L) {
+                                    llmViewModel.state.first { it.ready }
+                                    true
+                                } ?: false
+                                if (readyInTime) {
+                                    withFrameNanos { }
+                                    withFrameNanos { }
+                                }
+                                splashAlpha.animateTo(0f, animationSpec = tween(durationMillis = 160))
+                                splashDismissed = true
+                            }
+                        }
+                        Box(Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxSize().then(if (!splashDismissed) Modifier.clearAndSetSemantics {} else Modifier)) {
+                                QwenApp(viewModel = viewModel, llmViewModel = llmViewModel, decisionViewModel = decisionViewModel, hubViewModel = hubViewModel, kbViewModel = kbViewModel,
+                                    speechViewModel = speechViewModel, transcribeViewModel = transcribeViewModel, ocrViewModel = ocrViewModel, imageEnhanceViewModel = imageEnhanceViewModel)
+                            }
+                            if (!splashDismissed) {
+                                BakoLaunchSplash(alpha = splashAlpha.value)
+                            }
+                        }
                     }
                 }
             }

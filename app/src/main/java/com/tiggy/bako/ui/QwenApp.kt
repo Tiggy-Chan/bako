@@ -199,8 +199,7 @@ import java.io.File
         }
         val dynamicIslandPillSlot = pill.takeIf { perfEnabled && !spotlight.active }
         CompositionLocalProvider(
-            LocalDynamicIslandPill provides dynamicIslandPillSlot,
-            LocalWelcomeVisible provides (!drawerShowing && !spotlight.active && !perfExpanded)
+            LocalDynamicIslandPill provides dynamicIslandPillSlot
         ) {
             Box(Modifier.fillMaxSize().then(if (useRootHaze) Modifier.haze(rootHaze) else Modifier)) {
                 if (wide) {

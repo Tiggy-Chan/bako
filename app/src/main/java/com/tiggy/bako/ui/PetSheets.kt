@@ -320,7 +320,7 @@ import kotlin.math.roundToInt
                     title = "3D 形象（.vrm / .glb）",
                     detail = when {
                         !custom3d.isNullOrBlank() -> "已绑定自定义 3D 模型（支持 360° 交互与语音口型同步）"
-                        activePet.id == PetSettings.DEFAULT_PET_ID -> "已内置 Bako 酱 3D 形象，可导入自定义 .vrm / .glb 替换"
+                        activePet.id == PetSettings.CLASSIC_BAKO_ID -> "已内置 Bako 酱 3D 形象，可导入自定义 .vrm / .glb 替换"
                         else -> "导入标准 .vrm 或 .glb 模型以开启 3D 互动舞台"
                     },
                     trailing = {

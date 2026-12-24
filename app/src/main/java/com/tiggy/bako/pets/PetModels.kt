@@ -96,7 +96,8 @@ data class PetSettings(val enabledInApp: Boolean = true, val activePetId: String
         put("personaPromptEnabled", personaPromptEnabled); put("snoozeUntilMs", snoozeUntilMs); put("autoSpeakInRoom", autoSpeakInRoom); put("prefer3dStage", prefer3dStage)
     }
     companion object {
-        const val DEFAULT_PET_ID = "bako-chan"
+        const val CLASSIC_BAKO_ID = "bako-chan"
+        const val DEFAULT_PET_ID = "bako-christmas-santa"
         const val MIN_SCALE = 0.5f
         const val MAX_SCALE = 3.0f
         fun fromJson(raw: String?): PetSettings {
@@ -124,7 +125,7 @@ object PetPackParser {
     private const val MAX_ZIP_TOTAL_BYTES = 25L * 1024L * 1024L
     private val ALLOWED_IMAGE_EXTS = setOf("webp", "png", "jpg", "jpeg")
     private val SANITIZE_ID_REGEX = Regex("[^a-z0-9\\-_]")
-    internal val RESERVED_PET_IDS = setOf(PetSettings.DEFAULT_PET_ID, "gemini-chan", "deepseek-chan", "claude-chan", "gpt-chan", "kimi-chan", "glm-chan", "minimax-chan", "qwen-chan", "jev-chan")
+    internal val RESERVED_PET_IDS = setOf(PetSettings.DEFAULT_PET_ID, PetSettings.CLASSIC_BAKO_ID, "bako-christmas-elf", "bako-christmas-snow", "gemini-chan", "deepseek-chan", "claude-chan", "gpt-chan", "kimi-chan", "glm-chan", "minimax-chan", "qwen-chan", "jev-chan")
     fun parseManifest(jsonText: String, isAssetBacked: Boolean, basePath: String, fallbackId: String): PetPack? {
         val o = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null; val id = sanitizeId(o.optString("id").ifBlank { fallbackId })
         if (id.isEmpty()) return null

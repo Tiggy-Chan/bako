@@ -23,24 +23,30 @@ class PetPackParserTest {
     }
 
     @Test
-    fun officialBakoChanManifestAndAllSixSpritesAreValid() {
-        val bakoDir = File(repoRoot(), "app/src/main/assets/pets/bako-chan")
-        val manifest = File(bakoDir, "pet.json")
-        assertTrue(manifest.isFile)
-        val pack = PetPackParser.parseManifest(manifest.readText(), isAssetBacked = true, basePath = "pets/bako-chan", fallbackId = "bako-chan")
-        assertNotNull(pack)
-        assertEquals("bako-chan", pack!!.id)
-        assertEquals("Bako 酱", pack.localizedName(isZh = true))
-        assertEquals("Bako-chan", pack.localizedName(isZh = false))
-        assertFalse(pack.name.contains("娘"))
-        assertEquals("official", pack.packSource)
-        assertFalse(pack.nonCommercialOnly)
-        assertTrue(File(bakoDir, pack.portraitFile).isFile)
-        for (mood in listOf("idle", "thinking", "working", "happy", "approval", "sleepy")) {
-            val sprite = pack.sprites[mood]
-            assertNotNull("Missing Bako-chan sprite state: $mood", sprite)
-            val f = File(bakoDir, sprite!!)
-            assertTrue("Missing Bako-chan file: ${f.name}", f.isFile && f.length() > 1024)
+    fun officialBakoChanManifestsAndAllSixSpritesAreValid() {
+        val officialIds = listOf("bako-chan", "bako-christmas-elf", "bako-christmas-santa", "bako-christmas-snow")
+        assertEquals("bako-christmas-santa", PetSettings.DEFAULT_PET_ID)
+        assertEquals("bako-chan", PetSettings.CLASSIC_BAKO_ID)
+        for (id in officialIds) {
+            assertTrue("$id must be reserved", id in PetPackParser.RESERVED_PET_IDS)
+            val bakoDir = File(repoRoot(), "app/src/main/assets/pets/$id")
+            val manifest = File(bakoDir, "pet.json")
+            assertTrue("Missing pet.json for $id", manifest.isFile)
+            val pack = PetPackParser.parseManifest(manifest.readText(), isAssetBacked = true, basePath = "pets/$id", fallbackId = id)
+            assertNotNull("Failed to parse $id", pack)
+            assertEquals(id, pack!!.id)
+            assertTrue(pack.localizedName(isZh = true).startsWith("Bako 酱"))
+            assertTrue(pack.localizedName(isZh = false).startsWith("Bako-chan"))
+            assertFalse(pack.name.contains("娘"))
+            assertEquals("official", pack.packSource)
+            assertFalse(pack.nonCommercialOnly)
+            assertTrue("Missing portrait for $id", File(bakoDir, pack.portraitFile).isFile)
+            for (mood in listOf("idle", "thinking", "working", "happy", "approval", "sleepy")) {
+                val sprite = pack.sprites[mood]
+                assertNotNull("Missing $id sprite state: $mood", sprite)
+                val f = File(bakoDir, sprite!!)
+                assertTrue("Missing $id file: ${f.name}", f.isFile && f.length() > 1024)
+            }
         }
     }
 
@@ -116,5 +122,8 @@ class PetPackParserTest {
         assertEquals(PetSettings.MAX_SCALE, parsed.scale, 0.001f)
         assertEquals(0.02f, parsed.horizontalBias, 0.001f)
         assertTrue(parsed.quietMode)
+        assertEquals("bako-christmas-santa", PetSettings().activePetId)
+        assertEquals("bako-christmas-santa", PetSettings.fromJson("{}").activePetId)
+        assertEquals("bako-chan", PetSettings.fromJson("""{"activePetId":"bako-chan"}""").activePetId)
     }
 }
