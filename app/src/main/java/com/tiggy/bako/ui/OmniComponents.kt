@@ -154,79 +154,83 @@ val ContentMaxWidth: Dp = 760.dp
         modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left independent glass pill: sidebar button + model/mode title selector.
-        LiquidGlassSurface(
-            hazeState = hazeState,
-            kind = GlassSurfaceKind.Hybrid,
-            shape = CircleShape,
-            radiusDp = 28.dp,
-            blurRadius = 16.dp,
-            tintColor = pillTint,
-            shadowElevation = 8.dp,
-            modifier = Modifier.weight(1f, fill = true)
-        ) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = if (onMenu != null) 4.dp else 14.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+        // Left independent glass pill: hug content width while capping at remaining space before the right capsule.
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            LiquidGlassSurface(
+                hazeState = hazeState,
+                kind = GlassSurfaceKind.Hybrid,
+                shape = CircleShape,
+                radiusDp = 28.dp,
+                blurRadius = 16.dp,
+                tintColor = pillTint,
+                shadowElevation = 8.dp
             ) {
-                if (onMenu != null) {
-                    IconButton(
-                        onClick = onMenu,
-                        modifier = Modifier.size(48.dp)
-                            .then(if (menuAnchor != null) Modifier.spotlightAnchor(menuAnchor) else Modifier)
-                            .liquidGlassInteractive(swellAmount = 0.08f)
-                    ) {
-                        Icon(Icons.Outlined.Menu, tr(R.string.cd_open_sidebar), tint = OmniColors.Ink, modifier = Modifier.size(22.dp))
-                    }
-                }
-                val wholeHeaderClickable = onTitleClick != null && onSubtitleClick == null
-                val headerMod = Modifier.weight(1f).clip(CircleShape)
-                    .then(if (wholeHeaderClickable) Modifier.clickable(onClick = onTitleClick!!) else Modifier)
-                    .then(if (headerAnchor != null) Modifier.spotlightAnchor(headerAnchor) else Modifier)
-                    .padding(start = if (onMenu != null) 4.dp else 0.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
-                Column(headerMod, verticalArrangement = Arrangement.Center) {
-                    Row(
-                        modifier = if (!wholeHeaderClickable && onTitleClick != null) {
-                            Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onTitleClick)
-                        } else Modifier,
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            title,
-                            color = OmniColors.Ink,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontSize = titleFontSize ?: if (subtitle.isNullOrBlank()) 15.5.sp else 16.5.sp,
-                            letterSpacing = (-0.2).sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (titleDropdownCue) {
-                            Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim,
-                                modifier = Modifier.size(if (titleFontSize != null && titleFontSize.isSp && titleFontSize <= 14.sp) 15.dp else 16.dp))
+                val hasHeaderText = title.isNotBlank() || !subtitle.isNullOrBlank() || titleDropdownCue
+                Row(
+                    Modifier.heightIn(min = 52.dp).padding(start = if (onMenu != null) 4.dp else 14.dp, end = if (hasHeaderText) 8.dp else if (onMenu != null) 4.dp else 14.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (onMenu != null) {
+                        IconButton(
+                            onClick = onMenu,
+                            modifier = Modifier.size(48.dp)
+                                .then(if (menuAnchor != null) Modifier.spotlightAnchor(menuAnchor) else Modifier)
+                                .liquidGlassInteractive(swellAmount = 0.08f)
+                        ) {
+                            Icon(Icons.Outlined.Menu, tr(R.string.cd_open_sidebar), tint = OmniColors.Ink, modifier = Modifier.size(22.dp))
                         }
                     }
-                    if (!subtitle.isNullOrBlank()) {
-                        Row(
-                            modifier = if (onSubtitleClick != null) {
-                                Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onSubtitleClick)
-                            } else Modifier,
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                subtitle,
-                                color = OmniColors.Muted,
-                                style = MaterialTheme.typography.labelSmall,
-                                letterSpacing = 0.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (subtitleDropdownCue) {
-                                Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim, modifier = Modifier.size(13.dp))
+                    if (hasHeaderText) {
+                        val wholeHeaderClickable = onTitleClick != null && onSubtitleClick == null
+                        val headerMod = Modifier.weight(1f, fill = false).heightIn(min = 44.dp).clip(CircleShape)
+                            .then(if (wholeHeaderClickable) Modifier.clickable(onClick = onTitleClick!!) else Modifier)
+                            .then(if (headerAnchor != null) Modifier.spotlightAnchor(headerAnchor) else Modifier)
+                            .padding(start = if (onMenu != null) 4.dp else 0.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                        Column(headerMod, verticalArrangement = Arrangement.Center) {
+                            Row(
+                                modifier = if (!wholeHeaderClickable && onTitleClick != null) {
+                                    Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onTitleClick)
+                                } else Modifier,
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    title,
+                                    color = OmniColors.Ink,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontSize = titleFontSize ?: if (subtitle.isNullOrBlank()) 15.5.sp else 16.5.sp,
+                                    letterSpacing = (-0.2).sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (titleDropdownCue) {
+                                    Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim,
+                                        modifier = Modifier.size(if (titleFontSize != null && titleFontSize.isSp && titleFontSize <= 14.sp) 14.dp else 16.dp))
+                                }
+                            }
+                            if (!subtitle.isNullOrBlank()) {
+                                Row(
+                                    modifier = if (onSubtitleClick != null) {
+                                        Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onSubtitleClick)
+                                    } else Modifier,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        subtitle,
+                                        color = OmniColors.Muted,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        letterSpacing = 0.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (subtitleDropdownCue) {
+                                        Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim, modifier = Modifier.size(13.dp))
+                                    }
+                                }
                             }
                         }
                     }
@@ -459,7 +463,7 @@ val ContentMaxWidth: Dp = 760.dp
             tintColor = if (palette.dark) palette.selected.copy(alpha = 0.90f) else palette.accentSoft.copy(alpha = 0.78f),
             shadowElevation = if (palette.dark) 3.dp else 4.dp
         ) {
-            Text(text, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.widthIn(max = 560.dp).padding(horizontal = 15.dp, vertical = 10.dp))
+            Text(text, color = OmniColors.Ink, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 21.sp), modifier = Modifier.widthIn(max = 560.dp).padding(horizontal = 14.dp, vertical = 9.dp))
         }
     }
 }

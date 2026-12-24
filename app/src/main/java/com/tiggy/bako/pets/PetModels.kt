@@ -98,7 +98,7 @@ data class PetSettings(val enabledInApp: Boolean = true, val activePetId: String
     companion object {
         const val CLASSIC_BAKO_ID = "bako-chan"
         const val DEFAULT_PET_ID = "bako-christmas-santa"
-        const val DEFAULT_SCALE = 1.8f
+        const val DEFAULT_SCALE = 1.6f
         const val MIN_SCALE = 0.5f
         const val MAX_SCALE = 3.0f
         fun fromJson(raw: String?): PetSettings {

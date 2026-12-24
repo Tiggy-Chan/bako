@@ -64,15 +64,15 @@ internal sealed interface LlmBlock {
             when (block) {
                 is LlmBlock.Paragraph -> if (block.text.isNotBlank()) {
                     SelectionContainer {
-                        InlineMarkdown(block.text, color, MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp))
+                        InlineMarkdown(block.text, color, MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 22.sp))
                     }
                 }
                 is LlmBlock.Heading -> SelectionContainer {
                     val headingStyle = when (block.level) {
-                        1 -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, lineHeight = 28.sp)
-                        2 -> MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, lineHeight = 25.sp)
-                        3 -> MaterialTheme.typography.titleSmall.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp)
-                        else -> MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, lineHeight = 22.sp)
+                        1 -> MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, fontWeight = FontWeight.SemiBold, lineHeight = 26.sp)
+                        2 -> MaterialTheme.typography.titleMedium.copy(fontSize = 16.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp)
+                        3 -> MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
+                        else -> MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
                     }
                     InlineMarkdown(block.text, color, headingStyle)
                 }
@@ -85,10 +85,10 @@ internal sealed interface LlmBlock {
                         Text(
                             text = block.marker,
                             color = OmniColors.Muted,
-                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp, fontWeight = FontWeight.Medium)
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
                         )
                         Box(Modifier.weight(1f)) {
-                            InlineMarkdown(block.text, color, MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp))
+                            InlineMarkdown(block.text, color, MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 22.sp))
                         }
                     }
                 }
@@ -106,7 +106,7 @@ internal sealed interface LlmBlock {
                                     .background(OmniColors.Accent.copy(alpha = 0.55f), RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp))
                             )
                             Box(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                InlineMarkdown(block.text, OmniColors.Ink.copy(alpha = 0.9f), MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp))
+                                InlineMarkdown(block.text, OmniColors.Ink.copy(alpha = 0.9f), MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 20.sp))
                             }
                         }
                     }
@@ -175,40 +175,43 @@ private fun MarkdownTableCard(table: LlmBlock.Table, color: Color) {
         border = BorderStroke(0.6.dp, OmniColors.Line),
         modifier = Modifier.fillMaxWidth()
     ) {
-        SelectionContainer {
-            Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                Row(
-                    modifier = Modifier.background(OmniColors.Field).padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    for (c in 0 until colCount) {
-                        val align = table.alignments.getOrNull(c) ?: TableAlign.Left
-                        Box(Modifier.width(colWidths[c]).padding(horizontal = 10.dp, vertical = 8.dp)) {
-                            InlineMarkdown(
-                                text = table.headers.getOrNull(c).orEmpty(),
-                                color = color,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, lineHeight = 20.sp),
-                                textAlign = align.toTextAlign()
-                            )
-                        }
-                    }
-                }
-                table.rows.forEachIndexed { rIdx, row ->
-                    HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
-                    val rowBg = if (rIdx % 2 == 1) OmniColors.Field.copy(alpha = 0.35f) else Color.Transparent
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val minTableWidth = maxWidth
+            SelectionContainer {
+                Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                     Row(
-                        modifier = Modifier.background(rowBg).padding(horizontal = 4.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.Top
+                        modifier = Modifier.widthIn(min = minTableWidth).background(OmniColors.Field).padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         for (c in 0 until colCount) {
                             val align = table.alignments.getOrNull(c) ?: TableAlign.Left
                             Box(Modifier.width(colWidths[c]).padding(horizontal = 10.dp, vertical = 8.dp)) {
                                 InlineMarkdown(
-                                    text = row.getOrNull(c).orEmpty(),
+                                    text = table.headers.getOrNull(c).orEmpty(),
                                     color = color,
-                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp),
                                     textAlign = align.toTextAlign()
                                 )
+                            }
+                        }
+                    }
+                    table.rows.forEachIndexed { rIdx, row ->
+                        HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line, modifier = Modifier.widthIn(min = minTableWidth))
+                        val rowBg = if (rIdx % 2 == 1) OmniColors.Field.copy(alpha = 0.35f) else Color.Transparent
+                        Row(
+                            modifier = Modifier.widthIn(min = minTableWidth).background(rowBg).padding(horizontal = 4.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            for (c in 0 until colCount) {
+                                val align = table.alignments.getOrNull(c) ?: TableAlign.Left
+                                Box(Modifier.width(colWidths[c]).padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                    InlineMarkdown(
+                                        text = row.getOrNull(c).orEmpty(),
+                                        color = color,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 19.sp),
+                                        textAlign = align.toTextAlign()
+                                    )
+                                }
                             }
                         }
                     }
@@ -255,8 +258,8 @@ private fun CodeBlockCard(code: String, language: String, onCopy: () -> Unit) {
                     text = code,
                     color = OmniColors.Ink,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp)
                 )
             }
@@ -653,7 +656,7 @@ private fun appendInlineStyled(
                 val start = builder.length
                 builder.append(" ${code.value} ")
                 builder.addStyle(
-                    SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 13.5.sp, background = codeBackground),
+                    SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, background = codeBackground),
                     start,
                     builder.length
                 )

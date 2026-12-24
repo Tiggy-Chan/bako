@@ -243,7 +243,7 @@ import java.util.Locale
             else -> headerModelTitle
         },
         subtitle = null,
-        titleFontSize = 13.5.sp,
+        titleFontSize = 12.5.sp,
         onMenu = onMenu,
         onTitleClick = {
             if (state.ready && !state.busy) {
