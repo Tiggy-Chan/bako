@@ -72,6 +72,12 @@ import java.util.Locale
         activeExternal != null -> "云端 · ${activeExternal.name} (${activeExternal.modelName})"
         state.agentModeEnabled -> tr(R.string.agent_local_header_fmt, localModelName); else -> localModelName
     }
+    val headerModelTitle = when {
+        activeExternal != null -> compactChatModelTitle(
+            activeExternal.modelName.trim().substringAfterLast('/').ifBlank { activeExternal.name }
+        )
+        else -> compactChatModelTitle(localModelName)
+    }
     val activeCaps = if (activeExternal != null) ModelCapabilityProfile.MULTI_TIER_THINKING else (selectedModel?.capabilities ?: ModelCapabilityProfile.BINARY_THINKING)
     val rawReasoningEffort = conversation?.reasoningEffort ?: ReasoningEffort.XHigh
     val effectiveEffort = activeCaps.normalize(rawReasoningEffort); val thinking = effectiveEffort.isEnabled; val activeEffortLabel = activeCaps.labelFor(effectiveEffort)
@@ -200,7 +206,6 @@ import java.util.Locale
             onOpenKnowledgeBase = { showPlusSheet = false; pickingKb = true },
             onOpenAgent = { showPlusSheet = false; pickingAgent = true },
             onOpenModels = { showPlusSheet = false; picking = true },
-            onQuickPrompt = { prompt -> showPlusSheet = false; viewModel.updateDraft(prompt) },
             onExportMarkdown = {
                 showPlusSheet = false
                 if (conversation != null) {
@@ -235,9 +240,10 @@ import java.util.Locale
         title = when {
             !state.ready -> ""
             !state.modelReady -> tr(R.string.common_open_models)
-            else -> modelName
+            else -> headerModelTitle
         },
         subtitle = null,
+        titleFontSize = 13.5.sp,
         onMenu = onMenu,
         onTitleClick = {
             if (state.ready && !state.busy) {
@@ -247,7 +253,6 @@ import java.util.Locale
         titleDropdownCue = state.ready,
         menuAnchor = SpotlightAnchor.MenuButton,
         headerAnchor = SpotlightAnchor.ChatModelHeader,
-        actions = { if (emptyChat) StarBakoLink(iconOnly = true) },
         blurContent = !emptyChat,
         composer = { haze ->
             val attachedDoc = state.attachedDocument; val attachedImg = state.attachedImagePath; val docProgress = state.documentProgress; val pendingApproval = state.pendingApproval
@@ -401,6 +406,7 @@ import java.util.Locale
                         state = state,
                         padding = padding,
                         onRegenerate = viewModel::regenerateLast,
+                        onQuickPrompt = { prompt -> viewModel.updateDraft(prompt) },
                         activeReadAloudId = speechState?.chatReadAloudMessageId,
                         readAloudSynthesizing = speechState?.running == true,
                         readAloudPlaying = speechState?.isPlaying == true,
@@ -480,11 +486,29 @@ import java.util.Locale
     }
 }
 
-@Composable private fun Transcript(state: LlmUiState, padding: PaddingValues, onRegenerate: () -> Unit, activeReadAloudId: String? = null, readAloudSynthesizing: Boolean = false,
+@Composable private fun Transcript(state: LlmUiState, padding: PaddingValues, onRegenerate: () -> Unit, onQuickPrompt: (String) -> Unit = {}, activeReadAloudId: String? = null, readAloudSynthesizing: Boolean = false,
     readAloudPlaying: Boolean = false, onReadAloud: ((LlmMessage) -> Unit)? = null, onShareCard: ((LlmMessage, String?) -> Unit)? = null, onPreviewImage: (String) -> Unit = {},
     onPreviewArtifact: (AgentArtifact) -> Unit = {}, previewingAudioPath: String? = null, onTogglePlayAudio: ((String) -> Unit)? = null) {
     val conversation = state.conversation; val messages = conversation?.messages.orEmpty()
-    if (!state.ready || messages.isEmpty()) {
+    if (!state.ready) {
+        return
+    }
+    if (messages.isEmpty()) {
+        Box(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                StarBakoLink()
+                if (state.modelReady && (state.agentModeEnabled || state.activeExternalProvider != null)) {
+                    ChatShortcuts(onQuickPrompt = onQuickPrompt)
+                }
+            }
+        }
         return
     }
     val listState = key(conversation?.id) {
@@ -926,7 +950,6 @@ import java.util.Locale
     onOpenKnowledgeBase: () -> Unit,
     onOpenAgent: () -> Unit,
     onOpenModels: () -> Unit,
-    onQuickPrompt: (String) -> Unit,
     onExportMarkdown: () -> Unit,
     onExportPdf: () -> Unit,
     onDismiss: () -> Unit
@@ -978,10 +1001,6 @@ import java.util.Locale
                         ComposerChip(label = opt.label, onClick = { onSelectEffort(opt.effort) }, selected = effectiveEffort == opt.effort)
                     }
                 }
-                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
-            }
-            if (state.modelReady && (state.agentModeEnabled || activeExternal != null)) {
-                ChatShortcuts(onQuickPrompt)
                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
             }
             SettingRow(
@@ -1155,3 +1174,36 @@ internal fun usageFields(usage: LlmUsage, locale: Locale): List<String> = buildL
 }
 
 private fun modelSize(bytes: Long): String = String.format(Locale.getDefault(), "%.1f GB", bytes / 1_000_000_000.0)
+
+private val PARENS_META_REGEX = Regex("""\s*[(\uFF08][^()\uFF08\uFF09]*[)\uFF09]""")
+private val DOT_SUFFIX_REGEX = Regex("""\s+·.*$""")
+private val GGUF_EXT_REGEX = Regex("""\.gguf$""", RegexOption.IGNORE_CASE)
+private val SHARD_SUFFIX_REGEX = Regex("""-\d{5}-of-\d{5}$""", RegexOption.IGNORE_CASE)
+private val TRAILING_MODEL_META_REGEX = Regex(
+    """[-_.\s]+(?:HEX[-_]?I?Q\d[\w.]*|UD[-_]?I?Q\d[\w.]*|I?Q\d_[A-Z0-9_]+|BF16|FP16|F16|FP32|F32|FP8|INT4|INT8|W4A16|W8A8|AWQ|GPTQ|EXL2|GGUF|MNN|HEX|NPU|Instruct|IT)$""",
+    RegexOption.IGNORE_CASE
+)
+
+internal fun compactChatModelTitle(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return trimmed
+    var text = trimmed
+    while (true) {
+        val next = text.replace(PARENS_META_REGEX, "")
+        if (next == text) break
+        text = next
+    }
+    text = text
+        .replace(DOT_SUFFIX_REGEX, "")
+        .replace(GGUF_EXT_REGEX, "")
+        .replace(SHARD_SUFFIX_REGEX, "")
+        .trim()
+    while (true) {
+        val m = TRAILING_MODEL_META_REGEX.find(text) ?: break
+        val candidate = text.substring(0, m.range.first).trimEnd('-', '_', '·', '.', ' ')
+        if (candidate.count { !it.isWhitespace() } < 3) break
+        text = candidate
+    }
+    text = text.replace(Regex("""\s+"""), " ").trim().trimEnd('-', '_', '·', '.', ' ')
+    return text.ifEmpty { trimmed }
+}

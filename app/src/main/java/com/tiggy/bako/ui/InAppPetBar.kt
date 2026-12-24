@@ -84,7 +84,7 @@ import kotlin.math.roundToInt
     }
     var tapBubble by remember { mutableStateOf<String?>(null) }; var menuExpanded by remember { mutableStateOf(false) }; val bounceScale = remember { Animatable(1f) }; val scope = rememberCoroutineScope()
     val reducedMotion = remember(context) { runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
-    var spriteBitmap by remember(pet.id, activeMood) { mutableStateOf<ImageBitmap?>(null) }; LaunchedEffect(pet.id, activeMood) { spriteBitmap = PetBitmapCache.loadSpriteImage(context, pet, activeMood, maxSidePx = 384) }
+    var spriteBitmap by remember(pet.id, activeMood) { mutableStateOf<ImageBitmap?>(null) }; LaunchedEffect(pet.id, activeMood) { spriteBitmap = PetBitmapCache.loadSpriteImage(context, pet, activeMood, maxSidePx = 512) }
     // Quiet mode hides ambient/tap bubbles but preserves critical tool-approval cues
     val visibleBubble = when {
         activeMood == PetMood.Approval -> statusBubbleText
@@ -92,7 +92,7 @@ import kotlin.math.roundToInt
         !tapBubble.isNullOrBlank() -> tapBubble
         else -> statusBubbleText
     }
-    val petSizeDp = (58f * settings.scale.coerceIn(0.5f, 3.0f)).dp; val density = LocalDensity.current; var dragBias by remember(settings.horizontalBias) { mutableFloatStateOf(settings.horizontalBias) }
+    val petSizeDp = (58f * settings.scale.coerceIn(PetSettings.MIN_SCALE, PetSettings.MAX_SCALE)).dp; val density = LocalDensity.current; var dragBias by remember(settings.horizontalBias) { mutableFloatStateOf(settings.horizontalBias) }
     BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         val maxWidthPx = with(density) { maxWidth.toPx() }; val petWidthPx = with(density) { petSizeDp.toPx() }; val travelPx = (maxWidthPx - petWidthPx).coerceAtLeast(1f)
         val xOffsetPx = (dragBias * travelPx).roundToInt().coerceIn(0, travelPx.roundToInt())

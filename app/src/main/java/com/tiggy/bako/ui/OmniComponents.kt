@@ -66,7 +66,7 @@ val ContentMaxWidth: Dp = 760.dp
  * [content] receives padding that clears both bars; the composer floats over content with glass.
  */
 @Composable fun WorkspaceScaffold(title: String, subtitle: String? = null, onMenu: (() -> Unit)? = null, onTitleClick: (() -> Unit)? = null, titleDropdownCue: Boolean = false, onSubtitleClick: (() -> Unit)? = null,
-    subtitleDropdownCue: Boolean = false, menuAnchor: SpotlightAnchor? = null, headerAnchor: SpotlightAnchor? = null, actionsAnchor: SpotlightAnchor? = null, actions: @Composable RowScope.() -> Unit = {},
+    subtitleDropdownCue: Boolean = false, titleFontSize: TextUnit? = null, menuAnchor: SpotlightAnchor? = null, headerAnchor: SpotlightAnchor? = null, actionsAnchor: SpotlightAnchor? = null, actions: @Composable RowScope.() -> Unit = {},
     composer: (@Composable (HazeState) -> Unit)? = null, blurContent: Boolean = true, content: @Composable (PaddingValues) -> Unit) {
     val haze = remember { HazeState() }
     // A solid, empty chat has no scrolling pixels behind either bar. Keep the animated vector
@@ -86,6 +86,7 @@ val ContentMaxWidth: Dp = 760.dp
                         titleDropdownCue = titleDropdownCue,
                         onSubtitleClick = onSubtitleClick,
                         subtitleDropdownCue = subtitleDropdownCue,
+                        titleFontSize = titleFontSize,
                         menuAnchor = menuAnchor,
                         headerAnchor = headerAnchor,
                         actionsAnchor = actionsAnchor,
@@ -141,7 +142,7 @@ val ContentMaxWidth: Dp = 760.dp
 }
 
 @Composable fun WorkspaceTopBar(title: String, subtitle: String? = null, onMenu: (() -> Unit)? = null, onTitleClick: (() -> Unit)? = null, titleDropdownCue: Boolean = false, onSubtitleClick: (() -> Unit)? = null,
-    subtitleDropdownCue: Boolean = false, menuAnchor: SpotlightAnchor? = null, headerAnchor: SpotlightAnchor? = null, actionsAnchor: SpotlightAnchor? = null, hazeState: HazeState? = LocalWorkspaceHazeState.current,
+    subtitleDropdownCue: Boolean = false, titleFontSize: TextUnit? = null, menuAnchor: SpotlightAnchor? = null, headerAnchor: SpotlightAnchor? = null, actionsAnchor: SpotlightAnchor? = null, hazeState: HazeState? = LocalWorkspaceHazeState.current,
     showStatusCapsule: Boolean = true, actions: @Composable RowScope.() -> Unit = {}) {
     val palette = LocalOmniPalette.current
     val pillTint = if (palette.dark) palette.raised.copy(alpha = 0.68f) else Color.White.copy(alpha = 0.63f)
@@ -195,7 +196,7 @@ val ContentMaxWidth: Dp = 760.dp
                             title,
                             color = OmniColors.Ink,
                             style = MaterialTheme.typography.titleMedium,
-                            fontSize = if (subtitle.isNullOrBlank()) 15.5.sp else 16.5.sp,
+                            fontSize = titleFontSize ?: if (subtitle.isNullOrBlank()) 15.5.sp else 16.5.sp,
                             letterSpacing = (-0.2).sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -203,7 +204,8 @@ val ContentMaxWidth: Dp = 760.dp
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (titleDropdownCue) {
-                            Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim,
+                                modifier = Modifier.size(if (titleFontSize != null && titleFontSize.isSp && titleFontSize <= 14.sp) 15.dp else 16.dp))
                         }
                     }
                     if (!subtitle.isNullOrBlank()) {

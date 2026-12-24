@@ -76,6 +76,9 @@ class FloatingPetService : Service() {
     private var lastLoadedKey: String = ""
     private var lastMood: PetMood = PetMood.Idle
     private var recentlyCompletedUntilMs: Long = 0L
+    private var observeJob: Job? = null
+    private var isDragging = false
+    private var snapAnimator: ValueAnimator? = null
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onCreate() {
         super.onCreate(); windowManager = getSystemService(WindowManager::class.java); audioRecorder = AudioRecorderHelper(serviceScope); PetRepository.ensureInitialized(this)
@@ -85,9 +88,10 @@ class FloatingPetService : Service() {
         if (!OemBackgroundGuide.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         ensurePetWindowAttached(); startObservingState(); return START_STICKY
     }
-    override fun onDestroy() { dismissAskBar(); dismissRadialMenu(); dismissBubble(); removePetWindow(); serviceScope.cancel(); super.onDestroy() }
+    override fun onDestroy() { snapAnimator?.cancel(); snapAnimator = null; observeJob?.cancel(); observeJob = null; dismissAskBar(); dismissRadialMenu(); dismissBubble(); removePetWindow(); serviceScope.cancel(); super.onDestroy() }
     private fun startObservingState() {
-        serviceScope.launch {
+        observeJob?.cancel()
+        observeJob = serviceScope.launch {
             combine(FloatingPetController.config, FloatingPetController.appInForeground, PetRepository.state, InferenceKeepAliveManager.state) { cfg, inFg, petState, bgTask ->
                 QuadState(cfg, inFg, petState, bgTask)
             }.collect { (cfg, inFg, petState, bgTask) ->
@@ -115,12 +119,31 @@ class FloatingPetService : Service() {
                     root.visibility = View.GONE; dismissRadialMenu(); dismissAskBar(); dismissBubble()
                     return@collect
                 }
-                root.visibility = View.VISIBLE; val pack = petState.activePet
+                val pack = petState.activePet
                 if (pack != null) {
-                    val baseDp = (64f * petState.settings.scale.coerceIn(0.6f, 1.8f)).roundToInt(); val sizePx = dp(baseDp)
-                    petParams?.let { lp -> if (lp.width != sizePx || lp.height != sizePx) { lp.width = sizePx; lp.height = sizePx; runCatching { windowManager.updateViewLayout(root, lp) } } }
+                    val sizePx = overlayPetSizePx(petState.settings.scale)
+                    petParams?.let { lp ->
+                        if (lp.width != sizePx || lp.height != sizePx) {
+                            lp.width = sizePx; lp.height = sizePx
+                            if (!isDragging) {
+                                snapAnimator?.cancel(); snapAnimator = null
+                                dismissRadialMenu(); dismissBubble()
+                                val snap = FloatingPetGeometry.snapToEdge(
+                                    currentXPx = if (cfg.edgeSide == FloatingEdgeSide.Left) 0 else resources.displayMetrics.widthPixels,
+                                    currentYPx = lp.y,
+                                    screenWidthPx = resources.displayMetrics.widthPixels,
+                                    screenHeightPx = resources.displayMetrics.heightPixels,
+                                    petSizePx = sizePx,
+                                    edgeMarginPx = dp(6)
+                                )
+                                lp.x = snap.snappedXPx; lp.y = snap.snappedYPx
+                            }
+                            runCatching { windowManager.updateViewLayout(root, lp) }
+                        }
+                    }
                     updatePetSprite(pack, effectiveMood)
                 }
+                root.visibility = View.VISIBLE
                 // Automatically surface approval or background-task alerts in floating bubble
                 if (live.hasPendingApproval) {
                     showApprovalBubble(toolName = live.pendingApprovalTool ?: "工具调用", summary = live.pendingApprovalSummary.orEmpty())
@@ -130,17 +153,18 @@ class FloatingPetService : Service() {
             }
         }
     }
+    private fun overlayPetSizePx(scale: Float): Int = dp((64f * scale.coerceIn(PetSettings.MIN_SCALE, PetSettings.MAX_SCALE)).roundToInt())
     private fun updatePetSprite(pack: PetPack, mood: PetMood) {
         val ref = pack.resolveSpriteRef(mood); val key = "${pack.id}:$ref"
         if (key == lastLoadedKey) return
         lastLoadedKey = key
         serviceScope.launch(Dispatchers.IO) {
-            val bmp = PetBitmapCache.loadBitmapSync(this@FloatingPetService, pack, ref, maxSidePx = 320); withContext(Dispatchers.Main) { if (bmp != null) petImageView?.setImageBitmap(bmp) }
+            val bmp = PetBitmapCache.loadBitmapSync(this@FloatingPetService, pack, ref, maxSidePx = 512); withContext(Dispatchers.Main) { if (bmp != null) petImageView?.setImageBitmap(bmp) }
         }
     }
     private fun ensurePetWindowAttached() {
         if (petRoot != null) return
-        val metrics = resources.displayMetrics; val cfg = FloatingPetController.config.value; val petSizePx = dp(64)
+        val metrics = resources.displayMetrics; val cfg = FloatingPetController.config.value; val petSizePx = overlayPetSizePx(PetRepository.state.value.settings.scale)
         val snap = FloatingPetGeometry.snapToEdge(currentXPx = if (cfg.edgeSide == FloatingEdgeSide.Left) 0 else metrics.widthPixels,
             currentYPx = (metrics.heightPixels * cfg.yFraction).roundToInt(), screenWidthPx = metrics.widthPixels, screenHeightPx = metrics.heightPixels, petSizePx = petSizePx, edgeMarginPx = dp(6))
         val container = FrameLayout(this); val img = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "Bako Companion" }
@@ -159,17 +183,19 @@ class FloatingPetService : Service() {
         view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    downRawX = event.rawX; downRawY = event.rawY; startX = params.x; startY = params.y; dragging = false; longPressed = false; mainHandler.postDelayed(longPressRunnable, longPressTimeout)
+                    snapAnimator?.cancel(); snapAnimator = null
+                    downRawX = event.rawX; downRawY = event.rawY; startX = params.x; startY = params.y; dragging = false; isDragging = false; longPressed = false; mainHandler.postDelayed(longPressRunnable, longPressTimeout)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - downRawX).roundToInt(); val dy = (event.rawY - downRawY).roundToInt()
-                    if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) { dragging = true; mainHandler.removeCallbacks(longPressRunnable); dismissRadialMenu(); dismissBubble() }
+                    if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) { dragging = true; isDragging = true; mainHandler.removeCallbacks(longPressRunnable); dismissRadialMenu(); dismissBubble() }
                     if (dragging) { params.x = startX + dx; params.y = startY + dy; runCatching { windowManager.updateViewLayout(v, params) } }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     mainHandler.removeCallbacks(longPressRunnable)
+                    isDragging = false
                     if (dragging) {
                         snapViewToEdge(v, params)
                     } else if (!longPressed && event.actionMasked == MotionEvent.ACTION_UP) {
@@ -189,15 +215,17 @@ class FloatingPetService : Service() {
         val metrics = resources.displayMetrics
         val target = FloatingPetGeometry.snapToEdge(currentXPx = params.x, currentYPx = params.y, screenWidthPx = metrics.widthPixels, screenHeightPx = metrics.heightPixels,
             petSizePx = params.width, edgeMarginPx = dp(6))
+        snapAnimator?.cancel()
         val fromX = params.x; val fromY = params.y
-        ValueAnimator.ofFloat(0f, 1f).apply {
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 220L; interpolator = DecelerateInterpolator()
             addUpdateListener { anim ->
                 val f = anim.animatedValue as Float; params.x = (fromX + (target.snappedXPx - fromX) * f).roundToInt(); params.y = (fromY + (target.snappedYPx - fromY) * f).roundToInt()
                 runCatching { windowManager.updateViewLayout(view, params) }
             }
-            start()
         }
+        snapAnimator = animator
+        animator.start()
         FloatingPetController.saveAnchor(this, target.side, target.yFraction)
     }
     private fun onPetSingleTap(view: View) {
@@ -251,11 +279,21 @@ class FloatingPetService : Service() {
         btnRow.addView(denyBtn); btnRow.addView(View(this), LinearLayout.LayoutParams(dp(8), 1)); btnRow.addView(allowBtn); card.addView(btnRow); attachBubbleNearPet(card, lpPet)
     }
     private fun attachBubbleNearPet(bubble: LinearLayout, lpPet: WindowManager.LayoutParams) {
-        val metrics = resources.displayMetrics; val bubbleWidth = dp(224); val dockedLeft = FloatingPetController.config.value.edgeSide == FloatingEdgeSide.Left
-        val bx = if (dockedLeft) {
-            (lpPet.x + lpPet.width + dp(8)).coerceAtMost(metrics.widthPixels - bubbleWidth - dp(8))
-        } else { (lpPet.x - bubbleWidth - dp(8)).coerceAtLeast(dp(8)) }
-        val by = (lpPet.y - dp(8)).coerceIn(dp(32), metrics.heightPixels - dp(140))
+        val metrics = resources.displayMetrics; val margin = dp(8); val dockedLeft = FloatingPetController.config.value.edgeSide == FloatingEdgeSide.Left
+        val availableSideW = if (dockedLeft) (metrics.widthPixels - (lpPet.x + lpPet.width + margin * 2)) else (lpPet.x - margin * 2)
+        val placeBeside = availableSideW >= dp(148)
+        val bubbleWidth = if (placeBeside) availableSideW.coerceAtMost(dp(224)) else (metrics.widthPixels - margin * 2).coerceIn(dp(120), dp(224))
+        val bx = if (placeBeside) {
+            if (dockedLeft) (lpPet.x + lpPet.width + margin) else (lpPet.x - bubbleWidth - margin)
+        } else {
+            (lpPet.x + lpPet.width / 2 - bubbleWidth / 2).coerceIn(margin, (metrics.widthPixels - bubbleWidth - margin).coerceAtLeast(margin))
+        }
+        val by = if (placeBeside) {
+            (lpPet.y - dp(8)).coerceIn(dp(32), (metrics.heightPixels - dp(140)).coerceAtLeast(dp(32)))
+        } else {
+            val above = lpPet.y - dp(116)
+            if (above >= dp(32)) above else (lpPet.y + lpPet.height + margin).coerceAtMost((metrics.heightPixels - dp(140)).coerceAtLeast(dp(32)))
+        }
         val params = WindowManager.LayoutParams(bubbleWidth, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START; x = bx; y = by
@@ -278,9 +316,12 @@ class FloatingPetService : Service() {
         val screenHDp = metrics.heightPixels / metrics.density; val side = FloatingPetController.config.value.edgeSide
         val actions = listOf("问一句" to { dismissRadialMenu(); showAskBar(autoStartVoice = false) }, "语音提问" to { dismissRadialMenu(); showAskBar(autoStartVoice = true) },
             "打开对话" to { dismissRadialMenu(); openBakoChat(focusUrgent = true) }, "今天隐藏" to { dismissRadialMenu(); FloatingPetController.hideForToday(this) })
-        val layout = FloatingPetGeometry.computeRadialMenuLayout(dockedSide = side, screenWidthDp = screenWDp, screenHeightDp = screenHDp, itemCount = actions.size, radiusPx = dp(96))
+        val petWDp = lpPet.width / metrics.density
+        val arcRadiusPx = (lpPet.width / 2 + dp(46)).coerceAtLeast(dp(96))
+        val baseLayout = FloatingPetGeometry.computeRadialMenuLayout(dockedSide = side, screenWidthDp = screenWDp, screenHeightDp = screenHDp, itemCount = actions.size, radiusPx = arcRadiusPx)
+        val useCompactList = baseLayout.useCompactListFallback || (screenWDp - petWDp < 220f)
         val overlay = FrameLayout(this).apply { setOnClickListener { dismissRadialMenu() } }
-        if (layout.useCompactListFallback) {
+        if (useCompactList) {
             val listCard = createQuietCardContainer()
             actions.forEachIndexed { idx, (label, action) ->
                 val row = makePillButton(label, bgColor = 0xFFF5F6FA.toInt(), textColor = 0xFF1A1D24.toInt(), onClick = action)
@@ -288,12 +329,23 @@ class FloatingPetService : Service() {
                 if (idx > 0) lp.topMargin = dp(6)
                 listCard.addView(row, lp)
             }
-            val listW = dp(132); val lx = if (layout.opensTowardRight) (lpPet.x + lpPet.width + dp(8)) else (lpPet.x - listW - dp(8)); val ly = (lpPet.y - dp(40)).coerceIn(dp(40), metrics.heightPixels - dp(220))
-            val flp = FrameLayout.LayoutParams(listW, FrameLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = lx.coerceIn(dp(8), metrics.widthPixels - listW - dp(8)); topMargin = ly }; overlay.addView(listCard, flp)
+            val listW = dp(132); val sideRoom = if (baseLayout.opensTowardRight) (metrics.widthPixels - (lpPet.x + lpPet.width + dp(16))) else (lpPet.x - dp(16))
+            val lx = if (sideRoom >= listW) {
+                if (baseLayout.opensTowardRight) (lpPet.x + lpPet.width + dp(8)) else (lpPet.x - listW - dp(8))
+            } else {
+                (lpPet.x + lpPet.width / 2 - listW / 2)
+            }
+            val ly = if (sideRoom >= listW) {
+                (lpPet.y - dp(40)).coerceIn(dp(40), (metrics.heightPixels - dp(220)).coerceAtLeast(dp(40)))
+            } else {
+                val above = lpPet.y - dp(188)
+                if (above >= dp(40)) above else (lpPet.y + lpPet.height + dp(8)).coerceAtMost((metrics.heightPixels - dp(220)).coerceAtLeast(dp(40)))
+            }
+            val flp = FrameLayout.LayoutParams(listW, FrameLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = lx.coerceIn(dp(8), (metrics.widthPixels - listW - dp(8)).coerceAtLeast(dp(8))); topMargin = ly }; overlay.addView(listCard, flp)
         } else {
             val centerX = lpPet.x + lpPet.width / 2; val centerY = lpPet.y + lpPet.height / 2; val pillW = dp(82); val pillH = dp(34)
             actions.forEachIndexed { i, (label, action) ->
-                val slot = layout.slots[i]; val btn = makePillButton(label, bgColor = 0xF5FFFFFF.toInt(), textColor = 0xFF1A1D24.toInt(), onClick = action)
+                val slot = baseLayout.slots[i]; val btn = makePillButton(label, bgColor = 0xF5FFFFFF.toInt(), textColor = 0xFF1A1D24.toInt(), onClick = action)
                 val flp = FrameLayout.LayoutParams(pillW, pillH).apply {
                     leftMargin = (centerX + slot.dxPx - pillW / 2).coerceIn(dp(8), metrics.widthPixels - pillW - dp(8))
                     topMargin = (centerY + slot.dyPx - pillH / 2).coerceIn(dp(36), metrics.heightPixels - pillH - dp(36))

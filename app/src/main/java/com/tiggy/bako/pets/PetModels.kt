@@ -88,7 +88,7 @@ data class PetCustomization(
 
 data class PetVoiceBinding(val voiceId: String, val emotion: String, val voiceProfileId: String)
 
-data class PetSettings(val enabledInApp: Boolean = true, val activePetId: String = DEFAULT_PET_ID, val scale: Float = 1.0f, val horizontalBias: Float = 0.84f, val quietMode: Boolean = false,
+data class PetSettings(val enabledInApp: Boolean = true, val activePetId: String = DEFAULT_PET_ID, val scale: Float = DEFAULT_SCALE, val horizontalBias: Float = 0.84f, val quietMode: Boolean = false,
     val personaPromptEnabled: Boolean = true, val snoozeUntilMs: Long = 0L, val autoSpeakInRoom: Boolean = false, val prefer3dStage: Boolean = false) {
     fun isSnoozed(nowMs: Long = System.currentTimeMillis()): Boolean = snoozeUntilMs > nowMs
     fun toJson(): JSONObject = JSONObject().apply {
@@ -98,13 +98,14 @@ data class PetSettings(val enabledInApp: Boolean = true, val activePetId: String
     companion object {
         const val CLASSIC_BAKO_ID = "bako-chan"
         const val DEFAULT_PET_ID = "bako-christmas-santa"
+        const val DEFAULT_SCALE = 1.8f
         const val MIN_SCALE = 0.5f
         const val MAX_SCALE = 3.0f
         fun fromJson(raw: String?): PetSettings {
             if (raw.isNullOrBlank()) return PetSettings()
             val o = runCatching { JSONObject(raw) }.getOrNull() ?: return PetSettings()
             return PetSettings(enabledInApp = o.optBoolean("enabledInApp", true), activePetId = o.optString("activePetId", DEFAULT_PET_ID).ifBlank { DEFAULT_PET_ID },
-                scale = o.optDouble("scale", 1.0).toFloat().coerceIn(MIN_SCALE, MAX_SCALE), horizontalBias = o.optDouble("horizontalBias", 0.84).toFloat().coerceIn(0.02f, 0.98f),
+                scale = o.optDouble("scale", DEFAULT_SCALE.toDouble()).toFloat().let { if (it.isFinite()) it else DEFAULT_SCALE }.coerceIn(MIN_SCALE, MAX_SCALE), horizontalBias = o.optDouble("horizontalBias", 0.84).toFloat().coerceIn(0.02f, 0.98f),
                 quietMode = o.optBoolean("quietMode", false), personaPromptEnabled = o.optBoolean("personaPromptEnabled", true), snoozeUntilMs = o.optLong("snoozeUntilMs", 0L),
                 autoSpeakInRoom = o.optBoolean("autoSpeakInRoom", false), prefer3dStage = o.optBoolean("prefer3dStage", false))
         }

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -33,7 +32,7 @@ import com.tiggy.bako.R
 internal const val BAKO_REPO_URL = "https://github.com/Tiggy-Chan/bako"
 
 @Composable
-internal fun StarBakoLink(iconOnly: Boolean = false) {
+internal fun StarBakoLink() {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val copied = tr(R.string.common_copied)
@@ -49,12 +48,6 @@ internal fun StarBakoLink(iconOnly: Boolean = false) {
             clipboard.setText(AnnotatedString(BAKO_REPO_URL))
             Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
         }
-    }
-    if (iconOnly) {
-        IconButton(onClick = openRepository, modifier = Modifier.liquidGlassInteractive()) {
-            Icon(Icons.Outlined.StarOutline, label, tint = palette.ink, modifier = Modifier.size(23.dp))
-        }
-        return
     }
     LiquidGlassPill(
         kind = GlassSurfaceKind.Clear,

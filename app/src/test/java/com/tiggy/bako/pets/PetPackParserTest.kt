@@ -125,5 +125,10 @@ class PetPackParserTest {
         assertEquals("bako-christmas-santa", PetSettings().activePetId)
         assertEquals("bako-christmas-santa", PetSettings.fromJson("{}").activePetId)
         assertEquals("bako-chan", PetSettings.fromJson("""{"activePetId":"bako-chan"}""").activePetId)
+        assertEquals(PetSettings.DEFAULT_SCALE, PetSettings().scale, 0.001f)
+        assertEquals(PetSettings.DEFAULT_SCALE, PetSettings.fromJson("{}").scale, 0.001f)
+        assertEquals(PetSettings.DEFAULT_SCALE, PetSettings.fromJson("""{"scale":null}""").scale, 0.001f)
+        assertEquals(1.0f, PetSettings.fromJson("""{"scale":1.0}""").scale, 0.001f)
+        assertEquals(2.2f, PetSettings.fromJson(PetSettings(scale = 2.2f).toJson().toString()).scale, 0.001f)
     }
 }
