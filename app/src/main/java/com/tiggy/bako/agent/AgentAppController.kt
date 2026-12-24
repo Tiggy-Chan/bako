@@ -220,18 +220,18 @@ class AndroidAgentAppController(
                 AgentToolOutcome("Queued background verified download for Qwen-Image 2.1 from $src.")
             }
             "ming3_tts", "sensevoice_asr", "paddleocr_vl", "realesrgan_x4", "birefnet_lite", "yue2_music", "wan22_video" -> {
-                val (asset, dir, label) = when (cleanId) {
-                    "ming3_tts" -> Triple("ming3_tts.json", "models/ming3_tts", "Ming-3.0-tts 0.5B")
-                    "sensevoice_asr" -> Triple("sensevoice_asr.json", "models/sensevoice_asr", "SenseVoice-Small")
-                    "paddleocr_vl" -> Triple("paddleocr_vl.json", "models/paddleocr_vl", "PaddleOCR-VL 1.5")
-                    "realesrgan_x4" -> Triple("realesrgan_x4.json", "models/realesrgan_x4", "Real-ESRGAN 4×")
-                    "birefnet_lite" -> Triple("birefnet_lite.json", "models/birefnet_lite", "BiRefNet-lite")
-                    "yue2_music" -> Triple("yue2_music.json", "models/yue2", "YuE2-3B")
-                    else -> Triple("wan_video.json", "models/wan22_turbo", "Wan2.2 5B Turbo")
+                val (dlId, asset, dir, label) = when (cleanId) {
+                    "ming3_tts" -> listOf("builtin:ming3_tts", "ming3_tts.json", "models/ming3_tts", "Ming-3.0-tts 0.5B")
+                    "sensevoice_asr" -> listOf("builtin:sensevoice_asr", "sensevoice_asr.json", "models/sensevoice_asr", "SenseVoice-Small")
+                    "paddleocr_vl" -> listOf("builtin:paddleocr_vl", "paddleocr_vl.json", "models/paddleocr_vl", "PaddleOCR-VL 1.5")
+                    "realesrgan_x4" -> listOf("builtin:realesrgan_x4", "realesrgan_x4.json", "models/realesrgan_x4", "Real-ESRGAN 4×")
+                    "birefnet_lite" -> listOf("builtin:birefnet_lite", "birefnet_lite.json", "models/birefnet_lite", "BiRefNet-lite")
+                    "yue2_music" -> listOf("builtin-music:yue2", "yue2_music.json", "models/yue2", "YuE2-3B")
+                    else -> listOf("builtin-video:wan22", "wan_video.json", "models/wan22_turbo", "Wan2.2 5B Turbo")
                 }
                 val repo = PackagedModelRepository(appContext, asset, dir, label)
                 if (repo.status().ready) return AgentToolOutcome("Model '$label' ($cleanId) is already installed and verified.")
-                ModelDownloadManager.enqueue(context = appContext, id = "agent-dl:$cleanId", title = label, onSuccess = onSettingsMutated) { onProgress ->
+                ModelDownloadManager.enqueue(context = appContext, id = dlId, title = label, onSuccess = onSettingsMutated) { onProgress ->
                     repo.download { f, done, total -> onProgress(f, done, total) }
                 }
                 AgentToolOutcome("Queued background verified download for $label.")

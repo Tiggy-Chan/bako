@@ -78,7 +78,10 @@ import java.io.File
                             colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) { Text(tr(R.string.image_enhance_pick_photo)) }
                     } else if (state.downloadingUpscaler) {
-                        Text("${(state.upscalerDownloadProgress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = OmniColors.Accent)
+                        val label = if (state.upscalerDownloadProgress > 0f) "${(state.upscalerDownloadProgress * 100).toInt()}%" else state.upscalerDownloadMessage.ifBlank { "排队中" }
+                        TextButton(onClick = enhanceViewModel::cancelUpscalerDownload, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                            Text("$label · 取消", style = MaterialTheme.typography.labelSmall, color = OmniColors.Accent)
+                        }
                     } else { OutlinedButton(onClick = enhanceViewModel::downloadUpscaler, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) { Text(tr(R.string.common_download)) } }
                 }
             }
@@ -95,7 +98,10 @@ import java.io.File
                             colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) { Text(tr(R.string.image_enhance_pick_photo)) }
                     } else if (state.downloadingMatting) {
-                        Text("${(state.mattingDownloadProgress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = OmniColors.Accent)
+                        val label = if (state.mattingDownloadProgress > 0f) "${(state.mattingDownloadProgress * 100).toInt()}%" else state.mattingDownloadMessage.ifBlank { "排队中" }
+                        TextButton(onClick = enhanceViewModel::cancelMattingDownload, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                            Text("$label · 取消", style = MaterialTheme.typography.labelSmall, color = OmniColors.Accent)
+                        }
                     } else { OutlinedButton(onClick = enhanceViewModel::downloadMatting, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) { Text(tr(R.string.common_download)) } }
                 }
             }

@@ -428,15 +428,18 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             }
                             item(key = "realesrgan-x4") {
                                 val upStatus = enhanceState.upscalerStatus; val ready = upStatus?.ready == true
+                                val dlId = com.tiggy.bako.ImageEnhanceViewModel.DL_ID_ESRGAN; val queued = downloads.isPendingOrActive(dlId)
                                 ModelRow(
                                     name = "Real-ESRGAN 4× 超分",
                                     status = upStatus?.localizedStatus() ?: "~17 MB",
                                     ready = ready,
                                     trailing = {
                                         when {
-                                            enhanceState.downloadingUpscaler -> Text("${(enhanceState.upscalerDownloadProgress * 100).toInt()}%", color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall)
+                                            queued -> ModelButton(tr(R.string.common_cancel), { hubViewModel.cancelQueuedDownload(dlId) })
                                             ready -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Esrgan }, enabled = !enhanceState.processing, danger = true)
-                                            else -> ModelButton(tr(R.string.common_download), imageEnhanceViewModel::downloadUpscaler)
+                                            else -> ModelButton(tr(R.string.common_download), {
+                                                requestNotificationPermissionIfNeeded(); imageEnhanceViewModel.downloadUpscaler()
+                                            })
                                         }
                                     },
                                     below = { Text(tr(R.string.models_esrgan_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp)) }
@@ -444,15 +447,18 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             }
                             item(key = "birefnet-lite") {
                                 val matStatus = enhanceState.mattingStatus; val ready = matStatus?.ready == true
+                                val dlId = com.tiggy.bako.ImageEnhanceViewModel.DL_ID_BIREFNET; val queued = downloads.isPendingOrActive(dlId)
                                 ModelRow(
                                     name = "BiRefNet-lite 智能抠图 (MIT)",
                                     status = matStatus?.localizedStatus() ?: "~109 MB",
                                     ready = ready,
                                     trailing = {
                                         when {
-                                            enhanceState.downloadingMatting -> Text("${(enhanceState.mattingDownloadProgress * 100).toInt()}%", color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall)
+                                            queued -> ModelButton(tr(R.string.common_cancel), { hubViewModel.cancelQueuedDownload(dlId) })
                                             ready -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.BiRefNet }, enabled = !enhanceState.processing, danger = true)
-                                            else -> ModelButton(tr(R.string.common_download), imageEnhanceViewModel::downloadMatting)
+                                            else -> ModelButton(tr(R.string.common_download), {
+                                                requestNotificationPermissionIfNeeded(); imageEnhanceViewModel.downloadMatting()
+                                            })
                                         }
                                     },
                                     below = { Text(tr(R.string.models_birefnet_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp)) }
@@ -542,15 +548,18 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             }
                             item(key = "lfm3-audio") {
                                 val s2sStatus = transcribeState.builtInS2sStatus; val ready = s2sStatus?.ready == true
+                                val dlId = com.tiggy.bako.TranscribeViewModel.DL_ID_LFM3; val queued = downloads.isPendingOrActive(dlId)
                                 ModelRow(
                                     name = "LFM3-Audio 2B (端到端语音通话)",
                                     status = s2sStatus?.localizedStatus() ?: "~1.31 GB",
                                     ready = ready,
                                     trailing = {
                                         when {
-                                            transcribeState.downloadingS2s -> Text("${(transcribeState.s2sDownloadProgress * 100).toInt()}%", color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall)
-                                            ready -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Lfm3Audio }, danger = true)
-                                            else -> ModelButton(tr(R.string.common_download), transcribeViewModel::downloadBuiltInS2s)
+                                            queued -> ModelButton(tr(R.string.common_cancel), { hubViewModel.cancelQueuedDownload(dlId) })
+                                            ready -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.Lfm3Audio }, enabled = transcribeState.activeJob == null, danger = true)
+                                            else -> ModelButton(tr(R.string.common_download), {
+                                                requestNotificationPermissionIfNeeded(); transcribeViewModel.downloadBuiltInS2s()
+                                            })
                                         }
                                     },
                                     below = { Text(tr(R.string.models_lfm3_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp)) }
@@ -561,15 +570,18 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             item(key = "asr-label") { SectionLabel(tr(R.string.models_sec_asr_builtin), Modifier.padding(top = 16.dp)) }
                             item(key = "sensevoice-asr") {
                                 val asrStatus = transcribeState.builtInAsrStatus; val ready = asrStatus?.ready == true
+                                val dlId = com.tiggy.bako.TranscribeViewModel.DL_ID_SENSEVOICE; val queued = downloads.isPendingOrActive(dlId)
                                 ModelRow(
                                     name = "SenseVoice-Small (Q8 · Apache-2.0)",
                                     status = asrStatus?.localizedStatus() ?: "~242 MB",
                                     ready = ready,
                                     trailing = {
                                         when {
-                                            transcribeState.downloadingAsr -> Text("${(transcribeState.asrDownloadProgress * 100).toInt()}%", color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall)
+                                            queued -> ModelButton(tr(R.string.common_cancel), { hubViewModel.cancelQueuedDownload(dlId) })
                                             ready -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.SenseVoice }, enabled = transcribeState.activeJob == null, danger = true)
-                                            else -> ModelButton(tr(R.string.common_download), transcribeViewModel::downloadBuiltInAsr)
+                                            else -> ModelButton(tr(R.string.common_download), {
+                                                requestNotificationPermissionIfNeeded(); transcribeViewModel.downloadBuiltInAsr()
+                                            })
                                         }
                                     },
                                     below = { Text(tr(R.string.models_sensevoice_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp)) }
@@ -580,15 +592,18 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                             item(key = "ocr-label") { SectionLabel(tr(R.string.models_sec_ocr_builtin), Modifier.padding(top = 16.dp)) }
                             item(key = "paddleocr-vl") {
                                 val ocrStatus = ocrState.builtInStatus; val ready = ocrStatus?.ready == true
+                                val dlId = com.tiggy.bako.OcrViewModel.DL_ID_PADDLEOCR; val queued = downloads.isPendingOrActive(dlId)
                                 ModelRow(
                                     name = "PaddleOCR-VL 1.5 (Q8 + FP16 · Apache-2.0)",
                                     status = ocrStatus?.localizedStatus() ?: "~1.28 GB",
                                     ready = ready,
                                     trailing = {
                                         when {
-                                            ocrState.downloading -> Text("${(ocrState.downloadProgress * 100).toInt()}%", color = OmniColors.Accent, style = MaterialTheme.typography.labelSmall)
+                                            queued -> ModelButton(tr(R.string.common_cancel), { hubViewModel.cancelQueuedDownload(dlId) })
                                             ready -> ModelButton(tr(R.string.common_delete), { deleteBuiltIn = BuiltInDeleteTarget.PaddleOcr }, enabled = ocrState.activeJob == null, danger = true)
-                                            else -> ModelButton(tr(R.string.common_download), ocrViewModel::downloadBuiltInOcr)
+                                            else -> ModelButton(tr(R.string.common_download), {
+                                                requestNotificationPermissionIfNeeded(); ocrViewModel.downloadBuiltInOcr()
+                                            })
                                         }
                                     },
                                     below = { Text(tr(R.string.models_paddleocr_note), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 8.dp)) }

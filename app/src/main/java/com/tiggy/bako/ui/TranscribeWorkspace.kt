@@ -121,8 +121,11 @@ private enum class TranscribeSheet { Model, Params }
                             Text(tr(R.string.asr_model_missing_body), style = MaterialTheme.typography.bodySmall, color = OmniColors.Muted)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (state.downloadingAsr) {
-                                    LinearProgressIndicator(progress = { state.asrDownloadProgress.coerceIn(0f, 1f) }, modifier = Modifier.weight(1f).align(Alignment.CenterVertically))
-                                    Text(state.asrDownloadMessage, style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted)
+                                    if (state.asrDownloadProgress > 0f) {
+                                        LinearProgressIndicator(progress = { state.asrDownloadProgress.coerceIn(0f, 1f) }, modifier = Modifier.weight(1f).align(Alignment.CenterVertically))
+                                    }
+                                    Text(state.asrDownloadMessage, style = MaterialTheme.typography.labelSmall, color = OmniColors.Muted, modifier = Modifier.align(Alignment.CenterVertically))
+                                    TextButton(onClick = viewModel::cancelBuiltInAsrDownload) { Text(tr(R.string.common_cancel)) }
                                 } else {
                                     Button(onClick = viewModel::downloadBuiltInAsr, colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent)) {
                                         Text(tr(R.string.asr_download_sensevoice))

@@ -107,6 +107,9 @@ class ModelDownloadServiceContractTest {
         assertTrue(isPartFileLockedByActiveDownload("/models/a.gguf.PART", ActiveDownloadState("hub:m1", "M1", "校验 a.gguf", 50, 100)))
         assertTrue(isPartFileLockedByActiveDownload("/models/a.gguf.part", ActiveDownloadState("hub:m1", "M1", "复用组件 a.gguf", 50, 100)))
         assertTrue(isPartFileLockedByActiveDownload("/models/hub/.m1.downloading/other.bin.part", ActiveDownloadState("hub:m1", "M1", "weights.gguf", 50, 100)))
+        assertTrue(isPartFileLockedByActiveDownload("/models/lfm3_audio.downloading/LFM3.gguf.part", ActiveDownloadState("builtin:lfm3_audio", "LFM3", "weights.gguf", 50, 100)))
+        assertTrue(isPartFileLockedByActiveDownload("/models/sensevoice_asr.downloading/sv.gguf.part", ActiveDownloadState("builtin:sensevoice_asr", "SV", "weights.gguf", 50, 100)))
+        assertTrue(isPartFileLockedByActiveDownload("/models/wan22_turbo.downloading/wan.gguf.part", ActiveDownloadState("builtin-video:wan22", "Wan", "weights.gguf", 50, 100)))
         assertFalse(isPartFileLockedByActiveDownload("/models/other.gguf.part", ActiveDownloadState("hub:m1", "M1", "weights.gguf", 50, 100)))
     }
 }

@@ -34,8 +34,33 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
         computeBackend = GgufComputeBackend.fromPref(prefs.getString("ocr_backend", "auto"), legacyGpuFlag = false), records = engine.loadHistory()))
     val state: StateFlow<OcrUiState> = _state.asStateFlow()
     private var activeOcrJob: Job? = null
-    private var downloadJob: Job? = null
-    init { refreshModels(); viewModelScope.launch { hubRepo.models.collect { refreshModels() } }; viewModelScope.launch { ComputeTargetManager.state.collect { refreshModels() } } }
+    init {
+        refreshModels()
+        viewModelScope.launch { hubRepo.models.collect { refreshModels() } }
+        viewModelScope.launch { ComputeTargetManager.state.collect { refreshModels() } }
+        viewModelScope.launch {
+            var lastRev = ModelDownloadManager.state.value.revision
+            var lastErrTs = 0L
+            ModelDownloadManager.state.collect { dl ->
+                if (dl.revision != lastRev) { lastRev = dl.revision; viewModelScope.launch(Dispatchers.IO) { refreshModels() } }
+                val active = dl.active
+                val pending = dl.isPendingOrActive(DL_ID_PADDLEOCR)
+                val isCurrent = active?.id == DL_ID_PADDLEOCR
+                val failed = dl.history.firstOrNull {
+                    it.id == DL_ID_PADDLEOCR && it.status == DownloadHistoryStatus.Failed && it.timestampMs > lastErrTs
+                }
+                if (failed != null) lastErrTs = failed.timestampMs
+                _state.update {
+                    it.copy(
+                        downloading = pending,
+                        downloadProgress = if (isCurrent) active.fraction else 0f,
+                        downloadMessage = when { isCurrent -> active.file; pending -> "排队等待下载…"; else -> "" },
+                        error = failed?.detail?.takeIf { msg -> msg.isNotBlank() } ?: it.error
+                    )
+                }
+            }
+        }
+    }
     fun refreshModels() {
         val status = builtInRepo.status(); val builtInMain = File(builtInRepo.modelDir, "PaddleOCR-VL-1.5-Q8_0.gguf").takeIf { it.isFile }
         val builtInMmproj = File(builtInRepo.modelDir, "mmproj-F16.gguf").takeIf { it.isFile }; val installed = hubRepo.models.value
@@ -74,23 +99,14 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
     fun newCameraImageFile(): File = engine.newCameraImageFile()
     fun exportMarkdownFile(record: OcrRecord): File = engine.exportMarkdownFile(record)
     fun downloadBuiltInOcr() {
-        if (_state.value.downloading) return
-        downloadJob?.cancel()
-        _state.update { it.copy(downloading = true, downloadProgress = 0f, downloadMessage = "准备下载 PaddleOCR-VL 1.8…", error = null) }
-        downloadJob = viewModelScope.launch {
-            try {
-                builtInRepo.download { file, done, total ->
-                    val frac = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f; _state.update { it.copy(downloadProgress = frac, downloadMessage = "$file · ${(frac * 100).toInt()}%") }
-                }
-                builtInRepo.verify { msg -> _state.update { it.copy(downloadMessage = msg) } }; refreshModels(); _state.update { it.copy(downloading = false, downloadProgress = 1f, downloadMessage = "下载完成") }
-            } catch (e: CancellationException) {
-                _state.update { it.copy(downloading = false, downloadMessage = "已取消") }
-            } catch (t: Throwable) {
-                _state.update { it.copy(downloading = false, error = "PaddleOCR-VL 下载失败：${t.message}") }
-            }
+        ModelDownloadManager.enqueue(context = getApplication(), id = DL_ID_PADDLEOCR, title = "PaddleOCR-VL 1.5", onSuccess = { refreshModels() }) { onProgress ->
+            builtInRepo.download { file, done, total -> onProgress(file, done, total) }
         }
     }
-    fun deleteBuiltInOcr() { viewModelScope.launch(Dispatchers.IO) { builtInRepo.delete(); refreshModels() } }
+    fun deleteBuiltInOcr() {
+        ModelDownloadManager.cancelQueued(DL_ID_PADDLEOCR)
+        viewModelScope.launch(Dispatchers.IO) { builtInRepo.delete(); refreshModels() }
+    }
     fun scanImageUri(uri: Uri) {
         viewModelScope.launch {
             val name = resolveUriDisplayName(uri)?.substringBeforeLast('.') ?: "图片扫描"; runCatching { engine.prepareImageFromUri(uri) }
@@ -172,4 +188,7 @@ class OcrViewModel(application: Application) : AndroidViewModel(application) {
         getApplication<Application>().contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }.getOrNull()
     override fun onCleared() { super.onCleared(); engine.cancelActive() }
+    companion object {
+        const val DL_ID_PADDLEOCR = "builtin:paddleocr_vl"
+    }
 }
