@@ -78,7 +78,22 @@ class DynamicIslandModelsTest {
         assertEquals(DynamicIslandActivityKind.Hardware, hw.primaryKind)
         assertEquals("9.6G", hw.leftText)
         assertEquals("45°", hw.rightText)
+        assertEquals(null, hw.extraText)
         assertEquals(MetricSeverity.Normal, hw.severity)
+
+        val hwGpu = DynamicIslandSelector.select(
+            DynamicIslandInput(telemetry = PerformanceDockState(system = baseSys.copy(gpuBusyPercent = 42f))),
+            nowMs = 1_000L
+        )
+        assertEquals("G42%", hwGpu.rightText)
+        assertEquals("45°", hwGpu.extraText)
+
+        val hwCpu = DynamicIslandSelector.select(
+            DynamicIslandInput(telemetry = PerformanceDockState(system = baseSys.copy(cpuPercent = 18f))),
+            nowMs = 1_000L
+        )
+        assertEquals("45°", hwCpu.rightText)
+        assertEquals("C18%", hwCpu.extraText)
 
         val api = idle.copy(localApiRunning = true, localApiPort = 8080)
         assertEquals(DynamicIslandActivityKind.Connectivity, DynamicIslandSelector.select(api, 1_000L).primaryKind)
@@ -86,11 +101,12 @@ class DynamicIslandModelsTest {
         val play = api.copy(playingMediaTitle = "Rain Song", playingIsMusic = true)
         assertEquals(DynamicIslandActivityKind.Playback, DynamicIslandSelector.select(play, 1_000L).primaryKind)
 
-        val dl = play.copy(activeDownloadTitle = "Model.gguf", downloadFraction = 0.64f, downloadBytesPerSec = 12_582_912L)
+        val dl = play.copy(activeDownloadTitle = "Model.gguf", downloadFraction = 0.64f, downloadBytesPerSec = 12_582_912L, downloadQueueCount = 2)
         val dlState = DynamicIslandSelector.select(dl, 1_000L)
         assertEquals(DynamicIslandActivityKind.Download, dlState.primaryKind)
         assertEquals("↓64%", dlState.leftText)
         assertEquals("12.0M/s", dlState.rightText)
+        assertEquals("+2", dlState.extraText)
 
         val infer = dl.copy(
             telemetry = PerformanceDockState(
@@ -108,6 +124,44 @@ class DynamicIslandModelsTest {
         assertEquals(DynamicIslandActivityKind.Inference, infState.primaryKind)
         assertEquals("DEC", infState.leftText)
         assertEquals("~18.4t/s", infState.rightText)
+        assertEquals("HTP×4", infState.extraText)
+
+        // Ensure GPU inference phases never duplicate the GPU percentage in rightText + extraText
+        val gpuInf = DynamicIslandSelector.select(
+            DynamicIslandInput(
+                telemetry = PerformanceDockState(
+                    system = baseSys.copy(gpuBusyPercent = 42f),
+                    workload = ActiveWorkloadTelemetry(
+                        modality = "image",
+                        phase = InferencePhase.Diffusion,
+                        stepCurrent = 2,
+                        stepTotal = 4,
+                        backendLabel = "OpenCL",
+                        activeUnits = setOf(ComputeUnit.GPU)
+                    )
+                )
+            ),
+            1_000L
+        )
+        assertEquals("G42%", gpuInf.rightText)
+        assertEquals("45°", gpuInf.extraText)
+
+        val gpuLoad = DynamicIslandSelector.select(
+            DynamicIslandInput(
+                telemetry = PerformanceDockState(
+                    system = baseSys.copy(gpuBusyPercent = 42f),
+                    workload = ActiveWorkloadTelemetry(
+                        modality = "image",
+                        phase = InferencePhase.Loading,
+                        backendLabel = "OpenCL",
+                        activeUnits = setOf(ComputeUnit.GPU)
+                    )
+                )
+            ),
+            1_000L
+        )
+        assertEquals("G42%", gpuLoad.rightText)
+        assertEquals("45°", gpuLoad.extraText)
 
         val rec = infer.copy(isRecordingVoice = true, recordingSeconds = 75, recordingAmplitude = 0.5f)
         val recState = DynamicIslandSelector.select(rec, 1_000L)

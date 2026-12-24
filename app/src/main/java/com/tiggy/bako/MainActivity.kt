@@ -6,6 +6,9 @@ import android.nfc.NdefMessage
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewTreeObserver
 import com.tiggy.bako.api.LocalApiServerController
 import com.tiggy.bako.data.AppDomain
 import com.tiggy.bako.data.AppLanguageManager
@@ -46,12 +49,35 @@ class MainActivity : ComponentActivity() {
     private val transcribeViewModel: TranscribeViewModel by viewModels { appFactory { TranscribeViewModel(application) } }
     private val ocrViewModel: OcrViewModel by viewModels { appFactory { OcrViewModel(application) } }
     private val imageEnhanceViewModel: ImageEnhanceViewModel by viewModels { appFactory { ImageEnhanceViewModel(application) } }
+    private var pendingInsetsListener: ViewTreeObserver.OnPreDrawListener? = null
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState); com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.installCrashHandler(applicationContext)
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val contentRoot = findViewById<View>(android.R.id.content)
+        val startElapsedMs = SystemClock.elapsedRealtime()
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                val hasInsets = window.decorView.rootWindowInsets != null
+                val dataReady = llmViewModel.state.value.ready
+                val timedOut = SystemClock.elapsedRealtime() - startElapsedMs >= 900L
+                return if ((hasInsets && dataReady) || timedOut) {
+                    if (contentRoot.viewTreeObserver.isAlive) {
+                        contentRoot.viewTreeObserver.removeOnPreDrawListener(this)
+                    }
+                    pendingInsetsListener = null
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        pendingInsetsListener = listener
+        contentRoot.viewTreeObserver.addOnPreDrawListener(listener)
+        com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.installCrashHandler(applicationContext)
         com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.record(applicationContext, "app", "onCreate v${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})")
         com.tiggy.bako.engine.NativeProcessEnv.ensureWritableTempEnv(applicationContext); AppLanguageManager.current(this); LocalApiServerController.ensureInitialized(this)
         ComputeTargetManager.ensureInitialized(this, LocalApiServerController::localServerId); PetRepository.ensureInitialized(this); CompanionRoomStore.ensureInitialized(this)
-        FloatingPetController.ensureInitialized(this); com.tiggy.bako.telemetry.PerformanceTelemetryHub.ensureInitialized(this); dispatchConnectIntent(intent); enableEdgeToEdge()
+        FloatingPetController.ensureInitialized(this); com.tiggy.bako.telemetry.PerformanceTelemetryHub.ensureInitialized(this); dispatchConnectIntent(intent)
         setContent {
             val appState by viewModel.state.collectAsStateWithLifecycle(); val appLanguage by AppLanguageManager.language.collectAsStateWithLifecycle()
             ProvideOmniLocalization(appLanguage) {
@@ -64,6 +90,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+    override fun onDestroy() {
+        pendingInsetsListener?.let { listener ->
+            findViewById<View>(android.R.id.content)?.viewTreeObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
+        }
+        pendingInsetsListener = null
+        super.onDestroy()
     }
     override fun onStart() { super.onStart(); FloatingPetController.setAppInForeground(this, true); com.tiggy.bako.telemetry.PerformanceTelemetryHub.setAppForeground(true) }
     override fun onStop() { super.onStop(); FloatingPetController.setAppInForeground(this, false); com.tiggy.bako.telemetry.PerformanceTelemetryHub.setAppForeground(false) }

@@ -1,10 +1,8 @@
 package com.tiggy.bako.ui
 
-import android.animation.ValueAnimator
 import android.content.Intent
-import android.graphics.drawable.AnimatedVectorDrawable
-import android.widget.ImageView
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -15,52 +13,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
 import com.tiggy.bako.R
 
 internal const val BAKO_REPO_URL = "https://github.com/Tiggy-Chan/bako"
 internal val LocalWelcomeVisible = compositionLocalOf { true }
-
-/** The vector runs on RenderThread. A hidden page keeps only the static crystal. */
-@Composable
-private fun BakoMotionMark(diameter: Dp) {
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val motion = rememberCoroutineScope().coroutineContext[MotionDurationScale]
-    val play = LocalWelcomeVisible.current && LocalWindowInfo.current.isWindowFocused &&
-        lifecycle == Lifecycle.State.RESUMED &&
-        motion?.scaleFactor != 0f && ValueAnimator.areAnimatorsEnabled()
-    // Render at full size, including the transparent safe zone around the adaptive icon.
-    AndroidView(
-        modifier = Modifier.size(diameter).requiredSize(diameter * 1.68f),
-        factory = { context ->
-            ImageView(context).apply { importantForAccessibility = ImageView.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        },
-        onRelease = { (it.drawable as? AnimatedVectorDrawable)?.stop() },
-        update = { view ->
-            val animation = view.drawable as? AnimatedVectorDrawable
-            if (play && animation == null) {
-                view.setImageResource(R.drawable.bako_motion)
-                (view.drawable as AnimatedVectorDrawable).start()
-            } else if (!play && (animation != null || view.drawable == null)) {
-                animation?.stop()
-                view.setImageResource(R.drawable.ic_bako_mark)
-            }
-        }
-    )
-}
 
 @Composable
 internal fun StarBakoLink(iconOnly: Boolean = false) {
@@ -104,9 +69,16 @@ internal fun StarBakoLink(iconOnly: Boolean = false) {
 @Composable
 internal fun BakoWelcome(padding: PaddingValues) {
     BoxWithConstraints(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-        val diameter = minOf(maxHeight * 0.48f, maxWidth * 0.40f, 160.dp)
-        // In a short window the keyboard can leave less than one icon of vertical space.
-        if (diameter >= 28.dp) BakoMotionMark(diameter)
+        val size = minOf(maxHeight * 0.72f, maxWidth * 0.72f, 320.dp)
+        // In a short window the keyboard can leave limited vertical space.
+        if (size >= 72.dp) {
+            Image(
+                painter = painterResource(R.drawable.bako_splash_fullbody),
+                contentDescription = "Bako 酱",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(size)
+            )
+        }
     }
 }
 

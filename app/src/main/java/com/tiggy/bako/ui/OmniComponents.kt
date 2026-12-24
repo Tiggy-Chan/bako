@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -66,33 +68,73 @@ val ContentMaxWidth: Dp = 760.dp
 @Composable fun WorkspaceScaffold(title: String, subtitle: String? = null, onMenu: (() -> Unit)? = null, onTitleClick: (() -> Unit)? = null, titleDropdownCue: Boolean = false, onSubtitleClick: (() -> Unit)? = null,
     subtitleDropdownCue: Boolean = false, menuAnchor: SpotlightAnchor? = null, headerAnchor: SpotlightAnchor? = null, actionsAnchor: SpotlightAnchor? = null, actions: @Composable RowScope.() -> Unit = {},
     composer: (@Composable (HazeState) -> Unit)? = null, blurContent: Boolean = true, content: @Composable (PaddingValues) -> Unit) {
-    val haze = remember { HazeState() }; val density = LocalDensity.current; var topHeight by remember { mutableIntStateOf(0) }; var bottomHeight by remember { mutableIntStateOf(0) }
+    val haze = remember { HazeState() }
     // A solid, empty chat has no scrolling pixels behind either bar. Keep the animated vector
     // off the full-screen capture layer and use the lightweight material in that case.
     val source = haze.takeIf { blurContent && android.os.Build.VERSION.SDK_INT >= 31 }
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     CompositionLocalProvider(LocalWorkspaceHazeState provides source) {
-        Box(Modifier.fillMaxSize().background(OmniColors.Background)) {
-            Box(Modifier.fillMaxSize().then(if (source != null) Modifier.haze(source) else Modifier).background(OmniColors.Background)) {
-                // Wait for both bars to be measured so lists that scroll to their end on first
-                // composition see the final padding instead of zero.
-                if (topHeight > 0 && (composer == null || bottomHeight > 0)) {
-                    content(PaddingValues(top = with(density) { topHeight.toDp() }, bottom = with(density) { bottomHeight.toDp() } + if (composer == null) 24.dp else 8.dp))
+        SubcomposeLayout(Modifier.fillMaxSize().background(OmniColors.Background)) { constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val topPlaceables = subcompose("topBar") {
+                Box(Modifier.fillMaxWidth()) {
+                    WorkspaceTopBar(
+                        title = title,
+                        subtitle = subtitle,
+                        onMenu = onMenu,
+                        onTitleClick = onTitleClick,
+                        titleDropdownCue = titleDropdownCue,
+                        onSubtitleClick = onSubtitleClick,
+                        subtitleDropdownCue = subtitleDropdownCue,
+                        menuAnchor = menuAnchor,
+                        headerAnchor = headerAnchor,
+                        actionsAnchor = actionsAnchor,
+                        actions = actions,
+                        hazeState = source
+                    )
                 }
-            }
-            // Fade scroll content under system icons, leaving the inset toolbar free to refract it.
-            if (blurContent) {
-                val mist = OmniColors.Background
-                val inset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-                Spacer(Modifier.fillMaxWidth().height(inset + 26.dp).background(Brush.verticalGradient(
-                    0f to mist, 0.54f to mist.copy(alpha = 0.80f), 1f to mist.copy(alpha = 0f)
-                )))
-            }
-            Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).onSizeChanged { topHeight = it.height }) {
-                WorkspaceTopBar(title = title, subtitle = subtitle, onMenu = onMenu, onTitleClick = onTitleClick, titleDropdownCue = titleDropdownCue, onSubtitleClick = onSubtitleClick,
-                    subtitleDropdownCue = subtitleDropdownCue, menuAnchor = menuAnchor, headerAnchor = headerAnchor, actionsAnchor = actionsAnchor, actions = actions, hazeState = source)
-            }
-            Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter).onSizeChanged { bottomHeight = it.height }.imePadding().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
-                if (composer != null) { Box(Modifier.widthIn(max = ContentMaxWidth + 32.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) { composer(haze) } }
+            }.map { it.measure(loose) }
+            val topHeight = topPlaceables.maxOfOrNull { it.height } ?: 0
+
+            val bottomPlaceables = subcompose("bottomBar") {
+                Box(Modifier.fillMaxWidth().imePadding().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
+                    if (composer != null) {
+                        Box(Modifier.widthIn(max = ContentMaxWidth + 32.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            composer(haze)
+                        }
+                    }
+                }
+            }.map { it.measure(loose) }
+            val bottomHeight = bottomPlaceables.maxOfOrNull { it.height } ?: 0
+
+            val safeTop = topHeight.coerceIn(0, constraints.maxHeight)
+            val safeBottom = bottomHeight.coerceIn(0, (constraints.maxHeight - safeTop).coerceAtLeast(0))
+            val innerPadding = PaddingValues(
+                top = safeTop.toDp(),
+                bottom = safeBottom.toDp() + if (composer == null) 24.dp else 8.dp
+            )
+            val contentPlaceables = subcompose("content") {
+                Box(Modifier.fillMaxSize().then(if (source != null) Modifier.haze(source) else Modifier).background(OmniColors.Background)) {
+                    content(innerPadding)
+                }
+            }.map { it.measure(constraints) }
+
+            val mistPlaceables = if (blurContent) {
+                subcompose("mist") {
+                    val mist = OmniColors.Background
+                    Spacer(
+                        Modifier.fillMaxWidth().height(statusBarTop + 26.dp).background(
+                            Brush.verticalGradient(0f to mist, 0.54f to mist.copy(alpha = 0.80f), 1f to mist.copy(alpha = 0f))
+                        )
+                    )
+                }.map { it.measure(loose) }
+            } else emptyList()
+
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                contentPlaceables.forEach { it.placeRelative(0, 0) }
+                mistPlaceables.forEach { it.placeRelative(0, 0) }
+                topPlaceables.forEach { it.placeRelative(0, 0) }
+                bottomPlaceables.forEach { it.placeRelative(0, constraints.maxHeight - bottomHeight) }
             }
         }
     }
@@ -102,66 +144,153 @@ val ContentMaxWidth: Dp = 760.dp
     subtitleDropdownCue: Boolean = false, menuAnchor: SpotlightAnchor? = null, headerAnchor: SpotlightAnchor? = null, actionsAnchor: SpotlightAnchor? = null, hazeState: HazeState? = LocalWorkspaceHazeState.current,
     showStatusCapsule: Boolean = true, actions: @Composable RowScope.() -> Unit = {}) {
     val palette = LocalOmniPalette.current
-    LiquidGlassSurface(
-        hazeState = hazeState,
-        kind = GlassSurfaceKind.Hybrid,
-        shape = RoundedCornerShape(30.dp),
-        radiusDp = 30.dp,
-        blurRadius = 16.dp,
-        tintColor = if (palette.dark) palette.raised.copy(alpha = 0.68f) else Color.White.copy(alpha = 0.63f),
-        shadowElevation = 9.dp,
-        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)
+    val pillTint = if (palette.dark) palette.raised.copy(alpha = 0.68f) else Color.White.copy(alpha = 0.63f)
+    val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle()
+    val openComputeSheet = LocalOpenComputeTargetSheet.current
+    val activePeer = computeState.activeRemotePeer
+    val dynamicIslandPill = if (showStatusCapsule) LocalDynamicIslandPill.current else null
+    Row(
+        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 6.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (onMenu != null) {
-                IconButton(
-                    onClick = onMenu,
-                    modifier = Modifier.size(48.dp)
-                        .then(if (menuAnchor != null) Modifier.spotlightAnchor(menuAnchor) else Modifier)
-                        .liquidGlassInteractive(swellAmount = 0.08f)
-                ) {
-                    Icon(Icons.Outlined.Menu, tr(R.string.cd_open_sidebar), tint = OmniColors.Ink, modifier = Modifier.size(22.dp))
+        // Left independent glass pill: sidebar button + model/mode title selector.
+        LiquidGlassSurface(
+            hazeState = hazeState,
+            kind = GlassSurfaceKind.Hybrid,
+            shape = CircleShape,
+            radiusDp = 28.dp,
+            blurRadius = 16.dp,
+            tintColor = pillTint,
+            shadowElevation = 8.dp,
+            modifier = Modifier.weight(1f, fill = true)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = if (onMenu != null) 4.dp else 14.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onMenu != null) {
+                    IconButton(
+                        onClick = onMenu,
+                        modifier = Modifier.size(48.dp)
+                            .then(if (menuAnchor != null) Modifier.spotlightAnchor(menuAnchor) else Modifier)
+                            .liquidGlassInteractive(swellAmount = 0.08f)
+                    ) {
+                        Icon(Icons.Outlined.Menu, tr(R.string.cd_open_sidebar), tint = OmniColors.Ink, modifier = Modifier.size(22.dp))
+                    }
                 }
-            } else { Spacer(Modifier.width(10.dp)) }
-            val wholeHeaderClickable = onTitleClick != null && onSubtitleClick == null; val headerMod = Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                .then(if (wholeHeaderClickable) Modifier.clickable(onClick = onTitleClick!!) else Modifier)
-                .then(if (headerAnchor != null) Modifier.spotlightAnchor(headerAnchor) else Modifier).padding(start = 2.dp, end = 6.dp, top = 3.dp, bottom = 3.dp)
-            Column(headerMod, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Row(modifier = if (!wholeHeaderClickable && onTitleClick != null) { Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onTitleClick) } else { Modifier },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(title, color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium, fontSize = 17.sp, letterSpacing = (-0.25).sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false))
-                    if (titleDropdownCue) { Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim, modifier = Modifier.size(16.dp)) }
-                }
-                if (!subtitle.isNullOrBlank()) {
-                    Row(modifier = if (onSubtitleClick != null) { Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onSubtitleClick) } else { Modifier }, verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(subtitle, color = OmniColors.Muted, style = MaterialTheme.typography.labelSmall, letterSpacing = 0.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (subtitleDropdownCue) { Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim, modifier = Modifier.size(13.dp)) }
+                val wholeHeaderClickable = onTitleClick != null && onSubtitleClick == null
+                val headerMod = Modifier.weight(1f).clip(CircleShape)
+                    .then(if (wholeHeaderClickable) Modifier.clickable(onClick = onTitleClick!!) else Modifier)
+                    .then(if (headerAnchor != null) Modifier.spotlightAnchor(headerAnchor) else Modifier)
+                    .padding(start = if (onMenu != null) 4.dp else 0.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                Column(headerMod, verticalArrangement = Arrangement.Center) {
+                    Row(
+                        modifier = if (!wholeHeaderClickable && onTitleClick != null) {
+                            Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onTitleClick)
+                        } else Modifier,
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            title,
+                            color = OmniColors.Ink,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = if (subtitle.isNullOrBlank()) 15.5.sp else 16.5.sp,
+                            letterSpacing = (-0.2).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (titleDropdownCue) {
+                            Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    if (!subtitle.isNullOrBlank()) {
+                        Row(
+                            modifier = if (onSubtitleClick != null) {
+                                Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onSubtitleClick)
+                            } else Modifier,
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                subtitle,
+                                color = OmniColors.Muted,
+                                style = MaterialTheme.typography.labelSmall,
+                                letterSpacing = 0.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (subtitleDropdownCue) {
+                                Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OmniColors.Dim, modifier = Modifier.size(13.dp))
+                            }
+                        }
                     }
                 }
             }
-            val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle(); val openComputeSheet = LocalOpenComputeTargetSheet.current; val activePeer = computeState.activeRemotePeer
-            val dynamicIslandPill = if (showStatusCapsule) LocalDynamicIslandPill.current else null
-            if (dynamicIslandPill != null) {
-                Box(Modifier.padding(end = 4.dp), contentAlignment = Alignment.Center) {
-                    dynamicIslandPill()
-                }
-            } else if (showStatusCapsule && activePeer != null && openComputeSheet != null) {
-                LiquidGlassPill(
-                    kind = GlassSurfaceKind.Clear,
-                    onClick = openComputeSheet,
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
-                    modifier = Modifier.padding(end = 6.dp)
-                ) {
+        }
+        // Right independent glass pill: Live status / performance capsule (or remote peer indicator).
+        if (dynamicIslandPill != null) {
+            Spacer(Modifier.width(8.dp))
+            dynamicIslandPill()
+        } else if (showStatusCapsule && activePeer != null && openComputeSheet != null) {
+            Spacer(Modifier.width(8.dp))
+            LiquidGlassSurface(
+                hazeState = hazeState,
+                kind = GlassSurfaceKind.Hybrid,
+                shape = CircleShape,
+                radiusDp = 28.dp,
+                blurRadius = 16.dp,
+                tintColor = pillTint,
+                shadowElevation = 8.dp,
+                onClick = openComputeSheet,
+                modifier = Modifier.heightIn(min = 52.dp).liquidGlassInteractive(swellAmount = 0.04f)
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(6.dp).clip(CircleShape).background(if (computeState.activeRemoteOnline) OmniColors.Success else OmniColors.Warning))
-                    Spacer(Modifier.width(5.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(activePeer.deviceName.take(12), color = OmniColors.Ink, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            val actionModifier = if (actionsAnchor != null) Modifier.spotlightAnchor(actionsAnchor) else Modifier
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = actionModifier, content = actions)
+        }
+        // Optional trailing actions glass pill: single-composed via Layout so remember/effects never run twice.
+        val actionModifier = if (actionsAnchor != null) Modifier.spotlightAnchor(actionsAnchor) else Modifier
+        Layout(
+            content = {
+                LiquidGlassSurface(
+                    hazeState = hazeState,
+                    kind = GlassSurfaceKind.Hybrid,
+                    shape = CircleShape,
+                    radiusDp = 28.dp,
+                    blurRadius = 16.dp,
+                    tintColor = pillTint,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.heightIn(min = 52.dp)
+                ) {}
+                Row(
+                    modifier = Modifier.heightIn(min = 52.dp).padding(horizontal = 2.dp).then(actionModifier),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = actions
+                )
+            }
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val actionsPlaceable = measurables[1].measure(loose)
+            if (actionsPlaceable.width <= 4.dp.roundToPx()) {
+                layout(0, 0) {}
+            } else {
+                val gapPx = 8.dp.roundToPx()
+                val h = maxOf(actionsPlaceable.height, 52.dp.roundToPx())
+                val pillPlaceable = measurables[0].measure(
+                    Constraints.fixed(actionsPlaceable.width, h)
+                )
+                layout(gapPx + actionsPlaceable.width, h) {
+                    pillPlaceable.placeRelative(gapPx, 0)
+                    actionsPlaceable.placeRelative(gapPx, (h - actionsPlaceable.height) / 2)
+                }
+            }
         }
     }
 }

@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -563,12 +564,13 @@ private fun SidebarLayout(modifier: Modifier, expanded: Boolean, content: @Compo
 }
 
 @Composable internal fun OmniBrandMark(modifier: Modifier = Modifier, cornerRadius: Dp = 7.dp) {
-    val dark = LocalOmniPalette.current.dark; val bgRes = if (dark) R.drawable.ic_brand_dark_bg else R.drawable.ic_brand_light_bg
-    val fgRes = R.drawable.ic_bako_mark; val shape = RoundedCornerShape(cornerRadius)
-    Box(modifier = modifier.clip(shape).border(0.5.dp, OmniColors.Line, shape)) {
-        Image(painter = painterResource(bgRes), contentDescription = null, modifier = Modifier.fillMaxSize().scale(1.5f))
-        Image(painter = painterResource(fgRes), contentDescription = null, modifier = Modifier.fillMaxSize().scale(1.5f))
-    }
+    val shape = RoundedCornerShape(cornerRadius)
+    Image(
+        painter = painterResource(R.drawable.bako_logo_avatar),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.clip(shape).border(0.5.dp, OmniColors.Line, shape)
+    )
 }
 
 @Composable private fun RunningDot() { Box(Modifier.padding(horizontal = 6.dp).size(6.dp).clip(CircleShape).background(OmniColors.Accent)) }

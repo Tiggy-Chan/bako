@@ -138,12 +138,15 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             }
         }
         viewModelScope.launch {
-            val restored = withContext(Dispatchers.IO) { runCatching { store.load() } }; val restoreFailed = restored.isFailure
-            val recovered = if (restoreFailed) {
-                withContext(Dispatchers.IO) { runCatching { store.preserveUnreadable() } }
-            } else Result.success(Unit)
+            val (restored, recovered, modelLists) = withContext(Dispatchers.IO) {
+                val res = runCatching { store.load() }
+                val rec = if (res.isFailure) runCatching { store.preserveUnreadable() } else Result.success(Unit)
+                val lists = buildModelLists()
+                Triple(res, rec, lists)
+            }
+            val restoreFailed = restored.isFailure
             persistenceEnabled = !restoreFailed || recovered.isSuccess; val snapshot = restored.getOrElse { LlmChatSnapshot(emptyList(), null) }
-            val (models, choices) = withContext(Dispatchers.IO) { buildModelLists() }; val preferredModel = choices.firstOrNull { it.ready }?.id ?: DEFAULT_MODEL
+            val (models, choices) = modelLists; val preferredModel = choices.firstOrNull { it.ready }?.id ?: DEFAULT_MODEL
             val knownIds = choices.map { it.id }.toSet()
             val needLegacyThinkingUpgrade = !prefs.getBoolean("migrated_default_max_thinking_v1", false)
             val conversations = snapshot.conversations

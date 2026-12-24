@@ -18,31 +18,27 @@ class BakoBrandTest {
         return List(nodes.length) { nodes.item(it) as Element }
     }
 
-    @Test fun splashAndWelcomeAnimateRealPathsOnTheLauncherMark() {
-        val vector = resource("drawable/ic_bako_mark")
-        val names = vector.descendants("*").map { it.getAttribute("android:name") }.filter { it.isNotBlank() }
-        assertEquals(names.size, names.distinct().size)
-        val ice = vector.descendants("group").single { it.getAttribute("android:name") == "ice" }
-        val layers = ice.descendants("group").map { it.getAttribute("android:name") }
-        assertEquals(listOf("crystal", "orb", "faces"), layers)
-        for (name in listOf("bako_launch", "bako_motion")) {
-            val animation = resource("drawable/$name")
-            assertEquals("@drawable/ic_bako_mark", animation.getAttribute("android:drawable"))
-            val targets = animation.descendants("target")
-            assertTrue(targets.isNotEmpty())
-            for (target in targets) {
-                val id = target.getAttribute("android:name")
-                assertTrue("Missing vector target $id", id in names)
-                for (animator in target.descendants("objectAnimator")) {
-                    val loops = animator.getAttribute("android:repeatCount") == "-1"
-                    assertEquals(name == "bako_motion", loops)
-                }
-            }
-        }
+    @Test fun splashAndWelcomeUseStaticFullBodyBakoChanWithoutFixedDuration() {
+        val splashAsset = File(res, "drawable-nodpi/bako_splash_fullbody.webp")
+        assertTrue("Missing splash asset ${splashAsset.path}", splashAsset.isFile && splashAsset.length() > 1_000L)
+
+        val v31Theme = resource("values-v31/themes")
+        val items = v31Theme.descendants("item").associate { it.getAttribute("name") to it.textContent.trim() }
+        assertEquals("@drawable/bako_splash_fullbody", items["android:windowSplashScreenAnimatedIcon"])
+        assertTrue("Static splash must not impose a fixed animation duration", !items.containsKey("android:windowSplashScreenAnimationDuration"))
+
+        val windowDrawable = resource("drawable/bako_window")
+        val refs = windowDrawable.descendants("item").map { it.getAttribute("android:drawable") }
+        assertTrue(refs.contains("@drawable/bako_splash_fullbody"))
+
+        val logoFg = File(res, "drawable-nodpi/ic_bako_logo_fg.webp")
+        val logoAvatar = File(res, "drawable-nodpi/bako_logo_avatar.webp")
+        assertTrue("Missing adaptive logo foreground ${logoFg.path}", logoFg.isFile && logoFg.length() > 1_000L)
+        assertTrue("Missing avatar logo ${logoAvatar.path}", logoAvatar.isFile && logoAvatar.length() > 1_000L)
         for (night in listOf("", "-night")) {
             for (round in listOf("", "_round")) {
                 val icon = resource("mipmap$night-anydpi-v26/ic_launcher$round")
-                assertEquals("@drawable/ic_bako_mark", icon.descendants("foreground").single().getAttribute("android:drawable"))
+                assertEquals("@drawable/ic_bako_logo_fg", icon.descendants("foreground").single().getAttribute("android:drawable"))
             }
         }
     }

@@ -230,17 +230,21 @@ import java.util.Locale
             onDismiss = { showPlusSheet = false }
         )
     }
-    val emptyChat = conversation?.messages.isNullOrEmpty()
+    val emptyChat = state.ready && conversation?.messages.isNullOrEmpty()
     WorkspaceScaffold(
-        title = conversationTitle,
-        subtitle = if (state.ready && !state.modelReady) tr(R.string.common_open_models) else modelName,
+        title = when {
+            !state.ready -> ""
+            !state.modelReady -> tr(R.string.common_open_models)
+            else -> modelName
+        },
+        subtitle = null,
         onMenu = onMenu,
-        onSubtitleClick = {
-            if (!state.busy) {
-                if (state.ready && !state.modelReady) onModels() else picking = true
+        onTitleClick = {
+            if (state.ready && !state.busy) {
+                if (!state.modelReady) onModels() else picking = true
             }
         },
-        subtitleDropdownCue = true,
+        titleDropdownCue = state.ready,
         menuAnchor = SpotlightAnchor.MenuButton,
         headerAnchor = SpotlightAnchor.ChatModelHeader,
         actions = { if (emptyChat) StarBakoLink(iconOnly = true) },
@@ -479,10 +483,16 @@ import java.util.Locale
 @Composable private fun Transcript(state: LlmUiState, padding: PaddingValues, onRegenerate: () -> Unit, activeReadAloudId: String? = null, readAloudSynthesizing: Boolean = false,
     readAloudPlaying: Boolean = false, onReadAloud: ((LlmMessage) -> Unit)? = null, onShareCard: ((LlmMessage, String?) -> Unit)? = null, onPreviewImage: (String) -> Unit = {},
     onPreviewArtifact: (AgentArtifact) -> Unit = {}, previewingAudioPath: String? = null, onTogglePlayAudio: ((String) -> Unit)? = null) {
-    val listState = rememberLazyListState(); val conversation = state.conversation; val messages = conversation?.messages.orEmpty()
+    val conversation = state.conversation; val messages = conversation?.messages.orEmpty()
+    if (!state.ready) {
+        return
+    }
     if (messages.isEmpty()) {
         BakoWelcome(padding)
         return
+    }
+    val listState = key(conversation?.id) {
+        rememberLazyListState(initialFirstVisibleItemIndex = (messages.size - 1).coerceAtLeast(0))
     }
     val atBottom by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index == listState.layoutInfo.totalItemsCount - 1 } }
     LaunchedEffect(conversation?.id, messages.size) { if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex, 100_000) }

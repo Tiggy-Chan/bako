@@ -82,7 +82,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -129,7 +132,8 @@ val LocalDynamicIslandPill = compositionLocalOf<(@Composable () -> Unit)?> { nul
 @Composable
 fun DynamicIslandTopBarPill(
     input: DynamicIslandInput,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = LocalWorkspaceHazeState.current
 ) {
     val palette = LocalOmniPalette.current
     val density = LocalDensity.current
@@ -165,9 +169,9 @@ fun DynamicIslandTopBarPill(
     )
 
     val pillTint = when (compact.severity) {
-        MetricSeverity.Danger -> palette.danger.copy(alpha = if (palette.dark) 0.24f else 0.14f)
-        MetricSeverity.Warning -> palette.warning.copy(alpha = if (palette.dark) 0.24f else 0.14f)
-        else -> if (palette.dark) Color(0x882E466A) else Color(0x9AEBF3FF)
+        MetricSeverity.Danger -> palette.danger.copy(alpha = if (palette.dark) 0.28f else 0.16f)
+        MetricSeverity.Warning -> palette.warning.copy(alpha = if (palette.dark) 0.28f else 0.16f)
+        else -> if (palette.dark) palette.raised.copy(alpha = 0.68f) else Color.White.copy(alpha = 0.63f)
     }
     val alertRim = when (compact.severity) {
         MetricSeverity.Danger -> palette.danger.copy(alpha = 0.55f)
@@ -175,78 +179,91 @@ fun DynamicIslandTopBarPill(
         else -> Color.Unspecified
     }
     val summaryCd = remember(islandTitle, compact) {
-        "$islandTitle ${compact.leftText} ${compact.rightText}"
+        listOfNotNull(islandTitle, compact.leftText, compact.rightText, compact.extraText).joinToString(" ")
     }
-    val narrow = LocalConfiguration.current.screenWidthDp < 360
-    val singleRate = narrow && compact.primaryKind == DynamicIslandActivityKind.Inference && compact.rightText.endsWith("t/s")
+    val screenW = LocalConfiguration.current.screenWidthDp
+    val narrow = screenW < 360
+    val showExtra = screenW >= 400
     val lockedFontDensity = remember(density.density) { Density(density.density, fontScale = 1.0f) }
+    val rightColor = when (compact.severity) {
+        MetricSeverity.Danger -> liquidGlassDangerInk(palette)
+        MetricSeverity.Warning -> if (palette.dark) Color(0xFFFFCF75) else Color(0xFF8F590B)
+        MetricSeverity.Accent -> liquidGlassAccentInk(palette)
+        MetricSeverity.Normal -> if (palette.dark) Color.White.copy(alpha = 0.88f) else Color(0xFF3E4652)
+    }
 
-    Box(
+    LiquidGlassSurface(
+        hazeState = hazeState,
+        kind = GlassSurfaceKind.Hybrid,
+        shape = CircleShape,
+        radiusDp = 28.dp,
+        blurRadius = 16.dp,
+        tintColor = pillTint,
+        alertRimColor = alertRim,
+        shadowElevation = 8.dp,
+        onClick = { PerformanceTelemetryHub.setExpanded(true) },
         modifier = modifier
-            .heightIn(min = 48.dp)
-            .semantics { contentDescription = summaryCd }
-            .clip(CircleShape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { PerformanceTelemetryHub.setExpanded(true) },
-        contentAlignment = Alignment.Center
+            .widthIn(max = if (narrow) 116.dp else if (showExtra) 188.dp else 148.dp)
+            .heightIn(min = 52.dp)
+            .clearAndSetSemantics {
+                contentDescription = summaryCd
+                role = Role.Button
+            }
+            .liquidGlassInteractive(enabled = true, swellAmount = 0.04f)
     ) {
-        LiquidGlassControl(
-            kind = GlassSurfaceKind.Hybrid,
-            shape = CircleShape,
-            radiusDp = 999.dp,
-            tintColor = pillTint,
-            alertRimColor = alertRim,
-            shadowElevation = if (palette.dark) 3.dp else 4.dp,
-            modifier = Modifier
-                .widthIn(max = if (narrow) 80.dp else 118.dp)
-                .heightIn(min = 32.dp)
-                .liquidGlassInteractive(enabled = true, swellAmount = 0.04f)
-        ) {
-            CompositionLocalProvider(LocalDensity provides lockedFontDensity) {
-                Row(
-                    modifier = Modifier.padding(horizontal = if (narrow) 6.dp else 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.5.dp)
-                            .graphicsLayer { alpha = pulseAlpha?.value ?: 1f }
-                            .clip(CircleShape)
-                            .background(dotColor)
-                    )
+        CompositionLocalProvider(LocalDensity provides lockedFontDensity) {
+            Row(
+                modifier = Modifier.heightIn(min = 52.dp).padding(horizontal = if (narrow) 10.dp else 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (narrow) 5.dp else 6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .graphicsLayer { alpha = pulseAlpha?.value ?: 1f }
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+                Text(
+                    text = compact.leftText,
+                    color = palette.ink,
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Box(Modifier.size(width = 1.dp, height = 11.dp).background(palette.line))
+                Text(
+                    text = compact.rightText,
+                    color = rightColor,
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                val extra = compact.extraText
+                if (showExtra && !extra.isNullOrBlank()) {
+                    Box(Modifier.size(width = 1.dp, height = 11.dp).background(palette.line))
                     Text(
-                        text = if (singleRate) compact.rightText else compact.leftText,
-                        color = palette.ink,
-                        fontSize = 10.5.sp,
-                        lineHeight = 12.sp,
+                        text = extra,
+                        color = if (palette.dark) Color.White.copy(alpha = 0.78f) else Color(0xFF525A66),
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
                         fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (!narrow) {
-                        Box(Modifier.size(width = 1.dp, height = 9.dp).background(palette.line))
-                        Text(
-                            text = compact.rightText,
-                            color = when (compact.severity) {
-                                MetricSeverity.Danger -> liquidGlassDangerInk(palette)
-                                MetricSeverity.Warning -> if (palette.dark) Color(0xFFFFCF75) else Color(0xFF8F590B)
-                                MetricSeverity.Accent -> liquidGlassAccentInk(palette)
-                                MetricSeverity.Normal -> if (palette.dark) Color.White.copy(alpha = 0.86f) else Color(0xFF434A54)
-                            },
-                            fontSize = 10.5.sp,
-                            lineHeight = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Medium,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
             }
         }

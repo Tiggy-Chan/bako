@@ -54,7 +54,8 @@ data class DynamicIslandCompactState(
     val rightText: String,
     val severity: MetricSeverity,
     val isPulsing: Boolean,
-    val activeActivityCount: Int
+    val activeActivityCount: Int,
+    val extraText: String? = null
 )
 
 /**
@@ -187,18 +188,28 @@ object DynamicIslandSelector {
                 ComputeUnit.NPU in w.activeUnits ->
                     PerformanceMetricSelector.formatCompactNpuLabel(w.backendLabel)
                 ComputeUnit.GPU in w.activeUnits ->
-                    s.gpuBusyPercent?.takeIf { it.isFinite() }?.let { "${it.roundToInt()}%" }
+                    s.gpuBusyPercent?.takeIf { it.isFinite() }?.let { "G${it.roundToInt()}%" }
                         ?: PerformanceMetricSelector.formatCompactGpuLabel(w.backendLabel)
                 else ->
                     s.displayTempC?.takeIf { it.isFinite() }?.let { "${it.roundToInt()}°" } ?: "RUN"
             }
+            val unitOrTemp = when {
+                ComputeUnit.NPU in w.activeUnits -> PerformanceMetricSelector.formatCompactNpuLabel(w.backendLabel)
+                ComputeUnit.GPU in w.activeUnits ->
+                    s.gpuBusyPercent?.takeIf { it.isFinite() }?.let { "G${it.roundToInt()}%" }
+                        ?: PerformanceMetricSelector.formatCompactGpuLabel(w.backendLabel)
+                else -> s.displayTempC?.takeIf { it.isFinite() }?.let { "${it.roundToInt()}°" }
+            }
+            val extra = unitOrTemp?.takeIf { it != right }
+                ?: s.displayTempC?.takeIf { it.isFinite() }?.let { "${it.roundToInt()}°" }?.takeIf { it != right }
             return DynamicIslandCompactState(
                 primaryKind = DynamicIslandActivityKind.Inference,
                 leftText = left,
                 rightText = right,
                 severity = MetricSeverity.Accent,
                 isPulsing = true,
-                activeActivityCount = activeCount
+                activeActivityCount = activeCount,
+                extraText = extra
             )
         }
 
@@ -210,13 +221,15 @@ object DynamicIslandSelector {
                 input.downloadQueueCount > 0 -> "+${input.downloadQueueCount}"
                 else -> "$pct%"
             }
+            val extra = if (input.downloadBytesPerSec > 0L && input.downloadQueueCount > 0) "+${input.downloadQueueCount}" else null
             return DynamicIslandCompactState(
                 primaryKind = DynamicIslandActivityKind.Download,
                 leftText = "↓$pct%",
                 rightText = right,
                 severity = MetricSeverity.Accent,
                 isPulsing = false,
-                activeActivityCount = activeCount
+                activeActivityCount = activeCount,
+                extraText = extra
             )
         }
 
@@ -281,10 +294,11 @@ object DynamicIslandSelector {
             else -> MetricSeverity.Normal
         }
         val gpuPct = s.gpuBusyPercent?.takeIf { it.isFinite() && it >= 20f }
+        val rightIsGpu = tempSeverity < MetricSeverity.Warning && gpuPct != null
+        val rightIsTemp = (tempSeverity >= MetricSeverity.Warning && tempC != null) || (!rightIsGpu && tempC != null)
         val rightHw = when {
-            tempSeverity >= MetricSeverity.Warning && tempC != null -> "${tempC.roundToInt()}°"
-            gpuPct != null -> "G${gpuPct.roundToInt()}%"
-            tempC != null -> "${tempC.roundToInt()}°"
+            rightIsTemp && tempC != null -> "${tempC.roundToInt()}°"
+            rightIsGpu && gpuPct != null -> "G${gpuPct.roundToInt()}%"
             selection.visible.size >= 2 -> selection.visible[1].valueText
             else -> "OK"
         }
@@ -293,13 +307,19 @@ object DynamicIslandSelector {
             tempSeverity == MetricSeverity.Warning -> MetricSeverity.Warning
             else -> MetricSeverity.Normal
         }
+        val extraHw = when {
+            rightIsGpu && tempC != null -> "${tempC.roundToInt()}°"
+            rightIsTemp && s.cpuPercent?.takeIf { it.isFinite() && it >= 1f } != null -> "C${s.cpuPercent.roundToInt()}%"
+            else -> null
+        }
         return DynamicIslandCompactState(
             primaryKind = DynamicIslandActivityKind.Hardware,
             leftText = ramText,
             rightText = rightHw,
             severity = overallSeverity,
             isPulsing = false,
-            activeActivityCount = 0
+            activeActivityCount = 0,
+            extraText = extraHw
         )
     }
 

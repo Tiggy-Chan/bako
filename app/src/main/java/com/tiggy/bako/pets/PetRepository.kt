@@ -56,11 +56,22 @@ object PetRepository {
             synchronized(this) {
                 if (!initialized) {
                     val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE); val settings = PetSettings.fromJson(prefs.getString(KEY_SETTINGS, null))
-                    val customizations = parseCustomizations(prefs.getString(KEY_CUSTOMIZATIONS, null)); _state.update { it.copy(settings = settings, customizations = customizations) }
+                    val customizations = parseCustomizations(prefs.getString(KEY_CUSTOMIZATIONS, null))
+                    val seedPack = loadSingleAssetPackSync(ctx, settings.activePetId)
+                        ?: if (settings.activePetId != PetSettings.DEFAULT_PET_ID) loadSingleAssetPackSync(ctx, PetSettings.DEFAULT_PET_ID) else null
+                    val initialPacks = if (seedPack != null) listOf(seedPack) else emptyList()
+                    _state.update { it.copy(packs = initialPacks, settings = settings, customizations = customizations) }
                     initialized = true; scope.launch { reloadPacksInternal(ctx) }
                 }
             }
         }
+    }
+    private fun loadSingleAssetPackSync(ctx: Context, petId: String): PetPack? {
+        if (petId.isBlank() || petId.contains('/') || petId.contains("..")) return null
+        val raw = runCatching { ctx.assets.open("pets/$petId/pet.json").bufferedReader().use { it.readText() } }.getOrNull() ?: return null
+        val pack = PetPackParser.parseManifest(raw, isAssetBacked = true, basePath = "pets/$petId", fallbackId = petId) ?: return null
+        if (pack.nonCommercialOnly && !BuildConfig.ENABLE_COMMUNITY_PETS) return null
+        return pack
     }
     fun reloadPacks(context: Context) { ensureInitialized(context); scope.launch { reloadPacksInternal(context.applicationContext) } }
     private fun reloadPacksInternal(ctx: Context) {
