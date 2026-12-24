@@ -18,6 +18,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -98,6 +100,7 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
     val interactionEngine = remember(petId) { CompanionInteractionEngine() }; val scaleAnim = remember { Animatable(1f) }; val rotAnim = remember { Animatable(0f) }
     val offsetYAnim = remember { Animatable(0f) }; var stageDialogue by remember(petId) { mutableStateOf(activePet?.quotes?.idle?.firstOrNull() ?: "你好，欢迎回到 Bako。") }
     var drawerMode by remember { mutableStateOf(RoomDrawerMode.Collapsed) }; var showPicker by remember { mutableStateOf(false) }; var showSettings by remember { mutableStateOf(false) }
+    var showRoomActions by remember { mutableStateOf(false) }
     var showMemories by remember { mutableStateOf(false) }; var portraitSize by remember { mutableStateOf(IntSize.Zero) }
     var lastSpokenMessageId by remember { mutableStateOf<String?>(null) }; var dictatingBusy by remember { mutableStateOf(false) }
     fun interruptSpeechImmediately() {
@@ -212,9 +215,9 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
                     Icon(if (autoSpeak) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff, contentDescription = tr(R.string.room_auto_tts_toggle),
                         tint = if (autoSpeak) OmniColors.Accent else OmniColors.Muted, modifier = Modifier.size(20.dp))
                 }
-                IconButton(onClick = { showMemories = true }) { Icon(Icons.Outlined.BookmarkBorder, tr(R.string.room_memories_title), tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
-                IconButton(onClick = { showPicker = true }) { Icon(Icons.Outlined.Face, tr(R.string.pet_menu_switch), tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
-                IconButton(onClick = { showSettings = true }) { Icon(Icons.Outlined.Tune, tr(R.string.pet_menu_settings), tint = OmniColors.Muted, modifier = Modifier.size(20.dp)) }
+                IconButton(onClick = { showRoomActions = true }) {
+                    Icon(Icons.Outlined.MoreHoriz, tr(R.string.common_more_actions), tint = OmniColors.Ink)
+                }
             }
         )
         // Stage + Expandable Transcript Drawer
@@ -400,6 +403,21 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
     }
     val isZh = LocalLocalizedContext.current.resources.configuration.locales[0]?.language?.startsWith("zh") == true
     val activePetDisplayName = activePet?.localizedName(isZh) ?: PetPack.defaultBakoName(isZh)
+    if (showRoomActions) {
+        OmniSheet(tr(R.string.common_more_actions), onDismiss = { showRoomActions = false }) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SettingRow(tr(R.string.room_memories_title), onClick = { showRoomActions = false; showMemories = true }) {
+                    Icon(Icons.Outlined.BookmarkBorder, null, tint = OmniColors.Muted)
+                }
+                SettingRow(tr(R.string.pet_menu_switch), onClick = { showRoomActions = false; showPicker = true }) {
+                    Icon(Icons.Outlined.Face, null, tint = OmniColors.Muted)
+                }
+                SettingRow(tr(R.string.pet_menu_settings), onClick = { showRoomActions = false; showSettings = true }) {
+                    Icon(Icons.Outlined.Tune, null, tint = OmniColors.Muted)
+                }
+            }
+        }
+    }
     if (showPicker) { PetPickerSheet(onDismiss = { showPicker = false }, onOpenSettings = { showSettings = true }) }
     if (showSettings) { PetSettingsSheet(speechViewModel = speechViewModel, onDismiss = { showSettings = false }, onOpenPicker = { showPicker = true }) }
     if (showMemories) {

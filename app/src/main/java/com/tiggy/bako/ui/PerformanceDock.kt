@@ -92,7 +92,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.core.view.ViewCompat
 import kotlin.math.abs
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -120,7 +120,7 @@ import kotlin.math.roundToInt
  * Provides the compact Apple Liquid Glass Dynamic Island capsule inside [WorkspaceTopBar],
  * keeping the Android status bar 100% unobstructed and the workspace canvas free of floating widgets.
  */
-val LocalDynamicIslandPill = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
+val LocalDynamicIslandPill = compositionLocalOf<(@Composable () -> Unit)?> { null }
 
 /**
  * Compact theme-matching Apple Liquid Glass Dynamic Island capsule embedded inside [WorkspaceTopBar].
@@ -162,12 +162,12 @@ fun DynamicIslandTopBarPill(
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing), RepeatMode.Reverse),
         label = "island-dot-alpha"
-    )?.value ?: 1f
+    )
 
     val pillTint = when (compact.severity) {
         MetricSeverity.Danger -> palette.danger.copy(alpha = if (palette.dark) 0.24f else 0.14f)
         MetricSeverity.Warning -> palette.warning.copy(alpha = if (palette.dark) 0.24f else 0.14f)
-        else -> if (palette.dark) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.90f)
+        else -> if (palette.dark) Color(0x882E466A) else Color(0x9AEBF3FF)
     }
     val alertRim = when (compact.severity) {
         MetricSeverity.Danger -> palette.danger.copy(alpha = 0.55f)
@@ -177,6 +177,8 @@ fun DynamicIslandTopBarPill(
     val summaryCd = remember(islandTitle, compact) {
         "$islandTitle ${compact.leftText} ${compact.rightText}"
     }
+    val narrow = LocalConfiguration.current.screenWidthDp < 360
+    val singleRate = narrow && compact.primaryKind == DynamicIslandActivityKind.Inference && compact.rightText.endsWith("t/s")
     val lockedFontDensity = remember(density.density) { Density(density.density, fontScale = 1.0f) }
 
     Box(
@@ -198,25 +200,25 @@ fun DynamicIslandTopBarPill(
             alertRimColor = alertRim,
             shadowElevation = if (palette.dark) 3.dp else 4.dp,
             modifier = Modifier
-                .widthIn(max = 128.dp)
+                .widthIn(max = if (narrow) 80.dp else 118.dp)
                 .heightIn(min = 32.dp)
                 .liquidGlassInteractive(enabled = true, swellAmount = 0.04f)
         ) {
             CompositionLocalProvider(LocalDensity provides lockedFontDensity) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = if (narrow) 6.dp else 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .size(5.5.dp)
-                            .graphicsLayer { alpha = pulseAlpha }
+                            .graphicsLayer { alpha = pulseAlpha?.value ?: 1f }
                             .clip(CircleShape)
                             .background(dotColor)
                     )
                     Text(
-                        text = compact.leftText,
+                        text = if (singleRate) compact.rightText else compact.leftText,
                         color = palette.ink,
                         fontSize = 10.5.sp,
                         lineHeight = 12.sp,
@@ -226,23 +228,25 @@ fun DynamicIslandTopBarPill(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Box(Modifier.size(width = 1.dp, height = 9.dp).background(palette.line))
-                    Text(
-                        text = compact.rightText,
-                        color = when (compact.severity) {
-                            MetricSeverity.Danger -> liquidGlassDangerInk(palette)
-                            MetricSeverity.Warning -> if (palette.dark) Color(0xFFFFCF75) else Color(0xFF8F590B)
-                            MetricSeverity.Accent -> liquidGlassAccentInk(palette)
-                            MetricSeverity.Normal -> if (palette.dark) Color.White.copy(alpha = 0.86f) else Color(0xFF434A54)
-                        },
-                        fontSize = 10.5.sp,
-                        lineHeight = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Medium,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (!narrow) {
+                        Box(Modifier.size(width = 1.dp, height = 9.dp).background(palette.line))
+                        Text(
+                            text = compact.rightText,
+                            color = when (compact.severity) {
+                                MetricSeverity.Danger -> liquidGlassDangerInk(palette)
+                                MetricSeverity.Warning -> if (palette.dark) Color(0xFFFFCF75) else Color(0xFF8F590B)
+                                MetricSeverity.Accent -> liquidGlassAccentInk(palette)
+                                MetricSeverity.Normal -> if (palette.dark) Color.White.copy(alpha = 0.86f) else Color(0xFF434A54)
+                            },
+                            fontSize = 10.5.sp,
+                            lineHeight = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -279,8 +283,6 @@ fun BakoDynamicIslandOverlay(
     val density = LocalDensity.current
     val config = LocalConfiguration.current
     val hiddenHint = tr(R.string.perf_dock_hidden_hint)
-    val islandTitle = tr(R.string.perf_dock_title)
-
     var expiryTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(state.expanded, state.workload.lastCompletedAtMs, state.workload.isActive) {
         if (state.expanded && !state.workload.isActive && state.workload.lastCompletedAtMs > 0L) {
@@ -401,7 +403,7 @@ private fun CompactDynamicIslandPill(
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing), RepeatMode.Reverse),
         label = "island-dot-alpha"
-    )?.value ?: 1f
+    )
 
     val shape = CircleShape
     val rimColor = when (compact.severity) {
@@ -458,7 +460,7 @@ private fun CompactDynamicIslandPill(
                 Box(
                     modifier = Modifier
                         .size(5.5.dp)
-                        .graphicsLayer { alpha = pulseAlpha }
+                        .graphicsLayer { alpha = pulseAlpha?.value ?: 1f }
                         .clip(CircleShape)
                         .background(dotColor)
                 )
@@ -549,7 +551,7 @@ private fun ExpandedDynamicIslandPanel(
         shape = RoundedCornerShape(34.dp),
         radiusDp = 34.dp,
         blurRadius = 30.dp,
-        tintColor = if (palette.dark) palette.raised.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.90f),
+        tintColor = if (palette.dark) palette.raised.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.78f),
         shadowElevation = if (palette.dark) 18.dp else 24.dp,
         modifier = modifier
     ) {
@@ -571,23 +573,15 @@ private fun ExpandedDynamicIslandPanel(
                         .clip(CircleShape)
                         .background(if (w.isActive || input.isRecordingVoice || hasDownload || hasPlayback) OmniColors.Accent else OmniColors.Dim)
                 )
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = tr(R.string.perf_dock_title),
-                        color = OmniColors.Ink,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = headerSubtitle,
-                        color = OmniColors.Muted,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = headerSubtitle,
+                    modifier = Modifier.weight(1f),
+                    color = OmniColors.Ink,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Box(
                     modifier = Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onHide),
                     contentAlignment = Alignment.Center
@@ -901,7 +895,7 @@ private fun ThroughputSection(w: ActiveWorkloadTelemetry) {
 
             val decValue = when {
                 w.decodeTokPerSec != null && w.decodeTokPerSec > 0.0 ->
-                    PerformanceMetricSelector.formatTokPerSec(w.decodeTokPerSec, w.isEstimate)
+                    PerformanceMetricSelector.formatTokPerSec(w.decodeTokPerSec, w.isEstimate || w.isActive)
                 w.generatedTokens > 0 -> "$approxPrefix${w.generatedTokens}t"
                 else -> "—"
             }

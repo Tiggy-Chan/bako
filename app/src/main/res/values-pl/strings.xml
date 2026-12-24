@@ -160,8 +160,6 @@
     <string name="about_star_prompt">Jeśli Bako Ci pomaga, zostaw gwiazdkę na GitHubie.</string>
     <string name="about_star_button">Daj gwiazdkę</string>
     <string name="about_local_note">Czat, decyzje, obrazy, muzyka i wideo działają w pełni lokalnie na telefonie bez chmury.</string>
-    <string name="chat_start_title">Rozpocznij czat</string>
-    <string name="chat_start_subtitle">Najpierw pobierz model czatu w zakładce Modele</string>
     <string name="chat_input_placeholder">Wiadomość</string>
     <string name="chat_deep_thinking">Głębokie myślenie</string>
     <string name="chat_thinking_now">Myśli…</string>
@@ -676,11 +674,11 @@
     <string name="update_already_latest">Masz już najnowszą wersję</string>
     <string name="update_downloading_fmt">Pobieranie… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Przygotowywanie pobierania…</string>
-    <string name="settings_perf_dock_title">Kapsuła wydajności</string>
+    <string name="settings_perf_dock_title">Stan na żywo</string>
     <string name="settings_perf_dock_detail">Inferencja, pobieranie, odtwarzanie, API i sprzęt na górnym pasku</string>
-    <string name="perf_dock_title">Kapsuła wydajności</string>
+    <string name="perf_dock_title">Stan na żywo</string>
     <string name="perf_dock_idle">Bezczynny</string>
-    <string name="perf_dock_hide">Ukryj kapsułę wydajności</string>
+    <string name="perf_dock_hide">Ukryj stan</string>
     <string name="perf_dock_hidden_hint">Ukryto — włącz ponownie w Ustawieniach</string>
     <string name="perf_dock_collapse">Zwiń</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>

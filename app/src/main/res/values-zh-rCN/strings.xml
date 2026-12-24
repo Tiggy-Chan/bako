@@ -170,8 +170,6 @@
     <string name="about_star_prompt">欢迎在 GitHub 点个 Star 支持更新。</string>
     <string name="about_star_button">去 GitHub 点 Star</string>
     <string name="about_local_note">对话、决策、生图、音乐、视频、语音与扫描均在本机离线运行。</string>
-    <string name="chat_start_title">开始对话</string>
-    <string name="chat_start_subtitle">先在模型页下载内置或社区对话模型</string>
     <string name="chat_input_placeholder">发消息</string>
     <string name="chat_deep_thinking">深度思考</string>
     <string name="chat_thinking_now">正在思考</string>
@@ -1140,11 +1138,11 @@
     <string name="room_expand_full">全屏记录</string>
     <string name="room_collapse_drawer">收起看立绘</string>
     <string name="room_input_placeholder">和 %1$s 说点什么…</string>
-    <string name="settings_perf_dock_title">性能胶囊</string>
-    <string name="settings_perf_dock_detail">在顶栏显示实时推理、下载、播放、API 与硬件性能</string>
-    <string name="perf_dock_title">性能胶囊</string>
+    <string name="settings_perf_dock_title">实时状态</string>
+    <string name="settings_perf_dock_detail">在顶栏显示实时性能与任务状态</string>
+    <string name="perf_dock_title">实时状态</string>
     <string name="perf_dock_idle">待机</string>
-    <string name="perf_dock_hide">隐藏性能胶囊</string>
+    <string name="perf_dock_hide">隐藏实时状态</string>
     <string name="perf_dock_hidden_hint">已隐藏，可在设置中重新开启</string>
     <string name="perf_dock_collapse">收起</string>
     <string name="perf_dock_ram_app_fmt">Bako 占用 %1$s</string>

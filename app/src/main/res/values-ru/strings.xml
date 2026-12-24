@@ -160,8 +160,6 @@
     <string name="about_star_prompt">Если Bako оказался полезен, поставьте звёздочку на GitHub.</string>
     <string name="about_star_button">Поставить Star</string>
     <string name="about_local_note">Чат, решения, изображения, музыка и видео работают полностью локально на телефоне без облака.</string>
-    <string name="chat_start_title">Начать чат</string>
-    <string name="chat_start_subtitle">Сначала загрузите модель чата в разделе «Модели»</string>
     <string name="chat_input_placeholder">Сообщение</string>
     <string name="chat_deep_thinking">Глубокое мышление</string>
     <string name="chat_thinking_now">Думает…</string>
@@ -676,11 +674,11 @@
     <string name="update_already_latest">Установлена последняя версия</string>
     <string name="update_downloading_fmt">Загрузка… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Подготовка загрузки…</string>
-    <string name="settings_perf_dock_title">Капсула производительности</string>
+    <string name="settings_perf_dock_title">Текущее состояние</string>
     <string name="settings_perf_dock_detail">Инференс, загрузки, звук, API и телеметрия в верхней панели</string>
-    <string name="perf_dock_title">Капсула производительности</string>
+    <string name="perf_dock_title">Текущее состояние</string>
     <string name="perf_dock_idle">Простой</string>
-    <string name="perf_dock_hide">Скрыть капсулу</string>
+    <string name="perf_dock_hide">Скрыть состояние</string>
     <string name="perf_dock_hidden_hint">Скрыто — включите снова в Настройках</string>
     <string name="perf_dock_collapse">Свернуть</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>

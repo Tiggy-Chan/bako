@@ -194,8 +194,8 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                     )
                 }
             }
-            TextButton(onClick = { showMirrorSheet = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Icon(Icons.Outlined.Language, null, tint = OmniColors.Accent, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr(R.string.models_switch_source), color = OmniColors.Accent)
+            IconButton(onClick = { showMirrorSheet = true }) {
+                Icon(Icons.Outlined.Language, tr(R.string.models_switch_source), tint = OmniColors.Accent, modifier = Modifier.size(21.dp))
             }
         }
     ) { padding ->
@@ -205,23 +205,30 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                 item(key = "page-tabs") {
                     Column(modifier = Modifier.fillMaxWidth().spotlightAnchor(SpotlightAnchor.ModelsOverview), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OmniTabs(items = ModelsPageTab.entries, selected = tab, label = { localized.getString(it.labelRes) }, onSelect = { tab = it })
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (hubState.storage.availableBytes > 0L) {
-                                Text(tr(R.string.models_storage_line, formatBytesCompact(hubState.storage.modelsUsedBytes), formatBytesCompact(hubState.storage.availableBytes)),
-                                    color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
-                            } else { Spacer(Modifier.weight(1f)) }
-                            if (tab == ModelsPageTab.Installed) {
-                                OutlinedButton(onClick = { hubViewModel.refreshStoragePermission(); showStorageSheet = true }, modifier = Modifier.heightIn(min = 34.dp), shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(0.5.dp, OmniColors.Line), colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Muted),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                                    Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(4.dp))
-                                    Text(tr(R.string.models_storage_dir_short), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        if (hubState.storage.availableBytes > 0L) {
+                            Text(tr(R.string.models_storage_line, formatBytesCompact(hubState.storage.modelsUsedBytes),
+                                formatBytesCompact(hubState.storage.availableBytes)),
+                                color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 6.dp).align(Alignment.CenterHorizontally))
+                        }
+                        if (tab == ModelsPageTab.Installed) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LiquidGlassPill(
+                                    onClick = { hubViewModel.refreshStoragePermission(); showStorageSheet = true },
+                                    modifier = Modifier.weight(1f), minHeight = 44.dp
+                                ) {
+                                    Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.size(17.dp), tint = OmniColors.Muted)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr(R.string.models_storage_dir_short), color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
                                 }
-                                OutlinedButton(onClick = { hubViewModel.clearLocalImport(); showLocalImportSheet = true }, modifier = Modifier.heightIn(min = 34.dp), shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(0.5.dp, OmniColors.Line), colors = ButtonDefaults.outlinedButtonColors(contentColor = OmniColors.Accent),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                                    Icon(Icons.Outlined.FileOpen, null, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(5.dp))
-                                    Text(tr(R.string.models_import_local), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                LiquidGlassPill(
+                                    onClick = { hubViewModel.clearLocalImport(); showLocalImportSheet = true },
+                                    modifier = Modifier.weight(1f), minHeight = 44.dp
+                                ) {
+                                    val ink = liquidGlassAccentInk(LocalOmniPalette.current)
+                                    Icon(Icons.Outlined.FileOpen, null, modifier = Modifier.size(17.dp), tint = ink)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr(R.string.models_import_local), color = ink, style = MaterialTheme.typography.labelLarge)
                                 }
                             }
                         }
@@ -245,7 +252,11 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
                                     else -> R.string.models_ram_guide_low
                                 }
                                 val starterPicks = remember(ramGb) { ModelBenchmarkCatalog.starterRecommendationsForRam(ramGb) }
-                                Surface(shape = RoundedCornerShape(12.dp), color = OmniColors.Field, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                                LiquidGlassControl(
+                                    shape = RoundedCornerShape(22.dp), radiusDp = 22.dp,
+                                    tintColor = OmniColors.AccentSoft.copy(alpha = 0.78f),
+                                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+                                ) {
                                     Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(tr(R.string.models_ram_guide_title, String.format(Locale.US, "%.0f", ramGb)), color = OmniColors.Ink,
                                             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
@@ -1418,23 +1429,54 @@ private fun availableReferenceSources(modality: BenchmarkModality): List<Referen
 }
 
 @Composable private fun ModelRow(name: String, status: String, ready: Boolean, trailing: (@Composable RowScope.() -> Unit)? = null, below: (@Composable () -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = if (trailing != null) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(name, color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(status, color = if (ready) OmniColors.Success else OmniColors.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    LiquidGlassControl(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = RoundedCornerShape(22.dp), radiusDp = 22.dp, shadowElevation = 2.dp
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+            val details = @Composable { modifier: Modifier ->
+                Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(name, color = OmniColors.Ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(status, color = if (ready) OmniColors.Success else OmniColors.Muted,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
-            if (trailing != null) { Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically, content = trailing) }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (trailing != null && ready && maxWidth < 440.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        details(Modifier.fillMaxWidth())
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically, content = trailing)
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                        details(Modifier.weight(1f).padding(end = 8.dp))
+                        if (trailing != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically, content = trailing)
+                        }
+                    }
+                }
+            }
+            below?.invoke()
         }
-        below?.invoke()
-        HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
     }
 }
 
 @Composable private fun ModelButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false) {
-    OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(12.dp), border = BorderStroke(0.5.dp, OmniColors.Line),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (danger) OmniColors.Danger else OmniColors.Accent, disabledContentColor = OmniColors.Dim),
-        contentPadding = PaddingValues(horizontal = 14.dp)) { Text(text, maxLines = 1) }
+    val palette = LocalOmniPalette.current
+    LiquidGlassPill(
+        modifier = modifier,
+        onClick = onClick,
+        enabled = enabled,
+        minHeight = 44.dp,
+        tintColor = if (danger) palette.danger.copy(alpha = 0.12f) else palette.accentSoft,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = if (!enabled) palette.dim else if (danger) liquidGlassDangerInk(palette) else liquidGlassAccentInk(palette),
+            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 @Composable private fun ConfirmModelDelete(name: String, text: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {

@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -67,6 +66,7 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
     name = "DeepSeek 鲸娘 & Community AI-Girls (community flavor only)", license = "CC BY-NC-SA 4.0 / Non-Commercial Attribution", copyright = "上善无形 (DeepSeek 鲸娘原设) & ZipZipPipe (插画)",
     role = "Non-commercial community companion packs (excluded from playStore)", url = "https://github.com/shuaizenge/ai-girls"))
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable fun AboutPage(onMenu: (() -> Unit)?) {
     val context = LocalContext.current; val clipboard = LocalClipboardManager.current; val updateState by AppUpdateManager.state.collectAsStateWithLifecycle()
     var copiedRepo by remember { mutableStateOf(false) }; var showThirdPartySheet by remember { mutableStateOf(false) }
@@ -120,7 +120,7 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                 // Author & Open Source Project
                 item(key = "project") {
                     SectionLabel(tr(R.string.about_section_project))
-                    Surface(shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                    LiquidGlassControl(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), radiusDp = 24.dp, shadowElevation = 3.dp) {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                             SettingRow(title = tr(R.string.about_author), detail = "$AUTHOR_NAME · github.com/$AUTHOR_NAME", onClick = { openUrl(AUTHOR_GITHUB_URL) },
                                 trailing = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, tint = OmniColors.Muted, modifier = Modifier.size(18.dp)) })
@@ -128,15 +128,20 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(text = tr(R.string.about_repo_title), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                                 Text(text = tr(R.string.about_star_prompt), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
-                                Row(modifier = Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Button(onClick = { openUrl(BAKO_REPO_URL) }, shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent), modifier = Modifier.heightIn(min = 40.dp)) {
-                                        Icon(Icons.Outlined.StarBorder, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)); Text(tr(R.string.about_star_button))
-                                    }
-                                    OutlinedButton(onClick = { clipboard.setText(AnnotatedString(BAKO_REPO_URL)); copiedRepo = true }, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.5.dp, OmniColors.Line),
-                                        modifier = Modifier.heightIn(min = 40.dp)) {
-                                        Icon(Icons.Outlined.ContentCopy, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
-                                        Text(if (copiedRepo) tr(R.string.common_copied) else tr(R.string.common_copy), color = OmniColors.Ink)
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    StarBakoLink()
+                                    LiquidGlassPill(
+                                        onClick = { clipboard.setText(AnnotatedString(BAKO_REPO_URL)); copiedRepo = true },
+                                        minHeight = 48.dp
+                                    ) {
+                                        Icon(Icons.Outlined.ContentCopy, null, tint = OmniColors.Muted, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (copiedRepo) tr(R.string.common_copied) else tr(R.string.common_copy),
+                                            color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
                                     }
                                 }
                             }
@@ -146,7 +151,7 @@ private val THIRD_PARTY_CREDITS = listOf(ThirdPartyNoticeEntry(name = "scsonic/l
                 // Licenses & Third-Party Notices
                 item(key = "licenses") {
                     val appLicenseTitle = tr(R.string.about_app_license); val appLicenseDetail = tr(R.string.about_app_license_detail); SectionLabel(tr(R.string.about_section_licenses))
-                    Surface(shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
+                    LiquidGlassControl(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), radiusDp = 24.dp, shadowElevation = 3.dp) {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                             SettingRow(
                                 title = appLicenseTitle,

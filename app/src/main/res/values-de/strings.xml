@@ -160,8 +160,6 @@
     <string name="about_star_prompt">Wenn dir Bako gefällt, gib dem Projekt gerne einen Star auf GitHub.</string>
     <string name="about_star_button">Auf GitHub markieren</string>
     <string name="about_local_note">Chat, Entscheidung, Bild, Musik und Video laufen vollständig lokal auf dem Gerät ohne Cloud-Inferenz.</string>
-    <string name="chat_start_title">Gespräch starten</string>
-    <string name="chat_start_subtitle">Lade zuerst ein Chat-Modell unter Modelle herunter</string>
     <string name="chat_input_placeholder">Nachricht</string>
     <string name="chat_deep_thinking">Tiefes Denken</string>
     <string name="chat_thinking_now">Denkt nach</string>
@@ -676,11 +674,11 @@
     <string name="update_already_latest">Bereits auf dem neuesten Stand</string>
     <string name="update_downloading_fmt">Update wird geladen… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Update-Download wird vorbereitet…</string>
-    <string name="settings_perf_dock_title">Leistungskapsel</string>
+    <string name="settings_perf_dock_title">Live-Status</string>
     <string name="settings_perf_dock_detail">Inferenz, Downloads, Wiedergabe, API und Hardware in der oberen Leiste</string>
-    <string name="perf_dock_title">Leistungskapsel</string>
+    <string name="perf_dock_title">Live-Status</string>
     <string name="perf_dock_idle">Leerlauf</string>
-    <string name="perf_dock_hide">Leistungskapsel ausblenden</string>
+    <string name="perf_dock_hide">Live-Status ausblenden</string>
     <string name="perf_dock_hidden_hint">Ausgeblendet — in Einstellungen reaktivierbar</string>
     <string name="perf_dock_collapse">Einklappen</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>

@@ -3,7 +3,7 @@ package com.tiggy.bako.data
 import com.tiggy.bako.engine.LlmStreamCallback
 import com.tiggy.bako.engine.NativeLlmStream
 import com.tiggy.bako.telemetry.SlidingTokenRateMeter
-import com.tiggy.bako.ui.usageCaption
+import com.tiggy.bako.ui.usageFields
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -31,10 +31,10 @@ class LlmUsageTest {
 
     @Test fun countOnlyEvaluatedPositionsAndKeepTimingUnits() {
         val usage = LlmUsage(2100, 9, prefillUs = 1_250_000, decodeUs = 1_000_000, prefilledTokens = 100, decodedTokens = 8)
-        assertEquals("2100 → 9 tokens · Prefill 80.00 tok/s · Decode 8.00 tok/s", usageCaption(usage, Locale.US))
+        assertEquals(listOf("2100 → 9 tokens", "Prefill 80.00 tok/s", "Decode 8.00 tok/s"), usageFields(usage, Locale.US))
         assertNull(usage.copy(generatedTokens = 1, decodedTokens = 0, decodeUs = 5).decodeRate)
         assertNull(usage.copy(prefillUs = 0).prefillRate)
-        assertEquals("≈2100 → 9 tokens", usageCaption(usage.copy(estimated = true), Locale.US))
+        assertEquals(listOf("≈2100 → 9 tokens"), usageFields(usage.copy(estimated = true), Locale.US))
         assertEquals(1_000_000.0 / 321.0, LlmUsage(1, 0, prefillUs = 321).prefillRate!!, 0.00001)
     }
 

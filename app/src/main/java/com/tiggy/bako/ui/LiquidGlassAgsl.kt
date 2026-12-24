@@ -240,7 +240,7 @@ half4 main(float2 fragCoord) {
     float2 maxPt = max(safeSize - float2(0.5), float2(0.5));
     half4 centerSample = content.eval(clamp(fragCoord, float2(0.5), maxPt));
     float srcA = clamp(float(centerSample.a), 0.0, 1.0);
-    float2 pull = -n * (uRefract * r6);
+    float2 pull = -n * (uRefract * (0.65 * r2 + 0.35 * r6));
 
     float3 refracted;
     if (uDispersion > 0.001 && ratio > 0.01) {
@@ -262,18 +262,13 @@ half4 main(float2 fragCoord) {
     float chroma = mx - mn;
     float sat = uSat * (1.0 - 0.38 * smoothstep(0.12, 0.72, chroma));
 
-    // Hybrid keeps the outer bevel clearer while toning the frosted center.
-    float rimClear = (uMode > 0.5 && uMode < 1.5) ? smoothstep(0.30, 0.92, ratio) * 0.65 : 0.0;
-    float toneWeight = (1.0 - rimClear) * (uLift > 0.001 ? 1.0 : 0.0);
+    // Preserve the backdrop's hue and luminance differences. The original transfer curve
+    // clipped most light backgrounds to pure white before refraction could become visible.
+    float rimClear = (uMode > 0.5 && uMode < 1.5) ? smoothstep(0.10, 0.85, ratio) : 0.0;
     float3 toned = clamp(float3(uLift + lu * (uGain - uCurve * lu)) + (refracted - float3(lu)) * sat, float3(0.0), float3(1.0));
-    float3 col = mix(refracted, toned, toneWeight);
-
-    // Tint overlay (premultiplied-safe color tinting).
-    if (uTint.a > 0.001) {
-        float tAlpha = clamp(uTint.a, 0.0, 1.0);
-        float3 tinted = clamp(uTint.rgb * (0.86 + 0.24 * lumaOf(col)), float3(0.0), float3(1.0));
-        col = mix(col, tinted, tAlpha);
-    }
+    float3 col = mix(refracted, toned, (1.0 - rimClear) * 0.24);
+    float cover = clamp(uTint.a * (1.0 - 0.55 * rimClear), 0.0, 1.0);
+    col = mix(col, uTint.rgb, cover);
 
     // faceFinish directional specular rim + top dome sheen + bottom internal bounce.
     float2 lightBase = float2(0.0, -1.0);
@@ -290,9 +285,12 @@ half4 main(float2 fragCoord) {
     float rimSpec = shinePow * dirBoost;
 
     // Smooth dome sheen across upper third + subtle internal bounce at bottom edge.
-    float topDome = smoothstep(minHalf * 0.95, 0.0, fragCoord.y) * (uDark > 0.5 ? 0.14 : 0.42);
+    float topDome = (1.0 - smoothstep(0.0, minHalf, fragCoord.y)) * (uDark > 0.5 ? 0.07 : 0.29);
     float edgeSheen = uSheen * (0.35 + 0.95 * rimSpec) * max(1.0 - depth / max(bevel * 0.45, 5.0), 0.0);
-    float bottomBounce = smoothstep(safeSize.y - bevel * 0.55, safeSize.y, fragCoord.y) * (uDark > 0.5 ? 0.06 : 0.22);
+    float bottomBounce = smoothstep(safeSize.y - bevel * 0.42, safeSize.y, fragCoord.y) * (uDark > 0.5 ? 0.055 : 0.20);
+    // A narrow, cooler reflected band sits just inside the highlight on the shaded side.
+    float band = smoothstep(0.38, 0.90, ratio) * (1.0 - smoothstep(0.90, 1.0, ratio));
+    col *= 1.0 - band * (0.6 - facing * 0.4) * (uDark > 0.5 ? 0.14 : 0.09);
     col += (float3(1.0) - col) * clamp(topDome * 0.42 + edgeSheen + bottomBounce * 0.55, 0.0, 0.65);
 
     // Crisp 1.1px specular highlight along rim.
@@ -300,8 +298,8 @@ half4 main(float2 fragCoord) {
     col = min(col + float3(uShine * (0.42 + 0.95 * rimSpec) * specBand), float3(1.0));
 
     // Hairline flank edge shading for tactile Apple glass depth.
-    float edgeLine = 1.0 - smoothstep(0.0, 1.35, depth);
-    float flankWeight = mix(uHairlineCap, 1.0, 1.0 - abs(n.y));
+    float edgeLine = 1.0 - smoothstep(0.3, 2.15, depth);
+    float flankWeight = mix(max(uHairlineCap, 0.58), 1.0, 1.0 - max(facing, 0.0));
     float hairlineAmt = edgeLine * uHairline * flankWeight * (uDark > 0.5 ? 0.28 : 0.34);
     col = mix(col, uDark > 0.5 ? float3(1.0) : float3(0.10, 0.13, 0.20), clamp(hairlineAmt, 0.0, 0.48));
 
@@ -389,11 +387,13 @@ half4 main(float2 fragCoord) {
 
     // Subtle upper dome curvature + cool lower-body refraction depth tint in Light Mode
     // (attenuated on light Tinted buttons so white labels keep >= 4.5:1 WCAG contrast).
-    float domeStrength = (uDark > 0.5) ? (isTinted ? 0.09 : 0.10) : (isTinted ? 0.06 : 0.34);
-    float topDome = smoothstep(safeSize.y * 0.52, 0.0, fragCoord.y) * domeStrength * hasBody;
-    float bounceStrength = (uDark > 0.5) ? 0.05 : (isTinted ? 0.06 : 0.16);
-    float bottomBounce = smoothstep(safeSize.y * 0.78, safeSize.y, fragCoord.y) * bounceStrength * hasBody;
-    float innerShade = (1.0 - ratio) * (uDark > 0.5 ? 0.03 : (isTinted ? 0.03 : 0.02)) * hasBody;
+    float domeStrength = (uDark > 0.5) ? (isTinted ? 0.035 : 0.040) : (isTinted ? 0.025 : 0.24);
+    float topDome = (1.0 - smoothstep(0.0, min(safeSize.y * 0.46, bevel * 1.7), fragCoord.y)) * domeStrength * hasBody;
+    float bounceStrength = (uDark > 0.5) ? 0.016 : (isTinted ? 0.02 : 0.10);
+    float bottomBounce = smoothstep(safeSize.y - bevel * 0.6, safeSize.y, fragCoord.y) * bounceStrength * hasBody;
+    float innerShade = (1.0 - ratio) * (isTinted ? 0.02 : 0.006) * hasBody;
+    float reflection = smoothstep(0.4, 0.85, ratio) * (1.0 - smoothstep(0.85, 0.98, ratio));
+    innerShade += reflection * (0.6 - 0.4 * facing) * (uDark > 0.5 ? 0.095 : 0.055) * hasBody;
 
     pmRgb *= (1.0 - innerShade);
     if (uDark <= 0.5 && !isTinted) {
@@ -426,10 +426,10 @@ half4 main(float2 fragCoord) {
     }
 
     // Crisp outer cool-slate hairline in Light Mode / luminous edge in Dark Mode for clear 3D boundaries.
-    float edgeLine = 1.0 - smoothstep(0.0, 1.35, depth);
-    float flankWeight = mix(uHairlineCap, 1.0, 1.0 - abs(n.y));
-    float hairlineA = clamp(edgeLine * uHairline * flankWeight * (uDark > 0.5 ? 0.26 : 0.42) * hasBody, 0.0, 0.55);
-    float3 hairlineRgb = uDark > 0.5 ? float3(1.0) : float3(0.09, 0.13, 0.20);
+    float edgeLine = 1.0 - smoothstep(0.3, 2.15, depth);
+    float flankWeight = mix(max(uHairlineCap, 0.58), 1.0, 1.0 - max(facing, 0.0));
+    float hairlineA = clamp(edgeLine * uHairline * flankWeight * (uDark > 0.5 ? 0.38 : 0.72) * hasBody, 0.0, 0.55);
+    float3 hairlineRgb = uDark > 0.5 ? float3(1.0) : float3(0.12, 0.23, 0.42);
     pmRgb = hairlineRgb * hairlineA + pmRgb * (1.0 - hairlineA);
     outA = hairlineA + outA * (1.0 - hairlineA);
 
@@ -541,7 +541,7 @@ internal fun createSafeShaderBrush(shader: RuntimeShader): ShaderBrush? =
     runCatching { ShaderBrush(shader) }.getOrNull()
 
 /**
- * Tracks touch/press position non-destructively (on [PointerEventPass.Initial]) and drives
+ * Tracks initial press position non-destructively (on [PointerEventPass.Initial]) and drives
  * asymmetric liquid-drop swell springs (`HOVER_X`/`HOVER_Y` + `PRESS`) plus a normalized
  * light direction vector [onLightDir] for specular rim refraction.
  */
@@ -579,11 +579,9 @@ fun Modifier.liquidGlassInteractive(
                 try {
                     while (true) {
                         val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                        val active = event.changes.firstOrNull { it.pressed }
-                        if (active == null) break
-                        if (!latestSuppress.value) {
-                            latestOnLightDir.value?.invoke(computeLightDir(active.position, size))
-                        }
+                        val active = event.changes.firstOrNull { it.id == down.id && it.pressed } ?: break
+                        // A scroll is no longer a press. Do not rebuild the material for every move.
+                        if (active.isConsumed || (active.position - down.position).getDistance() > viewConfiguration.touchSlop) break
                     }
                 } finally {
                     pressed = false

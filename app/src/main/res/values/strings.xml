@@ -170,8 +170,6 @@
     <string name="about_star_prompt">Star the repo on GitHub to support updates.</string>
     <string name="about_star_button">Star on GitHub</string>
     <string name="about_local_note">Chat, Decision, Image, Music, Video, Speech, and OCR all run locally on your phone.</string>
-    <string name="chat_start_title">Start a conversation</string>
-    <string name="chat_start_subtitle">Download a built-in or community chat model in Models first</string>
     <string name="chat_input_placeholder">Message</string>
     <string name="chat_deep_thinking">Deep thinking</string>
     <string name="chat_thinking_now">Thinking</string>
@@ -1140,11 +1138,11 @@
     <string name="room_expand_full">Full Screen</string>
     <string name="room_collapse_drawer">Back to Stage</string>
     <string name="room_input_placeholder">Talk to %1$s…</string>
-    <string name="settings_perf_dock_title">Performance capsule</string>
+    <string name="settings_perf_dock_title">Live status</string>
     <string name="settings_perf_dock_detail">Show live inference, downloads, playback, API, and hardware metrics in the top bar</string>
-    <string name="perf_dock_title">Performance capsule</string>
+    <string name="perf_dock_title">Live status</string>
     <string name="perf_dock_idle">Idle</string>
-    <string name="perf_dock_hide">Hide performance capsule</string>
+    <string name="perf_dock_hide">Hide live status</string>
     <string name="perf_dock_hidden_hint">Hidden — re-enable in Settings</string>
     <string name="perf_dock_collapse">Collapse</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>

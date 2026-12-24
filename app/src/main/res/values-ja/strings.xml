@@ -160,8 +160,6 @@
     <string name="about_star_prompt">Bako が役に立ったら、ぜひ GitHub で Star を付けて応援してください。</string>
     <string name="about_star_button">GitHub で Star</string>
     <string name="about_local_note">チャット・意思決定・画像・音楽・動画のすべての推論がスマートフォン本体で完結し、クラウド通信は不要です。</string>
-    <string name="chat_start_title">チャットを始める</string>
-    <string name="chat_start_subtitle">まずモデル画面で内蔵またはコミュニティモデルをダウンロードしてください</string>
     <string name="chat_input_placeholder">メッセージ</string>
     <string name="chat_deep_thinking">深く考える</string>
     <string name="chat_thinking_now">思考中</string>
@@ -676,11 +674,11 @@
     <string name="update_already_latest">最新バージョンです</string>
     <string name="update_downloading_fmt">更新をダウンロード中… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">更新を準備しています…</string>
-    <string name="settings_perf_dock_title">パフォーマンスカプセル</string>
+    <string name="settings_perf_dock_title">リアルタイム表示</string>
     <string name="settings_perf_dock_detail">推論・ダウンロード・再生・API・ハードウェアを上バーに表示</string>
-    <string name="perf_dock_title">パフォーマンスカプセル</string>
+    <string name="perf_dock_title">リアルタイム表示</string>
     <string name="perf_dock_idle">待機中</string>
-    <string name="perf_dock_hide">カプセルを非表示</string>
+    <string name="perf_dock_hide">ステータスを隠す</string>
     <string name="perf_dock_hidden_hint">非表示 — 設定から再表示できます</string>
     <string name="perf_dock_collapse">閉じる</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>

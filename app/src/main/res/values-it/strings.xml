@@ -160,8 +160,6 @@
     <string name="about_star_prompt">Se Bako ti è utile, lascia una stella su GitHub per sostenere il progetto.</string>
     <string name="about_star_button">Metti una stella</string>
     <string name="about_local_note">Chat, Decisione, Immagini, Musica e Video girano interamente in locale sul telefono senza cloud.</string>
-    <string name="chat_start_title">Inizia una chat</string>
-    <string name="chat_start_subtitle">Scarica prima un modello di chat in Modelli</string>
     <string name="chat_input_placeholder">Messaggio</string>
     <string name="chat_deep_thinking">Ragionamento profondo</string>
     <string name="chat_thinking_now">Ragionamento…</string>
@@ -676,11 +674,11 @@
     <string name="update_already_latest">Hai già l’ultima versione</string>
     <string name="update_downloading_fmt">Download… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Preparazione download…</string>
-    <string name="settings_perf_dock_title">Capsula prestazioni</string>
+    <string name="settings_perf_dock_title">Stato in tempo reale</string>
     <string name="settings_perf_dock_detail">Mostra inferenza, download, riproduzione, API e hardware nella barra superiore</string>
-    <string name="perf_dock_title">Capsula prestazioni</string>
+    <string name="perf_dock_title">Stato in tempo reale</string>
     <string name="perf_dock_idle">Inattivo</string>
-    <string name="perf_dock_hide">Nascondi capsula prestazioni</string>
+    <string name="perf_dock_hide">Nascondi stato</string>
     <string name="perf_dock_hidden_hint">Nascosta — riattivala in Impostazioni</string>
     <string name="perf_dock_collapse">Comprimi</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>

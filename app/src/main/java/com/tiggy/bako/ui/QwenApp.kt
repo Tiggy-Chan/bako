@@ -1,6 +1,10 @@
 package com.tiggy.bako.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.graphics.Color
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeChild
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -129,21 +133,23 @@ import java.io.File
         }
         BackHandler(enabled = !wide && drawer.isOpen && !spotlight.active) { scope.launch { drawer.close() } }
         BackHandler(enabled = page != AppPage.Workspace && !drawer.isOpen && !spotlight.active) { page = AppPage.Workspace }
-        val perfDockState by com.tiggy.bako.telemetry.PerformanceTelemetryHub.state.collectAsStateWithLifecycle()
+        val samples = com.tiggy.bako.telemetry.PerformanceTelemetryHub.state.collectAsStateWithLifecycle()
+        val perfExpanded by remember(samples) { derivedStateOf { samples.value.expanded } }
+        val perfEnabled by remember(samples) { derivedStateOf { samples.value.enabled } }
         val downloadState by ModelDownloadManager.state.collectAsStateWithLifecycle()
         val apiStatus by LocalApiServerController.status.collectAsStateWithLifecycle()
         val drawerShowing = !wide && (drawer.currentValue != DrawerValue.Closed || drawer.targetValue != DrawerValue.Closed)
         // Only enable full-root Haze while the expanded Dynamic Island hub is visible (+150ms exit hold).
         var rootHazeHold by remember { mutableStateOf(false) }
-        LaunchedEffect(perfDockState.expanded) {
-            if (perfDockState.expanded) {
+        LaunchedEffect(perfExpanded) {
+            if (perfExpanded) {
                 rootHazeHold = true
             } else {
                 delay(150L)
                 rootHazeHold = false
             }
         }
-        val useRootHaze = (perfDockState.expanded || rootHazeHold) && !spotlight.active && !drawerShowing && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+        val useRootHaze = (perfExpanded || rootHazeHold) && !spotlight.active && !drawerShowing && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
         val rootHaze = remember { HazeState() }
         val activeDownload = downloadState.active
         val activeDownloadId = activeDownload?.id
@@ -153,14 +159,13 @@ import java.io.File
         val playingMusic = state.isMusicPlaying && state.nowPlayingTrack != null
         val playingSpeech = !playingMusic && speechState.isPlaying && speechState.nowPlayingClip != null
         val islandInput = remember(
-            perfDockState, llmState.pendingApproval, isRecording, transcribeState.isVoiceCallRecording, recSeconds, recAmp,
+            llmState.pendingApproval, isRecording, transcribeState.isVoiceCallRecording, recSeconds, recAmp,
             activeDownload, downloadState.queue.size, playingMusic, state.nowPlayingTrack?.title,
             playingSpeech, speechState.nowPlayingClip?.text, apiStatus.running, apiStatus.port,
             pendingPairRequests.size, computeState.activeRemotePeer, computeState.activeRemoteOnline,
             computeState.activeRemoteLatencyMs
         ) {
             com.tiggy.bako.telemetry.DynamicIslandInput(
-                telemetry = perfDockState,
                 pendingApprovalTool = llmState.pendingApproval?.toolName,
                 isRecordingVoice = isRecording,
                 isVoiceCallRecording = transcribeState.isVoiceCallRecording,
@@ -186,37 +191,75 @@ import java.io.File
                 remotePeerLatencyMs = computeState.activeRemoteLatencyMs
             )
         }
-        val dynamicIslandPillSlot: (@Composable () -> Unit)? = if (perfDockState.enabled && !spotlight.active) {
-            { DynamicIslandTopBarPill(input = islandInput) }
-        } else null
+        // Only the metric reader observes sampling updates. Stable providers keep the drawer
+        // and workspace out of invalidations when a new sensor sample arrives.
+        val latestInput = rememberUpdatedState(islandInput)
+        val pill = remember(samples) {
+            @Composable { DynamicIslandTopBarPill(input = latestInput.value.copy(telemetry = samples.value)) }
+        }
+        val dynamicIslandPillSlot = pill.takeIf { perfEnabled && !spotlight.active }
         CompositionLocalProvider(
             LocalDynamicIslandPill provides dynamicIslandPillSlot,
-            LocalWelcomeVisible provides (!drawerShowing && !spotlight.active && !perfDockState.expanded)
+            LocalWelcomeVisible provides (!drawerShowing && !spotlight.active && !perfExpanded)
         ) {
             Box(Modifier.fillMaxSize().then(if (useRootHaze) Modifier.haze(rootHaze) else Modifier)) {
                 if (wide) {
-                    Row(Modifier.fillMaxSize()) { sidebar(); VerticalDivider(thickness = 0.5.dp, color = OmniColors.Line); Box(Modifier.weight(1f)) { destination() } }
+                    Row(Modifier.fillMaxSize()) {
+                        Box(Modifier.background(OmniColors.Sidebar)) { sidebar() }
+                        VerticalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+                        Box(Modifier.weight(1f)) { destination() }
+                    }
                 } else {
+                    val palette = LocalOmniPalette.current
+                    val drawerHaze = remember { HazeState() }
+                    // A moving drawer would invalidate a screen-sized blur at every offset.
+                    // Sample stationary content only, and skip the capture entirely for an empty chat.
+                    val blankChat = page == AppPage.Workspace && state.domain == AppDomain.Conversation &&
+                        llmState.conversation?.messages.isNullOrEmpty()
+                    val drawerAtRest by remember(drawer) {
+                        derivedStateOf {
+                            drawer.isOpen && drawer.currentOffset == 0f &&
+                                drawer.targetValue == DrawerValue.Open && !drawer.isAnimationRunning
+                        }
+                    }
+                    val blurDrawer = !blankChat && drawerAtRest && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                    val drawerStyle = remember(palette) {
+                        HazeStyle(
+                            backgroundColor = palette.sidebar,
+                            tint = HazeTint(palette.sidebar.copy(alpha = if (palette.dark) 0.76f else 0.66f)),
+                            blurRadius = 18.dp,
+                            noiseFactor = 0.01f,
+                            fallbackTint = HazeTint(palette.sidebar)
+                        )
+                    }
                     ModalNavigationDrawer(
                         drawerState = drawer,
                         gesturesEnabled = !spotlight.active,
-                        scrimColor = LocalOmniPalette.current.scrim,
+                        scrimColor = palette.scrim,
                         drawerContent = {
-                            ModalDrawerSheet(modifier = Modifier.width(SidebarWidth),
-                                drawerContainerColor = if (LocalOmniPalette.current.dark) OmniColors.Sidebar.copy(alpha = 0.94f) else OmniColors.Sidebar.copy(alpha = 0.96f),
-                                drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp), windowInsets = androidx.compose.foundation.layout.WindowInsets(0)) { sidebar() }
+                            ModalDrawerSheet(
+                                modifier = Modifier.width(SidebarWidth),
+                                drawerContainerColor = Color.Transparent,
+                                drawerShape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp),
+                                windowInsets = WindowInsets(0)
+                            ) {
+                                Box(if (blurDrawer) Modifier.hazeChild(drawerHaze, drawerStyle)
+                                    else Modifier.background(palette.sidebar)) { sidebar() }
+                            }
                         }
-                    ) { destination() }
+                    ) {
+                        Box(if (blurDrawer) Modifier.haze(drawerHaze) else Modifier) { destination() }
+                    }
                 }
             }
         }
         // Pass rootHaze explicitly ONLY to sibling overlay outside Modifier.haze(rootHaze).
-        BakoDynamicIslandOverlay(
-            input = islandInput,
+        if (perfExpanded || rootHazeHold) BakoDynamicIslandOverlay(
+            input = islandInput.copy(telemetry = samples.value),
             hazeState = if (useRootHaze) rootHaze else null,
             hidden = spotlight.active || drawerShowing,
             onStopInference = if (llmState.pendingApproval != null) null else ({
-                val activeMod = perfDockState.workload.modality.lowercase()
+                val activeMod = samples.value.workload.modality.lowercase()
                 val activeTask = state.activeTask
                 when {
                     activeMod == "decision" && decisionState.busy -> decisionViewModel.cancel()

@@ -130,12 +130,8 @@ private sealed interface SpeechBlock {
         }
     ) { inner ->
         if (blocks.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 24.dp)) {
-                    Text(tr(R.string.voice_empty_title), color = OmniColors.Ink, style = MaterialTheme.typography.titleMedium)
-                    Text(tr(R.string.voice_empty_subtitle), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
-                    if (!ready) { SpeechModelNote(modelLabel = modelLabel, isBuiltInSelected = settings.modelId.isBlank(), missing = missing, onDownloadBuiltIn = viewModel::downloadBuiltInModel, onModels = onModels) }
-                }
+            StudioWelcome(inner, Icons.Outlined.GraphicEq, tr(R.string.voice_empty_title), tr(R.string.voice_empty_subtitle)) {
+                if (!ready) { SpeechModelNote(modelLabel = modelLabel, isBuiltInSelected = settings.modelId.isBlank(), missing = missing, onDownloadBuiltIn = viewModel::downloadBuiltInModel, onModels = onModels) }
             }
         } else {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
@@ -187,12 +183,20 @@ private sealed interface SpeechBlock {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable private fun SpeechModelNote(modelLabel: String, isBuiltInSelected: Boolean, missing: List<String>, onDownloadBuiltIn: () -> Unit, onModels: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 6.dp)) {
-        Text(tr(R.string.voice_missing_model_fmt, modelLabel, missing.joinToString(", ")), color = OmniColors.Muted, style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (isBuiltInSelected) { TextButton(onClick = onDownloadBuiltIn) { Text(tr(R.string.voice_download_ming_cta)) } }
-            TextButton(onClick = onModels) { Text(tr(R.string.common_open_models)) }
+        ModelReadiness(modelLabel, tr(R.string.voice_missing_model_fmt, modelLabel, missing.joinToString(", ")))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (isBuiltInSelected) {
+                LiquidGlassPill(selected = true, onClick = onDownloadBuiltIn, minHeight = 48.dp) {
+                    Text(tr(R.string.voice_download_ming_cta), color = liquidGlassAccentInk(LocalOmniPalette.current), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            LiquidGlassPill(onClick = onModels, minHeight = 48.dp) {
+                Text(tr(R.string.common_open_models), color = OmniColors.Ink, style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }

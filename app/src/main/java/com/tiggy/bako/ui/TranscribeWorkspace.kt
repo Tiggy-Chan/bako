@@ -81,7 +81,7 @@ private enum class TranscribeSheet { Model, Params }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             val sec = state.recordingSec
                             Text(String.format(Locale.US, "%s · %02d:%02d", tr(R.string.asr_recording_now), sec / 60, sec % 60), style = MaterialTheme.typography.labelMedium, color = OmniColors.Ink)
-                            LinearProgressIndicator(progress = { state.micAmplitude.coerceIn(0.03f, 1f) }, modifier = Modifier .fillMaxWidth() .height(4.dp)
+                            LinearProgressIndicator(progress = { state.micAmplitude.coerceIn(0f, 1f) }, modifier = Modifier .fillMaxWidth() .height(4.dp)
                                 .clip(RoundedCornerShape(2.dp)), color = OmniColors.Danger, trackColor = OmniColors.Line)
                         }
                         TextButton(onClick = viewModel::cancelRecording) { Text(tr(R.string.common_cancel), color = OmniColors.Muted) }
@@ -92,12 +92,11 @@ private enum class TranscribeSheet { Model, Params }
                     }
                 } else {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(onClick = { requestOrStartRecording() }, enabled = ready && state.activeJob == null, modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Accent, contentColor = OmniColors.OnAccent)) {
+                        LiquidGlassButton(onClick = { requestOrStartRecording() }, enabled = ready && state.activeJob == null,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = CircleShape, radiusDp = 999.dp) {
                             Icon(Icons.Outlined.Mic, null, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text(tr(R.string.asr_start_recording), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/*", "video/*")) }, enabled = ready && state.activeJob == null, modifier = Modifier.height(46.dp), shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(0.8.dp, OmniColors.Line)) {
+                        LiquidGlassPill(onClick = { audioPicker.launch(arrayOf("audio/*", "video/*")) }, enabled = ready && state.activeJob == null, minHeight = 48.dp) {
                             Icon(Icons.Outlined.AudioFile, null, tint = OmniColors.Ink, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr(R.string.asr_import_audio), color = OmniColors.Ink)
                         }
                     }
@@ -116,7 +115,7 @@ private enum class TranscribeSheet { Model, Params }
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!ready) {
                 item("asr-not-ready") {
-                    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line)) {
+                    LiquidGlassControl(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), radiusDp = 22.dp, shadowElevation = 3.dp) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(tr(R.string.asr_model_missing_title), style = MaterialTheme.typography.titleSmall, color = OmniColors.Ink)
                             Text(tr(R.string.asr_model_missing_body), style = MaterialTheme.typography.bodySmall, color = OmniColors.Muted)
@@ -137,13 +136,13 @@ private enum class TranscribeSheet { Model, Params }
             }
             state.activeJob?.let { job ->
                 item("asr-job-${job.id}") {
-                    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line)) {
+                    LiquidGlassControl(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), radiusDp = 22.dp, shadowElevation = 3.dp) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(job.label, style = MaterialTheme.typography.titleSmall, color = OmniColors.Ink, modifier = Modifier.weight(1f))
                                 TextButton(onClick = viewModel::cancelActive) { Text(tr(R.string.common_cancel), color = OmniColors.Danger) }
                             }
-                            LinearProgressIndicator(progress = { job.progress.coerceIn(0.05f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                            LinearProgressIndicator(progress = { job.progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
                                 color = OmniColors.Accent, trackColor = OmniColors.Line)
                             Text(job.stage, style = MaterialTheme.typography.bodySmall, color = OmniColors.Muted)
                         }
@@ -152,9 +151,8 @@ private enum class TranscribeSheet { Model, Params }
             }
             if (state.records.isEmpty() && state.activeJob == null) {
                 item("asr-empty") {
-                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 84.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(tr(R.string.asr_empty_title), style = MaterialTheme.typography.titleMedium, color = OmniColors.Ink)
-                        Text(tr(R.string.asr_empty_subtitle), style = MaterialTheme.typography.bodySmall, color = OmniColors.Muted)
+                    Box(Modifier.fillMaxWidth().padding(vertical = 46.dp)) {
+                        OmniEmptyState(Icons.Outlined.Mic, tr(R.string.asr_empty_title), tr(R.string.asr_empty_subtitle))
                     }
                 }
             }
@@ -254,7 +252,7 @@ private enum class TranscribeSheet { Model, Params }
 
 @Composable private fun AsrRecordCard(record: AsrRecord, onCopy: () -> Unit, onExport: (String) -> Unit, onSummarize: () -> Unit, onDelete: () -> Unit) {
     var showExportMenu by remember { mutableStateOf(false) }
-    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line)) {
+    LiquidGlassControl(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), radiusDp = 22.dp, shadowElevation = 3.dp) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(record.title, style = MaterialTheme.typography.titleSmall, color = OmniColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)

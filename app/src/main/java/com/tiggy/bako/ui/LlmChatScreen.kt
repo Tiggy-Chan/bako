@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.io.File
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiggy.bako.KnowledgeBaseViewModel
@@ -199,6 +200,7 @@ import java.util.Locale
             onOpenKnowledgeBase = { showPlusSheet = false; pickingKb = true },
             onOpenAgent = { showPlusSheet = false; pickingAgent = true },
             onOpenModels = { showPlusSheet = false; picking = true },
+            onQuickPrompt = { prompt -> showPlusSheet = false; viewModel.updateDraft(prompt) },
             onExportMarkdown = {
                 showPlusSheet = false
                 if (conversation != null) {
@@ -228,15 +230,21 @@ import java.util.Locale
             onDismiss = { showPlusSheet = false }
         )
     }
+    val emptyChat = conversation?.messages.isNullOrEmpty()
     WorkspaceScaffold(
         title = conversationTitle,
-        subtitle = modelName,
+        subtitle = if (state.ready && !state.modelReady) tr(R.string.common_open_models) else modelName,
         onMenu = onMenu,
-        onSubtitleClick = { if (!state.busy) picking = true },
+        onSubtitleClick = {
+            if (!state.busy) {
+                if (state.ready && !state.modelReady) onModels() else picking = true
+            }
+        },
         subtitleDropdownCue = true,
         menuAnchor = SpotlightAnchor.MenuButton,
         headerAnchor = SpotlightAnchor.ChatModelHeader,
-        actions = {},
+        actions = { if (emptyChat) StarBakoLink(iconOnly = true) },
+        blurContent = !emptyChat,
         composer = { haze ->
             val attachedDoc = state.attachedDocument; val attachedImg = state.attachedImagePath; val docProgress = state.documentProgress; val pendingApproval = state.pendingApproval
             val queuedFollowUp = state.queuedFollowUp; val showMidGenControls = state.busy && state.draft.isNotBlank(); val isRecording = asrState?.isRecording == true
@@ -313,9 +321,15 @@ import java.util.Locale
                 }
             }) else null
             Column(Modifier.fillMaxWidth()) {
-                InAppPetBar(llmState = state, speechViewModel = speechViewModel, onOpenPicker = { showPetPicker = true }, onOpenSettings = { showPetSettings = true })
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    // Give the actual approval controls priority over the companion in short windows.
+                    if (maxHeight >= 350.dp && pendingApproval == null) {
+                        InAppPetBar(llmState = state, speechViewModel = speechViewModel,
+                            onOpenPicker = { showPetPicker = true }, onOpenSettings = { showPetSettings = true })
+                    }
+                }
                 OmniComposer(
-                    hazeState = haze,
+                    hazeState = haze.takeUnless { emptyChat },
                     value = state.draft,
                     onValueChange = viewModel::updateDraft,
                     placeholder = tr(R.string.chat_input_placeholder),
@@ -332,21 +346,22 @@ import java.util.Locale
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.horizontalScroll(rememberScrollState())
                         ) {
-                            Surface(
+                            LiquidGlassControl(
+                                kind = GlassSurfaceKind.Clear,
                                 onClick = { showPlusSheet = true },
                                 enabled = !state.busy,
                                 shape = androidx.compose.foundation.shape.CircleShape,
-                                color = OmniColors.Field,
-                                border = BorderStroke(0.5.dp, OmniColors.Line),
-                                modifier = Modifier.padding(start = 4.dp).size(36.dp).spotlightAnchor(SpotlightAnchor.ChatComposerTools)
+                                radiusDp = 999.dp,
+                                modifier = Modifier.size(40.dp).spotlightAnchor(SpotlightAnchor.ChatComposerTools)
+                                    .liquidGlassInteractive(enabled = !state.busy, swellAmount = 0.06f)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Outlined.Add, contentDescription = "+", tint = if (state.busy) OmniColors.Dim else OmniColors.Ink, modifier = Modifier.size(20.dp))
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Add, contentDescription = tr(R.string.common_more_actions), tint = if (state.busy) OmniColors.Dim else OmniColors.Ink, modifier = Modifier.size(22.dp))
                                 }
                             }
                             // Only surface compact active-mode pills when the user explicitly enabled a mode
                             if (thinking) {
-                                ComposerChip(label = activeEffortLabel, onClick = { showPlusSheet = true }, icon = Icons.Outlined.Psychology, enabled = !state.busy, selected = true,
+                                ComposerChip(label = if (activeEffortLabel == "on") tr(R.string.chat_deep_thinking) else activeEffortLabel, onClick = { showPlusSheet = true }, icon = Icons.Outlined.Psychology, enabled = !state.busy, selected = true,
                                     contentDescription = tr(R.string.chat_deep_thinking))
                             }
                             if (state.selectedKnowledgeBaseId != null) {
@@ -355,7 +370,11 @@ import java.util.Locale
                             }
                             if (state.agentModeEnabled || activeExternal != null) {
                                 ComposerChip(
-                                    label = if (activeExternal != null) activeExternal.name.take(10) else state.activeWorkspaceName.take(10),
+                                    label = when {
+                                        activeExternal != null -> activeExternal.name.take(10)
+                                        state.activeWorkspaceName == AgentWorkspaceManager.DEFAULT_WORKSPACE -> "Agent"
+                                        else -> state.activeWorkspaceName.take(10)
+                                    },
                                     onClick = { pickingAgent = true },
                                     icon = Icons.Outlined.Hub,
                                     enabled = !state.busy,
@@ -371,13 +390,12 @@ import java.util.Locale
     ) { padding ->
         val readAloudNeedModel = tr(R.string.chat_read_aloud_need_model); val isDarkCanvas = OmniColors.Surface.red < 0.5f
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val showAgentSidePane = maxWidth >= 840.dp && (state.agentModeEnabled || activeExternal != null)
+            val showAgentSidePane = !emptyChat && maxWidth >= 840.dp && (state.agentModeEnabled || activeExternal != null)
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     Transcript(
                         state = state,
                         padding = padding,
-                        onModels = onModels,
                         onRegenerate = viewModel::regenerateLast,
                         activeReadAloudId = speechState?.chatReadAloudMessageId,
                         readAloudSynthesizing = speechState?.running == true,
@@ -403,7 +421,6 @@ import java.util.Locale
                         },
                         onPreviewImage = onPreviewImage,
                         onPreviewArtifact = { previewingArtifact = it },
-                        onQuickPrompt = { prompt -> viewModel.updateDraft(prompt) },
                         previewingAudioPath = speechState?.previewingRefPath,
                         onTogglePlayAudio = if (speechViewModel != null) ({ path -> speechViewModel.togglePreviewReferenceAudio(path) }) else null
                     )
@@ -459,18 +476,12 @@ import java.util.Locale
     }
 }
 
-@Composable private fun Transcript(state: LlmUiState, padding: PaddingValues, onModels: () -> Unit, onRegenerate: () -> Unit, activeReadAloudId: String? = null, readAloudSynthesizing: Boolean = false,
+@Composable private fun Transcript(state: LlmUiState, padding: PaddingValues, onRegenerate: () -> Unit, activeReadAloudId: String? = null, readAloudSynthesizing: Boolean = false,
     readAloudPlaying: Boolean = false, onReadAloud: ((LlmMessage) -> Unit)? = null, onShareCard: ((LlmMessage, String?) -> Unit)? = null, onPreviewImage: (String) -> Unit = {},
-    onPreviewArtifact: (AgentArtifact) -> Unit = {}, onQuickPrompt: (String) -> Unit = {}, previewingAudioPath: String? = null, onTogglePlayAudio: ((String) -> Unit)? = null) {
+    onPreviewArtifact: (AgentArtifact) -> Unit = {}, previewingAudioPath: String? = null, onTogglePlayAudio: ((String) -> Unit)? = null) {
     val listState = rememberLazyListState(); val conversation = state.conversation; val messages = conversation?.messages.orEmpty()
     if (messages.isEmpty()) {
-        BakoWelcome(
-            padding = padding,
-            needsModel = state.ready && !state.modelReady,
-            showShortcuts = state.ready && (state.agentModeEnabled || state.activeExternalProvider != null),
-            onModels = onModels,
-            onQuickPrompt = onQuickPrompt
-        )
+        BakoWelcome(padding)
         return
     }
     val atBottom by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index == listState.layoutInfo.totalItemsCount - 1 } }
@@ -541,12 +552,7 @@ import java.util.Locale
             LlmMessageStatus.Failed -> tr(R.string.chat_failed)
         }
         status?.let { Text(it, color = if (message.status == LlmMessageStatus.Failed) OmniColors.Danger else OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp)) }
-        message.usage?.let { usage ->
-            val locale = LocalLocalizedContext.current.resources.configuration.locales[0]
-            val dropped = if (usage.droppedMessages > 0) tr(R.string.chat_dropped_messages, usage.droppedMessages) else ""
-            val caption = remember(usage, locale, dropped) { dropped + usageCaption(usage, locale) }
-            Text(caption, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
-        }
+        message.usage?.let { ReplyUsage(it) }
         if (message.status != LlmMessageStatus.Streaming && (message.content.isNotBlank() || canRegenerate)) {
             Row(Modifier.offset(x = (-10).dp), verticalAlignment = Alignment.CenterVertically) {
                 if (message.content.isNotBlank()) {
@@ -914,6 +920,7 @@ import java.util.Locale
     onOpenKnowledgeBase: () -> Unit,
     onOpenAgent: () -> Unit,
     onOpenModels: () -> Unit,
+    onQuickPrompt: (String) -> Unit,
     onExportMarkdown: () -> Unit,
     onExportPdf: () -> Unit,
     onDismiss: () -> Unit
@@ -965,6 +972,10 @@ import java.util.Locale
                         ComposerChip(label = opt.label, onClick = { onSelectEffort(opt.effort) }, selected = effectiveEffort == opt.effort)
                     }
                 }
+                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
+            }
+            if (state.modelReady && (state.agentModeEnabled || activeExternal != null)) {
+                ChatShortcuts(onQuickPrompt)
                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
             }
             SettingRow(
@@ -1110,12 +1121,30 @@ import java.util.Locale
     }
 }
 
-internal fun usageCaption(usage: LlmUsage, locale: Locale): String = buildString {
-    if (usage.estimated) append("≈")
-    append(usage.promptTokens).append(" → ").append(usage.generatedTokens).append(" tokens")
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReplyUsage(usage: LlmUsage) {
+    val locale = LocalLocalizedContext.current.resources.configuration.locales[0]
+    val dropped = if (usage.droppedMessages > 0) tr(R.string.chat_dropped_messages, usage.droppedMessages) else ""
+    val fields = remember(usage, locale) { usageFields(usage, locale) }
+    // Wrap a metric as a unit. Keep the two rates together if they fit on a second line.
+    val style = MaterialTheme.typography.labelSmall.copy(color = OmniColors.Dim, fontFeatureSettings = "tnum", letterSpacing = 0.sp)
+    FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(dropped + fields.first(), style = style)
+        if (fields.size > 1) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (index in 1 until fields.size) Text(fields[index], style = style)
+            }
+        }
+    }
+}
+
+internal fun usageFields(usage: LlmUsage, locale: Locale): List<String> = buildList {
+    val prefix = if (usage.estimated) "≈" else ""
+    add("$prefix${usage.promptTokens} → ${usage.generatedTokens} tokens")
     if (!usage.estimated) {
-        usage.prefillRate?.let { append(" · Prefill ").append(String.format(locale, "%.2f", it)).append(" tok/s") }
-        usage.decodeRate?.let { append(" · Decode ").append(String.format(locale, "%.2f", it)).append(" tok/s") }
+        usage.prefillRate?.let { add(String.format(locale, "Prefill %.2f tok/s", it)) }
+        usage.decodeRate?.let { add(String.format(locale, "Decode %.2f tok/s", it)) }
     }
 }
 

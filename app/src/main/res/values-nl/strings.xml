@@ -160,8 +160,6 @@
     <string name="about_star_prompt">Vind je Bako handig? Geef het project een Star op GitHub.</string>
     <string name="about_star_button">Geef een Star</string>
     <string name="about_local_note">Chat, Beslissing, Beeld, Muziek en Video draaien volledig lokaal op je telefoon zonder cloud.</string>
-    <string name="chat_start_title">Start een gesprek</string>
-    <string name="chat_start_subtitle">Download eerst een chatmodel onder Modellen</string>
     <string name="chat_input_placeholder">Bericht</string>
     <string name="chat_deep_thinking">Diep nadenken</string>
     <string name="chat_thinking_now">Aan het denken</string>
@@ -676,11 +674,11 @@
     <string name="update_already_latest">Je hebt de nieuwste versie</string>
     <string name="update_downloading_fmt">Downloaden… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Download voorbereiden…</string>
-    <string name="settings_perf_dock_title">Prestatiecapsule</string>
+    <string name="settings_perf_dock_title">Live status</string>
     <string name="settings_perf_dock_detail">Toon inferentie, downloads, weergave, API en hardware in de bovenste balk</string>
-    <string name="perf_dock_title">Prestatiecapsule</string>
+    <string name="perf_dock_title">Live status</string>
     <string name="perf_dock_idle">Inactief</string>
-    <string name="perf_dock_hide">Prestatiecapsule verbergen</string>
+    <string name="perf_dock_hide">Status verbergen</string>
     <string name="perf_dock_hidden_hint">Verborgen — schakel opnieuw in via Instellingen</string>
     <string name="perf_dock_collapse">Invouwen</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>

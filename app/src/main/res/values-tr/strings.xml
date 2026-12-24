@@ -160,8 +160,6 @@
     <string name="about_star_prompt">Bako işine yaradıysa GitHub’da Star vererek projeyi destekleyebilirsin.</string>
     <string name="about_star_button">GitHub’da Star ver</string>
     <string name="about_local_note">Sohbet, Karar, Görsel, Müzik ve Video tamamen cihazınızda yerel çalışır; bulut çıkarımı gerekmez.</string>
-    <string name="chat_start_title">Sohbete başla</string>
-    <string name="chat_start_subtitle">Önce Modeller sayfasından bir sohbet modeli indirin</string>
     <string name="chat_input_placeholder">Mesaj</string>
     <string name="chat_deep_thinking">Derin düşünme</string>
     <string name="chat_thinking_now">Düşünüyor</string>
@@ -676,11 +674,11 @@
     <string name="update_already_latest">En güncel sürümü kullanıyorsunuz</string>
     <string name="update_downloading_fmt">Güncelleme indiriliyor… %%%1$d (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Güncelleme hazırlanıyor…</string>
-    <string name="settings_perf_dock_title">Performans kapsülü</string>
+    <string name="settings_perf_dock_title">Canlı durum</string>
     <string name="settings_perf_dock_detail">Üst çubukta çıkarım, indirme, oynatma, API ve donanım durumunu göster</string>
-    <string name="perf_dock_title">Performans kapsülü</string>
+    <string name="perf_dock_title">Canlı durum</string>
     <string name="perf_dock_idle">Boşta</string>
-    <string name="perf_dock_hide">Performans kapsülünü gizle</string>
+    <string name="perf_dock_hide">Durumu gizle</string>
     <string name="perf_dock_hidden_hint">Gizlendi — Ayarlar\'dan tekrar açabilirsiniz</string>
     <string name="perf_dock_collapse">Daralt</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>

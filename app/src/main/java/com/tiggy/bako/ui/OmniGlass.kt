@@ -1,6 +1,11 @@
 package com.tiggy.bako.ui
 
 import android.os.Build
+import android.view.WindowManager
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -73,7 +78,7 @@ fun omniSwitchColors(): androidx.compose.material3.SwitchColors {
         checkedBorderColor = Color.Transparent,
         uncheckedThumbColor = if (palette.dark) Color(0xFFD5DAE2) else Color.White,
         uncheckedTrackColor = if (palette.dark) Color(0xFF2B303A) else Color(0xFFBFC7D6),
-        uncheckedBorderColor = if (palette.dark) Color.White.copy(alpha = 0.16f) else Color(0x2E182030)
+        uncheckedBorderColor = if (palette.dark) Color.White.copy(alpha = 0.16f) else Color(0x50234272)
     )
 }
 
@@ -136,34 +141,23 @@ fun LiquidGlassSurface(
             kind == GlassSurfaceKind.Tinted -> palette.accent.copy(alpha = if (palette.dark) 0.78f else 0.86f)
             kind == GlassSurfaceKind.Clear -> if (palette.dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.16f)
             kind == GlassSurfaceKind.Frosted -> if (palette.dark) palette.raised.copy(alpha = 0.70f) else Color.White.copy(alpha = 0.72f)
-            else -> if (palette.dark) palette.raised.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.50f)
+            else -> if (palette.dark) palette.raised.copy(alpha = 0.63f) else Color.White.copy(alpha = 0.54f)
         }
     }
     val canBlur = hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val useAgslBackdrop = canBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val fallbackFill = remember(kind, resolvedTint, palette.dark, palette.glassFallback, palette.accent) {
         when (kind) {
-            GlassSurfaceKind.Tinted -> palette.accent.copy(alpha = 0.94f)
-            GlassSurfaceKind.Clear -> if (palette.dark) Color(0xCC1C2026) else Color(0xCCFFFFFF)
+            GlassSurfaceKind.Tinted -> resolvedTint.compositeOver(palette.glassFallback)
             else -> palette.glassFallback
         }
     }
-    val hazeStyle = remember(palette.background, resolvedTint, fallbackFill, blurRadius, kind, useAgslBackdrop) {
-        HazeStyle(
-            backgroundColor = palette.background,
-            tint = HazeTint(if (useAgslBackdrop) Color.Transparent else resolvedTint),
-            blurRadius = blurRadius,
-            noiseFactor = if (kind == GlassSurfaceKind.Clear) 0.0f else 0.015f,
-            fallbackTint = HazeTint(fallbackFill)
-        )
-    }
-
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     val qLx = (lightDir.x * 20f).toInt() / 20f
     val qLy = (lightDir.y * 20f).toInt() / 20f
     // Create a fresh immutable RuntimeShader per uniform tuple (never mutate shared shaders across frames).
     val agslRenderEffect = remember(
-        useAgslBackdrop, boxSize, radiusDp, density, spec, palette.dark, resolvedTint, qLx, qLy, alertRimColor
+        useAgslBackdrop, boxSize, radiusDp, density, spec, palette.dark, resolvedTint, alertRimColor
     ) {
         if (useAgslBackdrop && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && boxSize.width > 0 && boxSize.height > 0) {
             val shader = createSafeRuntimeShader(LIQUID_GLASS_BACKDROP_AGSL) ?: return@remember null
@@ -178,7 +172,7 @@ fun LiquidGlassSurface(
                 spec = spec,
                 dark = palette.dark,
                 tintColor = resolvedTint,
-                lightDir = Offset(qLx, qLy),
+                lightDir = LiquidGlassPhysics.DefaultLightDir,
                 alertRimColor = alertRimColor,
                 density = density
             )
@@ -188,8 +182,18 @@ fun LiquidGlassSurface(
         }
     }
 
-    val ambientShadow = if (palette.dark) Color(0x5A000000) else Color(0x1E182030)
-    val spotShadow = if (palette.dark) Color(0x70000000) else Color(0x2E182030)
+    val hazeStyle = remember(palette.background, resolvedTint, fallbackFill, blurRadius, kind, agslRenderEffect != null) {
+        HazeStyle(
+            backgroundColor = palette.background,
+            tint = HazeTint(if (agslRenderEffect != null) Color.Transparent else resolvedTint),
+            blurRadius = blurRadius,
+            noiseFactor = if (kind == GlassSurfaceKind.Clear) 0.0f else 0.015f,
+            fallbackTint = HazeTint(fallbackFill)
+        )
+    }
+
+    val ambientShadow = if (palette.dark) Color(0x5A000000) else Color(0x44234376)
+    val spotShadow = if (palette.dark) Color(0x70000000) else Color(0x50234272)
 
     Box(
         modifier = modifier
@@ -306,9 +310,9 @@ fun LiquidGlassControl(
         when {
             tintColor != Color.Unspecified -> tintColor
             kind == GlassSurfaceKind.Tinted -> palette.accent.copy(alpha = if (palette.dark) 0.90f else 0.96f)
-            kind == GlassSurfaceKind.Clear -> if (palette.dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.78f)
-            kind == GlassSurfaceKind.Hybrid -> if (palette.dark) palette.raised.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.88f)
-            else -> if (palette.dark) palette.surface.copy(alpha = 0.86f) else Color.White.copy(alpha = 0.94f)
+            kind == GlassSurfaceKind.Clear -> if (palette.dark) Color(0x243D689C) else Color(0x84FFFFFF)
+            kind == GlassSurfaceKind.Hybrid -> if (palette.dark) palette.raised.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.62f)
+            else -> if (palette.dark) palette.raised.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.68f)
         }
     }
     var controlSize by remember { mutableStateOf(IntSize.Zero) }
@@ -317,7 +321,7 @@ fun LiquidGlassControl(
     val useAgsl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     // Fresh RuntimeShader + ShaderBrush per state tuple avoids RenderThread uniform tearing.
     val agslBrush = remember(
-        useAgsl, controlSize, radiusDp, density, spec, palette.dark, baseColor, qLx, qLy, alertRimColor
+        useAgsl, controlSize, radiusDp, density, spec, palette.dark, baseColor, alertRimColor
     ) {
         if (useAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && controlSize.width > 0 && controlSize.height > 0) {
             val shader = createSafeRuntimeShader(LIQUID_GLASS_SURFACE_AGSL) ?: return@remember null
@@ -332,15 +336,15 @@ fun LiquidGlassControl(
                 spec = spec,
                 dark = palette.dark,
                 baseColor = baseColor,
-                lightDir = Offset(qLx, qLy),
+                lightDir = LiquidGlassPhysics.DefaultLightDir,
                 alertRimColor = alertRimColor,
                 density = density
             )
             createSafeShaderBrush(shader)
         } else null
     }
-    val ambientShadow = if (palette.dark) Color(0x40000000) else Color(0x18182030)
-    val spotShadow = if (palette.dark) Color(0x52000000) else Color(0x26182030)
+    val ambientShadow = if (palette.dark) Color(0x40000000) else Color(0x32214174)
+    val spotShadow = if (palette.dark) Color(0x52000000) else Color(0x42213D70)
 
     Box(
         modifier = modifier
@@ -354,10 +358,20 @@ fun LiquidGlassControl(
             .onSizeChanged { controlSize = it }
             .then(
                 if (agslBrush != null) {
-                    Modifier.background(agslBrush)
+                    Modifier.background(agslBrush).then(
+                        if (lightDir == LiquidGlassPhysics.DefaultLightDir) Modifier
+                        else Modifier.drawWithCache {
+                            val center = Offset(size.width * (0.5f + qLx * 0.4f), size.height * (0.5f + qLy * 0.4f))
+                            val highlight = Brush.radialGradient(listOf(Color.White.copy(alpha = 0.12f), Color.Transparent),
+                                center, radius = size.minDimension.coerceAtLeast(1f))
+                            onDrawBehind { drawRect(highlight) }
+                        }
+                    )
                 } else {
                     Modifier
-                        .background(baseColor)
+                        .background(if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && baseColor.alpha > 0f) {
+                            baseColor.compositeOver(palette.glassFallback)
+                        } else baseColor)
                         .liquidGlassCanvasFallback(
                             shape = shape,
                             dark = palette.dark,
@@ -410,7 +424,7 @@ fun LiquidGlassPill(
             enabled = enabled,
             modifier = interactiveMod
         ) {
-            Row(Modifier.padding(contentPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, content = content)
+            Row(Modifier.align(Alignment.Center).padding(contentPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, content = content)
         }
     } else {
         LiquidGlassControl(
@@ -424,7 +438,7 @@ fun LiquidGlassPill(
             enabled = enabled,
             modifier = interactiveMod
         ) {
-            Row(Modifier.padding(contentPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, content = content)
+            Row(Modifier.align(Alignment.Center).padding(contentPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, content = content)
         }
     }
 }
@@ -488,9 +502,9 @@ fun LiquidGlassLens(
 ) {
     val palette = LocalOmniPalette.current
     val lensTint = if (palette.dark) {
-        Color.White.copy(alpha = 0.14f)
+        Color(0xFF354B68)
     } else {
-        Color.White.copy(alpha = 0.94f)
+        Color(0xF5FFFFFF)
     }
     LiquidGlassControl(
         kind = GlassSurfaceKind.Clear,
@@ -521,6 +535,7 @@ fun OmniGlassDialog(
     val palette = LocalOmniPalette.current
     val paneTint = if (palette.dark) palette.raised.copy(alpha = 0.94f) else Color(0xF2FFFFFF)
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
+        GlassWindowBlur()
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -584,8 +599,8 @@ private fun Modifier.liquidGlassCanvasFallback(
     val outline = shape.createOutline(size, layoutDirection, this)
     val topAlpha = when {
         kind == GlassSurfaceKind.Tinted -> if (dark) 0.14f else 0.08f
-        dark -> 0.14f
-        else -> 0.44f
+        dark -> 0.075f
+        else -> 0.26f
     }
     val topSheen = Brush.verticalGradient(
         colors = listOf(Color.White.copy(alpha = topAlpha), Color.Transparent),
@@ -614,8 +629,7 @@ private fun Modifier.liquidGlassCanvasFallback(
     val rimStroke = Stroke(width = 1.dp.toPx())
     val edgeStroke = Stroke(width = 0.5.dp.toPx())
     val hasAlert = alertRimColor != Color.Unspecified
-    onDrawWithContent {
-        drawContent()
+    onDrawBehind {
         drawRect(topSheen)
         drawRect(bottomBounce)
         drawOutline(outline = outline, brush = rimBrush, style = rimStroke)
@@ -646,5 +660,31 @@ fun LiquidGlassGroup(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             content = content
         )
+    }
+}
+
+
+/** A dialog owns a separate window and cannot sample the workspace Haze layer. */
+@Composable
+internal fun GlassWindowBlur() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
+    val radius = with(LocalDensity.current) { 18.dp.roundToPx() }
+    DisposableEffect(window, radius) {
+        val originalRadius = window.attributes.blurBehindRadius
+        val originalFlags = window.attributes.flags
+        val blurFlag = WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+        if (window.windowManager.isCrossWindowBlurEnabled) {
+            window.attributes = window.attributes.apply {
+                flags = flags or blurFlag
+                blurBehindRadius = radius
+            }
+        }
+        onDispose {
+            window.attributes = window.attributes.apply {
+                flags = (flags and blurFlag.inv()) or (originalFlags and blurFlag)
+                blurBehindRadius = originalRadius
+            }
+        }
     }
 }

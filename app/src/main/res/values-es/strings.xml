@@ -160,8 +160,6 @@
     <string name="about_star_prompt">Si Bako te resulta útil, déjanos una estrella en GitHub para apoyar el proyecto.</string>
     <string name="about_star_button">Dar estrella</string>
     <string name="about_local_note">Chat, Decisión, Imagen, Música y Video se ejecutan localmente en tu teléfono sin inferencia en la nube.</string>
-    <string name="chat_start_title">Iniciar conversación</string>
-    <string name="chat_start_subtitle">Descarga primero un modelo de chat en Modelos</string>
     <string name="chat_input_placeholder">Mensaje</string>
     <string name="chat_deep_thinking">Pensamiento profundo</string>
     <string name="chat_thinking_now">Pensando</string>
@@ -676,11 +674,11 @@
     <string name="update_already_latest">Ya tienes la última versión</string>
     <string name="update_downloading_fmt">Descargando… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_preparing">Preparando descarga…</string>
-    <string name="settings_perf_dock_title">Cápsula de rendimiento</string>
+    <string name="settings_perf_dock_title">Estado en vivo</string>
     <string name="settings_perf_dock_detail">Muestra inferencia, descargas, reproducción, API y hardware en la barra superior</string>
-    <string name="perf_dock_title">Cápsula de rendimiento</string>
+    <string name="perf_dock_title">Estado en vivo</string>
     <string name="perf_dock_idle">Inactivo</string>
-    <string name="perf_dock_hide">Ocultar cápsula de rendimiento</string>
+    <string name="perf_dock_hide">Ocultar estado</string>
     <string name="perf_dock_hidden_hint">Oculta — reactívala en Ajustes</string>
     <string name="perf_dock_collapse">Contraer</string>
     <string name="perf_dock_ram_app_fmt">Bako %1$s</string>

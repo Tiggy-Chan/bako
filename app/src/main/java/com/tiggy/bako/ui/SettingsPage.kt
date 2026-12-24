@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -42,6 +43,26 @@ import kotlinx.coroutines.*
 import java.util.Locale
 import kotlin.math.roundToInt
 
+private fun LazyListScope.settingsGroup(
+    key: String,
+    title: @Composable () -> String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    item(key = key) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            SectionLabel(title())
+            LiquidGlassControl(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                radiusDp = 24.dp,
+                shadowElevation = 3.dp
+            ) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), content = content)
+            }
+        }
+    }
+}
+
 private enum class SettingsTab { General, LocalApi, Agent, Chat, Decision, Image, Video, Music, Voice }
 
 private val ContextWindowPresets = listOf(4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576)
@@ -69,7 +90,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
     LaunchedEffect(spotlightAnchorNow) {
         when (spotlightAnchorNow) {
             SpotlightAnchor.SettingsTabs -> { activeTab = SettingsTab.General; settingsListState.scrollToItem(0) }
-            SpotlightAnchor.SettingsGuideReplay -> { activeTab = SettingsTab.General; settingsListState.animateScrollToItem(2) }
+            SpotlightAnchor.SettingsGuideReplay -> { activeTab = SettingsTab.General; settingsListState.animateScrollToItem(5) }
             else -> Unit
         }
     }
@@ -139,14 +160,12 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(SettingsTab.entries) { tab -> ComposerChip(label = tabLabel(tab), onClick = { activeTab = tab }, selected = activeTab == tab) }
                             }
-                            HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                         }
                 LazyColumn(state = settingsListState, modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = padding.calculateBottomPadding() + 28.dp)) {
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = padding.calculateBottomPadding() + 28.dp)) {
                     when (activeTab) {
                         SettingsTab.General -> {
-                            item(key = "appearance") {
-                                SectionLabel(tr(R.string.settings_appearance))
+                            settingsGroup("appearance", { tr(R.string.settings_appearance) }) {
                                 Text(tr(R.string.settings_theme), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
                                 val themeLabels = mapOf(ThemeMode.System to ThemeMode.System.localizedLabel(), ThemeMode.Light to ThemeMode.Light.localizedLabel(), ThemeMode.Dark to ThemeMode.Dark.localizedLabel())
                                 OmniTabs(items = ThemeMode.entries, selected = state.themeMode, label = { themeLabels[it] ?: it.name }, onSelect = viewModel::setThemeMode); Spacer(Modifier.height(10.dp))
@@ -166,10 +185,8 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                         )
                                     }
                                 )
-                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }
-                            item(key = "hardware-source") {
-                                SectionLabel(tr(R.string.settings_device_source), Modifier.padding(top = 18.dp))
+                            settingsGroup("hardware-source", { tr(R.string.settings_device_source) }) {
                                 hubState.deviceHardware?.let { rawHw ->
                                     val caps = llmState.ggufCapabilities
                                     val hw = if (caps.hasVulkan || caps.hasOpenCl || caps.hasKleidiAi || caps.hasHexagonCompiled) {
@@ -194,10 +211,8 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                         }
                                     }
                                 )
-                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }
-                            item(key = "pet-companion-entry") {
-                                SectionLabel(tr(R.string.pet_settings_section), Modifier.padding(top = 18.dp))
+                            settingsGroup("pet-companion-entry", { tr(R.string.pet_settings_section) }) {
                                 val isZhPet = LocalLocalizedContext.current.resources.configuration.locales[0]?.language?.startsWith("zh") == true
                                 SettingRow(
                                     title = tr(R.string.pet_settings_title),
@@ -209,10 +224,8 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                         Row { TextButton(onClick = { showPetPicker = true }) { Text(tr(R.string.pet_menu_switch)) }; TextButton(onClick = { showPetSettings = true }) { Text(tr(R.string.nav_settings)) } }
                                     }
                                 )
-                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }
-                            item(key = "oem-background") {
-                                SectionLabel("后台保活与省电放行", Modifier.padding(top = 18.dp))
+                            settingsGroup("oem-background", { "后台保活与省电放行" }) {
                                 SettingRow(
                                     title = "${oemGuidance.title(isZh = true)}（${if (ignoringBatteryOpt) "已放行" else "待放行"}）",
                                     detail = "避免长任务或本机 API 在后台被清理",
@@ -234,10 +247,8 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                         }
                                     }
                                 }
-                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }
-                            item(key = "diagnostics-export") {
-                                SectionLabel("排障与反馈", Modifier.padding(top = 18.dp))
+                            settingsGroup("diagnostics-export", { "排障与反馈" }) {
                                 SettingRow(
                                     title = "自动上传脱敏错误日志",
                                     detail = "崩溃/报错时上报至 logs.bako.run",
@@ -289,20 +300,16 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                                         }
                                     }
                                 )
-                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }
-                            item(key = "help-guide") {
-                                SectionLabel(tr(R.string.settings_help_section), Modifier.padding(top = 18.dp))
+                            settingsGroup("help-guide", { tr(R.string.settings_help_section) }) {
                                 SettingRow(title = tr(R.string.settings_onboarding_guide), detail = tr(R.string.settings_onboarding_guide_detail),
                                     modifier = Modifier.spotlightAnchor(SpotlightAnchor.SettingsGuideReplay), onClick = onOpenGuide, trailing = { TextButton(onClick = onOpenGuide) { Text(tr(R.string.common_open)) } })
-                                HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line)
                             }
                         }
                         SettingsTab.LocalApi -> { item(key = "local-api-panel") { LocalApiSettingsContent() } }
                         SettingsTab.Agent -> { item(key = "agent-panel") { AgentSettingsContent(llmViewModel = llmViewModel) } }
                         SettingsTab.Chat -> {
-                            item(key = "chat-inference") {
-                                SectionLabel(tr(R.string.settings_chat_inference))
+                            settingsGroup("chat-inference", { tr(R.string.settings_chat_inference) }) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     val activeChatModel = llmState.selectedModelChoice ?: llmState.chatModels.firstOrNull { it.ready }; val nativeModelCtx = llmState.loadedTrainContext.takeIf { it > 0 }
                                         ?: activeChatModel?.capabilities?.nativeContextLength
@@ -422,8 +429,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                             }
                         }
                         SettingsTab.Decision -> {
-                            item(key = "decision-settings") {
-                                SectionLabel(tr(R.string.settings_decision_inference))
+                            settingsGroup("decision-settings", { tr(R.string.settings_decision_inference) }) {
                                 SettingRow(title = tr(R.string.settings_decision_threads), detail = tr(R.string.settings_decision_threads_detail, decisionState.threads))
                                 Slider(value = decisionState.threads.toFloat(), onValueChange = { decisionViewModel.setThreads(it.roundToInt()) }, valueRange = 2f..8f, steps = 5)
                                 HorizontalDivider(thickness = 0.5.dp, color = OmniColors.Line, modifier = Modifier.padding(vertical = 8.dp))
@@ -431,8 +437,7 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                             }
                         }
                         SettingsTab.Image -> {
-                            item(key = "image-settings") {
-                                SectionLabel(tr(R.string.settings_image_gen))
+                            settingsGroup("image-settings", { tr(R.string.settings_image_gen) }) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SettingRow(title = tr(R.string.settings_image_threads), detail = tr(R.string.settings_image_threads_detail, state.cpuThreads))
                                     Slider(value = state.cpuThreads.toFloat(), onValueChange = { viewModel.setCpuThreads(it.roundToInt()) }, valueRange = 2f..8f, steps = 5)
@@ -453,10 +458,10 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                             }
                         }
                         SettingsTab.Video -> {
-                            item(key = "video-settings") {
+                            settingsGroup("video-settings", { tr(R.string.settings_video_gen) }) {
                                 val v = state.videoSettings; val isMiniMaxH3 = state.customVideoModels.firstOrNull { it.id == v.modelId }?.metadata?.get("arch") == "minimax_h3"
                                 val resPresets = if (isMiniMaxH3) MiniMaxH3ResolutionPresets else VideoResolutionPresets
-                                val framePresets = if (isMiniMaxH3) MiniMaxH3FramePresets else VideoFramePresets; SectionLabel(tr(R.string.settings_video_gen))
+                                val framePresets = if (isMiniMaxH3) MiniMaxH3FramePresets else VideoFramePresets
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(tr(R.string.settings_video_res), color = OmniColors.Ink, style = MaterialTheme.typography.bodyLarge)
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -483,8 +488,8 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                             }
                         }
                         SettingsTab.Music -> {
-                            item(key = "music-settings") {
-                                val m = state.musicSettings; SectionLabel(tr(R.string.settings_music_gen))
+                            settingsGroup("music-settings", { tr(R.string.settings_music_gen) }) {
+                                val m = state.musicSettings
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SettingRow(title = tr(R.string.settings_music_vulkan), detail = tr(R.string.settings_music_vulkan_detail),
                                         onClick = { viewModel.setMusicUseVulkan(!m.useVulkan) }, trailing = { Switch(checked = m.useVulkan, onCheckedChange = null, colors = omniSwitchColors()) })
@@ -501,8 +506,8 @@ private val MiniMaxH3ResolutionPresets = listOf(VideoResolutionPreset(480, 288, 
                             }
                         }
                         SettingsTab.Voice -> {
-                            item(key = "voice-settings") {
-                                val sp = speechState.settings; SectionLabel(tr(R.string.nav_voice))
+                            settingsGroup("voice-settings", { tr(R.string.nav_voice) }) {
+                                val sp = speechState.settings
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     SettingRow(title = tr(R.string.settings_music_threads), detail = tr(R.string.settings_music_threads_detail, sp.threads))
                                     Slider(value = sp.threads.toFloat(), onValueChange = { speechViewModel.setThreads(it.roundToInt()) }, valueRange = 2f..8f, steps = 5)
