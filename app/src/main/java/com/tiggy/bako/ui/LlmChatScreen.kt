@@ -413,7 +413,7 @@ import java.util.Locale
                         onReadAloud = if (speechViewModel != null) { msg ->
                             val voiceBinding = com.tiggy.bako.pets.PetRepository.state.value.effectiveVoiceBinding()
                             speechViewModel.speakWithPetVoice(messageId = msg.id, markdownContent = msg.content, voiceId = voiceBinding.voiceId, emotion = voiceBinding.emotion,
-                                voiceProfileId = voiceBinding.voiceProfileId) {
+                                voiceProfileId = voiceBinding.voiceProfileId, forceLocal = conversation?.requiresLocalGuiIsolation == true) {
                                 Toast.makeText(context, readAloudNeedModel, Toast.LENGTH_SHORT).show()
                             }
                         } else null,

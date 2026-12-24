@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.io.Reader
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -50,6 +51,7 @@ object RemoteCodingBridge {
     private const val PREFS_NAME = "omni_remote_coding_bridge"
     private const val KEY_CONFIG = "bridge_config_json"
     private const val SECRET_KEY = "remote_coding_bridge_token"
+    internal const val MAX_RESPONSE_CHARS = 16_000
 
     fun loadConfig(context: Context): RemoteCodingBridgeConfig {
         val raw = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_CONFIG, null)
@@ -102,6 +104,39 @@ object RemoteCodingBridge {
         return false
     }
 
+    internal fun configureTaskConnection(conn: HttpURLConnection, bearerToken: String): HttpURLConnection = conn.apply {
+        requestMethod = "POST"
+        connectTimeout = 10_000
+        readTimeout = 120_000
+        doOutput = true
+        // The approved endpoint is the only recipient of the task payload and credentials.
+        instanceFollowRedirects = false
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        setRequestProperty("Accept", "application/json")
+        if (bearerToken.isNotBlank()) setRequestProperty("Authorization", "Bearer $bearerToken")
+    }
+
+    /** Stop reading at the advertised response cap rather than allocating an unbounded body. */
+    internal fun readBoundedResponse(reader: Reader): String {
+        val body = StringBuilder(MAX_RESPONSE_CHARS)
+        val chunk = CharArray(4096)
+        while (body.length < MAX_RESPONSE_CHARS) {
+            val count = reader.read(chunk, 0, minOf(chunk.size, MAX_RESPONSE_CHARS - body.length))
+            if (count <= 0) break
+            body.append(chunk, 0, count)
+        }
+        return body.toString()
+    }
+
+    internal fun readTaskResponse(conn: HttpURLConnection): String {
+        val code = conn.responseCode
+        if (code in 300..399) error("远程编码工作站返回 HTTP $code：拒绝重定向，请检查已配置的工作站地址")
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val body = stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use(::readBoundedResponse) }.orEmpty()
+        if (code !in 200..299) error("远程编码工作站返回 HTTP $code：${body.take(400)}")
+        return body
+    }
+
     suspend fun invokeRemoteTask(
         context: Context,
         instruction: String,
@@ -132,21 +167,10 @@ object RemoteCodingBridge {
                     })
                 }
             }
-            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 10_000
-                readTimeout = 120_000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("Accept", "application/json")
-                if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
-            }
+            val conn = configureTaskConnection(URL(urlStr).openConnection() as HttpURLConnection, token)
             try {
                 conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                val code = conn.responseCode
-                val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
-                val body = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }.take(16_000)
-                if (code !in 200..299) error("远程编码工作站返回 HTTP $code：${body.take(400)}")
+                val body = readTaskResponse(conn)
                 val parsed = runCatching { JSONObject(body) }.getOrNull()
                 val errObj = parsed?.optJSONObject("error")
                 if (errObj != null) error("远程编码工作站报错：${errObj.optString("message", errObj.toString())}")

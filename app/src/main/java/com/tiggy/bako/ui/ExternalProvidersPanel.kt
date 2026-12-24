@@ -36,6 +36,7 @@ import java.util.UUID
     var remoteCodingCfg by remember { mutableStateOf(RemoteCodingBridge.loadConfig(context)) }
     var editingRemoteCoding by remember { mutableStateOf(false) }
     var guiEnabled by remember { mutableStateOf(BuildConfig.ENABLE_GUI_AUTOMATION && FlavorGuiBridge.isServiceEnabled(context)) }
+    var guiPaused by remember { mutableStateOf(FlavorGuiBridge.isEmergencyStopped()) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(shape = RoundedCornerShape(14.dp), color = OmniColors.Surface, border = BorderStroke(0.5.dp, OmniColors.Line), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -158,13 +159,17 @@ import java.util.UUID
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = if (guiEnabled) "无障碍服务已就绪" else "无障碍服务未开启（默认关闭）",
-                                color = if (guiEnabled) OmniColors.Success else OmniColors.Ink,
+                                text = when {
+                                    !guiEnabled -> "无障碍服务未开启（默认关闭）"
+                                    guiPaused -> "无障碍操控已暂停"
+                                    else -> "无障碍操控已就绪"
+                                },
+                                color = if (guiEnabled && !guiPaused) OmniColors.Success else OmniColors.Ink,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "开启后 Agent 可在每次点击/输入前弹出人工确认并操控屏幕；密码框与支付/卸载界面自动脱敏拦截。",
+                                text = "仅本机模型可使用；每次读取与操作均需确认。恢复操控后使用的会话永久保留在本机，禁用外部工具；如需外部模型请新建对话。敏感或无法验证的界面整屏阻断，急停后须手动恢复（已提交的手势可能完成）。",
                                 color = OmniColors.Muted,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -175,6 +180,7 @@ import java.util.UUID
                             onClick = {
                                 FlavorGuiBridge.openAccessibilitySettings(context)
                                 guiEnabled = FlavorGuiBridge.isServiceEnabled(context)
+                                guiPaused = FlavorGuiBridge.isEmergencyStopped()
                             },
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
@@ -183,7 +189,10 @@ import java.util.UUID
                             Text(if (guiEnabled) "系统无障碍设置" else "前往授权开启", style = MaterialTheme.typography.labelMedium)
                         }
                         OutlinedButton(
-                            onClick = { guiEnabled = FlavorGuiBridge.isServiceEnabled(context) },
+                            onClick = {
+                                guiEnabled = FlavorGuiBridge.isServiceEnabled(context)
+                                guiPaused = FlavorGuiBridge.isEmergencyStopped()
+                            },
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier.height(34.dp)
@@ -192,12 +201,16 @@ import java.util.UUID
                         }
                         if (guiEnabled) {
                             OutlinedButton(
-                                onClick = { FlavorGuiBridge.emergencyStop() },
+                                onClick = {
+                                    if (guiPaused) FlavorGuiBridge.resumeAutomation() else FlavorGuiBridge.emergencyStop()
+                                    guiPaused = FlavorGuiBridge.isEmergencyStopped()
+                                },
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 modifier = Modifier.height(34.dp)
                             ) {
-                                Text("急停", color = OmniColors.Danger, style = MaterialTheme.typography.labelMedium)
+                                Text(if (guiPaused) "恢复操控" else "急停", color = if (guiPaused) OmniColors.Ink else OmniColors.Danger,
+                                    style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }

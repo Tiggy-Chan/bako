@@ -6,6 +6,7 @@ import com.tiggy.bako.data.*
 import com.tiggy.bako.engine.LocalApiBackend
 import com.tiggy.bako.engine.ReasoningEffort
 import com.tiggy.bako.gui.GuiAction
+import com.tiggy.bako.peer.RemoteBakoClient
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -163,7 +164,7 @@ object OmniAgentTools {
     val GuiToolSpecs: List<ParsedToolSpec> = listOf(
         ParsedToolSpec(
             name = "gui_inspect_screen",
-            description = "Read the active Android screen's structured accessibility UI tree (node IDs, labels, bounds, clickable/editable flags; passwords are always redacted to [PASSWORD]). Requires opt-in Accessibility Service.",
+            description = "Read a non-sensitive active Android screen after user approval (on-device only). Sensitive or unverified screens are blocked in full. Requires opt-in Accessibility Service and explicit resume.",
             inputSchemaJson = schema("max_nodes" to prop("integer", "Maximum UI nodes to return (10..120, default 70)"))
         ),
         ParsedToolSpec(
@@ -250,9 +251,10 @@ object OmniAgentTools {
     val AllowedToolNames: Set<String> = (AllToolSpecs + AppControlToolSpecs + if (BuildConfig.ENABLE_GUI_AUTOMATION) GuiToolSpecs else emptyList()).map { it.name }.toSet()
     val ApprovalRequiredTools: Set<String> = setOf(
         "delete_file", "generate_video", "compose_music", "download_model",
-        "remote_coding_exec", "gui_tap", "gui_input_text", "gui_navigate"
+        "remote_coding_exec", "gui_inspect_screen", "gui_tap", "gui_input_text", "gui_navigate"
     )
     fun requiresApproval(toolName: String): Boolean = toolName in ApprovalRequiredTools
+    fun isGuiTool(toolName: String): Boolean = GuiToolSpecs.any { it.name == toolName }
     fun categoryOf(toolName: String): AgentToolCategory = when (toolName) {
         "search_knowledge_base" -> AgentToolCategory.Knowledge; "run_decision_analysis" -> AgentToolCategory.Decision
         "list_files", "read_file", "write_file", "edit_file", "grep_search", "delete_file",
@@ -262,7 +264,8 @@ object OmniAgentTools {
         else -> AgentToolCategory.Multimodal
     }
     suspend fun execute(backend: LocalApiBackend, call: ParsedToolCall, contextImagePath: String?, onProgress: (String) -> Unit = {}, workspaceDir: File? = null,
-        restrictPathsToWorkspace: Boolean = false, appController: AgentAppController? = null): AgentToolOutcome {
+        restrictPathsToWorkspace: Boolean = false, appController: AgentAppController? = null, guiAuthorized: Boolean = false): AgentToolOutcome {
+        if (isGuiTool(call.name) && !guiAuthorized) return AgentToolOutcome("GUI automation requires an approved on-device session.", isError = true)
         val args = call.arguments
         return runCatching {
             when (call.name) {
@@ -518,7 +521,8 @@ class OmniAgentHarness(
         reasoningEffort: ReasoningEffort, onTextDelta: (String) -> Unit, onReasoningDelta: (String) -> Unit) -> AgentBrainTurnResult = { profile, apiKey, sys, hist, tools, maxTok, temp, effort, onTxt, onReason ->
         ExternalLlmClient.completeTurn(profile = profile, apiKey = apiKey, systemPrompt = sys, history = hist, tools = tools, maxTokens = maxTok, temperature = temp,
             reasoningEffort = effort, onTextDelta = onTxt, onReasoningDelta = onReason, stream = true)
-    }
+    },
+    private val mcpToolInvoker: suspend (ExternalMcpBoundTool, JSONObject) -> AgentToolOutcome = ExternalMcpClient::callTool
 ) {
     /** Secondary constructor preserving compatibility with existing 7-argument test fakes. */
     constructor(backend: LocalApiBackend, externalTurnInvoker: suspend (profile: ExternalLlmProfile, apiKey: String, systemPrompt: String, history: List<AgentBrainTurnMessage>, tools: List<ParsedToolSpec>,
@@ -527,19 +531,35 @@ class OmniAgentHarness(
     suspend fun run(brain: AgentBrain, systemPrompt: String, conversationTurns: List<Pair<String, String>>, attachedImagePath: String? = null, recentImageArtifactPath: String? = null, maxSteps: Int = MAX_STEPS, workspaceDir: File? = null,
         skills: List<AgentSkillSummary> = emptyList(), externalMcpTools: List<ExternalMcpBoundTool> = emptyList(), appController: AgentAppController? = null, sessionKey: String = "",
         onTracesUpdated: (List<AgentToolTrace>) -> Unit = {}, onArtifactsUpdated: (List<AgentArtifact>) -> Unit = {}, onStreamText: (String) -> Unit = {}, onStreamReasoning: (String) -> Unit = {},
-        onTimelineUpdated: (List<AgentTimelineEntry>) -> Unit = {}, onStatusMessage: (String?) -> Unit = {}, onApprovalRequired: (suspend (AgentApprovalRequest) -> Boolean)? = null
+        onTimelineUpdated: (List<AgentTimelineEntry>) -> Unit = {}, onStatusMessage: (String?) -> Unit = {}, onApprovalRequired: (suspend (AgentApprovalRequest) -> Boolean)? = null,
+        allowGuiTools: Boolean = false, guiLocalOnly: Boolean = false
         ): AgentRunResult {
-        val skillMap = skills.associateBy { it.name }; val mcpMap = externalMcpTools.associateBy { it.qualifiedName }
-        val skillToolSpec = if (skills.isNotEmpty()) {
+        // This flag is supplied only after the conversation has been locked to local compute.
+        val guiToolsEnabled = allowGuiTools && BuildConfig.ENABLE_GUI_AUTOMATION && appController != null &&
+            brain is AgentBrain.LocalModel && backend !is RemoteBakoClient && onApprovalRequired != null
+        val isolated = guiLocalOnly || guiToolsEnabled
+        require(!isolated || brain is AgentBrain.LocalModel && backend !is RemoteBakoClient) {
+            "本会话仅限本机模型，请新建对话后再使用外部或配对设备。"
+        }
+        val visibleSkills = if (isolated) emptyList() else skills
+        val visibleMcp = if (isolated) emptyList() else externalMcpTools
+        val skillMap = visibleSkills.associateBy { it.name }; val mcpMap = visibleMcp.associateBy { it.qualifiedName }
+        val skillToolSpec = if (visibleSkills.isNotEmpty()) {
             listOf(ParsedToolSpec(name = "read_skill", description = "Load the full instructions of a discovered SKILL.md workflow by name.", inputSchemaJson = JSONObject()
                 .put("type", "object") .put("properties", JSONObject().put("name", JSONObject().put("type", "string").put("description", "Exact skill name"))) .put("required", JSONArray().put("name"))))
         } else emptyList()
+        // Do not let a GUI-capable or previously GUI-tainted run write into shared workspaces
+        // or send GUI observations through a remote coding, external MCP, or app-control route.
         val allTools = OmniAgentTools.allToolSpecs(
-            includeWorkspace = workspaceDir != null,
-            includeAppControl = appController != null,
-            includeGui = BuildConfig.ENABLE_GUI_AUTOMATION && appController != null
-        ) + skillToolSpec + externalMcpTools.map { it.spec }
+            includeWorkspace = workspaceDir != null && !isolated,
+            includeAppControl = appController != null && !isolated,
+            includeGui = guiToolsEnabled
+        ) + skillToolSpec + visibleMcp.map { it.spec }
         val allowedNames = allTools.map { it.name }.toSet()
+        // Local parser can acknowledge attempted blocked routes, but only allowedNames grants
+        // execution. Disabled names are never advertised, and their arguments are not echoed.
+        val parseNames = if (isolated) allowedNames + OmniAgentTools.AllowedToolNames +
+            externalMcpTools.map { it.qualifiedName } + "read_skill" else allowedNames
         val lastUserText = conversationTurns.lastOrNull { it.first == "user" }?.second.orEmpty()
         val harnessSystem = buildString {
             when (brain) {
@@ -557,17 +577,17 @@ class OmniAgentHarness(
                 append("\nDrawing trigger rule: Whenever the user provides a visual scene/character description, drawing prompt, or asks to draw/paint/generate an image, immediately call generate_image with a clean visual prompt instead of long reasoning or text-only replies.")
             }
             append("\nOutput discipline: Be direct and concise. Never output raw <tool_call>/<function>/<parameter> tags outside actual tool calls. Never repeat internal file paths (/data/...) or add filler tips/outros. When a tool has already produced an image/audio/video card, keep your final reply under 20 characters (or simply confirm completion).")
-            if (appController != null) {
+            if (appController != null && !isolated) {
                 append("\nApp self-control tools are enabled: you can inspect/update Bako settings (inspect_app_settings, update_app_settings), inspect/queue verified model downloads (list_downloadable_models, download_model), and prepare privacy-safe redacted diagnostics (prepare_diagnostics_report) when troubleshooting errors.")
             }
-            if (workspaceDir != null) {
+            if (workspaceDir != null && !isolated) {
                 append("\nActive sandboxed code workspace: '${workspaceDir.name}'. Use list_files, read_file, write_file, edit_file, grep_search, delete_file, workspace_plan, workspace_symbols, and workspace_check to plan, edit, and verify code/HTML/SVG/JS strictly inside this workspace; use remote_coding_exec when the user asks to run tasks on their paired workstation coding agent.")
             }
-            if (BuildConfig.ENABLE_GUI_AUTOMATION && appController != null) {
-                append("\nOptional Android GUI tools (gui_inspect_screen, gui_tap, gui_input_text, gui_navigate) are available if the user enabled Accessibility. Always inspect the screen first, never interact with password/payment screens without explicit user consent, and expect approval prompts before actions.")
+            if (guiToolsEnabled) {
+                append("\nOptional Android GUI tools are available only on device after explicit service resume and user approval for each read or action. Inspect again before each action; sensitive and unverifiable screens are blocked entirely, even if requested. Respect emergency stop.")
             }
-            if (skills.isNotEmpty()) { append(AgentSkillLoader.buildPromptIndex(skills)) }
-            if (externalMcpTools.isNotEmpty()) { append("\nExternal MCP tools connected: ").append(externalMcpTools.joinToString(", ") { it.qualifiedName }).append('.') }
+            if (visibleSkills.isNotEmpty()) { append(AgentSkillLoader.buildPromptIndex(visibleSkills)) }
+            if (visibleMcp.isNotEmpty()) { append("\nExternal MCP tools connected: ").append(visibleMcp.joinToString(", ") { it.qualifiedName }).append('.') }
             val effectiveContextImg = attachedImagePath?.takeIf { it.isNotBlank() } ?: recentImageArtifactPath?.takeIf { it.isNotBlank() }
             if (!effectiveContextImg.isNullOrBlank()) { append("\nNote: An active local image is available in this conversation context (${File(effectiveContextImg).name} at $effectiveContextImg); image tools (upscale_image, remove_background, scan_document_ocr, generate_video) can operate on it directly without needing a file path.") }
         }
@@ -665,7 +685,7 @@ class OmniAgentHarness(
                     val stepUsage = out.localUsage ?: LlmUsage(out.promptTokens, out.completionTokens,
                         prefillUs = out.prefillMs * 1000L, decodeUs = out.decodeMs * 1000L, estimated = true)
                     localUsage = localUsage?.plus(stepUsage) ?: stepUsage
-                    val (prose, calls) = LocalApiProtocol.extractToolCalls(out.text, allowedNames)
+                    val (prose, calls) = LocalApiProtocol.extractToolCalls(out.text, parseNames)
                     AgentBrainTurnResult(text = prose, toolCalls = calls, inputTokens = out.promptTokens, outputTokens = out.completionTokens, reasoning = out.reasoning)
                 }
             }
@@ -695,7 +715,7 @@ class OmniAgentHarness(
             val stepMediaArtifacts = mutableListOf<AgentArtifact>()
             var stepHadToolError = false
             for (tc in turnRes.toolCalls) {
-                val argSummary = summarizeToolArgs(tc.name, tc.arguments); val traceIdx = traces.size
+                val argSummary = if (isolated && tc.name !in allowedNames) "" else summarizeToolArgs(tc.name, tc.arguments); val traceIdx = traces.size
                 val timelineEntryId = "step_${step}_tool_${traceIdx}_${tc.name}"
                 fun syncToolTrace(updated: AgentToolTrace, tlIdx: Int) {
                     traces[traceIdx] = updated
@@ -712,11 +732,26 @@ class OmniAgentHarness(
                 val tlIdx = timeline.size
                 timeline += AgentTimelineEntry(id = timelineEntryId, kind = AgentTimelineKind.ToolCall, trace = initialTrace)
                 onTracesUpdated(traces.toList()); onTimelineUpdated(timeline.toList())
+                if (isolated && tc.name !in allowedNames) {
+                    stepHadToolError = true
+                    syncToolTrace(traces[traceIdx].copy(status = "denied", resultSummary = "本机隐私会话已禁用该工具"), tlIdx)
+                    history += AgentBrainTurnMessage(role = "tool", text = "Tool denied in this local-only privacy session.",
+                        toolCallId = tc.id, toolName = tc.name, isError = true)
+                    continue
+                }
+                if (OmniAgentTools.isGuiTool(tc.name) && !guiToolsEnabled) {
+                    stepHadToolError = true
+                    syncToolTrace(traces[traceIdx].copy(status = "denied", resultSummary = "GUI 操控仅限经用户批准的本机模型会话"), tlIdx)
+                    history += AgentBrainTurnMessage(role = "tool", text = "GUI automation is unavailable: it requires a user-approved, on-device model session.",
+                        toolCallId = tc.id, toolName = tc.name, isError = true)
+                    continue
+                }
                 if (OmniAgentTools.requiresApproval(tc.name) && onApprovalRequired != null) {
                     val riskSummary = when (tc.name) {
                         "delete_file" -> "将删除工作区文件：${tc.arguments.optString("path")}"
                         "download_model" -> "将在后台下载并校验模型：${tc.arguments.optString("model_id")}"
                         "remote_coding_exec" -> "将向远程编码工作站发送指令：${tc.arguments.optString("prompt").take(80)}"
+                        "gui_inspect_screen" -> "将读取当前非敏感界面的结构化内容，并仅交给本机模型；敏感或无法验证的界面不会被读取或操控"
                         "gui_tap" -> "将执行手机屏幕点击操作（${if (tc.arguments.optInt("node_id", -1) > 0) "节点 #${tc.arguments.optInt("node_id")}" else "坐标 ${tc.arguments.optInt("x")},${tc.arguments.optInt("y")}"}）"
                         "gui_input_text" -> "将向当前界面输入框写入文本（${tc.arguments.optString("text").take(40)}）"
                         "gui_navigate" -> "将执行系统导航/滑动/启动应用：${tc.arguments.optString("action")} ${tc.arguments.optString("app")}".trim()
@@ -744,14 +779,15 @@ class OmniAgentHarness(
                             AgentToolOutcome("# SKILL: ${found.name}\n\n${found.body}")
                         } else { AgentToolOutcome("Skill '$skName' not found. Available: ${skillMap.keys.joinToString()}", isError = true) }
                     }
-                    mcpMap.containsKey(tc.name) -> ExternalMcpClient.callTool(mcpMap.getValue(tc.name), tc.arguments)
+                    mcpMap.containsKey(tc.name) -> mcpToolInvoker(mcpMap.getValue(tc.name), tc.arguments)
                     else -> OmniAgentTools.execute(
                         backend = backend,
                         call = tc,
                         contextImagePath = if (tc.name == "generate_video") attachedImagePath?.takeIf { it.isNotBlank() } else latestImagePath,
                         onProgress = { stage -> syncToolTrace(traces[traceIdx].copy(resultSummary = stage.take(120)), tlIdx) },
-                        workspaceDir = workspaceDir,
-                        appController = appController
+                        workspaceDir = workspaceDir.takeUnless { isolated },
+                        appController = appController,
+                        guiAuthorized = guiToolsEnabled && OmniAgentTools.isGuiTool(tc.name)
                     )
                 }
                 val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)

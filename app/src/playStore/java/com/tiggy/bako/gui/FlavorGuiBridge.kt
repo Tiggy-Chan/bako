@@ -14,4 +14,6 @@ object FlavorGuiBridge : DeviceGuiController {
     override suspend fun performAction(context: Context, action: GuiAction): Result<String> =
         Result.failure(UnsupportedOperationException("Play Store 版不含跨应用 GUI 无障碍操作功能，请在社区侧载版使用。"))
     override fun emergencyStop() = Unit
+    override fun isEmergencyStopped(): Boolean = true
+    override fun resumeAutomation(): Boolean = false
 }

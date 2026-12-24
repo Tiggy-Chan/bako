@@ -57,7 +57,6 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
     private var refPreviewPlayer: MediaPlayer? = null
     private val _state = MutableStateFlow(SpeechUiState(settings = loadSavedSettings(), savedProfiles = loadSavedProfiles()))
     val state: StateFlow<SpeechUiState> = _state.asStateFlow()
-    val liveSpeechAmplitude: StateFlow<Float> get() = engine.liveSpeechAmplitude
     private var synthesisJob: Job? = null
     private var modelActionJob: Job? = null
     init {
@@ -285,7 +284,7 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
      * Synthesizes and immediately plays an assistant reply from the Chat workspace using whichever
      * ready local TTS model is available (preferring the active selection, then built-in Ming-3.0-tts).
      */
-    fun speakChatMessage(messageId: String, markdownContent: String, onNotReady: () -> Unit = {}) {
+    fun speakChatMessage(messageId: String, markdownContent: String, forceLocal: Boolean = false, onNotReady: () -> Unit = {}) {
         val cur = _state.value
         // Tapping the same message while playing toggles stop.
         if (cur.chatReadAloudMessageId == messageId && (cur.running || cur.isPlaying)) {
@@ -296,7 +295,7 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
         val cleanText = stripMarkdownForSpeech(markdownContent).take(SpeechSettings.MAX_TEXT_CHARS)
         if (cleanText.isBlank()) return
         // Find a ready Speak-capable TTS model (avoid requiring reference audio for chat read-aloud).
-        val chosenModelId = pickReadyReadAloudModelId(cur)
+        val chosenModelId = pickReadyReadAloudModelId(cur, forceLocal)
         if (chosenModelId == null) {
             onNotReady()
             return
@@ -305,13 +304,13 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
         val modelLabel = displayLabelForModel(cur, chosenModelId, chosenFamily)
         val speechSettings = cur.settings.copy(text = cleanText, modelId = chosenModelId, mode = SpeechTaskMode.Speak, voiceId = cur.settings.voiceId.takeIf { it in chosenFamily.builtInVoices }.orEmpty())
         if (cur.running) cancelSynthesis()
-        launchSynthesis(settings = speechSettings, modelLabel = modelLabel, clearDraft = false, autoPlay = true, chatMsgId = messageId)
+        launchSynthesis(settings = speechSettings, modelLabel = modelLabel, clearDraft = false, autoPlay = true, chatMsgId = messageId, forceLocal = forceLocal)
     }
     /**
      * Synthesizes & plays text using an active companion pet's bound Ming-3 voice / emotion / cloned voice profile,
      * falling back cleanly to neutral Speak mode for models (like LFM3-Audio) with different voice IDs.
      */
-    fun speakWithPetVoice(messageId: String, markdownContent: String, voiceId: String, emotion: String, voiceProfileId: String = "", onNotReady: () -> Unit = {}) {
+    fun speakWithPetVoice(messageId: String, markdownContent: String, voiceId: String, emotion: String, voiceProfileId: String = "", forceLocal: Boolean = false, onNotReady: () -> Unit = {}) {
         val cur = _state.value
         if (cur.chatReadAloudMessageId == messageId && (cur.running || cur.isPlaying)) {
             if (cur.running) cancelSynthesis()
@@ -320,7 +319,7 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
         }
         val cleanText = stripMarkdownForSpeech(markdownContent).take(SpeechSettings.MAX_TEXT_CHARS)
         if (cleanText.isBlank()) return
-        val chosenModelId = pickReadyReadAloudModelId(cur)
+        val chosenModelId = pickReadyReadAloudModelId(cur, forceLocal)
         if (chosenModelId == null) {
             onNotReady()
             return
@@ -352,10 +351,10 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
             }
         }
         if (cur.running) cancelSynthesis()
-        launchSynthesis(settings = speechSettings, modelLabel = modelLabel, clearDraft = false, autoPlay = true, chatMsgId = messageId)
+        launchSynthesis(settings = speechSettings, modelLabel = modelLabel, clearDraft = false, autoPlay = true, chatMsgId = messageId, forceLocal = forceLocal)
     }
-    private fun pickReadyReadAloudModelId(cur: SpeechUiState): String? {
-        if (ComputeTargetManager.state.value.remoteHasModality("tts")) return "remote:tts"
+    private fun pickReadyReadAloudModelId(cur: SpeechUiState, forceLocal: Boolean): String? {
+        if (!forceLocal && ComputeTargetManager.state.value.remoteHasModality("tts")) return "remote:tts"
         fun canSpeakWithoutRef(id: String): Boolean {
             if (engine.missingComponents(id).isNotEmpty()) return false
             val fam = engine.resolveFamily(id)
@@ -372,13 +371,13 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
         modelId == AsrSettings.BUILTIN_LFM3_AUDIO_ID -> "LFM3-Audio 2B"
         else -> cur.customModels.firstOrNull { it.id == modelId }?.name ?: family.displayName
     }
-    private fun launchSynthesis(settings: SpeechSettings, modelLabel: String, clearDraft: Boolean, autoPlay: Boolean, chatMsgId: String?) {
+    private fun launchSynthesis(settings: SpeechSettings, modelLabel: String, clearDraft: Boolean, autoPlay: Boolean, chatMsgId: String?, forceLocal: Boolean = false) {
         val validationError = runCatching { settings.validate() }.exceptionOrNull()
         if (validationError != null) {
             _state.update { it.copy(error = validationError.message) }
             return
         }
-        val remoteState = ComputeTargetManager.state.value; val remoteClient = if (remoteState.remoteHasModality("tts")) ComputeTargetManager.activeClient(getApplication()) else null
+        val remoteState = ComputeTargetManager.state.value; val remoteClient = if (!forceLocal && remoteState.remoteHasModality("tts")) ComputeTargetManager.activeClient(getApplication()) else null
         val effectiveLabel = if (remoteClient != null) {
             "${remoteState.activeRemotePeer?.deviceName ?: "远端设备"} · ${remoteState.remoteModelsFor("tts").firstOrNull()?.name ?: "远端语音"}"
         } else modelLabel
@@ -391,6 +390,7 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
             val app = getApplication<Application>(); val keepAliveTitle = app.getString(R.string.nav_voice); InferenceKeepAliveManager.begin(app, keepAliveTitle, job.stageDescription, onCancel = ::cancelSynthesis)
             try {
                 val streamedLive = java.util.concurrent.atomic.AtomicBoolean(false)
+                val partialLiveFailure = java.util.concurrent.atomic.AtomicBoolean(false)
                 val clip = if (remoteClient != null) {
                     val startedMs = System.currentTimeMillis(); val remoteTtsModel = remoteState.remoteModelsFor("tts").firstOrNull()?.id.orEmpty()
                     val refFile = settings.referenceAudioPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
@@ -403,7 +403,8 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
                         voiceSummary = settings.voiceId.ifBlank { settings.mode.name }, elapsedSec = elapsedSec)
                 } else {
                     coordinator.withInference("speech:$jobId") {
-                        engine.executeSynthesis(settings, streamPlay = autoPlay, onLivePlaybackStarted = { streamedLive.set(true) }) { upd ->
+                        engine.executeSynthesis(settings, streamPlay = autoPlay, onLivePlaybackStarted = { streamedLive.set(true) },
+                            onSkipSavedPlayback = { streamedLive.set(true) }, onPartialPlaybackFailure = { partialLiveFailure.set(true) }) { upd ->
                             InferenceKeepAliveManager.update(upd.stage, upd.progress)
                             _state.update { cur ->
                                 val updatedLogs = if (!upd.log.isNullOrBlank()) {
@@ -420,7 +421,8 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
                     return@launch
                 }
                 _state.update { cur ->
-                    cur.copy(running = false, progress = 1f, statusText = "", activeJob = null, clips = listOf(clip) + cur.clips.filterNot { it.id == clip.id }, error = null,
+                    cur.copy(running = false, progress = 1f, statusText = "", activeJob = null, clips = listOf(clip) + cur.clips.filterNot { it.id == clip.id },
+                        error = if (partialLiveFailure.get()) "实时播报中断，完整语音已保存，可手动重新播放" else null,
                         chatReadAloudMessageId = if (streamedLive.get() && cur.chatReadAloudMessageId == chatMsgId) null else cur.chatReadAloudMessageId)
                 }
                 if (autoPlay && !streamedLive.get()) { engine.playClip(clip) { _state.update { cur -> if (cur.chatReadAloudMessageId == chatMsgId) cur.copy(chatReadAloudMessageId = null) else cur } } }
@@ -429,7 +431,7 @@ class SpeechViewModel(application: Application, private val coordinator: LocalIn
             } catch (err: Throwable) {
                 val errMsg = err.message ?: "本机语音合成失败"
                 _state.update { it.copy(running = false, progress = null, statusText = "", activeJob = null, error = errMsg, chatReadAloudMessageId = null) }
-                viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "tts") } }
+                if (!forceLocal) viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "tts") } }
             } finally {
                 InferenceKeepAliveManager.end()
             }

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gui_accessibility_service_desc">Optionale lokale GUI-Automatisierung für Bako Agent (Community-Version). Jeder Lesezugriff und jede Aktion erfordern eine Bestätigung; sensible oder nicht verifizierbare Bildschirme werden blockiert. GUI-Unterhaltungen bleiben auf dem Gerät.</string>
+</resources>

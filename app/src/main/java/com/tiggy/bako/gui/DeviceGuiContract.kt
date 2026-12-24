@@ -37,12 +37,24 @@ data class UiScreenSnapshot(
     val nodes: List<UiNodeSnapshot>,
     val sensitiveWarning: String? = null
 ) {
-    fun toCompactJson(): String = JSONObject().apply {
-        put("package", packageName)
-        if (!sensitiveWarning.isNullOrBlank()) put("sensitive_warning", sensitiveWarning)
-        put("node_count", nodes.size)
-        put("nodes", JSONArray().apply { nodes.forEach { put(it.toJson()) } })
-    }.toString()
+    fun toCompactJson(): String {
+        val blocked = !sensitiveWarning.isNullOrBlank() || GuiSafetyPolicy.detectSensitiveScreen(
+            packageName, nodes.flatMap { listOf(it.text, it.contentDesc, it.viewId) }, nodes.any { it.isPassword }
+        ) != null
+        return JSONObject().apply {
+            if (blocked) {
+                // Defense in depth: never serialize a sensitive package, tree, raw warning or coordinates.
+                put("blocked", true)
+                put("sensitive_warning", GuiSafetyPolicy.SENSITIVE_SCREEN_BLOCKED)
+                put("node_count", 0)
+                put("nodes", JSONArray())
+            } else {
+                put("package", packageName)
+                put("node_count", nodes.size)
+                put("nodes", JSONArray().apply { nodes.forEach { put(it.toJson()) } })
+            }
+        }.toString()
+    }
 }
 
 sealed interface GuiAction {
@@ -54,21 +66,24 @@ sealed interface GuiAction {
     data class LaunchApp(val appQuery: String) : GuiAction
 }
 
-/**
- * Pure-JVM safety guardrails for on-device GUI automation (community flavor only):
- * - Always redacts password field contents so credentials never enter LLM context.
- * - Flags payment, banking, biometric, lockscreen, and app-uninstall screens so the Agent
- *   requires explicit user confirmation before interacting.
- */
+/** Classify sensitive screens; even non-password labels and coordinates can reveal private data. */
 object GuiSafetyPolicy {
+    const val SENSITIVE_SCREEN_BLOCKED = "检测到敏感界面，已禁止读取与操作；请由用户自行处理。"
+    const val UNVERIFIED_SCREEN_BLOCKED = "无法完整验证当前界面，已禁止读取与操作。"
+    const val AUTOMATION_PAUSED = "手机 GUI 操控已暂停，请在设置中由用户明确恢复。"
     private val SENSITIVE_PACKAGE_KEYWORDS = listOf(
-        "alipay", "eg.android.alipaygphone", "tenpay", "wallet", "bank", "icbc", "cmb", "ccb",
+        "alipay", "tenpay", "wallet", "bank", "icbc", "cmb", "ccb",
         "paypal", "stripe", "keyguard", "biometric", "packageinstaller", "permissioncontroller",
-        "credentialmanager", "authenticator", "bitwarden", "keepass", "1password"
+        "credentialmanager", "authenticator", "bitwarden", "keepass", "1password", "lastpass", "dashlane"
     )
     private val SENSITIVE_TEXT_KEYWORDS = listOf(
-        "确认支付", "立即付款", "输入支付密码", "转账", "指纹验证", "面容验证", "卸载此应用",
-        "confirm payment", "pay now", "enter password", "uninstall", "transfer funds", "pin code"
+        "确认支付", "立即付款", "输入支付密码", "支付密码", "转账", "指纹验证", "面容验证", "卸载此应用",
+        "验证码", "动态口令", "一次性密码", "身份验证器", "密码管理器", "银行卡号", "信用卡号", "安全码",
+        "输入密码", "登录密码", "解锁密码", "恢复密语", "助记词", "私钥", "api 密钥",
+        "confirm payment", "pay now", "payment confirmation", "enter password", "password manager",
+        "verification code", "one time password", "one time code", "2fa code", "otp code",
+        "authenticator", "security code", "card number", "credit card number", "transfer funds",
+        "pin code", "enter pin", "uninstall", "recovery phrase", "seed phrase", "private key", "api key"
     )
 
     fun redactNodeText(rawText: String?, isPassword: Boolean): String {
@@ -78,15 +93,28 @@ object GuiSafetyPolicy {
 
     fun detectSensitiveScreen(packageName: String, visibleTexts: List<String>, hasPasswordField: Boolean): String? {
         val pkgLower = packageName.lowercase(Locale.ROOT)
-        if (SENSITIVE_PACKAGE_KEYWORDS.any { pkgLower.contains(it) }) {
-            return "当前处于敏感系统/支付/金融界面（$packageName），必须经用户明确确认后才可操作。"
-        }
-        val joined = visibleTexts.joinToString(" ").lowercase(Locale.ROOT)
-        if (hasPasswordField || SENSITIVE_TEXT_KEYWORDS.any { joined.contains(it) }) {
-            return "检测到密码输入或支付/卸载确认元素，已强制脱敏密码字段并要求人工确认。"
-        }
+        if (hasPasswordField || SENSITIVE_PACKAGE_KEYWORDS.any { pkgLower.contains(it) }) return SENSITIVE_SCREEN_BLOCKED
+        if (visibleTexts.any { text ->
+                val normalized = text.lowercase(Locale.ROOT).replace('_', ' ').replace('-', ' ')
+                SENSITIVE_TEXT_KEYWORDS.any { normalized.contains(it) }
+            }) return SENSITIVE_SCREEN_BLOCKED
         return null
     }
+}
+
+/** Paused by default (including after process death); only an explicit settings control resumes it. */
+internal class GuiAutomationGate {
+    private var paused = true
+    private var epoch = 0L
+    @Synchronized fun isPaused(): Boolean = paused
+    @Synchronized fun activeEpoch(): Long? = if (paused) null else epoch
+    @Synchronized fun isAllowed(expected: Long): Boolean = !paused && epoch == expected
+    @Synchronized fun stop() { paused = true; epoch++ }
+    @Synchronized fun resume() { paused = false; epoch++ }
+
+    // A gesture already submitted to Android may finish; no new dispatch crosses a paused gate.
+    @Synchronized fun dispatchIfAllowed(expected: Long, dispatch: () -> Boolean): Boolean =
+        !paused && epoch == expected && dispatch()
 }
 
 interface DeviceGuiController {
@@ -96,4 +124,6 @@ interface DeviceGuiController {
     fun captureScreen(maxNodes: Int = 70): Result<UiScreenSnapshot>
     suspend fun performAction(context: Context, action: GuiAction): Result<String>
     fun emergencyStop()
+    fun isEmergencyStopped(): Boolean
+    fun resumeAutomation(): Boolean
 }

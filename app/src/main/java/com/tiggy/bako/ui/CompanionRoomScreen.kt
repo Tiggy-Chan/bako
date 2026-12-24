@@ -61,10 +61,6 @@ import com.tiggy.bako.pets.room.CompanionInteractionEngine
 import com.tiggy.bako.pets.room.CompanionMemoryItem
 import com.tiggy.bako.pets.room.CompanionReactionKind
 import com.tiggy.bako.pets.room.CompanionRoomStore
-import com.tiggy.bako.pets.stage3d.AvatarScene3d
-import com.tiggy.bako.pets.stage3d.Bako3dStageView
-import com.tiggy.bako.pets.stage3d.Stage3dControlState
-import com.tiggy.bako.pets.stage3d.StageLightingPreset
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -85,17 +81,8 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
     val computeState by ComputeTargetManager.state.collectAsStateWithLifecycle(); val openComputeSheet = LocalOpenComputeTargetSheet.current; val activePet = petState.activePet
     val petId = activePet?.id ?: PetSettings.DEFAULT_PET_ID; val profile = roomProfiles[petId] ?: CompanionRoomStore.profileFor(petId); val affinity = profile.affinityLevel()
     val autoSpeak = petState.settings.autoSpeakInRoom; LaunchedEffect(Unit) { CompanionRoomStore.ensureInitialized(context); PetRepository.ensureInitialized(context) }
-    val custom3dPath = petState.customizationFor(petId).model3dPath
     var portraitBitmap by remember(petId) { mutableStateOf<ImageBitmap?>(null) }; LaunchedEffect(activePet?.id) { portraitBitmap = activePet?.let { PetBitmapCache.loadPortraitImage(context, it, maxSidePx = 1152) } }
-    var avatar3dScene by remember(petId, custom3dPath) { mutableStateOf<AvatarScene3d?>(null) }
-    LaunchedEffect(activePet?.id, custom3dPath) { avatar3dScene = PetRepository.loadAvatar3dScene(context, activePet) }
-    val liveLipSync by speechViewModel.liveSpeechAmplitude.collectAsStateWithLifecycle()
-    val prefer3d = petState.settings.prefer3dStage && avatar3dScene != null
-    var stageLighting by remember { mutableStateOf(StageLightingPreset.Daylight) }
     var headphonesOn by remember { mutableStateOf(false) }
-    var reaction3dSeq by remember { mutableIntStateOf(0) }
-    var reaction3dKind by remember { mutableStateOf(CompanionReactionKind.Headpat) }
-    var resetCamSeq by remember { mutableIntStateOf(0) }
     val reducedMotion = remember(context) { runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
     val interactionEngine = remember(petId) { CompanionInteractionEngine() }; val scaleAnim = remember { Animatable(1f) }; val rotAnim = remember { Animatable(0f) }
     val offsetYAnim = remember { Animatable(0f) }; var stageDialogue by remember(petId) { mutableStateOf(activePet?.quotes?.idle?.firstOrNull() ?: "你好，欢迎回到 Bako。") }
@@ -118,7 +105,6 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
             }
         }
         stageDialogue = quote
-        reaction3dKind = kind; reaction3dSeq++
         val gain = when (kind) {
             CompanionReactionKind.Headpat, CompanionReactionKind.PropTea -> 2; CompanionReactionKind.FacePoke, CompanionReactionKind.BodyTap, CompanionReactionKind.PropCube -> 1
             CompanionReactionKind.Dizzy, CompanionReactionKind.Shake -> 0
@@ -160,7 +146,7 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
             stageDialogue = latestAssistant.content.trim().take(260)
             if (autoSpeak && llmState.phase == LlmPhase.Idle && latestAssistant.status == LlmMessageStatus.Complete && latestAssistant.id != lastSpokenMessageId) {
                 lastSpokenMessageId = latestAssistant.id; val binding = petState.effectiveVoiceBinding(activePet)
-                speechViewModel.speakWithPetVoice(messageId = latestAssistant.id, markdownContent = latestAssistant.content, voiceId = binding.voiceId, emotion = binding.emotion, voiceProfileId = binding.voiceProfileId)
+                speechViewModel.speakWithPetVoice(messageId = latestAssistant.id, markdownContent = latestAssistant.content, voiceId = binding.voiceId, emotion = binding.emotion, voiceProfileId = binding.voiceProfileId, forceLocal = llmState.conversation?.requiresLocalGuiIsolation == true)
             }
         }
     }
@@ -197,14 +183,6 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
             hazeState = null,
             showStatusCapsule = false,
             actions = {
-                if (avatar3dScene != null) {
-                    TextButton(
-                        onClick = { PetRepository.updateSettings(context) { it.copy(prefer3dStage = !it.prefer3dStage) } },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                    ) {
-                        Text(if (prefer3d) "3D" else "2D", color = if (prefer3d) OmniColors.Accent else OmniColors.Muted, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    }
-                }
                 IconButton(
                     onClick = {
                         val next = !autoSpeak
@@ -228,46 +206,21 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
                 Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(stageHeightFraction).align(Alignment.TopCenter), contentAlignment = Alignment.BottomCenter) {
                     // Subtle matte floor plane
                     Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter).background(OmniColors.Surface.copy(alpha = 0.65f)))
-                    // Interactive Full-Body 3D Stage or 2D Portrait
-                    val scene3d = avatar3dScene
-                    if (prefer3d && scene3d != null && activePet != null) {
-                        val liveMood = when {
-                            llmState.pendingApproval != null -> PetMood.Approval
-                            llmState.phase == LlmPhase.Loading || llmState.phase == LlmPhase.Generating -> PetMood.Thinking
-                            speechState.isPlaying -> PetMood.Happy
-                            else -> PetMood.Idle
-                        }
-                        Bako3dStageView(
-                            scene = scene3d,
-                            control = Stage3dControlState(
-                                mood = liveMood,
-                                lighting = stageLighting,
-                                lipSyncAmplitude = liveLipSync,
-                                headphonesActive = headphonesOn,
-                                reducedMotion = reducedMotion,
-                                reactionSeq = reaction3dSeq,
-                                reactionKind = reaction3dKind,
-                                resetCameraSeq = resetCamSeq
-                            ),
-                            onTouchZone = { kind -> triggerReaction(kind, activePet) },
-                            modifier = Modifier.fillMaxSize().padding(bottom = 86.dp)
-                        )
-                    } else {
-                        val bmp = portraitBitmap
-                        if (bmp != null && activePet != null) {
-                            Image(
-                                bitmap = bmp,
-                                contentDescription = activePet.name,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxHeight(0.92f).padding(top = 8.dp, bottom = 12.dp).onSizeChanged { portraitSize = it }
-                                    .graphicsLayer { scaleX = scaleAnim.value; scaleY = scaleAnim.value; rotationZ = rotAnim.value; translationY = offsetYAnim.value }
-                                    .pointerInput(activePet.id, portraitSize) {
-                                        detectTapGestures { offset ->
-                                            val normY = if (portraitSize.height > 0) offset.y / portraitSize.height.toFloat() else 0.5f; triggerReaction(interactionEngine.onPortraitTap(normY), activePet)
-                                        }
+                    // Interactive 2D character portrait
+                    val bmp = portraitBitmap
+                    if (bmp != null && activePet != null) {
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = activePet.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxHeight(0.92f).padding(top = 8.dp, bottom = 12.dp).onSizeChanged { portraitSize = it }
+                                .graphicsLayer { scaleX = scaleAnim.value; scaleY = scaleAnim.value; rotationZ = rotAnim.value; translationY = offsetYAnim.value }
+                                .pointerInput(activePet.id, portraitSize) {
+                                    detectTapGestures { offset ->
+                                        val normY = if (portraitSize.height > 0) offset.y / portraitSize.height.toFloat() else 0.5f; triggerReaction(interactionEngine.onPortraitTap(normY), activePet)
                                     }
-                            )
-                        }
+                                }
+                        )
                     }
                     // Quiet Corner Props (left & right corners)
                     if (activePet != null && drawerMode == RoomDrawerMode.Collapsed) {
@@ -284,13 +237,6 @@ private enum class RoomDrawerMode { Collapsed, Half, Full }
                             if (openComputeSheet != null) {
                                 RoomPropChip(icon = Icons.Outlined.Devices, label = computeState.activeRemotePeer?.deviceName?.take(10) ?: tr(R.string.peer_sidebar_local),
                                     onClick = { triggerReaction(CompanionReactionKind.PropCube, activePet); openComputeSheet() })
-                            }
-                            if (prefer3d) {
-                                RoomPropChip(icon = Icons.Outlined.WbSunny, label = stageLighting.labelZh, onClick = {
-                                    val all = StageLightingPreset.entries
-                                    stageLighting = all[(all.indexOf(stageLighting) + 1) % all.size]
-                                })
-                                RoomPropChip(icon = Icons.Outlined.CenterFocusWeak, label = "回正视角", onClick = { resetCamSeq++ })
                             }
                         }
                     }

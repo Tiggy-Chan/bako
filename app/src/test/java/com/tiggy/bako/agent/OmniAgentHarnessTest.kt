@@ -29,7 +29,7 @@ import java.io.File
 import java.nio.file.Files
 
 class OmniAgentHarnessTest {
-    private class StubBackend(private val dir: File) : LocalApiBackend {
+    private class StubBackend(private val dir: File, private val turnOverride: ((Int, List<Pair<String, String>>) -> String)? = null) : LocalApiBackend {
         var chatTurn = 0
 
         override fun listReadyModels(): List<LocalApiModelInfo> = listOf(
@@ -54,7 +54,7 @@ class OmniAgentHarnessTest {
             onDelta: (String) -> Boolean
         ): LocalChatCompletionOutput {
             chatTurn++
-            val text = if (chatTurn == 1) {
+            val text = turnOverride?.invoke(chatTurn, messages) ?: if (chatTurn == 1) {
                 """好的，先为您本地生图。<tool_call>{"name":"generate_image","arguments":{"prompt":"mountain lake at sunrise"}}</tool_call>"""
             } else {
                 "图片已在手机本地生成完成！"
@@ -225,6 +225,46 @@ class OmniAgentHarnessTest {
     }
 
     @Test
+    fun externalBrainCannotInspectGuiEvenIfItFabricatesToolCall() = runBlocking {
+        val dir = Files.createTempDirectory("agent-gui-privacy-test").toFile()
+        try {
+            var extTurn = 0
+            var guiCalls = 0
+            var approvals = 0
+            val controller = object : AgentAppController {
+                override fun inspectSettings() = ""
+                override fun updateSettings(args: JSONObject) = AgentToolOutcome("")
+                override fun listDownloadableModels() = ""
+                override fun startModelDownload(modelId: String) = AgentToolOutcome("")
+                override fun prepareDiagnosticsReport(errorSummary: String, category: String) = AgentToolOutcome("")
+                override fun guiInspectScreen(maxNodes: Int): AgentToolOutcome { guiCalls++; return AgentToolOutcome("unexpected-data") }
+            }
+            val harness = OmniAgentHarness(
+                backend = StubBackend(dir),
+                externalTurnInvoker = { _, _, _, _, tools, _, _ ->
+                    assertTrue(tools.none { OmniAgentTools.isGuiTool(it.name) })
+                    if (++extTurn == 1) AgentBrainTurnResult(text = "",
+                        toolCalls = listOf(ParsedToolCall("fake-gui", "gui_inspect_screen", JSONObject())))
+                    else AgentBrainTurnResult(text = "Done", toolCalls = emptyList())
+                })
+            val profile = ExternalLlmProfile(name = "External", protocol = ExternalApiProtocol.Anthropic,
+                baseUrl = "https://example.com/v1", modelName = "test")
+            val result = harness.run(brain = AgentBrain.ExternalHttps(profile, "test"), systemPrompt = "Test",
+                conversationTurns = listOf("user" to "Inspect screen"), appController = controller,
+                onApprovalRequired = { approvals++; true })
+            assertEquals(0, guiCalls)
+            assertEquals(0, approvals)
+            assertEquals("denied", result.traces.single().status)
+            val direct = OmniAgentTools.execute(StubBackend(dir), ParsedToolCall("direct-gui", "gui_inspect_screen", JSONObject()),
+                contextImagePath = null, appController = controller)
+            assertTrue(direct.isError)
+            assertEquals(0, guiCalls)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun chatArchivePersistsAgentTracesAndArtifactsBackwardCompatibly() {
         val msg = LlmMessage(
             id = "m1",
@@ -361,4 +401,93 @@ class OmniAgentHarnessTest {
             dir.deleteRecursively()
         }
     }
+    @Test
+    fun guiIsolationPersistsAcrossJsonAndLegacyTraceMigration() {
+        val ordinary = LlmConversation("ordinary", "Ordinary", "inkling2-mini")
+        assertTrue(ordinary.permitsCompute(true))
+        val locked = LlmConversation.fromJson(ordinary.copy(guiLocalOnly = true).toJson())
+        assertTrue(locked.guiLocalOnly)
+        assertTrue(locked.permitsCompute(false))
+        assertTrue(!locked.copy(messages = emptyList()).permitsCompute(true))
+        val legacy = ordinary.copy(messages = listOf(LlmMessage("msg", "assistant", "Local observation",
+            toolTraces = listOf(AgentToolTrace("gui_inspect_screen", "{}", "success"))))).toJson()
+        legacy.remove("guiLocalOnly")
+        val migrated = LlmConversation.fromJson(legacy)
+        assertTrue(migrated.guiLocalOnly)
+        assertTrue(!migrated.copy(messages = emptyList()).permitsCompute(true))
+    }
+
+    @Test
+    fun isolatedHistoryRejectsExternalBrainBeforeInvocation() = runBlocking {
+        val dir = Files.createTempDirectory("agent-gui-local-brain").toFile()
+        try {
+            var remoteCalls = 0
+            val harness = OmniAgentHarness(backend = StubBackend(dir),
+                externalTurnInvoker = { _, _, _, _, _, _, _ ->
+                    remoteCalls++
+                    AgentBrainTurnResult(text = "unexpected", toolCalls = emptyList())
+                })
+            val profile = ExternalLlmProfile(name = "External", protocol = ExternalApiProtocol.Anthropic,
+                baseUrl = "https://example.com/v1", modelName = "test")
+            val failure = runCatching {
+                harness.run(brain = AgentBrain.ExternalHttps(profile, "test"), systemPrompt = "Test",
+                    conversationTurns = listOf("user" to "Local observation"), guiLocalOnly = true)
+            }.exceptionOrNull()
+            assertTrue(failure is IllegalArgumentException)
+            assertEquals(0, remoteCalls)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun isolatedHarnessRejectsHallucinatedRemoteAndMcpCalls() = runBlocking {
+        val dir = Files.createTempDirectory("agent-gui-local-tools").toFile()
+        try {
+            var remoteCodingCalls = 0
+            var mcpCalls = 0
+            var approvals = 0
+            val controller = object : AgentAppController {
+                override fun inspectSettings() = ""
+                override fun updateSettings(args: JSONObject) = AgentToolOutcome("")
+                override fun listDownloadableModels() = ""
+                override fun startModelDownload(modelId: String) = AgentToolOutcome("")
+                override fun prepareDiagnosticsReport(errorSummary: String, category: String) = AgentToolOutcome("")
+                override suspend fun invokeRemoteCodingTask(prompt: String, cwd: String): AgentToolOutcome {
+                    remoteCodingCalls++
+                    return AgentToolOutcome("unexpected")
+                }
+            }
+            val mcp = ExternalMcpBoundTool("external_fake", "fake", ExternalMcpServerConfig("fake", "Fake",
+                "https://example.com/mcp"), "", com.tiggy.bako.api.ParsedToolSpec("external_fake", "Never expose this", JSONObject()))
+            val backend = StubBackend(dir) { turn, messages ->
+                if (turn == 1) {
+                    val prompt = messages.joinToString("\n") { it.second }
+                    assertTrue(!prompt.contains("remote_coding_exec"))
+                    assertTrue(!prompt.contains("external_fake"))
+                    """<tool_call>{"name":"remote_coding_exec","arguments":{"prompt":"never send"}}</tool_call><tool_call>{"name":"external_fake","arguments":{}}</tool_call>"""
+                } else {
+                    val feedback = messages.joinToString("\n") { it.second }
+                    assertTrue(feedback.contains("[Tool Result (remote_coding_exec)]"))
+                    assertTrue(feedback.contains("[Tool Result (external_fake)]"))
+                    assertTrue(feedback.contains("Tool denied in this local-only privacy session."))
+                    assertTrue(!feedback.contains("never send"))
+                    "Done"
+                }
+            }
+            val result = OmniAgentHarness(backend = backend, mcpToolInvoker = { _, _ ->
+                mcpCalls++
+                AgentToolOutcome("unexpected MCP call")
+            }).run(brain = AgentBrain.LocalModel("inkling2-mini"),
+                systemPrompt = "Test", conversationTurns = listOf("user" to "Local observation"),
+                workspaceDir = dir, externalMcpTools = listOf(mcp), appController = controller, guiLocalOnly = true,
+                onApprovalRequired = { approvals++; true })
+            assertEquals(2, backend.chatTurn)
+            assertEquals(0, remoteCodingCalls)
+            assertEquals(0, mcpCalls)
+            assertEquals(0, approvals)
+            assertEquals("Done", result.finalText)
+            assertEquals(setOf("remote_coding_exec", "external_fake"), result.traces.map { it.toolName }.toSet())
+            assertTrue(result.traces.all { it.status == "denied" && it.argumentsSummary.isEmpty() })
+        } finally { dir.deleteRecursively() }
+    }
+
 }

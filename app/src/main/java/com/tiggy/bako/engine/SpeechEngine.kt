@@ -62,8 +62,6 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
     val activeClip: StateFlow<SpeechClip?> = _activeClip.asStateFlow()
     private val _playbackError = MutableStateFlow<String?>(null)
     val playbackError: StateFlow<String?> = _playbackError.asStateFlow()
-    private val _liveSpeechAmplitude = MutableStateFlow(0f)
-    val liveSpeechAmplitude: StateFlow<Float> = _liveSpeechAmplitude.asStateFlow()
     private val speechDir = File(context.filesDir, "omni_speech").apply { mkdirs() }
     private val refDir = File(context.filesDir, "omni_speech_refs").apply { mkdirs() }
     fun createRecordedRefFile(): File { refDir.mkdirs(); return File(refDir, "rec_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.wav") }
@@ -133,8 +131,12 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
             player.setDataSource(file.absolutePath)
             player.setOnPreparedListener { prepared ->
                 if (mediaPlayer !== prepared) return@setOnPreparedListener
-                preparing = false; prepared.start(); _isPlaying.value = true; _durationMs.value = prepared.duration; handler.post(progressUpdater)
-                onCompletion?.let { completion -> prepared.setOnCompletionListener { _isPlaying.value = false; _currentPositionMs.value = 0; handler.removeCallbacks(progressUpdater); completion() } }
+                try {
+                    preparing = false; prepared.start(); _isPlaying.value = true; _durationMs.value = prepared.duration; handler.post(progressUpdater)
+                    onCompletion?.let { completion -> prepared.setOnCompletionListener { _isPlaying.value = false; _currentPositionMs.value = 0; handler.removeCallbacks(progressUpdater); completion() } }
+                } catch (error: RuntimeException) {
+                    playbackFailed(error.message ?: "无法播放此语音")
+                }
             }
             player.setOnCompletionListener { _isPlaying.value = false; _currentPositionMs.value = 0; handler.removeCallbacks(progressUpdater) }
             player.setOnErrorListener { failed, _, _ ->
@@ -193,38 +195,64 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
         releaseLiveTrack()
     }
     private fun releaseLiveTrack() {
-        _liveSpeechAmplitude.value = 0f
         val player = activeLivePlayer
         activeLivePlayer = null
         player?.stop()
     }
     private class PcmChunk(val samples: ShortArray, val sampleRate: Int, val isEnd: Boolean = false)
     private inner class StreamingPcmPlayer(
-        private val onPlaybackStarted: (firstAudioLatencyMs: Long) -> Unit,
-        private val onAmplitude: (Float) -> Unit
+        private val onPlaybackStarted: (firstAudioLatencyMs: Long) -> Unit
     ) {
         private val queue = LinkedBlockingQueue<PcmChunk>()
         private val stopFlag = AtomicBoolean(false)
-        private val startedPlayback = AtomicBoolean(false)
+        private val playbackOutcome = StreamingPlaybackOutcome()
+        private val queueLock = Any()
+        private var acceptingChunks = true
         private val startedWallMs = SystemClock.elapsedRealtime()
         private val trackLock = Any()
         private var track: AudioTrack? = null
         @Volatile private var thread: Thread? = null
-        val didStartPlayback: Boolean get() = startedPlayback.get()
+        val didStartPlayback: Boolean get() = playbackOutcome.didAcceptAudio
+        val wasStopped: Boolean get() = playbackOutcome.wasStopped
+        val shouldFallbackToSavedFile: Boolean get() = playbackOutcome.shouldFallbackToSavedFile
+        val failedAfterAcceptingAudio: Boolean get() = playbackOutcome.failedAfterAcceptingAudio
 
         fun start() {
             val t = Thread({ runLoop() }, "bako-tts-player").apply { isDaemon = true }
             thread = t
-            t.start()
+            try {
+                t.start()
+            } catch (_: RuntimeException) {
+                playbackOutcome.recordFailure()
+                closeQueue()
+            }
         }
 
         fun enqueue(samples: ShortArray, sampleRate: Int) {
-            if (samples.isEmpty() || stopFlag.get()) return
-            queue.offer(PcmChunk(samples.copyOf(), sampleRate.coerceIn(8000, 96000)))
+            if (samples.isEmpty()) return
+            synchronized(queueLock) {
+                if (!acceptingChunks || stopFlag.get()) return
+                queue.offer(PcmChunk(samples.copyOf(), sampleRate.coerceIn(8000, 96000)))
+            }
         }
 
         fun finish() {
-            queue.offer(PcmChunk(ShortArray(0), 24000, isEnd = true))
+            synchronized(queueLock) {
+                if (!acceptingChunks) return
+                acceptingChunks = false
+                queue.offer(PcmChunk(ShortArray(0), 24000, isEnd = true))
+            }
+        }
+
+        private fun closeQueue() {
+            synchronized(queueLock) {
+                acceptingChunks = false
+                queue.clear()
+            }
+        }
+
+        private inline fun ignoreTrackRuntimeFailure(block: () -> Unit) {
+            try { block() } catch (_: RuntimeException) { /* A released/failed track may reject cleanup. */ }
         }
 
         suspend fun awaitFinish() {
@@ -237,26 +265,30 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
             }
         }
 
-        fun stop() {
+        fun stop(markPlaybackStopped: Boolean = true) {
+            if (markPlaybackStopped) playbackOutcome.recordStop()
             stopFlag.set(true)
-            queue.clear()
+            closeQueue()
+            // Wake the poll loop even if a stop races with its next receive.
             queue.offer(PcmChunk(ShortArray(0), 24000, isEnd = true))
             synchronized(trackLock) {
                 track?.let { cur ->
-                    runCatching { cur.pause() }
-                    runCatching { cur.flush() }
-                    runCatching { cur.stop() }
+                    ignoreTrackRuntimeFailure { cur.pause() }
+                    ignoreTrackRuntimeFailure { cur.flush() }
+                    ignoreTrackRuntimeFailure { cur.stop() }
                 }
             }
             thread?.interrupt()
         }
 
-        fun stopAndJoinSync(timeoutMs: Long = 2_000L) {
-            stop()
-            val t = thread ?: return
+        fun stopAndJoinSync(timeoutMs: Long = 2_000L): Boolean {
+            // Internal accelerator retry is not a user request to suppress autoplay.
+            stop(markPlaybackStopped = false)
+            val t = thread ?: return true
             if (Thread.currentThread() !== t) {
-                runCatching { t.join(timeoutMs) }
+                try { t.join(timeoutMs) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
             }
+            return !t.isAlive
         }
 
         private fun createTrack(sampleRate: Int): AudioTrack {
@@ -276,16 +308,15 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
             var off = 0
             while (off < samples.size && !stopFlag.get()) {
                 val n = minOf(2048, samples.size - off)
-                var sumSq = 0.0
-                for (i in off until (off + n)) {
-                    val s = samples[i] / 32768.0
-                    sumSq += s * s
+                val written = audioTrack.write(samples, off, n, AudioTrack.WRITE_BLOCKING)
+                if (written <= 0) {
+                    if (stopFlag.get()) return false
+                    throw IllegalStateException("AudioTrack write failed ($written)")
                 }
-                val rms = kotlin.math.sqrt(sumSq / n.coerceAtLeast(1)).toFloat()
-                onAmplitude((rms * 4.5f).coerceIn(0f, 1f))
-                val written = runCatching { audioTrack.write(samples, off, n, AudioTrack.WRITE_BLOCKING) }.getOrDefault(-1)
-                if (written <= 0) return false
                 off += written
+                if (playbackOutcome.recordWrite(written) && !stopFlag.get()) {
+                    onPlaybackStarted((SystemClock.elapsedRealtime() - startedWallMs).coerceAtLeast(1L))
+                }
             }
             return !stopFlag.get()
         }
@@ -298,7 +329,6 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
             var chunkCount = 0
             var firstChunkWallMs = 0L
             var finished = false
-            var writeFailed = false
             var audioTrack: AudioTrack? = null
             var activeRate = 0
             try {
@@ -318,7 +348,7 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
                             pending.addLast(item)
                         }
                     }
-                    if (!startedPlayback.get()) {
+                    if (audioTrack == null) {
                         val decodeElapsedMs = if (firstChunkWallMs > 0L) (SystemClock.elapsedRealtime() - firstChunkWallMs).coerceAtLeast(0L) else 0L
                         val steadyAudioMs = (bufferedAudioMs - firstChunkAudioMs).coerceAtLeast(0L)
                         if (policy.shouldStartPlayback(chunkCount, bufferedAudioMs, steadyAudioMs, decodeElapsedMs, finished)) {
@@ -331,56 +361,56 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
                                     track = created
                                     audioTrack = created
                                     created.play()
-                                    startedPlayback.set(true)
                                     playStarted = true
                                 }
                             }
                             if (!playStarted) {
-                                runCatching { created.release() }
+                                ignoreTrackRuntimeFailure { created.release() }
                                 break
-                            }
-                            if (!stopFlag.get()) {
-                                onPlaybackStarted((SystemClock.elapsedRealtime() - startedWallMs).coerceAtLeast(1L))
                             }
                         }
                     }
                     val t = audioTrack
                     if (t != null) {
                         while (pending.isNotEmpty() && !stopFlag.get()) {
-                            if (!writeChunk(t, pending.removeFirst())) {
-                                writeFailed = true
-                                break
-                            }
+                            if (!writeChunk(t, pending.removeFirst())) break
                         }
-                        if (writeFailed) break
+                        if (stopFlag.get()) break
                     }
                     if (finished && pending.isEmpty()) break
                 }
                 val t = audioTrack
-                if (t != null && !stopFlag.get() && !writeFailed && bufferedAudioMs > 0L) {
+                if (t != null && !stopFlag.get() && bufferedAudioMs > 0L) {
                     val waitMs = bufferedAudioMs.coerceAtLeast(100L) + 1_000L
                     val endDeadline = SystemClock.elapsedRealtime() + waitMs
                     while (!stopFlag.get() && SystemClock.elapsedRealtime() < endDeadline) {
-                        val playedFrames = runCatching { t.playbackHeadPosition.toLong() and 0xFFFFFFFFL }.getOrDefault(0L)
+                        val playedFrames = t.playbackHeadPosition.toLong() and 0xFFFFFFFFL
                         val playedMs = if (activeRate > 0) (playedFrames * 1000L) / activeRate.toLong() else 0L
                         if (playedMs >= bufferedAudioMs - 80L) break
                         Thread.sleep(60L)
                     }
                 }
             } catch (_: InterruptedException) {
-                // Cancelled cleanly
+                // Explicit cancellation interrupts the player without turning synthesis into an error.
+            } catch (_: RuntimeException) {
+                // Android's AudioTrack builder/play/write/head-position can throw on this thread.
+                // Keep synthesis alive; a zero-write failure can use the WAV, partial audio must not replay.
+                if (!stopFlag.get()) {
+                    playbackOutcome.recordFailure()
+                    if (activeLivePlayer === this) _isPlaying.value = false
+                }
             } finally {
-                if (!stopFlag.get()) onAmplitude(0f)
+                closeQueue()
                 val toClose = synchronized(trackLock) {
                     val cur = track
                     track = null
                     cur ?: audioTrack
                 }
                 if (toClose != null) {
-                    runCatching { toClose.pause() }
-                    runCatching { toClose.flush() }
-                    runCatching { toClose.stop() }
-                    runCatching { toClose.release() }
+                    ignoreTrackRuntimeFailure { toClose.pause() }
+                    ignoreTrackRuntimeFailure { toClose.flush() }
+                    ignoreTrackRuntimeFailure { toClose.stop() }
+                    ignoreTrackRuntimeFailure { toClose.release() }
                 }
             }
         }
@@ -422,6 +452,8 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
         settings: SpeechSettings,
         streamPlay: Boolean = false,
         onLivePlaybackStarted: () -> Unit = {},
+        onSkipSavedPlayback: () -> Unit = {},
+        onPartialPlaybackFailure: () -> Unit = {},
         onUpdate: (EngineUpdate) -> Unit
     ): SpeechClip = withContext(Dispatchers.IO) {
         cancelRequested = false; currentCoroutineContext().ensureActive(); settings.validate(); val missing = missingComponents(settings.modelId)
@@ -479,8 +511,7 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
                         onLivePlaybackStarted()
                         com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(stageLabel = "播报", turnToken = ttsTeleToken)
                         onUpdate(EngineUpdate(0.7f, "正在实时播报", "首包延迟 ${String.format(Locale.US, "%.2f", latencyMs / 1000f)} 秒"))
-                    },
-                    onAmplitude = { amp -> _liveSpeechAmplitude.value = amp }
+                    }
                 ).also {
                     activeLivePlayer = it
                     if (cancelRequested) {
@@ -541,40 +572,45 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
                         if (SdAccelFallbackGuard.isVulkanDeviceLostError(firstDetail)) {
                             SdAccelFallbackGuard.recordFailure(SdAccelFallbackGuard.BACKEND_TTS_VULKAN)
                         }
-                        livePlayer?.stopAndJoinSync()
+                        val previousPlayer = livePlayer
+                        val playerStopped = previousPlayer?.stopAndJoinSync() ?: true
                         activeLivePlayer = null
-                        _liveSpeechAmplitude.value = 0f
-                        firstChunkMs.set(0L)
-                        NativeEngineBridge.unloadTtsSession()
-                        partialFile.delete()
-                        synchronized(logLock) { errorLines.clear() }
-                        currentCoroutineContext().ensureActive()
-                        if (cancelRequested) throw CancellationException("已取消语音合成")
-                        if (streamPlay) {
-                            livePlayer = createAndStartPlayer()
-                        }
-                        if (cancelRequested) {
-                            releaseLiveTrack()
-                            throw CancellationException("已取消语音合成")
-                        }
-                        com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(
-                            stageLabel = "回退 CPU",
-                            backendLabel = "CPU 热会话",
-                            turnToken = ttsTeleToken
-                        )
-                        onUpdate(EngineUpdate(0.15f, "Vulkan GPU 异常，自动回退 CPU 稳定模式重试…", "切换 CPU 后端重试"))
-                        val cpuBaseCmd = buildAudioCppTtsCommand(baseOptions.copy(useVulkan = false))
-                        val cpuCmd = if (useStreamingMode) cpuBaseCmd + streamingArgs else cpuBaseCmd
-                        currentCoroutineContext().ensureActive()
-                        if (cancelRequested) throw CancellationException("已取消语音合成")
-                        code = NativeEngineBridge.runTtsStream(cpuCmd.toTypedArray(), effectiveWorkDir.absolutePath, partialFile.absolutePath, ttsCallback)
-                        if (code != 0 && synchronized(logLock) { errorLines.isEmpty() } && firstDetail.isNotBlank()) {
-                            synchronized(logLock) { errorLines += firstDetail }
-                        }
-                        currentCoroutineContext().ensureActive()
-                        if (cancelRequested || code == 4) {
-                            releaseLiveTrack()
-                            throw CancellationException("已取消语音合成")
+                        // PCM writes race with synthesis finishing. Re-check after joining to avoid
+                        // re-synthesizing/replaying a prefix already accepted by the audio device.
+                        if (playerStopped && previousPlayer?.didStartPlayback != true) {
+                            val playbackWasStopped = previousPlayer?.wasStopped == true
+                            firstChunkMs.set(0L)
+                            NativeEngineBridge.unloadTtsSession()
+                            partialFile.delete()
+                            synchronized(logLock) { errorLines.clear() }
+                            currentCoroutineContext().ensureActive()
+                            if (cancelRequested) throw CancellationException("已取消语音合成")
+                            if (streamPlay && !playbackWasStopped) {
+                                livePlayer = createAndStartPlayer()
+                            }
+                            if (cancelRequested) {
+                                releaseLiveTrack()
+                                throw CancellationException("已取消语音合成")
+                            }
+                            com.tiggy.bako.telemetry.PerformanceTelemetryHub.updateStageProgress(
+                                stageLabel = "回退 CPU",
+                                backendLabel = "CPU 热会话",
+                                turnToken = ttsTeleToken
+                            )
+                            onUpdate(EngineUpdate(0.15f, "Vulkan GPU 异常，自动回退 CPU 稳定模式重试…", "切换 CPU 后端重试"))
+                            val cpuBaseCmd = buildAudioCppTtsCommand(baseOptions.copy(useVulkan = false))
+                            val cpuCmd = if (useStreamingMode) cpuBaseCmd + streamingArgs else cpuBaseCmd
+                            currentCoroutineContext().ensureActive()
+                            if (cancelRequested) throw CancellationException("已取消语音合成")
+                            code = NativeEngineBridge.runTtsStream(cpuCmd.toTypedArray(), effectiveWorkDir.absolutePath, partialFile.absolutePath, ttsCallback)
+                            if (code != 0 && synchronized(logLock) { errorLines.isEmpty() } && firstDetail.isNotBlank()) {
+                                synchronized(logLock) { errorLines += firstDetail }
+                            }
+                            currentCoroutineContext().ensureActive()
+                            if (cancelRequested || code == 4) {
+                                releaseLiveTrack()
+                                throw CancellationException("已取消语音合成")
+                            }
                         }
                     }
                 }
@@ -603,6 +639,11 @@ class SpeechEngine(private val context: Context, private val hubModels: Installe
             if (finishedPlayer != null && streamPlay) {
                 finishedPlayer.finish()
                 finishedPlayer.awaitFinish()
+                currentCoroutineContext().ensureActive()
+                if (cancelRequested) throw CancellationException("已取消语音合成")
+                // Capture the outcome before releaseLiveTrack calls stop() as routine cleanup.
+                if (!finishedPlayer.shouldFallbackToSavedFile) onSkipSavedPlayback()
+                if (finishedPlayer.failedAfterAcceptingAudio) onPartialPlaybackFailure()
                 releaseLiveTrack()
                 _isPlaying.value = false
             }

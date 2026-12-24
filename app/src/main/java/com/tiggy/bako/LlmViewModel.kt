@@ -17,6 +17,8 @@ import com.tiggy.bako.agent.*
 import com.tiggy.bako.data.*
 import com.tiggy.bako.engine.*
 import com.tiggy.bako.peer.ComputeTargetManager
+import com.tiggy.bako.peer.RemoteBakoClient
+import com.tiggy.bako.gui.FlavorGuiBridge
 import com.tiggy.bako.pets.PetMood
 import com.tiggy.bako.pets.PetRepository
 import kotlinx.coroutines.*
@@ -477,6 +479,23 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         return null
     }
     fun selectKnowledgeBase(kbId: String?, kbName: String?) { _state.update { it.copy(selectedKnowledgeBaseId = kbId, selectedKnowledgeBaseName = kbName) } }
+    private fun guiLocalOnly(conversationId: String): Boolean =
+        _state.value.conversations.firstOrNull { it.id == conversationId }?.requiresLocalGuiIsolation == true
+
+    private fun ensureGuiConversationRoute(conversation: LlmConversation, external: Boolean): Boolean {
+        val paired = ComputeTargetManager.state.value.isRemoteActive
+        if (conversation.permitsCompute(external || paired)) return true
+        _state.update { it.copy(alert = GUI_LOCAL_ONLY_MESSAGE) }
+        return false
+    }
+
+    private fun failGuiConversationRoute(conversationId: String, messageId: String) {
+        updateAgentMessage(conversationId, messageId, status = LlmMessageStatus.Failed)
+        _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null,
+            agentStatusMessage = null, alert = GUI_LOCAL_ONLY_MESSAGE) }
+        activeConversationId = null; activeMessageId = null; operation = null
+    }
+
     fun runDocumentAction(action: DocumentQuickAction, displayLabel: String) {
         val snapshot = _state.value
         if (!snapshot.ready || snapshot.busy) return
@@ -487,6 +506,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         }
         val conversation = snapshot.conversation ?: return
         val externalBrain = snapshot.activeExternalProvider
+        if (!ensureGuiConversationRoute(conversation, externalBrain != null)) return
         if (externalBrain != null) {
             val question = if (action == DocumentQuickAction.Ask) snapshot.draft.trim() else ""
             val prompt = when (action) {
@@ -524,6 +544,10 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
     }
     fun setAgentModeEnabled(enabled: Boolean) { ExternalProviderRepository.setAgentModeEnabled(getApplication(), true); _state.update { it.copy(agentModeEnabled = true) } }
     fun selectExternalProvider(id: String?) {
+        if (!id.isNullOrBlank() && _state.value.conversation?.requiresLocalGuiIsolation == true) {
+            _state.update { it.copy(alert = GUI_LOCAL_ONLY_MESSAGE) }
+            return
+        }
         ExternalProviderRepository.setActiveProviderId(getApplication(), id); val enabled = if (!id.isNullOrBlank()) true else _state.value.agentModeEnabled
         if (!id.isNullOrBlank()) {
             ExternalProviderRepository.setAgentModeEnabled(getApplication(), true)
@@ -609,6 +633,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         if (!snapshot.ready || snapshot.busy) return
         val attachedImage = snapshot.attachedImagePath; val attached = snapshot.attachedDocument; val conversation = snapshot.conversation ?: return
         val externalBrain = snapshot.activeExternalProvider; val useAgentHarness = snapshot.agentModeEnabled || externalBrain != null
+        if (!ensureGuiConversationRoute(conversation, externalBrain != null)) return
         if (useAgentHarness && (attached == null || externalBrain != null)) {
             if (attached != null && externalBrain != null) {
                 if (attached.text.isBlank()) {
@@ -666,6 +691,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         overrideText: String? = null,
         clearDocument: Boolean = false
     ) {
+        if (!ensureGuiConversationRoute(conversation, externalProvider != null)) return
         val choice = snapshot.chatModels.firstOrNull { it.id == conversation.modelId }
         val apiKey = if (externalProvider != null) {
             EncryptedSecretStore.getSecret(getApplication(), externalProvider.id)
@@ -699,6 +725,17 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
     private suspend fun runAgentHarnessTurn(conversationId: String, messageId: String, externalProvider: ExternalLlmProfile?, apiKey: String, attachedImage: String?) {
         val ctx = getApplication<Application>(); val runtime = ComputeTargetManager.backendFor(ctx); val harness = OmniAgentHarness(runtime); val snapshot = _state.value
         val conv = snapshot.conversations.firstOrNull { it.id == conversationId } ?: return; val remoteState = ComputeTargetManager.state.value
+        val offDevice = externalProvider != null || runtime is RemoteBakoClient || remoteState.isRemoteActive
+        if (!conv.permitsCompute(offDevice)) {
+            failGuiConversationRoute(conversationId, messageId)
+            return
+        }
+        // Mark the whole conversation BEFORE a GUI tool can be exposed; the persisted marker
+        // accompanies every subsequent assistant update, including cancelled/interrupted turns.
+        val guiAvailable = BuildConfig.ENABLE_GUI_AUTOMATION && !offDevice &&
+            FlavorGuiBridge.isServiceEnabled(ctx) && !FlavorGuiBridge.isEmergencyStopped()
+        val guiIsolated = conv.requiresLocalGuiIsolation || guiAvailable
+        if (guiIsolated) updateConversation(conversationId) { it.copy(guiLocalOnly = true) }
         val priorMessages = conv.messages.dropLast(1).filter { it.status != LlmMessageStatus.Failed }
         val turns = priorMessages.mapNotNull { msg ->
             val artifactNote = if (msg.artifacts.isNotEmpty()) {
@@ -721,14 +758,14 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         val brain: AgentBrain = if (externalProvider != null) {
             AgentBrain.ExternalHttps(profile = externalProvider, apiKey = apiKey, maxTokens = snapshot.maxNewTokens.coerceAtLeast(2048), temperature = snapshot.temperature, reasoningEffort = effectiveEffort)
         } else {
-            val effectiveModelId = if (remoteState.remoteHasModality("chat")) { remoteState.remoteModelsFor("chat").firstOrNull()?.id.orEmpty() } else { conv.modelId }
+            val effectiveModelId = if (!guiIsolated && remoteState.remoteHasModality("chat")) { remoteState.remoteModelsFor("chat").firstOrNull()?.id.orEmpty() } else { conv.modelId }
             AgentBrain.LocalModel(modelId = effectiveModelId, contextTokens = snapshot.contextTokens, maxTokens = snapshot.maxNewTokens, temperature = snapshot.temperature,
                 topP = snapshot.topP, thinking = effectiveEffort.isEnabled, reasoningEffort = effectiveEffort)
         }
         val wsMgr = AgentWorkspaceManager.get(ctx); val workspaceDir = withContext(Dispatchers.IO) { wsMgr.activeWorkspaceDir() }
         val sharedSkillsDir = File(wsMgr.workspacesBaseDir().parentFile ?: workspaceDir.parentFile, "skills")
         val skills = withContext(Dispatchers.IO) { AgentSkillLoader.mergeSkills(AgentSkillLoader.discoverSkills(workspaceDir, sharedSkillsDir), AgentSkillLoader.discoverBuiltInAssetSkills(ctx)) }
-        val externalMcpTools = withContext(Dispatchers.IO) {
+        val externalMcpTools = if (guiIsolated) emptyList() else withContext(Dispatchers.IO) {
             ExternalMcpRepository.listServers(ctx).filter { it.enabled }
                 .flatMap { srv -> val tok = ExternalMcpRepository.getBearerToken(ctx, srv.id); runCatching { ExternalMcpClient.discoverTools(srv, tok) }.getOrDefault(emptyList()) }
         }
@@ -746,6 +783,8 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                     externalMcpTools = externalMcpTools,
                     appController = appController,
                     sessionKey = conversationId,
+                    allowGuiTools = guiAvailable,
+                    guiLocalOnly = guiIsolated,
                     onTracesUpdated = { traces -> updateAgentMessage(conversationId, messageId, traces = traces) },
                     onArtifactsUpdated = { arts -> updateAgentMessage(conversationId, messageId, artifacts = arts) },
                     onStreamText = { text -> updateAgentMessage(conversationId, messageId, text = text) },
@@ -776,7 +815,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             val errMsg = err.message ?: err.toString()
             updateAgentMessage(conversationId, messageId, status = LlmMessageStatus.Failed)
             _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, pendingApproval = null, agentStatusMessage = null, error = if (it.selectedId == conversationId) errMsg else it.error) }
-            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(ctx, errMsg, "chat") } }
+            if (!guiLocalOnly(conversationId)) viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(ctx, errMsg, "chat") } }
         } finally {
             pendingApprovalDeferred?.cancel()
             pendingApprovalDeferred = null; activeConversationId = null; activeMessageId = null; operation = null; dispatchQueuedFollowUpIfAny()
@@ -799,6 +838,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         val conversation = snapshot.conversation ?: return; val messages = conversation.messages
         if (messages.size < 2 || messages.last().role != "assistant") return
         val externalBrain = snapshot.activeExternalProvider; val useAgentHarness = snapshot.agentModeEnabled || externalBrain != null
+        if (!ensureGuiConversationRoute(conversation, externalBrain != null)) return
         if (useAgentHarness) {
             val apiKey = if (externalBrain != null) EncryptedSecretStore.getSecret(getApplication(), externalBrain.id) else ""
             if (externalBrain != null && apiKey.isBlank()) {
@@ -832,10 +872,11 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             val remoteState = ComputeTargetManager.state.value; val remoteClient = if (remoteState.remoteHasModality("chat")) ComputeTargetManager.activeClient(getApplication()) else null
             if (remoteClient != null) {
                 val snapshot = _state.value; val conversation = requireNotNull(snapshot.conversations.firstOrNull { it.id == conversationId })
+                check(conversation.permitsCompute(true)) { GUI_LOCAL_ONLY_MESSAGE }
                 val baseMessages = conversation.modelMessages(snapshot.systemPrompt + PetRepository.effectiveSystemPromptSuffix()); val kbId = snapshot.selectedKnowledgeBaseId
                 var ragCitations: List<LlmCitation> = emptyList()
                 val messages = if (!kbId.isNullOrBlank() && baseMessages.lastOrNull()?.first == "user") {
-                    val userQuery = baseMessages.last().second; val hits = retrieveKnowledgeHits(kbId, userQuery)
+                    val userQuery = baseMessages.last().second; val hits = retrieveKnowledgeHits(kbId, userQuery, allowRemote = !conversation.requiresLocalGuiIsolation)
                     if (hits.isNotEmpty()) {
                         ragCitations = hits.map { LlmCitation(it.docName, it.chunkIndex, it.text.trim().take(280), it.score) }; baseMessages.dropLast(1) + ("user" to KnowledgeBaseSearch.buildRagPrompt(hits, userQuery))
                     } else baseMessages
@@ -895,7 +936,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
                 val baseMessages = conversation.modelMessages(snapshot.systemPrompt + PetRepository.effectiveSystemPromptSuffix()); val kbId = snapshot.selectedKnowledgeBaseId
                 var ragCitations: List<LlmCitation> = emptyList()
                 val messages = if (!kbId.isNullOrBlank() && baseMessages.lastOrNull()?.first == "user") {
-                    val userQuery = baseMessages.last().second; val hits = retrieveKnowledgeHits(kbId, userQuery)
+                    val userQuery = baseMessages.last().second; val hits = retrieveKnowledgeHits(kbId, userQuery, allowRemote = !conversation.requiresLocalGuiIsolation)
                     if (hits.isNotEmpty()) {
                         ragCitations = hits.map { LlmCitation(docName = it.docName, chunkIndex = it.chunkIndex, snippet = it.text.trim().take(280), score = it.score) }
                         val augmented = KnowledgeBaseSearch.buildRagPrompt(hits, userQuery); baseMessages.dropLast(1) + ("user" to augmented)
@@ -1081,7 +1122,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             val errMsg = error.message ?: error.toString()
             updateActiveMessage(LlmMessageStatus.Failed)
             _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, error = if (it.selectedId == conversationId) errMsg else it.error) }
-            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "chat") } }
+            if (!guiLocalOnly(conversationId)) viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "chat") } }
         } finally {
             activeConversationId = null; activeMessageId = null; activeBackend = null; operation = null; dispatchQueuedFollowUpIfAny()
         }
@@ -1091,6 +1132,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             val remoteState = ComputeTargetManager.state.value; val remoteClient = if (remoteState.remoteHasModality("chat")) ComputeTargetManager.activeClient(getApplication()) else null
             if (remoteClient != null) {
                 val snapshot = _state.value; val conversation = requireNotNull(snapshot.conversations.firstOrNull { it.id == conversationId })
+                check(conversation.permitsCompute(true)) { GUI_LOCAL_ONLY_MESSAGE }
                 val systemPrompt = conversation.effectiveSystemPrompt(snapshot.systemPrompt) + PetRepository.effectiveSystemPromptSuffix(); val docText = doc.text.take(48_000)
                 val prompt = when (action) {
                     DocumentQuickAction.Ask -> "文档《${doc.fileName}》内容如下：\n\n$docText\n\n请基于以上文档准确回答：$userQuestion"
@@ -1252,7 +1294,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             val errMsg = error.message ?: error.toString()
             updateActiveMessage(LlmMessageStatus.Failed)
             _state.update { it.copy(phase = LlmPhase.Idle, workingModelId = null, documentProgress = null, error = if (it.selectedId == conversationId) errMsg else it.error) }
-            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "chat") } }
+            if (!guiLocalOnly(conversationId)) viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), errMsg, "chat") } }
         } finally {
             _state.update { it.copy(documentProgress = null) }; activeConversationId = null; activeMessageId = null; activeBackend = null; operation = null
         }
@@ -1270,7 +1312,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
             )
         }
         if (result.error.isNotBlank() && result.finish != 1) {
-            viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), result.error, "chat") } }
+            if (!guiLocalOnly(conversationId)) viewModelScope.launch(Dispatchers.IO) { runCatching { com.tiggy.bako.diagnostics.DiagnosticsExporter.reportRuntimeErrorIfConsented(getApplication(), result.error, "chat") } }
         }
     }
     fun cancel() {
@@ -1369,9 +1411,9 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         }
         return builtIn to choices
     }
-    private suspend fun retrieveKnowledgeHits(kbId: String, query: String): List<com.tiggy.bako.data.KnowledgeHit> = withContext(Dispatchers.IO) {
+    private suspend fun retrieveKnowledgeHits(kbId: String, query: String, allowRemote: Boolean): List<com.tiggy.bako.data.KnowledgeHit> = withContext(Dispatchers.IO) {
         val kbStore = KnowledgeBaseStore.get(getApplication()); val chunks = kbStore.loadChunksForBase(kbId); val remoteState = ComputeTargetManager.state.value
-        val remoteClient = ComputeTargetManager.activeClient(getApplication())
+        val remoteClient = if (allowRemote) ComputeTargetManager.activeClient(getApplication()) else null
         if (chunks.isEmpty()) {
             if (remoteClient != null) { return@withContext runCatching { remoteClient.searchKnowledgeBases(query, knowledgeBaseId = null, topK = 4) }.getOrDefault(emptyList()) }
             return@withContext emptyList()
@@ -1440,6 +1482,7 @@ class LlmViewModel(application: Application, private val coordinator: LocalInfer
         super.onCleared()
     }
     companion object {
+        private const val GUI_LOCAL_ONLY_MESSAGE = "本会话可能包含手机 GUI 内容，仅允许本机模型处理；如需外部模型或配对设备，请先新建对话。"
         const val MIN_CONTEXT_TOKENS = 512
         const val MAX_CONTEXT_TOKENS = 1_048_576
         const val MIN_MAX_NEW_TOKENS = 128

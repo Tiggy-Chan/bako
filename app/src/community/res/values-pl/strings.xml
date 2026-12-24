@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gui_accessibility_service_desc">Opcjonalna lokalna automatyzacja GUI dla Bako Agent (wersja społecznościowa). Każdy odczyt lub działanie wymaga potwierdzenia; ekrany wrażliwe lub niemożliwe do zweryfikowania są blokowane. Rozmowy GUI pozostają na urządzeniu.</string>
+</resources>

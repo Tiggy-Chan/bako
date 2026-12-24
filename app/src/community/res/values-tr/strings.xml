@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gui_accessibility_service_desc">Bako Agent (topluluk sürümü) için isteğe bağlı cihaz içi GUI otomasyonu. Her ekran okuma veya işlem onay gerektirir; hassas ya da doğrulanamayan ekranlar engellenir. GUI konuşmaları cihazda kalır.</string>
+</resources>

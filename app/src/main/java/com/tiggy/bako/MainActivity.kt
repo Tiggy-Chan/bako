@@ -71,7 +71,11 @@ class MainActivity : ComponentActivity() {
         com.tiggy.bako.diagnostics.DiagnosticsBreadcrumbs.record(applicationContext, "app", "onCreate v${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})")
         com.tiggy.bako.engine.NativeProcessEnv.ensureWritableTempEnv(applicationContext)
         AppLanguageManager.current(this)
-        val warmReady = savedInstanceState != null && viewModelStore.keys().isNotEmpty() && llmViewModel.state.value.ready
+        // A saved Bundle can also come from process death. Only skip the splash
+        // for a previously mounted Activity with retained non-configuration state.
+        @Suppress("DEPRECATION")
+        val warmReady = savedInstanceState?.getBoolean(STATE_APP_MOUNTED, false) == true &&
+            lastNonConfigurationInstance != null && llmViewModel.state.value.ready
         if (warmReady) {
             appMounted = true
             ensureDeferredAppInit()
@@ -129,6 +133,11 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(STATE_APP_MOUNTED, appMounted)
+        super.onSaveInstanceState(outState)
+    }
+
     private fun ensureDeferredAppInit() {
         LocalApiServerController.ensureInitialized(this)
         ComputeTargetManager.ensureInitialized(this, LocalApiServerController::localServerId)
@@ -180,6 +189,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     companion object {
+        private const val STATE_APP_MOUNTED = "bako.appMounted"
         const val EXTRA_OPEN_DOMAIN = "com.tiggy.bako.EXTRA_OPEN_DOMAIN"
         const val EXTRA_FOCUS_URGENT = "com.tiggy.bako.EXTRA_FOCUS_URGENT"
     }

@@ -4,6 +4,7 @@ import com.tiggy.bako.data.SpeechFamily
 import com.tiggy.bako.data.SpeechTaskMode
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val MING3_BUILT_IN_MODEL_FILE = "ming-3.0-tts-0.5b-q8_0.gguf"
 internal const val MING3_BUILT_IN_MODEL_BYTES = 1_742_280_896L
@@ -42,6 +43,28 @@ internal class StreamingPrebufferPolicy(
         val rtf = decodeElapsedMs.toDouble() / steadyAudioMs.toDouble()
         return rtf <= fastRtfThreshold && bufferedAudioMs >= fastStartBufferMs
     }
+}
+
+/**
+ * A streaming attempt consumes autoplay only once AudioTrack accepts PCM, or playback is explicitly
+ * stopped. A successful play() alone is not evidence of audio; a failed first write can safely
+ * fall back to the synthesized file, but replay after a partial write could repeat words.
+ */
+internal class StreamingPlaybackOutcome {
+    private val accepted = AtomicBoolean(false)
+    private val stopped = AtomicBoolean(false)
+    private val failed = AtomicBoolean(false)
+
+    val didAcceptAudio: Boolean get() = accepted.get()
+    val wasStopped: Boolean get() = stopped.get()
+    val shouldFallbackToSavedFile: Boolean get() = !didAcceptAudio && !wasStopped
+    val failedAfterAcceptingAudio: Boolean get() = failed.get() && didAcceptAudio && !wasStopped
+
+    fun recordWrite(samplesWritten: Int): Boolean =
+        samplesWritten > 0 && accepted.compareAndSet(false, true)
+
+    fun recordFailure() { failed.set(true) }
+    fun recordStop() { stopped.set(true) }
 }
 
 internal data class AudioCppTtsOptions(

@@ -319,6 +319,40 @@ class SpeechCommandTest {
     }
 
     @Test
+    fun streamingPlaybackFallsBackWhenBuilderPlayOrFirstWriteFails() {
+        val outcome = StreamingPlaybackOutcome()
+        assertFalse(outcome.recordWrite(0))
+        assertFalse(outcome.recordWrite(-1))
+        outcome.recordFailure()
+        assertTrue(outcome.shouldFallbackToSavedFile)
+        assertFalse(outcome.didAcceptAudio)
+        assertFalse(outcome.failedAfterAcceptingAudio)
+    }
+
+    @Test
+    fun streamingPlaybackNeverReplaysPartialAudioAfterFailure() {
+        val outcome = StreamingPlaybackOutcome()
+        assertTrue(outcome.recordWrite(1))
+        assertFalse(outcome.recordWrite(2048)) // notify first write only
+        outcome.recordFailure()
+        assertFalse(outcome.shouldFallbackToSavedFile)
+        assertTrue(outcome.failedAfterAcceptingAudio)
+    }
+
+    @Test
+    fun stoppedStreamingPlaybackDoesNotReplaySavedFile() {
+        val stoppedBeforeStart = StreamingPlaybackOutcome()
+        stoppedBeforeStart.recordStop()
+        assertFalse(stoppedBeforeStart.shouldFallbackToSavedFile)
+        val stoppedAfterStart = StreamingPlaybackOutcome()
+        stoppedAfterStart.recordWrite(2048)
+        stoppedAfterStart.recordFailure()
+        stoppedAfterStart.recordStop()
+        assertFalse(stoppedAfterStart.shouldFallbackToSavedFile)
+        assertFalse(stoppedAfterStart.failedAfterAcceptingAudio)
+    }
+
+    @Test
     fun streamingPrebufferPolicyWaitsOnSlowRtfAndStartsEarlyWhenFast() {
         val policy = StreamingPrebufferPolicy()
         assertFalse(policy.shouldStartPlayback(chunkCount = 2, bufferedAudioMs = 1_500L, steadyAudioMs = 750L, decodeElapsedMs = 300L, finished = false))

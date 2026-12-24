@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gui_accessibility_service_desc">Optionele lokale GUI-automatisering voor Bako Agent (community-editie). Voor elke schermlezing of actie is bevestiging nodig; gevoelige of niet-verifieerbare schermen worden geblokkeerd. GUI-gesprekken blijven op het apparaat.</string>
+</resources>
