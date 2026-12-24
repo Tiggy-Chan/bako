@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#f6f8fc" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#0c1019" media="(prefers-color-scheme: dark)" />
 <meta name="description" content="Bako 是 Android 上的本地 AI 应用。下载模型后，你可以离线聊天、画图、生成短片，或把录音整理成笔记。" />
-<link rel="icon" type="image/svg+xml" href="/assets/logo-mark.svg" />
+<link rel="icon" type="image/png" href="/assets/bako-chan/bako-favicon-winter.png?v=20261225-logo" />
 <link rel="preload" as="image" href="/assets/bako-chan/bako-hero.webp?v=20261225-winter" imagesrcset="/assets/bako-chan/bako-hero-800w.webp?v=20261225-winter 800w, /assets/bako-chan/bako-hero.webp?v=20261225-winter 1600w" imagesizes="(max-width: 760px) 144vw, (max-width: 1480px) 100vw, 1480px" fetchpriority="high" type="image/webp" />
 <title>Bako · Android 上的离线 AI</title>
 <style>
@@ -358,7 +358,7 @@
   }
   .brand-cube { transition: transform 0.24s var(--ease-out); }
   .brand:hover .brand-cube { transform: translateY(-1px) rotate(-5deg); }
-  .brand-cube img { width: 38px; height: 38px; }
+  .brand-cube img { width: 38px; height: 38px; border-radius: 10px; object-fit: cover; }
 
   .nav-links {
     position: relative;
@@ -1909,7 +1909,7 @@
     max-width: 100%;
     text-align: center;
   }
-  .bako-tap-hint img { width: 15px; height: 15px; flex-shrink: 0; }
+  .bako-tap-hint img { width: 15px; height: 15px; flex-shrink: 0; border-radius: 4px; object-fit: cover; }
 
   .sprite-grid {
     display: grid;
@@ -2112,7 +2112,7 @@
     gap: 1.1rem 2rem;
   }
   .foot-brand { display: flex; align-items: center; gap: 0.7rem; }
-  .foot-brand img { width: 24px; height: 24px; }
+  .foot-brand img { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; }
   .foot-links { display: flex; flex-wrap: wrap; gap: 1.25rem; }
   .foot-links a { transition: color 0.16s ease; }
   .foot-links a:hover { color: var(--ink); }
@@ -2236,7 +2236,7 @@
   <div class="nav-shell">
     <div class="nav-inner">
       <a class="brand" href="#top">
-        <span class="brand-cube"><img src="/assets/logo-mark.svg" alt="" width="38" height="38" /></span>
+        <span class="brand-cube"><img src="/assets/bako-chan/bako-logo-winter.webp?v=20261225-logo" alt="" width="38" height="38" /></span>
         <span>Bako</span>
       </a>
       <nav class="nav-links" id="primary-nav" data-aria-i18n="aria_nav" aria-label="主导航">
@@ -2273,8 +2273,8 @@
     </div>
     <div class="wrap">
       <div class="hero-top">
-        <a class="release-pill" href="https://github.com/Tiggy-Chan/bako/releases/tag/v0.2.9" target="_blank" rel="noopener">
-          <strong>v0.2.9</strong><span data-i18n="release">更新内容</span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+        <a class="release-pill" href="https://github.com/Tiggy-Chan/bako/releases/tag/v0.2.10" target="_blank" rel="noopener">
+          <strong>v0.2.10</strong><span data-i18n="release">更新内容</span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
         </a>
         <h1><span data-i18n="hero_h1_a">手机里的</span><span class="accent-word" data-i18n="hero_h1_b">离线 AI</span></h1>
         <p class="hero-desc" data-i18n="hero_desc">用 Bako 聊天、画图、写代码、整理录音。下载模型后，断网也能用。</p>
@@ -2361,7 +2361,8 @@
               <circle id="orch-core-ripple" class="orch-core-ripple" cx="300" cy="160" r="34" />
               <circle class="orch-core-ring" cx="300" cy="160" r="56" />
               <circle class="orch-core-ring-2" cx="300" cy="160" r="44" />
-              <image href="/assets/logo-mark.svg" x="262" y="122" width="76" height="76" />
+              <defs><clipPath id="bako-logo-clip"><rect x="262" y="122" width="76" height="76" rx="20" /></clipPath></defs>
+              <image href="/assets/bako-chan/bako-logo-winter.webp?v=20261225-logo" x="262" y="122" width="76" height="76" clip-path="url(#bako-logo-clip)" preserveAspectRatio="xMidYMid slice" />
               <rect class="orch-core-pill" x="228" y="226" width="144" height="38" rx="12" />
               <text x="300" y="242" class="orch-node-title" style="font-size:11px;">Bako Agent</text>
               <text x="300" y="256" class="orch-node-sub">Android</text>
@@ -2426,7 +2427,7 @@
             <!-- Compact Native Mobile Hub for <= 640px -->
             <div class="orch-mobile">
               <div class="orch-m-core">
-                <img src="/assets/logo-mark.svg" alt="" width="24" height="24" />
+                <img src="/assets/bako-chan/bako-logo-winter.webp?v=20261225-logo" alt="" width="24" height="24" style="border-radius:6px;object-fit:cover;" />
                 <div>
                   <div class="orch-m-core-title">Bako Agent</div>
                   <div class="orch-m-core-sub">Android</div>
@@ -2839,7 +2840,7 @@
           <div class="bako-orbit-2" aria-hidden="true"></div>
           <img src="/assets/bako-chan/sm/portrait.webp?v=20261225-winter" srcset="/assets/bako-chan/sm/portrait.webp?v=20261225-winter 240w, /assets/bako-chan/portrait.webp?v=20261225-winter 388w" sizes="(max-width: 640px) 220px, 260px" alt="" width="240" height="712" loading="lazy" decoding="async" />
           <div class="bako-tap-hint">
-            <img src="/assets/logo-mark.svg" alt="" width="15" height="15" />
+            <img src="/assets/bako-chan/bako-logo-winter.webp?v=20261225-logo" alt="" width="15" height="15" />
             <span data-i18n="bako_tap">点一下，打个招呼</span>
           </div>
         </div>
@@ -2920,7 +2921,7 @@
 <footer id="site-footer">
   <div class="wrap foot-inner">
     <div class="foot-brand">
-      <img src="/assets/logo-mark.svg" alt="Bako" width="24" height="24" />
+      <img src="/assets/bako-chan/bako-logo-winter.webp?v=20261225-logo" alt="Bako" width="24" height="24" />
       <span>© 2026 Bako · Tiggy-Chan · PolyForm Noncommercial 1.0.0</span>
     </div>
     <div class="foot-links">

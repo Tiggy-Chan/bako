@@ -542,7 +542,7 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
 <meta name="theme-color" content="#f6f8fc" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#0c1019" media="(prefers-color-scheme: dark)" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none';" />
-<link rel="icon" type="image/svg+xml" href="/assets/logo-mark.svg" />
+<link rel="icon" type="image/png" href="/assets/bako-chan/bako-favicon-winter.png?v=20261225-logo" />
 <meta name="description" content="查询 Bako 的脱敏诊断日志、开发者回复和许愿进度。请在手机上的 Bako 设置中提交反馈。" />
 <title>反馈与许愿 · Bako</title>
 <style>
@@ -719,7 +719,7 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
     letter-spacing: -0.02em;
   }
   .brand-link:hover { text-decoration: none; opacity: 0.86; }
-  .brand-logo { width: 38px; height: 38px; }
+  .brand-logo { width: 38px; height: 38px; border-radius: 10px; object-fit: cover; }
   .brand-sep { color: var(--dim); font-weight: 400; }
   .brand-sub { color: var(--muted); font-weight: 500; font-size: 0.88rem; }
 
@@ -1365,7 +1365,7 @@ PUBLIC_HTML = r"""<!DOCTYPE html>
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand-link" href="https://bako.run" rel="noopener">
-      <img class="brand-logo" src="/assets/logo-mark.svg" alt="" width="38" height="38" onerror="this.hidden=true" />
+      <img class="brand-logo" src="/assets/bako-chan/bako-logo-winter.webp?v=20261225-logo" alt="" width="38" height="38" onerror="this.hidden=true" />
       <span>Bako</span>
       <span class="brand-sep">/</span>
       <span class="brand-sub">社区</span>
