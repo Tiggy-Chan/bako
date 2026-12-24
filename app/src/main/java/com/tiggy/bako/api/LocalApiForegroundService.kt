@@ -1,5 +1,6 @@
 package com.tiggy.bako.api
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,6 +12,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.tiggy.bako.MainActivity
 import com.tiggy.bako.R
@@ -175,6 +177,10 @@ class LocalApiForegroundService : Service() {
         super.onCreate()
         ensureChannel()
     }
+    @SuppressLint("ForegroundServiceType") // Manifest declares dataSync; AGP 8.9 Lint false positive.
+    private fun promoteToForeground(note: Notification) {
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         LocalApiServerController.ensureInitialized(this)
         if (intent?.action == ACTION_STOP) {
@@ -189,9 +195,7 @@ class LocalApiForegroundService : Service() {
         val initialHost = displayHostFor(initialConfig)
         val initialNote = buildNotification(initialStatus, initialConfig)
         val fgResult = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, initialNote, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-            } else { startForeground(NOTIFICATION_ID, initialNote) }
+            promoteToForeground(initialNote)
         }
         if (fgResult.isFailure) {
             android.util.Log.w("LocalApiFgs", "startForeground failed: ${fgResult.exceptionOrNull()?.javaClass?.simpleName}: ${fgResult.exceptionOrNull()?.message}")

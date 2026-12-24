@@ -76,17 +76,17 @@
         </service>
 
         <service
-            android:name=".data.ModelDownloadService"
+            android:name="com.tiggy.bako.data.ModelDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <service
-            android:name=".engine.InferenceKeepAliveService"
+            android:name="com.tiggy.bako.engine.InferenceKeepAliveService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <service
-            android:name=".api.LocalApiForegroundService"
+            android:name="com.tiggy.bako.api.LocalApiForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

@@ -1,5 +1,6 @@
 package com.tiggy.bako.data
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,6 +11,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import androidx.core.app.ServiceCompat
 import com.tiggy.bako.MainActivity
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -53,6 +55,19 @@ internal fun isPartFileLockedByActiveDownload(partPath: String, active: ActiveDo
         val modelId = activeId.removePrefix("hub:")
         if (modelId.isNotBlank() && normalizedPath.contains("/.$modelId.downloading/")) return true
     }
+    if (activeId.startsWith("builtin:")) {
+        val key = activeId.removePrefix("builtin:")
+        if (key.isNotBlank() && normalizedPath.contains("/$key.downloading/")) return true
+    }
+    val legacyDir = when (activeId) {
+        "builtin-video:wan22" -> "/wan22_turbo.downloading/"
+        "builtin-music:yue2" -> "/yue2.downloading/"
+        "builtin-image:moss" -> "/moss_image.downloading/"
+        "builtin-image:qwen" -> "/qwen_image21.downloading/"
+        "builtin-decision:elephant-1" -> "/elephant-1.downloading/"
+        else -> if (activeId.startsWith("builtin-llm:")) "/${activeId.removePrefix("builtin-llm:")}.downloading/" else null
+    }
+    if (legacyDir != null && normalizedPath.contains(legacyDir)) return true
     val rawHint = active.file.trim()
     if (rawHint.isEmpty() ||
         rawHint.contains("准备下载") ||
@@ -284,11 +299,12 @@ class ModelDownloadService : Service() {
         }
         return START_NOT_STICKY
     }
+    // Manifest explicitly declares android:foregroundServiceType="dataSync"; AGP 8.9 Lint
+    // misattributes other non-FGS <service> declarations in the same manifest.
+    @SuppressLint("ForegroundServiceType")
     private fun promoteToForeground(active: ActiveDownloadState?) {
         val initial = buildNotification(active)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, initial, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else { startForeground(NOTIFICATION_ID, initial) }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, initial, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     }
     override fun onTimeout(startId: Int, fgsType: Int) {
         timedOut = true
