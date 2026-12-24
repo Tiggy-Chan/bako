@@ -20,6 +20,7 @@
 -keep class com.tiggy.bako.engine.LocalLlmEngine { *; }
 -keep class com.tiggy.bako.engine.NativeEngineBridge { *; }
 
+-keep class com.tiggy.bako.engine.NativeLlmStream { *; }
 -keep interface com.tiggy.bako.engine.LlmStreamCallback { *; }
 -keep class * implements com.tiggy.bako.engine.LlmStreamCallback {
     boolean onToken(java.lang.String);

@@ -95,11 +95,12 @@ data class LlmCitation(val docName: String, val chunkIndex: Int, val snippet: St
 
 data class LlmMessage(val id: String, val role: String, val content: String, val reasoning: String = "", val status: LlmMessageStatus = LlmMessageStatus.Complete, val createdAt: Long = System.currentTimeMillis(),
     val citations: List<LlmCitation> = emptyList(), val imagePath: String? = null, val toolTraces: List<AgentToolTrace> = emptyList(), val artifacts: List<AgentArtifact> = emptyList(),
-    val timeline: List<AgentTimelineEntry> = emptyList()) {
+    val timeline: List<AgentTimelineEntry> = emptyList(), val usage: LlmUsage? = null) {
     init { require(role == "user" || role == "assistant") { "不支持的对话角色" } }
     fun contextContent(): String = if (role == "assistant") content else content
     fun toJson() = JSONObject().apply {
         put("id", id); put("role", role); put("content", content); put("reasoning", reasoning); put("status", status.name); put("createdAt", createdAt)
+        if (role == "assistant" && usage != null) put("usage", usage.toJson())
         if (citations.isNotEmpty()) { put("citations", JSONArray().apply { citations.forEach { put(it.toJson()) } }) }
         if (!imagePath.isNullOrBlank()) { put("imagePath", imagePath) }
         if (toolTraces.isNotEmpty()) { put("toolTraces", JSONArray().apply { toolTraces.forEach { put(it.toJson()) } }) }
@@ -113,6 +114,7 @@ data class LlmMessage(val id: String, val role: String, val content: String, val
             imagePath = json.optString("imagePath").takeIf { it.isNotBlank() },
             toolTraces = json.optJSONArray("toolTraces")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentToolTrace::fromJson) } }.orEmpty(),
             artifacts = json.optJSONArray("artifacts")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentArtifact::fromJson) } }.orEmpty(),
+            usage = if (json.optString("role") == "assistant") json.optJSONObject("usage")?.let(LlmUsage::fromJson) else null,
             timeline = json.optJSONArray("timeline")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(AgentTimelineEntry::fromJson) } }.orEmpty())
     }
 }

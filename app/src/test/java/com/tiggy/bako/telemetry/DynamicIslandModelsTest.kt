@@ -107,7 +107,7 @@ class DynamicIslandModelsTest {
         val infState = DynamicIslandSelector.select(infer, 1_000L)
         assertEquals(DynamicIslandActivityKind.Inference, infState.primaryKind)
         assertEquals("DEC", infState.leftText)
-        assertEquals("18.4t/s", infState.rightText)
+        assertEquals("~18.4t/s", infState.rightText)
 
         val rec = infer.copy(isRecordingVoice = true, recordingSeconds = 75, recordingAmplitude = 0.5f)
         val recState = DynamicIslandSelector.select(rec, 1_000L)

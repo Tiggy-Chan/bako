@@ -408,25 +408,27 @@ public:
     explicit Utf8Emitter(std::function<bool(const std::string&)> cb) : callback_(std::move(cb)) {}
     bool Feed(const char* data, size_t size) {
         pending_.append(data, size);
+        std::string complete;
         size_t offset = 0;
         while (offset < pending_.size()) {
             const int len = Utf8LeadLength(static_cast<unsigned char>(pending_[offset]));
             if (len == 0) {
-                if (!Emit(kReplacement)) return false;
+                complete += kReplacement;
                 ++offset;
                 continue;
             }
             const bool incomplete = offset + static_cast<size_t>(len) > pending_.size();
             if (!ValidUtf8Sequence(pending_, offset, len, /*prefixOnly=*/incomplete)) {
-                if (!Emit(kReplacement)) return false;
+                complete += kReplacement;
                 ++offset;
                 continue;
             }
             if (incomplete) break;
-            if (!Emit(pending_.substr(offset, static_cast<size_t>(len)))) return false;
+            complete.append(pending_, offset, static_cast<size_t>(len));
             offset += static_cast<size_t>(len);
         }
-        pending_.erase(0, offset); return true;
+        pending_.erase(0, offset);
+        return Emit(complete);
     }
     bool Finish(bool discardIncomplete) {
         if (pending_.empty()) return true;
@@ -1102,7 +1104,8 @@ std::string LlamaChatSession::ActiveBackendLabel() const {
     return impl_->activeBackendLabel;
 }
 LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
-                                           const std::function<bool(const std::string&)>& onToken) {
+                                           const std::function<bool(const std::string&)>& onToken,
+                                    const std::function<void(int)>& onGenerated) {
     std::lock_guard<std::mutex> lock(impl_->executionMutex);
     impl_->cancelled.store(false);
     ClearLastNativeError();
@@ -1167,7 +1170,10 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
         }
         if (impl_->cancelled.load()) { result.finish = LlamaChatFinish::Cancelled; return result; }
         if (rc != 0) { result.finish = LlamaChatFinish::Error; result.error = "多模态视觉前向计算失败（状态码 " + std::to_string(rc) + "）"; return result; }
-        llama_set_causal_attn(impl_->context, true); result.prefillUs = std::max<int64_t>(0, NowUs() - t0); currentPos = static_cast<int32_t>(newPast);
+        llama_set_causal_attn(impl_->context, true);
+        llama_synchronize(impl_->context);
+        result.prefilledTokens = result.promptTokens;
+        result.prefillUs = std::max<int64_t>(0, NowUs() - t0); currentPos = static_cast<int32_t>(newPast);
 #else
         result.error = "当前构建未启用多模态视觉支持（mtmd）"; return result;
 #endif
@@ -1257,6 +1263,8 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             impl_->kvTokens.clear();
             return result;
         }
+        llama_synchronize(impl_->context);
+        result.prefilledTokens = static_cast<int>(promptTokens.size() - common);
         result.prefillUs = std::max<int64_t>(0, NowUs() - t0);
         const size_t newPrefillTok = promptTokens.size() - common;
         BAKO_LOGI(kLogTag, "Prefill %zu/%zu tok (reused=%zu) in %.2fs (%.1f tok/s) effort=%d maxNew=%d ctx=%d", newPrefillTok, promptTokens.size(), common,
@@ -1289,6 +1297,8 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
     const int effectiveMaxOut = std::min(request.maxNewTokens, std::max(1, impl_->contextTokens - static_cast<int>(currentPos)));
     const int effectiveThinkBudget = ComputeEffectiveThinkingBudget(effectiveMaxOut, request.thinkingBudgetTokens, ClampReasoningEffort(request.reasoningEffort));
     int generated = 0;
+    int injected = 0;
+    const int32_t decodePos = currentPos;
     const int64_t decodeStart = NowUs();
     std::string decodeError;
     static constexpr const char* kStops[] = { "<|im_end|>", "<|eot_id|>", "<|eot|>", "<end_of_turn>", "<|endoftext|>", "<|end|>", "</s>", "<|content_model_end_sampling|>" };
@@ -1333,7 +1343,9 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
             impl_->cancelled.store(true);
             return false;
         }
+        // One accepted model token, independent of UTF-8 boundaries and synthetic tags.
         ++generated;
+        if (onGenerated) onGenerated(generated - injected);
         return generated < effectiveMaxOut && currentPos < impl_->contextTokens;
     };
     auto tryForceCloseThink = [&]() -> bool {
@@ -1357,6 +1369,7 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
         if (!isVisionTurn) { impl_->kvTokens.insert(impl_->kvTokens.end(), closeToks.begin(), closeToks.end()); }
         impl_->mtpKvSynced = false;
         currentPos += static_cast<int32_t>(closeToks.size()); generated += static_cast<int>(closeToks.size());
+        injected += static_cast<int>(closeToks.size());
         BAKO_LOGI(kLogTag, "Thinking budget reached (%d/%d tok), injected </think> cleanly at pos=%d", thinkTokens, effectiveThinkBudget, currentPos); return true;
     };
     const bool useMtpSpec = !isVisionTurn && impl_->mtpContext && impl_->mtpKvSynced && impl_->mtpEmbdDim > 0 && llama_n_rs_seq(impl_->context) >= 2;
@@ -1545,10 +1558,16 @@ LlamaChatResult LlamaChatSession::Generate(const LlamaChatRequest& request,
     } catch (...) {
         result.error = "GGUF 生成发生未知异常";
     }
+    if (result.error.empty() && !impl_->cancelled.load()) llama_synchronize(impl_->context);
     result.decodeUs = std::max<int64_t>(0, NowUs() - decodeStart);
-    BAKO_LOGI(kLogTag, "Decode %d tok in %.2fs (%.1f tok/s) finish=%s", generated, static_cast<double>(result.decodeUs) / 1e6,
-        result.decodeUs > 0 ? (static_cast<double>(generated) * 1e6 / static_cast<double>(result.decodeUs)) : 0.0, hitEog ? "eog" : (stoppedByCb ? "cancelled" : "max_tokens"));
-    emitter.Finish(impl_->cancelled.load() || stoppedByCb); result.text = emitter.text(); result.generatedTokens = generated;
+    // The first sample uses prefill logits. At the output limit the last sample may never
+    // enter a decode batch. Count committed positions only, excluding rejected drafts and
+    // forced delimiters, without changing the context/output budget.
+    result.generatedTokens = generated - injected;
+    result.decodedTokens = std::clamp(currentPos - decodePos - injected, 0, result.generatedTokens);
+    BAKO_LOGI(kLogTag, "Decode %d tok in %.2fs (%.1f tok/s) finish=%s", result.decodedTokens, static_cast<double>(result.decodeUs) / 1e6,
+        result.decodeUs > 0 ? (static_cast<double>(result.decodedTokens) * 1e6 / static_cast<double>(result.decodeUs)) : 0.0, hitEog ? "eog" : (stoppedByCb ? "cancelled" : "max_tokens"));
+    emitter.Finish(impl_->cancelled.load() || stoppedByCb); result.text = emitter.text();
     if (!result.error.empty()) { result.finish = LlamaChatFinish::Error; impl_->kvTokens.clear(); }
     else if (impl_->cancelled.load() || stoppedByCb) { result.finish = LlamaChatFinish::Cancelled; impl_->kvTokens.clear(); }
     else result.finish = hitEog ? LlamaChatFinish::Finished : LlamaChatFinish::MaxTokens;

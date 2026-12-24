@@ -505,7 +505,7 @@ sealed interface AgentBrain {
 }
 
 data class AgentRunResult(val finalText: String, val traces: List<AgentToolTrace>, val artifacts: List<AgentArtifact>, val totalInputTokens: Int, val totalOutputTokens: Int, val reasoning: String = "",
-    val timeline: List<AgentTimelineEntry> = emptyList())
+    val timeline: List<AgentTimelineEntry> = emptyList(), val usage: LlmUsage? = null)
 
 /**
  * Multi-step Code + Multimodal Agent Harness orchestrating all 8 local Bako modalities,
@@ -574,6 +574,7 @@ class OmniAgentHarness(
         val filteredTurns = conversationTurns.filter { it.first == "user" || it.first == "assistant" }; val lastUserIdx = filteredTurns.indexOfLast { it.first == "user" }
         val history = filteredTurns.mapIndexed { idx, pair -> AgentBrainTurnMessage(role = pair.first, text = pair.second, imagePath = if (idx == lastUserIdx) attachedImagePath else null) }.toMutableList()
         val traces = mutableListOf<AgentToolTrace>(); val artifacts = mutableListOf<AgentArtifact>(); val timeline = mutableListOf<AgentTimelineEntry>()
+        var localUsage: LlmUsage? = null
         var latestImagePath = attachedImagePath?.takeIf { it.isNotBlank() } ?: recentImageArtifactPath?.takeIf { it.isNotBlank() }; var totalIn = 0; var totalOut = 0
         var finalText = ""; val allReasoning = StringBuilder(); var evictedLocalLlmLastStep = false
         for (step in 0 until maxSteps.coerceIn(1, MAX_STEPS)) {
@@ -661,6 +662,9 @@ class OmniAgentHarness(
                             true
                         }
                     )
+                    val stepUsage = out.localUsage ?: LlmUsage(out.promptTokens, out.completionTokens,
+                        prefillUs = out.prefillMs * 1000L, decodeUs = out.decodeMs * 1000L, estimated = true)
+                    localUsage = localUsage?.plus(stepUsage) ?: stepUsage
                     val (prose, calls) = LocalApiProtocol.extractToolCalls(out.text, allowedNames)
                     AgentBrainTurnResult(text = prose, toolCalls = calls, inputTokens = out.promptTokens, outputTokens = out.completionTokens, reasoning = out.reasoning)
                 }
@@ -791,7 +795,7 @@ class OmniAgentHarness(
         }
         onStatusMessage(null)
         return AgentRunResult(finalText = finalText, traces = traces.toList(), artifacts = artifacts.toList(), totalInputTokens = totalIn, totalOutputTokens = totalOut,
-            reasoning = allReasoning.toString().trim(), timeline = timeline.toList())
+            reasoning = allReasoning.toString().trim(), timeline = timeline.toList(), usage = localUsage)
     }
     private fun summarizeToolArgs(name: String, args: JSONObject): String = when (name) {
         "read_file", "write_file", "edit_file", "delete_file", "list_files", "workspace_symbols", "workspace_check" -> args.optString("path").ifBlank { "." }

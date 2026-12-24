@@ -1,6 +1,7 @@
 package com.tiggy.bako.engine
 
 import android.content.Context
+import com.tiggy.bako.telemetry.PerformanceTelemetryHub
 import android.net.Uri
 import com.tiggy.bako.data.*
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +18,8 @@ data class LocalApiModelInfo(val id: String, val name: String, val modality: Str
         get() = ModelCapabilityProfile(nativeContextLength = contextLength, effortOptions = effortOptions.ifEmpty { listOf(ModelEffortOption(ReasoningEffort.Off, "off")) })
 }
 
-data class LocalChatCompletionOutput(val modelId: String, val text: String, val reasoning: String, val promptTokens: Int, val completionTokens: Int, val prefillMs: Long = 0L, val decodeMs: Long = 0L)
+data class LocalChatCompletionOutput(val modelId: String, val text: String, val reasoning: String, val promptTokens: Int, val completionTokens: Int, val prefillMs: Long = 0L, val decodeMs: Long = 0L,
+    val localUsage: LlmUsage? = null)
 
 data class LocalArtifactOutput(val file: File, val mimeType: String, val modelId: String, val summary: String = "")
 
@@ -172,19 +174,18 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                 val loadedCtx = llamaChat.effectiveContextTokens.takeIf { it > 0 } ?: effectiveContextTokens
                 val safeMaxTokens = ChatEngineGuards.clampMaxNewTokens(effectiveMaxTokens, loadedCtx, maxOf(256, ChatEngineGuards.estimatePromptTokens(normalizedMessages) + 128))
                 var nativeResult = try {
-                    val teleToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginLlmTurn(modality = "agent", backendLabel = llamaChat.activeBackendLabel.ifBlank { activeBackend.name })
+                    val teleToken = PerformanceTelemetryHub.beginLlmTurn(modality = "agent", backendLabel = llamaChat.activeBackendLabel.ifBlank { activeBackend.name })
                     var teleEnded = false
                     try {
                         val r = llamaChat.generate(conversationId = convId, messages = normalizedMessages, maxNewTokens = safeMaxTokens, thinking = reasoningEffort.isEnabled, sampling = sampling, imagePaths = imagePaths,
-                            reasoningEffort = reasoningEffort, thinkingBudgetTokens = thinkingBudgetTokens, callback = LlmStreamCallback { token ->
-                                com.tiggy.bako.telemetry.PerformanceTelemetryHub.onLlmToken(token, teleToken)
+                            reasoningEffort = reasoningEffort, thinkingBudgetTokens = thinkingBudgetTokens, onGenerated = PerformanceTelemetryHub.tokenCounter(teleToken), callback = LlmStreamCallback { token ->
                                 emittedAny = true; onDelta(token)
                             })
-                        com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, teleToken, completed = r.finish == 0 || r.finish == 2)
+                        PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, teleToken, completed = r.finish == 0 || r.finish == 2, prefilledTokens = r.prefilledTokens, decodedTokens = r.decodedTokens)
                         teleEnded = true
                         r
                     } finally {
-                        if (!teleEnded) com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(turnToken = teleToken, completed = false)
+                        if (!teleEnded) PerformanceTelemetryHub.endLlmTurn(turnToken = teleToken, completed = false)
                     }
                 } catch (e: Throwable) {
                     runCatching { llamaChat.unload() }
@@ -198,19 +199,18 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                         addAll(normalizedMessages.takeLast(2))
                     }
                     emittedAny = false
-                    val trimToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginLlmTurn(modality = "agent", backendLabel = llamaChat.activeBackendLabel.ifBlank { activeBackend.name })
+                    val trimToken = PerformanceTelemetryHub.beginLlmTurn(modality = "agent", backendLabel = llamaChat.activeBackendLabel.ifBlank { activeBackend.name })
                     var trimEnded = false
                     nativeResult = try {
                         val r = llamaChat.generate(conversationId = convId, messages = trimmed, maxNewTokens = safeMaxTokens, thinking = reasoningEffort.isEnabled, sampling = sampling,
-                            imagePaths = imagePaths, reasoningEffort = reasoningEffort, thinkingBudgetTokens = thinkingBudgetTokens, callback = LlmStreamCallback { token ->
-                                com.tiggy.bako.telemetry.PerformanceTelemetryHub.onLlmToken(token, trimToken)
+                            imagePaths = imagePaths, reasoningEffort = reasoningEffort, thinkingBudgetTokens = thinkingBudgetTokens, onGenerated = PerformanceTelemetryHub.tokenCounter(trimToken), callback = LlmStreamCallback { token ->
                                 emittedAny = true; onDelta(token)
                             })
-                        com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, trimToken, completed = r.finish == 0 || r.finish == 2)
+                        PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, trimToken, completed = r.finish == 0 || r.finish == 2, prefilledTokens = r.prefilledTokens, decodedTokens = r.decodedTokens)
                         trimEnded = true
                         r
                     } finally {
-                        if (!trimEnded) com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(turnToken = trimToken, completed = false)
+                        if (!trimEnded) PerformanceTelemetryHub.endLlmTurn(turnToken = trimToken, completed = false)
                     }
                 }
                 // Mirror LlmViewModel's Adreno Vulkan/NPU fallback: if GPU/NPU fails before emitting any
@@ -227,19 +227,18 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                         val cpuCtx = llamaChat.effectiveContextTokens.takeIf { it > 0 } ?: effectiveContextTokens
                         val cpuMaxTokens = ChatEngineGuards.clampMaxNewTokens(effectiveMaxTokens, cpuCtx, maxOf(256, ChatEngineGuards.estimatePromptTokens(normalizedMessages) + 128))
                         nativeResult = try {
-                            val cpuToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginLlmTurn(modality = "agent", backendLabel = llamaChat.activeBackendLabel.ifBlank { "CPU" })
+                            val cpuToken = PerformanceTelemetryHub.beginLlmTurn(modality = "agent", backendLabel = llamaChat.activeBackendLabel.ifBlank { "CPU" })
                             var cpuEnded = false
                             try {
                                 val r = llamaChat.generate(conversationId = convId, messages = normalizedMessages, maxNewTokens = cpuMaxTokens, thinking = reasoningEffort.isEnabled, sampling = sampling,
-                                    imagePaths = imagePaths, reasoningEffort = reasoningEffort, thinkingBudgetTokens = thinkingBudgetTokens, callback = LlmStreamCallback { token ->
-                                        com.tiggy.bako.telemetry.PerformanceTelemetryHub.onLlmToken(token, cpuToken)
+                                    imagePaths = imagePaths, reasoningEffort = reasoningEffort, thinkingBudgetTokens = thinkingBudgetTokens, onGenerated = PerformanceTelemetryHub.tokenCounter(cpuToken), callback = LlmStreamCallback { token ->
                                         emittedAny = true; onDelta(token)
                                     })
-                                com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, cpuToken, completed = r.finish == 0 || r.finish == 2)
+                                PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, cpuToken, completed = r.finish == 0 || r.finish == 2, prefilledTokens = r.prefilledTokens, decodedTokens = r.decodedTokens)
                                 cpuEnded = true
                                 r
                             } finally {
-                                if (!cpuEnded) com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(turnToken = cpuToken, completed = false)
+                                if (!cpuEnded) PerformanceTelemetryHub.endLlmTurn(turnToken = cpuToken, completed = false)
                             }
                         } catch (e: Throwable) {
                             runCatching { llamaChat.unload() }
@@ -259,26 +258,25 @@ class LocalMultimodalRuntime private constructor(context: Context) : LocalApiBac
                 check(err == null) { err ?: "加载 MNN 模型失败" }
                 val mnnMaxTokens = ChatEngineGuards.clampMaxNewTokens(effectiveMaxTokens, mnnCtx, maxOf(256, ChatEngineGuards.estimatePromptTokens(normalizedMessages) + 128))
                 val mnnLabel = if (mnnOpenCl) "MNN · OpenCL" else "MNN · CPU"
-                val mnnToken = com.tiggy.bako.telemetry.PerformanceTelemetryHub.beginLlmTurn(modality = "agent", backendLabel = mnnLabel)
+                val mnnToken = PerformanceTelemetryHub.beginLlmTurn(modality = "agent", backendLabel = mnnLabel)
                 var mnnEnded = false
                 try {
                     val r = mnnChat.generate(conversationId = convId, messages = normalizedMessages, maxNewTokens = mnnMaxTokens, thinking = reasoningEffort.isEnabled, sampling = sampling,
-                        callback = LlmStreamCallback { token ->
-                            com.tiggy.bako.telemetry.PerformanceTelemetryHub.onLlmToken(token, mnnToken)
+                        onGenerated = PerformanceTelemetryHub.tokenCounter(mnnToken), callback = LlmStreamCallback { token ->
                             onDelta(token)
                         })
-                    com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, mnnToken, completed = r.finish == 0 || r.finish == 2)
+                    PerformanceTelemetryHub.endLlmTurn(r.promptTokens, r.generatedTokens, r.prefillUs, r.decodeUs, mnnToken, completed = r.finish == 0 || r.finish == 2, prefilledTokens = r.prefilledTokens, decodedTokens = r.decodedTokens)
                     mnnEnded = true
                     r
                 } finally {
-                    if (!mnnEnded) com.tiggy.bako.telemetry.PerformanceTelemetryHub.endLlmTurn(turnToken = mnnToken, completed = false)
+                    if (!mnnEnded) PerformanceTelemetryHub.endLlmTurn(turnToken = mnnToken, completed = false)
                 }
             }
         } ?: throw IOException("本机另一项推理任务正在运行，请稍后重试")
         if (result.error.isNotBlank()) throw IOException(result.error)
         val (cleanText, reasoning) = splitReasoning(result.text, reasoningEffort.isEnabled)
-        LocalChatCompletionOutput(modelId = target.id, text = cleanText, reasoning = reasoning, promptTokens = result.promptTokens.coerceAtLeast(1),
-            completionTokens = result.generatedTokens.coerceAtLeast(1), prefillMs = result.prefillUs / 1000L, decodeMs = result.decodeUs / 1000L)
+        LocalChatCompletionOutput(modelId = target.id, text = cleanText, reasoning = reasoning, promptTokens = result.promptTokens,
+            completionTokens = result.generatedTokens, prefillMs = result.prefillUs / 1000L, decodeMs = result.decodeUs / 1000L, localUsage = result.usage())
     } }
     override suspend fun embedTexts(requestedModelId: String, inputs: List<String>): Pair<String, List<FloatArray>> =
         withContext(Dispatchers.IO) { opMutex.withLock {

@@ -1,6 +1,7 @@
 #include "LocalLlmSession.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -267,30 +268,32 @@ Utf8Chunker::Utf8Chunker(std::function<bool(const std::string&)> callback)
 bool Utf8Chunker::Emit(const std::string& text) { return text.empty() || !callback_ || callback_(text); }
 bool Utf8Chunker::Feed(const char* data, size_t size) {
     pending_.append(data, size);
+    std::string complete;
     size_t offset = 0;
     while (offset < pending_.size()) {
         const int length = SequenceLength(pending_, offset);
         if (length == 0) {
-            if (!Emit(kReplacement)) return false;
+            complete += kReplacement;
             ++offset;
             continue;
         }
         if (offset + length > pending_.size()) {
             if (!HasValidPrefix(pending_, offset, length)) {
-                if (!Emit(kReplacement)) return false;
+                complete += kReplacement;
                 ++offset;
             }
             break;
         }
         if (!ValidSequence(pending_, offset, length)) {
-            if (!Emit(kReplacement)) return false;
+            complete += kReplacement;
             ++offset;
             continue;
         }
-        if (!Emit(pending_.substr(offset, length))) return false;
+        complete.append(pending_, offset, length);
         offset += length;
     }
-    pending_.erase(0, offset); return true;
+    pending_.erase(0, offset);
+    return Emit(complete);
 }
 bool Utf8Chunker::Finish(bool discardIncomplete) {
     if (!pending_.empty()) { pending_.clear(); return discardIncomplete || Emit(kReplacement); }
@@ -363,7 +366,8 @@ void LocalLlmSession::RestoreStepState() {
     }
 }
 LlmResult LocalLlmSession::Generate(const LlmRequest& request,
-                                    const std::function<bool(const std::string&)>& onToken) {
+                                    const std::function<bool(const std::string&)>& onToken,
+                                    const std::function<void(int)>& onGenerated) {
     std::lock_guard<std::mutex> lock(executionMutex_);
     cancelled_.store(false);
     LlmResult result;
@@ -422,6 +426,8 @@ LlmResult LocalLlmSession::Generate(const LlmRequest& request,
     std::ostream stream(&output);
     RestoreStepState();
     llm_->response(history, &stream, kEndMarker, 0);
+    result.prefilledTokens = llm_->getContext()->prompt_len;
+    const auto decodeStart = std::chrono::steady_clock::now();
     int generated = 0;
     while (!cancelled_.load() && !output.ended() && generated < effectiveMaxNewTokens) {
         const auto* context = llm_->getContext();
@@ -433,14 +439,19 @@ LlmResult LocalLlmSession::Generate(const LlmRequest& request,
         RestoreStepState();
         llm_->generate(1);
         ++generated;
+        // MNN increments gen_seq_len before testing the end-of-sequence token.
+        if (onGenerated && !llm_->stoped()) onGenerated(llm_->getContext()->gen_seq_len);
         if (output.stopped()) cancelled_.store(true);
     }
     output.Finish(cancelled_.load() || output.stopped());
     const auto* context = llm_->getContext();
     result.text = output.text();
-    result.generatedTokens = context->gen_seq_len > 0 ? context->gen_seq_len : generated;
+    result.generatedTokens = std::max(0, context->gen_seq_len - (llm_->stoped() ? 1 : 0));
+    result.decodedTokens = result.generatedTokens;
     result.prefillUs = context->prefill_us;
-    result.decodeUs = context->decode_us;
+    // Include sampling and output delivery, not just the forward pass measured by MNN.
+    result.decodeUs = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - decodeStart).count();
     if (!result.error.empty()) {
         result.finish = LlmFinish::Error;
     } else if (context->status == MNN::Transformer::LlmStatus::INTERNAL_ERROR ||

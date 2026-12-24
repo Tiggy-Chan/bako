@@ -3,6 +3,7 @@ package com.tiggy.bako.telemetry
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
+import com.tiggy.bako.data.tokensPerSecond
 import com.tiggy.bako.engine.GgufBackendCapabilities
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +35,7 @@ object PerformanceTelemetryHub {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
-    private val tokenMeter = SlidingTokenRateMeter()
+    private val tokenMeter = SlidingTokenRateMeter(windowNs = 3_000_000_000L, minSpanNs = 500_000_000L)
 
     @Volatile private var prefs: SharedPreferences? = null
     @Volatile private var sensorReader: AndroidHardwareSensorReader? = null
@@ -141,8 +142,17 @@ object PerformanceTelemetryHub {
         return token
     }
 
-    fun onLlmToken(chunk: String, turnToken: Long = -1L) {
-        if (chunk.isEmpty()) return
+    /** Local engines supply a cumulative accepted-token count, never a character count. */
+    fun tokenCounter(turnToken: Long): (Int) -> Unit = { total ->
+        if (total > 0) recordGeneration(turnToken, total)
+    }
+
+    // A remote text fragment tells us when output starts, not how many tokens it represents.
+    fun onRemoteText(chunk: String, turnToken: Long) {
+        if (chunk.isNotEmpty()) recordGeneration(turnToken, null)
+    }
+
+    private fun recordGeneration(turnToken: Long, total: Int?) {
         val nowMs = SystemClock.elapsedRealtime()
         val nowNs = SystemClock.elapsedRealtimeNanos()
         var isFirstToken = false
@@ -156,9 +166,12 @@ object PerformanceTelemetryHub {
             if (turnToken > 0L && turnToken != activeTurnToken) return
             if (turnStartNs <= 0L) return
             effectiveToken = activeTurnToken
-            generatedTokenCount++
-            currentGenCount = generatedTokenCount
-            liveRate = tokenMeter.record(nowNs, deltaTokens = 1)
+            if (total != null) {
+                if (total <= generatedTokenCount) return
+                liveRate = tokenMeter.record(nowNs, deltaTokens = total - generatedTokenCount)
+                generatedTokenCount = total
+                currentGenCount = total
+            } else if (firstTokenNs > 0L) return
             if (firstTokenNs == 0L) {
                 firstTokenNs = nowNs
                 isFirstToken = true
@@ -179,7 +192,7 @@ object PerformanceTelemetryHub {
             cur.copy(
                 workload = w.copy(
                     phase = InferencePhase.Decode,
-                    decodeTokPerSec = liveRate ?: w.decodeTokPerSec,
+                    decodeTokPerSec = liveRate,
                     ttftMs = if (isFirstToken) ttftMs else w.ttftMs,
                     prefillElapsedSec = if (isFirstToken) prefillElapsedSec else w.prefillElapsedSec,
                     generatedTokens = currentGenCount,
@@ -195,18 +208,16 @@ object PerformanceTelemetryHub {
         prefillUs: Long = 0L,
         decodeUs: Long = 0L,
         turnToken: Long = -1L,
-        completed: Boolean = true
+        completed: Boolean = true,
+        prefilledTokens: Int = promptTokens,
+        decodedTokens: Int = generatedTokens
     ) {
         val nowMs = SystemClock.elapsedRealtime()
-        val meterRate: Double?
-        val fallbackGenCount: Int
         val fallbackPrefillSec: Double?
         val effectiveToken: Long
         synchronized(lock) {
             if (turnToken > 0L && turnToken != activeTurnToken) return
             effectiveToken = activeTurnToken
-            meterRate = tokenMeter.currentRate()
-            fallbackGenCount = generatedTokenCount
             fallbackPrefillSec = if (firstTokenNs > turnStartNs && turnStartNs > 0L) {
                 (firstTokenNs - turnStartNs) / 1_000_000_000.0
             } else null
@@ -216,19 +227,14 @@ object PerformanceTelemetryHub {
             tokenMeter.reset()
         }
         val finalPrompt = promptTokens.coerceAtLeast(0)
-        val finalGen = if (generatedTokens > 0) generatedTokens else fallbackGenCount
-        val exactPrefillRate = if (finalPrompt > 0 && prefillUs >= 50_000L) {
-            finalPrompt * 1_000_000.0 / prefillUs.toDouble()
-        } else null
+        val finalGen = generatedTokens.coerceAtLeast(0)
+        val exactPrefillRate = tokensPerSecond(prefilledTokens, prefillUs)
+        val exactDecodeRate = tokensPerSecond(decodedTokens, decodeUs)
         val exactPrefillSec = if (prefillUs > 0L) prefillUs / 1_000_000.0 else fallbackPrefillSec
 
         _state.update { cur ->
             val prev = cur.workload
             if (prev.turnToken != effectiveToken) return@update cur
-            val safeDecodeUs = if (prev.isEstimate) 50_000L else 1L
-            val exactDecodeRate = if (finalGen > 0 && decodeUs >= safeDecodeUs) {
-                finalGen * 1_000_000.0 / decodeUs.toDouble()
-            } else meterRate
             if (!completed) {
                 cur.copy(
                     workload = ActiveWorkloadTelemetry(
@@ -243,11 +249,11 @@ object PerformanceTelemetryHub {
                 cur.copy(
                     workload = prev.copy(
                         phase = InferencePhase.Idle,
-                        prefillTokPerSec = exactPrefillRate ?: prev.prefillTokPerSec,
-                        prefillElapsedSec = exactPrefillSec ?: prev.prefillElapsedSec,
-                        decodeTokPerSec = exactDecodeRate ?: prev.decodeTokPerSec,
+                        prefillTokPerSec = if (prev.isEstimate) null else exactPrefillRate,
+                        prefillElapsedSec = if (prev.isEstimate) null else exactPrefillSec ?: prev.prefillElapsedSec,
+                        decodeTokPerSec = if (prev.isEstimate) null else exactDecodeRate,
                         promptTokens = if (finalPrompt > 0) finalPrompt else prev.promptTokens,
-                        generatedTokens = if (finalGen > 0) finalGen else prev.generatedTokens,
+                        generatedTokens = finalGen,
                         updatedAtMs = nowMs,
                         lastCompletedAtMs = nowMs
                     )

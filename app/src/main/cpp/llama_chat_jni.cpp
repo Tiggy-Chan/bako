@@ -105,8 +105,9 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_native
         const jclass callbackClass = env->GetObjectClass(callback);
         if (callbackClass == nullptr) return nullptr;
         const jmethodID onToken = env->GetMethodID(callbackClass, "onToken", "(Ljava/lang/String;)Z");
+        const jmethodID onGenerated = onToken ? env->GetMethodID(callbackClass, "onGenerated", "(I)V") : nullptr;
         env->DeleteLocalRef(callbackClass);
-        if (onToken == nullptr) return nullptr;
+        if (onGenerated == nullptr) return nullptr;
         const auto result = ChatSession(handle)->Generate(
             omni::LlamaChatRequest{
                 StringValue(env, conversationId),
@@ -127,11 +128,14 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_native
                 const jboolean keepGoing = env->CallBooleanMethod(callback, onToken, value);
                 env->DeleteLocalRef(value);
                 return keepGoing == JNI_TRUE && !env->ExceptionCheck();
+            },
+            [&](int total) {
+                if (!env->ExceptionCheck()) env->CallVoidMethod(callback, onGenerated, static_cast<jint>(total));
             });
         if (env->ExceptionCheck()) return nullptr;
         const jclass resultClass = env->FindClass("com/tiggy/bako/engine/NativeLlmResult");
         if (resultClass == nullptr) return nullptr;
-        const jmethodID constructor = env->GetMethodID(resultClass, "<init>", "(ILjava/lang/String;Ljava/lang/String;IIIJJ)V");
+        const jmethodID constructor = env->GetMethodID(resultClass, "<init>", "(ILjava/lang/String;Ljava/lang/String;IIIJJII)V");
         if (constructor == nullptr) {
             env->DeleteLocalRef(resultClass);
             return nullptr;
@@ -140,7 +144,7 @@ JNIEXPORT jobject JNICALL Java_com_tiggy_bako_engine_LocalLlamaChatEngine_native
         const jstring error = omni::jni::Utf8ToJString(env, result.error);
         jobject value = (text != nullptr && error != nullptr)
             ? env->NewObject(resultClass, constructor, static_cast<jint>(result.finish), text, error, result.promptTokens, result.generatedTokens, result.droppedMessages,
-                static_cast<jlong>(result.prefillUs), static_cast<jlong>(result.decodeUs))
+                static_cast<jlong>(result.prefillUs), static_cast<jlong>(result.decodeUs), static_cast<jint>(result.prefilledTokens), static_cast<jint>(result.decodedTokens))
             : nullptr;
         if (text != nullptr) env->DeleteLocalRef(text);
         if (error != nullptr) env->DeleteLocalRef(error);

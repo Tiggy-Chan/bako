@@ -17,6 +17,7 @@ import com.tiggy.bako.engine.LocalApiBackend
 import com.tiggy.bako.engine.LocalApiModelInfo
 import com.tiggy.bako.engine.ReasoningEffort
 import com.tiggy.bako.engine.LocalArtifactOutput
+import com.tiggy.bako.data.LlmUsage
 import com.tiggy.bako.engine.LocalChatCompletionOutput
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -58,7 +59,9 @@ class OmniAgentHarnessTest {
             } else {
                 "图片已在手机本地生成完成！"
             }
-            return LocalChatCompletionOutput("inkling2-mini", text, "", 20, 15)
+            return LocalChatCompletionOutput("inkling2-mini", text, "", 20, 15,
+                localUsage = LlmUsage(20, 15, prefillUs = 100_001L * chatTurn,
+                    decodeUs = 1_000_007L * chatTurn, prefilledTokens = if (chatTurn == 1) 20 else 5))
         }
 
         override suspend fun embedTexts(requestedModelId: String, inputs: List<String>) = "emb" to listOf(floatArrayOf(1f))
@@ -159,6 +162,7 @@ class OmniAgentHarnessTest {
                 conversationTurns = listOf("user" to "画一张日出湖泊然后再总结亮点")
             )
             assertEquals(2, stub.chatTurn)
+            assertEquals(LlmUsage(40, 30, prefillUs = 300_003, decodeUs = 3_000_021, prefilledTokens = 25), res.usage)
             assertEquals("图片已在手机本地生成完成！", res.finalText)
             assertEquals(1, res.artifacts.size)
         } finally {

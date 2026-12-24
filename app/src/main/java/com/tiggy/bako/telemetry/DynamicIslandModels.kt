@@ -179,7 +179,7 @@ object DynamicIslandSelector {
             }
             val right = when {
                 w.phase == InferencePhase.Decode && (w.decodeTokPerSec ?: 0.0).let { it.isFinite() && it > 0.0 } ->
-                    PerformanceMetricSelector.formatTokPerSec(w.decodeTokPerSec!!, w.isEstimate)
+                    PerformanceMetricSelector.formatTokPerSec(w.decodeTokPerSec!!, approximate = true)
                 w.phase == InferencePhase.Prefill && (w.prefillTokPerSec ?: 0.0).let { it.isFinite() && it > 0.0 } ->
                     PerformanceMetricSelector.formatTokPerSec(w.prefillTokPerSec!!, w.isEstimate)
                 w.phase == InferencePhase.Diffusion && (w.stepSecondsPerIt ?: 0f).let { it.isFinite() && it > 0f } ->

@@ -51,7 +51,7 @@ class LocalLlamaChatEngine : AutoCloseable {
         if (previous != 0L && previous != next) nativeDestroy(previous)
     }
     suspend fun generate(conversationId: String, messages: List<Pair<String, String>>, maxNewTokens: Int, thinking: Boolean, sampling: ChatSamplingParams = ChatSamplingParams(), imagePaths: List<String> = emptyList(),
-        reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking), thinkingBudgetTokens: Int = 0, callback: LlmStreamCallback): NativeLlmResult = execution.withLock {
+        reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinking), thinkingBudgetTokens: Int = 0, onGenerated: ((Int) -> Unit)? = null, callback: LlmStreamCallback): NativeLlmResult = execution.withLock {
         withContext(Dispatchers.Default) {
             lifecycle.readLock().lock()
             try {
@@ -62,7 +62,7 @@ class LocalLlamaChatEngine : AutoCloseable {
                     reservedPromptTokens = maxOf(256, ChatEngineGuards.estimatePromptTokens(messages) + 128)
                 )
                 nativeGenerate(current, conversationId, messages.map { it.first }.toTypedArray(), messages.map { it.second }.toTypedArray(), imagePaths.toTypedArray(), safeMaxNewTokens,
-                    reasoningEffort.nativeCode, thinkingBudgetTokens, sampling.temperature, sampling.topP, sampling.topK, sampling.repeatPenalty, callback)
+                    reasoningEffort.nativeCode, thinkingBudgetTokens, sampling.temperature, sampling.topP, sampling.topK, sampling.repeatPenalty, NativeLlmStream(callback, onGenerated))
             } finally {
                 lifecycle.readLock().unlock()
             }
@@ -126,7 +126,7 @@ class LocalLlamaChatEngine : AutoCloseable {
         @JvmStatic private external fun nativeTrainContext(handle: Long): Int
         @JvmStatic private external fun nativeActiveBackendLabel(handle: Long): String?
         @JvmStatic private external fun nativeGenerate(handle: Long, conversationId: String, roles: Array<String>, contents: Array<String>,
-            imagePaths: Array<String>, maxNewTokens: Int, reasoningEffort: Int, thinkingBudgetTokens: Int, temperature: Float, topP: Float, topK: Int, repeatPenalty: Float, callback: LlmStreamCallback): NativeLlmResult
+            imagePaths: Array<String>, maxNewTokens: Int, reasoningEffort: Int, thinkingBudgetTokens: Int, temperature: Float, topP: Float, topK: Int, repeatPenalty: Float, callback: NativeLlmStream): NativeLlmResult
         @JvmStatic private external fun nativeCancel(handle: Long)
         @JvmStatic private external fun nativeDestroy(handle: Long)
     }

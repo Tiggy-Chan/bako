@@ -37,6 +37,8 @@ struct LlmResult {
     int droppedMessages = 0;
     int64_t prefillUs = 0;
     int64_t decodeUs = 0;
+    int decodedTokens = 0; // Committed model tokens processed during decode.
+    int prefilledTokens = 0; // Only tokens actually evaluated, excluding KV reuse.
 };
 struct LlmRequest {
     std::string conversationId;
@@ -54,7 +56,8 @@ public:
     LocalLlmSession(const LocalLlmSession&) = delete;
     LocalLlmSession& operator=(const LocalLlmSession&) = delete;
     bool Load(const std::string& configPath, const std::string& cachePath, int threadCount, int contextTokens, std::string& error, bool useOpenCl = false);
-    LlmResult Generate(const LlmRequest& request, const std::function<bool(const std::string&)>& onToken);
+    LlmResult Generate(const LlmRequest& request, const std::function<bool(const std::string&)>& onToken,
+                            const std::function<void(int)>& onGenerated = {});
     void Cancel();
     void Reset();
     int PromptTokenCount(const ChatMessages& messages);

@@ -46,7 +46,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiggy.bako.KnowledgeBaseViewModel
 import com.tiggy.bako.LlmPhase
 import com.tiggy.bako.LlmUiState
-import com.tiggy.bako.LlmUsage
 import com.tiggy.bako.LlmViewModel
 import com.tiggy.bako.R
 import com.tiggy.bako.SpeechViewModel
@@ -477,7 +476,7 @@ import java.util.Locale
     val atBottom by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index == listState.layoutInfo.totalItemsCount - 1 } }
     LaunchedEffect(conversation?.id, messages.size) { if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex, 100_000) }
     val tail = messages.lastOrNull()?.let { it.content.length + it.reasoning.length + it.toolTraces.size * 100 + it.artifacts.size * 100 + it.timeline.sumOf { e -> e.text.length + (e.trace?.resultSummary?.length ?: 0) + 20 } }
-    LaunchedEffect(tail) { if (atBottom && messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex, 100_000) }
+    LaunchedEffect(tail, messages.lastOrNull()?.usage) { if (atBottom && messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex, 100_000) }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         val lastId = messages.last().id
@@ -488,7 +487,7 @@ import java.util.Locale
             } else null
             ReadingColumn {
                 val isLast = message.id == lastId
-                MessageItem(message = message, usage = if (isLast && !state.busy) state.usage else null, canRegenerate = isLast && !state.busy && message.role == "assistant",
+                MessageItem(message = message, canRegenerate = isLast && !state.busy && message.role == "assistant",
                     onRegenerate = onRegenerate, readAloudBusy = activeReadAloudId == message.id && readAloudSynthesizing, readAloudPlaying = activeReadAloudId == message.id && readAloudPlaying,
                     onReadAloud = if (onReadAloud != null && !state.busy && message.role == "assistant") ({ onReadAloud(message) }) else null,
                     onShareCard = if (onShareCard != null && message.role == "assistant") ({ onShareCard(message, prevUserPrompt) }) else null, onPreviewImage = onPreviewImage,
@@ -498,7 +497,7 @@ import java.util.Locale
     }
 }
 
-@Composable private fun MessageItem(message: LlmMessage, usage: LlmUsage?, canRegenerate: Boolean = false, onRegenerate: () -> Unit = {}, readAloudBusy: Boolean = false, readAloudPlaying: Boolean = false,
+@Composable private fun MessageItem(message: LlmMessage, canRegenerate: Boolean = false, onRegenerate: () -> Unit = {}, readAloudBusy: Boolean = false, readAloudPlaying: Boolean = false,
     onReadAloud: ((() -> Unit))? = null, onShareCard: (() -> Unit)? = null, onPreviewImage: (String) -> Unit = {}, onPreviewArtifact: (AgentArtifact) -> Unit = {}, previewingAudioPath: String? = null,
     onTogglePlayAudio: ((String) -> Unit)? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current; val copiedToast = tr(R.string.common_copied); val copyLabel = tr(R.string.chat_copy_reply)
@@ -542,7 +541,12 @@ import java.util.Locale
             LlmMessageStatus.Failed -> tr(R.string.chat_failed)
         }
         status?.let { Text(it, color = if (message.status == LlmMessageStatus.Failed) OmniColors.Danger else OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp)) }
-        usage?.let { Text(usageCaption(it), color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp)) }
+        message.usage?.let { usage ->
+            val locale = LocalLocalizedContext.current.resources.configuration.locales[0]
+            val dropped = if (usage.droppedMessages > 0) tr(R.string.chat_dropped_messages, usage.droppedMessages) else ""
+            val caption = remember(usage, locale, dropped) { dropped + usageCaption(usage, locale) }
+            Text(caption, color = OmniColors.Dim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
+        }
         if (message.status != LlmMessageStatus.Streaming && (message.content.isNotBlank() || canRegenerate)) {
             Row(Modifier.offset(x = (-10).dp), verticalAlignment = Alignment.CenterVertically) {
                 if (message.content.isNotBlank()) {
@@ -1106,11 +1110,13 @@ import java.util.Locale
     }
 }
 
-@Composable private fun usageCaption(usage: LlmUsage): String {
-    val rate = if (usage.decodeUs > 0) {
-        String.format(Locale.getDefault(), " · %.1f tok/s", usage.generatedTokens * 1_000_000.0 / usage.decodeUs)
-    } else ""
-    val dropped = if (usage.droppedMessages > 0) tr(R.string.chat_dropped_messages, usage.droppedMessages) else ""; return "$dropped${usage.promptTokens} → ${usage.generatedTokens} tokens$rate"
+internal fun usageCaption(usage: LlmUsage, locale: Locale): String = buildString {
+    if (usage.estimated) append("≈")
+    append(usage.promptTokens).append(" → ").append(usage.generatedTokens).append(" tokens")
+    if (!usage.estimated) {
+        usage.prefillRate?.let { append(" · Prefill ").append(String.format(locale, "%.2f", it)).append(" tok/s") }
+        usage.decodeRate?.let { append(" · Decode ").append(String.format(locale, "%.2f", it)).append(" tok/s") }
+    }
 }
 
 private fun modelSize(bytes: Long): String = String.format(Locale.getDefault(), "%.1f GB", bytes / 1_000_000_000.0)
