@@ -247,6 +247,8 @@ adb install -r app/build/outputs/apk/community/debug/app-community-debug.apk
 
 ### 正式签名打包与 GitHub Actions 自动发布
 
+创建发布标签前须遵守[发版说明规范](docs/releases/README.md)：中英双语摘要各 1–6 条、最多 600 个 UTF-16 单元，覆盖全部实质更新，详细变更置于摘要之后。CI 校验不通过不得发版。
+
 ```bash
 OMNI_KEYSTORE_PATH=/path/to/release.jks \
 OMNI_KEYSTORE_PASSWORD='...' \
