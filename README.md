@@ -247,6 +247,8 @@ adb install -r app/build/outputs/apk/community/debug/app-community-debug.apk
 
 ### Signed Release Build & GitHub Actions
 
+Before creating any release tag, follow the [release notes contract](docs/releases/README.md). The bilingual in-app summary must pass the CI gate (1–6 bullets, at most 600 UTF-16 units per language); keep detailed changelogs below it.
+
 ```bash
 OMNI_KEYSTORE_PATH=/path/to/release.jks \
 OMNI_KEYSTORE_PASSWORD='...' \
