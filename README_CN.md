@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.png" />
-    <img src="docs/assets/logo.png" width="120" height="120" alt="Bako Logo" />
-  </picture>
+  <img src="site/bako.run/assets/bako-chan/bako-logo-winter.webp" width="120" height="120" alt="Bako 酱冬装头像" />
 </p>
 
 <h1 align="center">Bako</h1>
